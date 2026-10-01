@@ -1,0 +1,463 @@
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { api } from "@/convex/_generated/api";
+import { bufToBase64 } from "@/lib/codec";
+import { formatBytes, kindIconOf, savingsPercent } from "@/lib/format";
+import { isValidPin, makePinHash } from "@/lib/pin";
+import { makeThumb } from "@/lib/thumb";
+import { saveVaultFile } from "@/lib/vault";
+import { compressFile } from "@/lib/zip";
+import { useMutation } from "convex/react";
+import {
+  FileUp,
+  HardDriveDownload,
+  Loader2,
+  Lock,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+
+/** Mirrors the server relay cap (850k base64 chars ≈ 630k raw bytes). */
+const RELAY_BYTE_CAP = 630_000;
+const SOFT_SIZE_WARN = 200 * 1024 * 1024;
+
+interface Prepared {
+  id: string;
+  file: File;
+  status: "compressing" | "ready" | "error";
+  originalSize: number;
+  compressedSize?: number;
+  ratio?: number;
+  thumb?: string;
+  zipData?: ArrayBuffer;
+  error?: string;
+}
+
+export default function Composer({
+  open,
+  onClose,
+  preloadFile,
+  dmTag,
+  nonce,
+}: {
+  open: boolean;
+  onClose: () => void;
+  preloadFile?: File;
+  dmTag?: string;
+  nonce: number;
+}) {
+  const dmMode = Boolean(dmTag);
+  const createDrop = useMutation(api.posts.createDrop);
+  const sendMessage = useMutation(api.messages.sendMessage);
+
+  const [queue, setQueue] = useState<Prepared[]>([]);
+  const [caption, setCaption] = useState("");
+  const [pinOn, setPinOn] = useState(false);
+  const [pin, setPin] = useState("");
+  const [reserve, setReserve] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Fresh session each time the dialog opens; ingest a preloaded file (e.g.
+  // slide-to-PDF output) automatically.
+  useEffect(() => {
+    if (!open) return;
+    setQueue([]);
+    setCaption("");
+    setPinOn(false);
+    setPin("");
+    setReserve(false);
+    if (preloadFile) void addFiles([preloadFile], true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, nonce, preloadFile]);
+
+  async function addFiles(files: FileList | File[], _?: boolean) {
+    const incoming = Array.from(files);
+    for (const file of incoming) {
+      if (file.size > SOFT_SIZE_WARN) {
+        toast.warning("Large file", {
+          description: `${file.name} is ${formatBytes(file.size)} — compression may take a while on this device.`,
+        });
+      }
+    }
+    const items: Prepared[] = incoming.map((file) => ({
+      id: crypto.randomUUID(),
+      file,
+      status: "compressing",
+      originalSize: file.size,
+    }));
+    setQueue((q) => [...q, ...items]);
+
+    for (const item of items) {
+      try {
+        const [res, thumb] = await Promise.all([
+          compressFile(item.file),
+          makeThumb(item.file),
+        ]);
+        setQueue((q) =>
+          q.map((x) =>
+            x.id === item.id
+              ? {
+                  ...x,
+                  status: "ready",
+                  compressedSize: res.compressedSize,
+                  ratio: res.ratio,
+                  zipData: res.data,
+                  thumb,
+                }
+              : x,
+          ),
+        );
+      } catch {
+        setQueue((q) =>
+          q.map((x) =>
+            x.id === item.id
+              ? { ...x, status: "error", error: "Compression failed" }
+              : x,
+          ),
+        );
+      }
+    }
+  }
+
+  const ready = queue.filter((f) => f.status === "ready" && f.zipData);
+  const totalOriginal = ready.reduce((s, f) => s + f.originalSize, 0);
+  const totalCompressed = ready.reduce((s, f) => s + (f.compressedSize ?? 0), 0);
+  const busy = queue.some((f) => f.status === "compressing");
+  const pinValid = !pinOn || isValidPin(pin);
+  const canPublish =
+    ready.length > 0 && !busy && !publishing && pinValid && !dmMode
+      ? true
+      : dmMode && ready.length > 0 && !busy && !publishing && pinValid;
+
+  async function publish() {
+    if (!canPublish || ready.length === 0) return;
+    setPublishing(true);
+    try {
+      for (const f of ready) {
+        const zipData = f.zipData!;
+        const relayable = zipData.byteLength <= RELAY_BYTE_CAP;
+        const attachment = {
+          fileName: f.file.name,
+          mime: f.file.type || "application/octet-stream",
+          originalSize: f.originalSize,
+          compressedSize: zipData.byteLength,
+          payload: relayable ? bufToBase64(zipData) : undefined,
+          thumb: f.thumb,
+          pinHash: pinOn ? makePinHash(pin) : undefined,
+          onDeviceOnly: !relayable,
+        };
+
+        if (dmMode) {
+          await sendMessage({
+            toTag: dmTag!,
+            body: caption.trim() || undefined,
+            attachment,
+          });
+        } else {
+          const postId = await createDrop({
+            fileName: attachment.fileName,
+            mime: attachment.mime,
+            caption: caption.trim() || undefined,
+            originalSize: attachment.originalSize,
+            compressedSize: attachment.compressedSize,
+            thumb: attachment.thumb,
+            payload: attachment.payload,
+            pinHash: attachment.pinHash,
+            reserved: reserve,
+            onDeviceOnly: attachment.onDeviceOnly,
+          });
+          // Primary storage: bytes stay in this device's IndexedDB vault.
+          await saveVaultFile({
+            postId,
+            name: f.file.name,
+            mime: attachment.mime,
+            originalSize: f.originalSize,
+            compressedSize: zipData.byteLength,
+            data: zipData,
+            reserved: reserve,
+          });
+        }
+      }
+
+      const savedPct = savingsPercent(totalOriginal, totalCompressed);
+      toast.success(
+        dmMode
+          ? `Dropped ${ready.length} file${ready.length > 1 ? "s" : ""} to ${dmTag}`
+          : reserve
+            ? `Shielded in your Personal Reserve (#pin)`
+            : `${ready.length} drop${ready.length > 1 ? "s" : ""} published to the grid`,
+        {
+          description:
+            savedPct > 0
+              ? `JSZip pipeline saved ${formatBytes(totalOriginal - totalCompressed)} (${savedPct}%)`
+              : `Compressed payload: ${formatBytes(totalCompressed)}`,
+        },
+      );
+      onClose();
+    } catch (err) {
+      toast.error("Drop failed", {
+        description: err instanceof Error ? err.message : "Try again",
+      });
+    } finally {
+      setPublishing(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && !publishing && onClose()}>
+      <DialogContent className="glass max-h-[90dvh] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-2xl p-6 sm:rounded-2xl">
+        <DialogHeader className="space-y-1 text-left">
+          <DialogTitle className="flex items-center gap-2 text-lg font-bold">
+            <span className="glow-cyan flex size-7 items-center justify-center rounded-lg bg-primary/10">
+              <Sparkles className="size-4 text-primary" />
+            </span>
+            {dmMode ? (
+              <span>
+                Drop to <span className="font-mono text-primary">{dmTag}</span>
+              </span>
+            ) : (
+              "New Drop"
+            )}
+          </DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">
+            Files compress in-browser (JSZip · DEFLATE L9) and are stored in
+            this device's vault — the relay only carries metadata.
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Dropzone */}
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => inputRef.current?.click()}
+          onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            if (e.dataTransfer.files.length) void addFiles(e.dataTransfer.files);
+          }}
+          className={cn(
+            "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-7 text-center transition-colors",
+            dragging
+              ? "border-primary bg-primary/10"
+              : "border-border bg-muted/30 hover:border-primary/50 hover:bg-muted/50",
+          )}
+        >
+          <FileUp className={cn("size-6", dragging ? "text-primary" : "text-muted-foreground")} />
+          <p className="text-sm font-medium">
+            {dragging ? "Release to ingest" : "Drag files or click to browse"}
+          </p>
+          <p className="text-[11px] text-muted-foreground">
+            Any format — PDF, JPG, DOCX, XLSX, MP4, MP3, ZIP, RAR…
+          </p>
+          <input
+            ref={inputRef}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) void addFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </div>
+
+        {/* Compression pipeline queue */}
+        {queue.length > 0 && (
+          <div className="space-y-2">
+            {queue.map((item) => {
+              const Icon = kindIconOf(item.file.type, item.file.name);
+              const relayable =
+                item.zipData !== undefined &&
+                item.zipData.byteLength <= RELAY_BYTE_CAP;
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center gap-3 rounded-xl border border-border bg-card/60 p-2.5"
+                >
+                  {item.thumb ? (
+                    <img
+                      src={item.thumb}
+                      alt=""
+                      className="size-10 shrink-0 rounded-lg object-cover"
+                    />
+                  ) : (
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
+                      <Icon className="size-4 text-muted-foreground" />
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-mono text-xs font-medium">
+                      {item.file.name}
+                    </p>
+                    {item.status === "compressing" && (
+                      <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <Loader2 className="size-3 animate-spin" />
+                        Compressing…
+                      </p>
+                    )}
+                    {item.status === "error" && (
+                      <p className="text-[11px] text-destructive">{item.error}</p>
+                    )}
+                    {item.status === "ready" && (
+                      <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+                        <span className="line-through">
+                          {formatBytes(item.originalSize)}
+                        </span>
+                        <span className="font-mono text-primary">
+                          {formatBytes(item.compressedSize ?? 0)}
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-1.5 py-px font-mono text-[10px]",
+                            (item.ratio ?? 0) > 0.02
+                              ? "bg-primary/15 text-primary"
+                              : "bg-muted text-muted-foreground",
+                          )}
+                        >
+                          −{savingsPercent(item.originalSize, item.compressedSize ?? 0)}%
+                        </span>
+                        {!relayable && (
+                          <span className="flex items-center gap-1 rounded-full bg-accent px-1.5 py-px font-mono text-[10px] text-accent-foreground">
+                            <HardDriveDownload className="size-3" />
+                            vault-held
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={publishing}
+                    onClick={() =>
+                      setQueue((q) => q.filter((x) => x.id !== item.id))
+                    }
+                    className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                    aria-label={`Remove ${item.file.name}`}
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              );
+            })}
+
+            {ready.length > 1 && (
+              <p className="px-1 text-right font-mono text-[11px] text-muted-foreground">
+                total {formatBytes(totalOriginal)} →{" "}
+                <span className="text-primary">{formatBytes(totalCompressed)}</span>
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Caption / message */}
+        <Textarea
+          value={caption}
+          onChange={(e) => setCaption(e.target.value)}
+          placeholder={
+            dmMode ? "Add a message…" : "Caption your drop (optional)"
+          }
+          className="min-h-16 resize-none bg-muted/40"
+          maxLength={1000}
+        />
+
+        {/* PIN lock */}
+        <div className="rounded-xl border border-border bg-muted/30 p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Lock className={cn("size-4", pinOn ? "text-primary" : "text-muted-foreground")} />
+              <div>
+                <p className="text-sm font-medium">PIN lock</p>
+                <p className="text-[11px] text-muted-foreground">
+                  {dmMode
+                    ? "Receiver must unlock with your 4-digit PIN"
+                    : "Unlock requires your 4-digit PIN"}
+                </p>
+              </div>
+            </div>
+            <Switch checked={pinOn} onCheckedChange={setPinOn} />
+          </div>
+          {pinOn && (
+            <div className="mt-3 flex justify-center">
+              <InputOTP maxLength={4} value={pin} onChange={setPin}>
+                <InputOTPGroup>
+                  <InputOTPSlot index={0} />
+                  <InputOTPSlot index={1} />
+                  <InputOTPSlot index={2} />
+                  <InputOTPSlot index={3} />
+                </InputOTPGroup>
+              </InputOTP>
+            </div>
+          )}
+        </div>
+
+        {/* Personal Reserve (feed mode only) */}
+        {!dmMode && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 p-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="size-4 text-muted-foreground" />
+              <div>
+                <p className="text-sm font-medium">
+                  Personal Reserve <span className="font-mono text-primary">#pin</span>
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  Keep it out of the feed, shield it from auto-purge
+                </p>
+              </div>
+            </div>
+            <Switch checked={reserve} onCheckedChange={setReserve} />
+          </div>
+        )}
+
+        <Button
+          className="w-full font-semibold"
+          disabled={!canPublish}
+          onClick={() => void publish()}
+        >
+          {publishing ? (
+            <>
+              <Loader2 className="size-4 animate-spin" />
+              {dmMode ? "Sending…" : "Publishing…"}
+            </>
+          ) : dmMode ? (
+            <>
+              <Send className="size-4" />
+              Send {ready.length > 1 ? `${ready.length} drops` : "drop"}
+            </>
+          ) : (
+            <>
+              <Sparkles className="size-4" />
+              Publish {ready.length > 1 ? `${ready.length} drops` : "drop"}
+            </>
+          )}
+        </Button>
+        {!pinValid && (
+          <p className="text-center text-xs text-destructive">
+            Enter the full 4-digit PIN
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

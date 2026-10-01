@@ -12,8 +12,22 @@ import "./index.css";
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
-const Dashboard = lazy(() => import("./pages/Dashboard.tsx"));
+const AppDashboard = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.AppDashboard })));
+const FeedPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.FeedPage })));
+const MessagesPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.MessagesPage })));
+const ProfilePage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.ProfilePage })));
+const ReservePage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.ReservePage })));
+const PdfToolPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.PdfToolPage })));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
+
+// PWA: register the offline-capable service worker (network-first).
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      /* offline support is best-effort */
+    });
+  });
+}
 
 // Simple loading fallback for route transitions
 function RouteLoading() {
@@ -128,10 +142,17 @@ createRoot(document.getElementById("root")!).render(
                 path="/dashboard"
                 element={
                   <RequireAuth>
-                    <Dashboard />
+                    <AppDashboard />
                   </RequireAuth>
                 }
-              />
+              >
+                <Route index element={<FeedPage />} />
+                <Route path="messages" element={<MessagesPage />} />
+                <Route path="messages/:tag" element={<MessagesPage />} />
+                <Route path="reserve" element={<ReservePage />} />
+                <Route path="tools/pdf" element={<PdfToolPage />} />
+                <Route path="u/:tag" element={<ProfilePage />} />
+              </Route>
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>

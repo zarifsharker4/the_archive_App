@@ -1,0 +1,297 @@
+import { MetricChip, TagAvatar } from "@/components/tagdrop/bits";
+import type { Post } from "@/components/tagdrop/DropGrid";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { api } from "@/convex/_generated/api";
+import {
+  checkUnlocked,
+  downloadFromVault,
+  downloadRelayed,
+  rememberUnlock,
+} from "@/lib/drops";
+import { getVaultFileByPostId } from "@/lib/vault";
+import {
+  KIND_META,
+  formatBytes,
+  kindOf,
+  savingsPercent,
+  timeAgo,
+} from "@/lib/format";
+import { useMutation } from "convex/react";
+import {
+  Download,
+  HardDrive,
+  Loader2,
+  Lock,
+  LockOpen,
+  ShieldCheck,
+  ShieldOff,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+
+export function DropDialog({
+  post,
+  onClose,
+}: {
+  post: Post | null;
+  onClose: () => void;
+}) {
+  const verifyPin = useMutation(api.posts.verifyPin);
+  const deleteDrop = useMutation(api.posts.deleteDrop);
+  const setReserved = useMutation(api.posts.setReserved);
+
+  const key = post?._id ?? null;
+  const [unlocked, setUnlocked] = useState(true);
+  const [pin, setPin] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setError(null);
+    setPin("");
+    if (!key) return;
+    (async () => {
+      const ok = await checkUnlocked(key, post?.pinHash);
+      if (alive) setUnlocked(ok);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [key, post?.pinHash]);
+
+  if (!post) return null;
+
+  const kind = kindOf(post.mime, post.fileName);
+  const meta = KIND_META[kind];
+  const Icon = meta.icon;
+  const saved = savingsPercent(post.originalSize, post.compressedSize);
+
+  const tryUnlock = async () => {
+    setVerifying(true);
+    setError(null);
+    try {
+      const ok = await verifyPin({ postId: post._id, pin });
+      if (ok) {
+        rememberUnlock(post._id);
+        setUnlocked(true);
+        toast.success("Drop unlocked");
+      } else {
+        setError("Wrong PIN");
+        setPin("");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unlock failed");
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const download = async () => {
+    setDownloading(true);
+    try {
+      // Own drops come straight out of this device's vault (original bytes);
+      // fall back to the relayed payload when the vault entry is missing.
+      if (post.mine) {
+        const local = await getVaultFileByPostId(post._id);
+        if (local) {
+          await downloadFromVault(post._id);
+          return;
+        }
+      }
+      await downloadRelayed(
+        {
+          fileName: post.fileName,
+          payload: post.payload,
+          pinHash: post.pinHash,
+          onDeviceOnly: post.onDeviceOnly,
+        },
+        post.fileName,
+      );
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const toggleReserve = async () => {
+    try {
+      await setReserved({ postId: post._id, reserved: !post.reserved });
+      toast.success(
+        post.reserved
+          ? "Released to the global grid"
+          : "Moved to your Personal Reserve (#pin)",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    }
+  };
+
+  const remove = async () => {
+    try {
+      await deleteDrop({ postId: post._id });
+      toast.success("Drop deleted");
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    }
+  };
+
+  return (
+    <Dialog open={!!post} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="glass max-h-[92dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl p-0 sm:rounded-2xl">
+        {/* Preview */}
+        <div className="scanlines relative aspect-square w-full overflow-hidden rounded-t-2xl bg-black">
+          {post.thumb ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={post.thumb}
+              alt={post.fileName}
+              className="size-full object-contain"
+            />
+          ) : (
+            <div
+              className="flex size-full flex-col items-center justify-center gap-3"
+              style={{
+                background: `radial-gradient(130% 130% at 20% 0%, ${meta.from}2e 0%, #05070B 55%, ${meta.to}26 100%)`,
+              }}
+            >
+              <Icon className="size-16" style={{ color: meta.from }} />
+              <p className="max-w-[80%] break-all text-center font-mono text-xs text-muted-foreground">
+                {post.fileName}
+              </p>
+            </div>
+          )}
+          {post.pinHash && !unlocked && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 backdrop-blur-sm">
+              <span className="glow-pink flex size-12 items-center justify-center rounded-2xl bg-[#FF007A]/15">
+                <Lock className="size-6 text-[#FF007A]" />
+              </span>
+              <p className="font-mono text-xs tracking-widest text-[#FF007A] uppercase">
+                Encrypted drop
+              </p>
+              <InputOTP maxLength={4} value={pin} onChange={setPin}>
+                <InputOTPGroup>
+                  <InputOTPSlot index={0} />
+                  <InputOTPSlot index={1} />
+                  <InputOTPSlot index={2} />
+                  <InputOTPSlot index={3} />
+                </InputOTPGroup>
+              </InputOTP>
+              <Button
+                size="sm"
+                className="w-40 font-semibold"
+                disabled={pin.length !== 4 || verifying}
+                onClick={() => void tryUnlock()}
+              >
+                {verifying ? <Loader2 className="size-4 animate-spin" /> : "Unlock"}
+              </Button>
+              {error && <p className="text-xs text-destructive">{error}</p>}
+            </div>
+          )}
+        </div>
+
+        <div className="p-4">
+          {/* Uploader */}
+          <DialogHeader className="mb-3 flex-row items-center gap-2.5 space-y-0 text-left">
+            <Link
+              to={`/dashboard/u/${encodeURIComponent(post.ownerTag)}`}
+              onClick={onClose}
+              className="flex min-w-0 items-center gap-2.5"
+            >
+              <TagAvatar tag={post.ownerTag} className="size-9 text-[10px]" />
+              <span className="min-w-0">
+                <DialogTitle className="truncate font-mono text-sm font-semibold text-primary">
+                  {post.ownerTag}
+                </DialogTitle>
+                <p className="text-[11px] text-muted-foreground">
+                  {timeAgo(post.createdAt)}
+                </p>
+              </span>
+            </Link>
+            {post.mine && <span className="ml-auto"><MetricChip tone="cyan">yours</MetricChip></span>}
+          </DialogHeader>
+
+          {post.caption && (
+            <p className="mb-3 text-sm leading-6 text-foreground/90">
+              {post.caption}
+            </p>
+          )}
+
+          {/* Pipeline metrics */}
+          <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/30 p-2.5">
+            <MetricChip icon={HardDrive}>
+              {formatBytes(post.originalSize)} → {formatBytes(post.compressedSize)}
+            </MetricChip>
+            <MetricChip tone={saved > 2 ? "cyan" : "muted"}>
+              −{saved}%
+            </MetricChip>
+            {post.onDeviceOnly && (
+              <MetricChip tone="pink">on-device only</MetricChip>
+            )}
+            {post.reserved && <MetricChip tone="cyan">#pin reserved</MetricChip>}
+            <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+              JSZip · L9
+            </span>
+          </div>
+
+          {/* Actions */}
+          <div className="flex gap-2">
+            {unlocked ? (
+              <Button
+                className="flex-1 font-semibold"
+                disabled={downloading || (!post.payload && !post.mine)}
+                onClick={() => void download()}
+              >
+                {downloading ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Download className="size-4" />
+                )}
+                {post.payload || post.mine ? "Download" : "On-device only"}
+              </Button>
+            ) : null}
+            {post.mine && (
+              <>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label={post.reserved ? "Release to grid" : "Add to reserve"}
+                  onClick={() => void toggleReserve()}
+                >
+                  {post.reserved ? <ShieldOff className="size-4" /> : <ShieldCheck className="size-4" />}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Delete drop"
+                  className="text-destructive hover:bg-destructive/10"
+                  onClick={() => void remove()}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </>
+            )}
+          </div>
+
+          {post.pinHash && unlocked && (
+            <p className="mt-3 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <LockOpen className="size-3 text-primary" />
+              PIN verified — this drop stays unlocked on this device.
+            </p>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

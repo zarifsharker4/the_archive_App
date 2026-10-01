@@ -1,0 +1,111 @@
+import { AppShell } from "@/components/tagdrop/AppShell";
+import { DropDialog } from "@/components/tagdrop/DropDialog";
+import { DropGrid, type Post } from "@/components/tagdrop/DropGrid";
+import { ChatPanel } from "@/components/tagdrop/ChatPanel";
+import { ProfileView } from "@/components/tagdrop/ProfileView";
+import { ReserveView } from "@/components/tagdrop/ReserveView";
+import { SlideToPdf } from "@/components/tagdrop/SlideToPdf";
+import { useComposer } from "@/components/tagdrop/composer-context";
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { api } from "@/convex/_generated/api";
+import { useQuery } from "convex/react";
+import { Loader2, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { useParams } from "react-router";
+
+// Authenticated TagDrop shell (onboarding gate + composer + nav).
+export function AppDashboard() {
+  return <AppShell />;
+}
+
+// ── Feed (the global grid) ──────────────────────────────────────────────────
+export function FeedPage() {
+  const { openComposer } = useComposer();
+  const feed = useQuery(api.posts.listFeed);
+  const [selected, setSelected] = useState<Post | null>(null);
+
+  return (
+    <div className="px-4 py-6 sm:px-6">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-black tracking-tight sm:text-2xl">
+            Global <span className="neon-cyan text-primary">Grid</span>
+          </h1>
+          <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+            {feed === undefined
+              ? "syncing…"
+              : `${feed.length} live drop${feed.length === 1 ? "" : "s"} · local-first · zero cloud`}
+          </p>
+        </div>
+        <Button onClick={() => openComposer()} className="font-semibold">
+          <Sparkles className="size-4" /> Drop a file
+        </Button>
+      </header>
+
+      {feed === undefined ? (
+        <div className="flex h-64 items-center justify-center text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" />
+        </div>
+      ) : feed.length === 0 ? (
+        <Empty className="rounded-2xl border border-dashed border-border">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Sparkles className="size-6 text-primary" />
+            </EmptyMedia>
+            <EmptyTitle>The grid is empty</EmptyTitle>
+            <EmptyDescription>
+              Be the first to drop a file. Everything compresses in-browser and
+              stays in your device vault.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => openComposer()} className="font-semibold">
+              <Sparkles className="size-4" /> New Drop
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <DropGrid posts={feed} onSelect={setSelected} />
+      )}
+
+      <DropDialog post={selected} onClose={() => setSelected(null)} />
+    </div>
+  );
+}
+
+// ── Messages ────────────────────────────────────────────────────────────────
+export function MessagesPage() {
+  const { tag } = useParams();
+  // Desktop renders chat side-by-side in the right rail, so the center route
+  // only shows on mobile — except for /messages/:tag deep links.
+  return (
+    <div className={tag ? "" : "lg:hidden"}>
+      <ChatPanel variant="page" initialTag={tag ?? null} />
+    </div>
+  );
+}
+
+// ── Profile (@tag) ──────────────────────────────────────────────────────────
+export function ProfilePage() {
+  const { tag = "" } = useParams();
+  return <ProfileView tag={tag} />;
+}
+
+// ── Personal Reserve (#pin) ─────────────────────────────────────────────────
+export function ReservePage() {
+  return <ReserveView />;
+}
+
+// ── Slide → PDF studio ──────────────────────────────────────────────────────
+export function PdfToolPage() {
+  const { openComposer } = useComposer();
+  return <SlideToPdf onSendToFeed={(file) => openComposer({ file })} />;
+}

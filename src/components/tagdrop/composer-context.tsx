@@ -1,5 +1,7 @@
 import {
   createContext,
+  lazy,
+  Suspense,
   useCallback,
   useContext,
   useMemo,
@@ -25,6 +27,24 @@ interface InternalState extends ComposerRequest {
   nonce: number;
 }
 
+const ComposerDialog = lazy(() => import("./Composer"));
+
+/** Stable host so the lazily loaded dialog doesn't remount on provider renders. */
+function ComposerHost(props: {
+  open: boolean;
+  onClose: () => void;
+  preloadFile?: File;
+  dmTag?: string;
+  nonce: number;
+}) {
+  if (!props.open) return null;
+  return (
+    <Suspense fallback={null}>
+      <ComposerDialog {...props} />
+    </Suspense>
+  );
+}
+
 export function ComposerProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<InternalState>({
     open: false,
@@ -41,11 +61,10 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ openComposer }), [openComposer]);
 
-  const Composer = lazyComposer();
   return (
     <ComposerContext.Provider value={value}>
       {children}
-      <Composer
+      <ComposerHost
         open={state.open}
         onClose={close}
         preloadFile={state.file}
@@ -54,27 +73,6 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
       />
     </ComposerContext.Provider>
   );
-}
-
-// Lazy import keeps jspdf/jszip out of the initial chunk.
-import { lazy, Suspense } from "react";
-const ComposerDialog = lazy(() => import("./Composer"));
-
-function lazyComposer() {
-  return function Composer(props: {
-    open: boolean;
-    onClose: () => void;
-    preloadFile?: File;
-    dmTag?: string;
-    nonce: number;
-  }) {
-    if (!props.open) return null;
-    return (
-      <Suspense fallback={null}>
-        <ComposerDialog {...props} />
-      </Suspense>
-    );
-  };
 }
 
 export function useComposer(): ComposerContextValue {

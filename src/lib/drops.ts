@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { base64ToBytes } from "./codec";
+import { base64ToBytes, bytesToBlob } from "./codec";
 import {
   getVaultFileByPostId,
   isPostUnlocked,
@@ -42,7 +42,7 @@ async function saveZipOrRaw(
       throw new Error("empty archive");
     }
   } catch {
-    saveBlob(new Blob([bytes]), fallbackName);
+    saveBlob(bytesToBlob(bytes), fallbackName);
   }
 }
 
