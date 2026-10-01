@@ -14,6 +14,7 @@ import {
   downloadFromVault,
   downloadRelayed,
   rememberUnlock,
+  shareDrop,
 } from "@/lib/drops";
 import { getVaultFileByPostId } from "@/lib/vault";
 import {
@@ -30,6 +31,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  Share2,
   ShieldCheck,
   ShieldOff,
   Trash2,
@@ -247,7 +249,7 @@ export function DropDialog({
 
           {/* Actions */}
           <div className="flex gap-2">
-            {unlocked ? (
+            {unlocked && (
               <Button
                 className="flex-1 font-semibold"
                 disabled={downloading || (!post.payload && !post.mine)}
@@ -260,7 +262,27 @@ export function DropDialog({
                 )}
                 {post.payload || post.mine ? "Download" : "On-device only"}
               </Button>
-            ) : null}
+            )}
+            {unlocked && (
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Share drop"
+                onClick={() =>
+                  void shareDrop(
+                    {
+                      fileName: post.fileName,
+                      payload: post.payload,
+                      pinHash: post.pinHash,
+                      onDeviceOnly: post.onDeviceOnly,
+                    },
+                    post.caption,
+                  )
+                }
+              >
+                <Share2 className="size-4" />
+              </Button>
+            )}
             {post.mine && (
               <>
                 <Button

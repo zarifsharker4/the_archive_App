@@ -1,0 +1,47 @@
+{
+  "name": "TagDrop — Drop. Tag. Own.",
+  "short_name": "TagDrop",
+  "description": "Local-first file drops: compress in-browser, keep bytes in your device vault, share to a global grid with PIN-locked drops and DMs.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "fullscreen", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["social", "utilities", "productivity"],
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Drop",
+      "short_name": "Drop",
+      "url": "/dashboard?compose=1"
+    },
+    {
+      "name": "Messages",
+      "short_name": "DMs",
+      "url": "/dashboard/messages"
+    },
+    {
+      "name": "Personal Reserve",
+      "short_name": "Reserve",
+      "url": "/dashboard/reserve"
+    }
+  ]
+}

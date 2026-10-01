@@ -80,3 +80,56 @@ export async function downloadFromVault(postId: string): Promise<void> {
     toast.error("Download failed");
   }
 }
+
+/**
+ * Native share-sheet trigger (mobile spec): shares the restored file when the
+ * platform supports file sharing, otherwise falls back to link + caption text.
+ */
+export async function shareDrop(attach: Attachable, caption?: string): Promise<void> {
+  if (typeof navigator === "undefined" || !navigator.share) {
+    await copyDropLink(attach, caption);
+    return;
+  }
+  try {
+    if (attach.payload && typeof navigator.canShare === "function") {
+      try {
+        const entries = await unzipArchive(base64ToBytes(attach.payload));
+        if (entries.length === 1) {
+          const file = new File([entries[0].blob], entries[0].name || attach.fileName, {
+            type: entries[0].blob.type || "application/octet-stream",
+          });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: attach.fileName,
+              text: caption || undefined,
+            });
+            return;
+          }
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+    }
+    await navigator.share({
+      title: attach.fileName,
+      text: caption ? `${caption} — ${attach.fileName}` : attach.fileName,
+      url: `${window.location.origin}/dashboard`,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return;
+    await copyDropLink(attach, caption);
+  }
+}
+
+async function copyDropLink(attach: Attachable, caption?: string): Promise<void> {
+  const text = caption
+    ? `${caption} — ${attach.fileName} (TagDrop)`
+    : `${attach.fileName} — dropped on TagDrop`;
+  try {
+    await navigator.clipboard.writeText(`${text} ${window.location.origin}/dashboard`);
+    toast.success("Copied to clipboard");
+  } catch {
+    toast.error("Sharing unavailable");
+  }
+}
