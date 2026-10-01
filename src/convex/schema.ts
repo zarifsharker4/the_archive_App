@@ -123,6 +123,18 @@ const schema = defineSchema(
     })
       .index("by_restricter", ["restricterId"])
       .index("by_restricted", ["restrictedId"]),
+
+    // Ghost Drops: anonymous messages sent via a public /ghost/:tag link.
+    // No sender identity is stored — only a color seed for the share card.
+    ghostMessages: defineTable({
+      toId: v.id("users"),
+      toTag: v.string(),
+      body: v.optional(v.string()),
+      attachment: v.optional(attachment),
+      colorSeed: v.number(),
+      opened: v.boolean(),
+      createdAt: v.number(),
+    }).index("by_to_time", ["toId", "createdAt"]),
   },
   {
     schemaValidation: false,

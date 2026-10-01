@@ -8,6 +8,7 @@ import { runAutoPurge } from "@/lib/vault";
 import { useQuery } from "convex/react";
 import {
   FileOutput,
+  Ghost,
   Grid3X3,
   MessageSquare,
   Plus,
@@ -21,6 +22,7 @@ import { ChatPanel } from "./ChatPanel";
 const NAV = [
   { to: "/dashboard", label: "Feed", icon: Grid3X3, end: true },
   { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true },
+  { to: "/dashboard/ghost", label: "Ghost", icon: Ghost, end: true },
   { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
   { to: "/dashboard/tools/pdf", label: "Studio", icon: FileOutput, end: true },
 ] as const;
@@ -35,6 +37,7 @@ function Shell() {
 
   const conversations = useQuery(api.messages.listConversations);
   const unread = (conversations ?? []).reduce((s, c) => s + c.unread, 0);
+  const ghostUnread = useQuery(api.ghost.unreadCount);
 
   useEffect(() => {
     if (!purgeRan) {
@@ -169,6 +172,20 @@ function Shell() {
             </span>
           </Link>
           <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              asChild
+              className="relative"
+              aria-label="Ghost Inbox"
+            >
+              <Link to="/dashboard/ghost">
+                <Ghost className="size-5" />
+                {ghostUnread ? (
+                  <span className="absolute right-1 top-1 size-2 rounded-full bg-[#FF007A]" />
+                ) : null}
+              </Link>
+            </Button>
             <Button
               variant="ghost"
               size="icon"

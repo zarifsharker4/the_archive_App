@@ -17,7 +17,9 @@ const FeedPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ de
 const MessagesPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.MessagesPage })));
 const ProfilePage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.ProfilePage })));
 const ReservePage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.ReservePage })));
+const GhostInboxPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.GhostInboxPage })));
 const PdfToolPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.PdfToolPage })));
+const GhostDropPage = lazy(() => import("./pages/GhostDropPage.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
 // PWA: register the offline-capable service worker (network-first).
@@ -134,6 +136,7 @@ createRoot(document.getElementById("root")!).render(
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<Landing />} />
+              <Route path="/ghost/:tag" element={<GhostDropPage />} />
               <Route
                 path="/auth"
                 element={<AuthPage redirectAfterAuth="/dashboard" />}
@@ -150,6 +153,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="messages/:tag" element={<MessagesPage />} />
                 <Route path="reserve" element={<ReservePage />} />
+                <Route path="ghost" element={<GhostInboxPage />} />
                 <Route path="tools/pdf" element={<PdfToolPage />} />
                 <Route path="u/:tag" element={<ProfilePage />} />
               </Route>

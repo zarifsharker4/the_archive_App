@@ -2,6 +2,7 @@ import { AppShell } from "@/components/tagdrop/AppShell";
 import { DropDialog } from "@/components/tagdrop/DropDialog";
 import { DropGrid, type Post } from "@/components/tagdrop/DropGrid";
 import { ChatPanel } from "@/components/tagdrop/ChatPanel";
+import { GhostInbox } from "@/components/tagdrop/GhostInbox";
 import { ProfileView } from "@/components/tagdrop/ProfileView";
 import { ReserveView } from "@/components/tagdrop/ReserveView";
 import { SlideToPdf } from "@/components/tagdrop/SlideToPdf";
@@ -102,6 +103,11 @@ export function ProfilePage() {
 // ── Personal Reserve (#pin) ─────────────────────────────────────────────────
 export function ReservePage() {
   return <ReserveView />;
+}
+
+// ── Ghost Inbox (anonymous drops) ───────────────────────────────────────────
+export function GhostInboxPage() {
+  return <GhostInbox />;
 }
 
 // ── Slide → PDF studio ──────────────────────────────────────────────────────
