@@ -1,0 +1,87 @@
+import { v } from "convex/values";
+import { Doc } from "./_generated/dataModel";
+import { mutation, query } from "./_generated/server";
+import { requireUser, resolveUserByTag } from "./util";
+
+const TAG_RE = /^@[a-zA-Z_]+$/;
+const BIO_MAX = 280;
+
+export const updateProfile = mutation({
+  args: { tag: v.optional(v.string()), bio: v.optional(v.string()) },
+  handler: async (ctx, { tag, bio }) => {
+    const { userId, user } = await requireUser(ctx);
+
+    if (tag !== undefined && tag !== user.tag) {
+      if (!TAG_RE.test(tag)) {
+        throw new Error(
+          "Tags start with @ and use letters or underscores only (no spaces or digits)",
+        );
+      }
+      const existing = await resolveUserByTag(ctx.db, tag);
+      if (existing && existing._id !== userId) {
+        throw new Error("That tag is already taken");
+      }
+    }
+
+    const patch: { tag?: string; bio?: string } = {};
+    if (tag !== undefined) patch.tag = tag;
+    if (bio !== undefined) {
+      patch.bio = bio.trim().slice(0, BIO_MAX);
+    }
+    if (Object.keys(patch).length > 0) {
+      await ctx.db.patch(userId, patch);
+    }
+    return await ctx.db.get(userId) as Doc<"users">;
+  },
+});
+
+export const getByTag = query({
+  args: { tag: v.string() },
+  handler: async (ctx, { tag }) => {
+    return await resolveUserByTag(ctx.db, tag);
+  },
+});
+
+export const getMe = query({
+  args: {},
+  handler: async (ctx) => {
+    const { user } = await requireUser(ctx);
+    return user;
+  },
+});
+
+// Directory for starting DMs. Excludes users involved in a block with the caller.
+export const listDirectory = query({
+  args: {},
+  handler: async (ctx) => {
+    const { userId } = await requireUser(ctx);
+    const users = await ctx.db
+      .query("users")
+      .filter((q) => q.neq(q.field("tag"), undefined))
+      .take(200);
+
+    const [blockedByMe, blockingMe] = await Promise.all([
+      ctx.db
+        .query("blocks")
+        .withIndex("by_blocker", (q) => q.eq("blockerId", userId))
+        .collect(),
+      ctx.db
+        .query("blocks")
+        .withIndex("by_blocked", (q) => q.eq("blockedId", userId))
+        .collect(),
+    ]);
+    const excluded = new Set([
+      ...blockedByMe.map((b) => b.blockedId),
+      ...blockingMe.map((b) => b.blockerId),
+    ]);
+
+    return users
+      .filter((u) => u._id !== userId && !excluded.has(u._id))
+      .map((u) => ({
+        _id: u._id,
+        tag: u.tag!,
+        name: u.name,
+        image: u.image,
+      }));
+  },
+});

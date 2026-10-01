@@ -1,0 +1,244 @@
+/* DO NOT CHANGE */
+@import "tailwindcss";
+@import "tw-animate-css";
+@custom-variant dark (&:is(.dark *));
+
+/* DO NOT CHANGE */
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/* TagDrop cyberpunk theme — pure OLED black, neon cyan + hot pink */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas,
+    monospace;
+}
+
+/* CHANGE VALUES FOR THEME */
+:root {
+  --radius: 0.75rem;
+  --background: #000000;
+  --foreground: #e8f4ff;
+  --card: #0b0e14;
+  --card-foreground: #e8f4ff;
+  --popover: #0a0d12;
+  --popover-foreground: #e8f4ff;
+  --primary: #00f0ff;
+  --primary-foreground: #000000;
+  --secondary: #101826;
+  --secondary-foreground: #c9e6f7;
+  --muted: #0e1420;
+  --muted-foreground: #7c8da6;
+  --accent: #0a2230;
+  --accent-foreground: #00f0ff;
+  --destructive: #ff007a;
+  --border: #1e2638;
+  --input: #121826;
+  --ring: #00f0ff;
+  --chart-1: #00f0ff;
+  --chart-2: #ff007a;
+  --chart-3: #7c5cff;
+  --chart-4: #00ffa3;
+  --chart-5: #ffb800;
+  --sidebar: #05070b;
+  --sidebar-foreground: #e8f4ff;
+  --sidebar-primary: #00f0ff;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #0a2230;
+  --sidebar-accent-foreground: #00f0ff;
+  --sidebar-border: #1e2638;
+  --sidebar-ring: #00f0ff;
+}
+
+/* TagDrop is a pure dark, OLED-first experience: light mode mirrors dark. */
+.dark {
+  --background: #000000;
+  --foreground: #e8f4ff;
+  --card: #0b0e14;
+  --card-foreground: #e8f4ff;
+  --popover: #0a0d12;
+  --popover-foreground: #e8f4ff;
+  --primary: #00f0ff;
+  --primary-foreground: #000000;
+  --secondary: #101826;
+  --secondary-foreground: #c9e6f7;
+  --muted: #0e1420;
+  --muted-foreground: #7c8da6;
+  --accent: #0a2230;
+  --accent-foreground: #00f0ff;
+  --destructive: #ff007a;
+  --border: #1e2638;
+  --input: #121826;
+  --ring: #00f0ff;
+  --chart-1: #00f0ff;
+  --chart-2: #ff007a;
+  --chart-3: #7c5cff;
+  --chart-4: #00ffa3;
+  --chart-5: #ffb800;
+  --sidebar: #05070b;
+  --sidebar-foreground: #e8f4ff;
+  --sidebar-primary: #00f0ff;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #0a2230;
+  --sidebar-accent-foreground: #00f0ff;
+  --sidebar-border: #1e2638;
+  --sidebar-ring: #00f0ff;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+  }
+  button:not([disabled]),
+  [role="button"]:not([disabled]) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: #00f0ff;
+    color: #000000;
+  }
+  /* D-pad / spatial navigation: high-contrast neon focus ring (3px cyan) */
+  :where(
+    a,
+    button,
+    [role="button"],
+    [tabindex],
+    input,
+    select,
+    textarea,
+    summary
+  ):focus-visible {
+    outline: 3px solid #00f0ff;
+    outline-offset: 2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #1e2638 transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: #1e2638;
+    border-radius: 8px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: #00f0ff66;
+  }
+}
+
+@utility glass {
+  background: linear-gradient(160deg, rgb(11 14 20 / 0.88), rgb(5 7 11 / 0.92));
+  border: 1px solid #1e2638;
+  backdrop-filter: blur(18px);
+}
+
+@utility glass-hover {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.25s ease,
+    transform 0.25s ease;
+  &:hover {
+    border-color: #00f0ff55;
+    box-shadow:
+      0 0 0 1px #00f0ff22,
+      0 0 28px #00f0ff14;
+  }
+}
+
+@utility neon-cyan {
+  text-shadow:
+    0 0 6px rgb(0 240 255 / 0.65),
+    0 0 24px rgb(0 240 255 / 0.35);
+}
+
+@utility neon-pink {
+  text-shadow:
+    0 0 6px rgb(255 0 122 / 0.65),
+    0 0 24px rgb(255 0 122 / 0.35);
+}
+
+@utility glow-cyan {
+  box-shadow:
+    0 0 0 1px #00f0ff33,
+    0 0 20px rgb(0 240 255 / 0.3);
+}
+
+@utility glow-pink {
+  box-shadow:
+    0 0 0 1px #ff007a33,
+    0 0 20px rgb(255 0 122 / 0.3);
+}
+
+@utility bg-grid {
+  background-image:
+    linear-gradient(rgb(0 240 255 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(0 240 255 / 0.05) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+@utility scanlines {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 0.015) 0px,
+      rgb(255 255 255 / 0.015) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+}
+
+@utility text-gradient-neon {
+  background: linear-gradient(92deg, #00f0ff 10%, #7c5cff 55%, #ff007a 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
