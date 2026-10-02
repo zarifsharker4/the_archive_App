@@ -4,7 +4,6 @@ import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { HardDrive, Lock, ShieldCheck } from "lucide-react";
-import { Link } from "react-router";
 
 export type Post = Doc<"posts"> & { mine: boolean };
 

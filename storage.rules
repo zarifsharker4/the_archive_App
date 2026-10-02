@@ -1,0 +1,28 @@
+rules_version = '2';
+
+// The Archive — community file board.
+//
+// Community shares are ephemeral by design: every object is deleted exactly
+// 24h after upload by the Convex TTL sweep + client cleanup pass. Because
+// files are meant to be shared by link, reads are public and writes are
+// unauthenticated (the Archive layer gates uploads behind its own session).
+//
+// Deploy with:  firebase deploy --only storage
+// Or paste into Firebase console → Storage → Rules → Publish.
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Hard 200 MB ceiling per object — keeps the 5 GB free tier healthy.
+    match /community/{fileName} {
+      allow read: if true;
+      allow write: if request.resource != null
+                   && request.resource.size < 200 * 1024 * 1024;
+      allow delete: if true;
+    }
+
+    // Everything outside the community path is off-limits.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

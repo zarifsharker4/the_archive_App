@@ -26,6 +26,9 @@ import {
 import { formatBytes, kindIconOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+/** Mirrors the 200 MB ceiling enforced in storage.rules. */
+const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+
 interface CommunityEntry {
   _id: Id<"communityFiles">;
   ownerTag: string;
@@ -86,6 +89,10 @@ export function CommunityPage() {
           toast.error("Firebase isn't configured yet — see the setup card");
           return;
         }
+        if (file.size > MAX_UPLOAD_BYTES) {
+          toast.error("That file is over the 200 MB community limit");
+          return;
+        }
         const path = communityPath(file.name);
         await uploadCommunityFile(file, path, setProgress);
         await registerFile({
@@ -139,8 +146,10 @@ export function CommunityPage() {
             Cloud storage not connected yet
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            Add {FIREBASE_KEYS.join(", ")} in the Keys tab and allow public read/write
-            in Firebase Storage rules. Requests still post in the meantime.
+            Add {FIREBASE_KEYS.join(", ")} in the Keys tab, then publish the
+            bundled <code className="text-foreground">storage.rules</code>{" "}
+            (Firebase console → Storage → Rules). Requests still post in the
+            meantime, and uploads cap at 200&nbsp;MB per file.
           </p>
         </div>
       )}

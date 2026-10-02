@@ -18,7 +18,7 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect } from "react";
-import { Link, Navigate, Outlet, useLocation } from "react-router";
+import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
 
 const NAV = [
@@ -212,7 +212,7 @@ function Shell() {
         </header>
 
         {/* Secondary destinations: horizontally scrollable, touch-first */}
-        <div className="sticky top-[57px] z-20 -mx-0 overflow-x-auto border-b border-border/60 bg-background/80 px-4 py-2 backdrop-blur-xl lg:hidden">
+        <div className="sticky top-[57px] z-20 overflow-x-auto border-b border-border/60 bg-background/80 px-4 py-2 backdrop-blur-xl lg:hidden [@media(max-height:560px)]:hidden">
           <div className="flex w-max gap-2">
             {MOBILE_CHIPS.map((chip) => {
               const active = location.pathname.startsWith(chip.to);

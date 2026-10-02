@@ -18,7 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
-import { useAuth } from "@/hooks/use-auth";
+
 import { isValidTag, sanitizeTagInput } from "@/lib/tags";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -36,7 +36,6 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 export function ProfileView({ tag }: { tag: string }) {
-  const { user } = useAuth();
   const { openComposer } = useComposer();
 
   const state = useQuery(api.social.getSocialState, { tag });

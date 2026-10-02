@@ -18,7 +18,6 @@ import {
   CloudOff,
   HardDrive,
   Loader2,
-  Lock,
   ShieldCheck,
   Trash2,
 } from "lucide-react";

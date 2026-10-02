@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import type { ThemeName } from "@/lib/themes";
 import { applyTheme, readStoredTheme } from "@/lib/themes";
 
 /**

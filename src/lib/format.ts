@@ -1,7 +1,6 @@
 import {
   File,
   FileArchive,
-  FileAudio,
   FileCode,
   FileImage,
   FileSpreadsheet,
