@@ -106,7 +106,7 @@ export const redeemReferral = mutation({
     }
     await ctx.db.patch(row._id, {
       redeemedBy: userId,
-      redeemedTag: user.tag ?? null,
+      redeemedTag: user.tag,
       redeemedAt: Date.now(),
     });
     return { needsPinSetup: true };
