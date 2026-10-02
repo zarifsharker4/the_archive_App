@@ -1,0 +1,113 @@
+/**
+ * Standard-mode account switcher.
+ *
+ * Convex Auth keeps the active session in localStorage under
+ * `__convexAuthJWT_<namespace>` / `__convexAuthRefreshToken_<namespace>`.
+ * We snapshot those two values per account so switching is instant and
+ * offline-safe — no re-authentication round trip.
+ */
+
+const REGISTRY_KEY = "archive.accounts";
+const JWT_PREFIX = "__convexAuthJWT_";
+const REFRESH_PREFIX = "__convexAuthRefreshToken_";
+
+export interface SwitchAccount {
+  id: string;
+  tag: string;
+  addedAt: number;
+  lastUsedAt: number;
+}
+
+interface StoredAccount extends SwitchAccount {
+  jwt?: string;
+  refresh?: string;
+}
+
+function readRegistry(): StoredAccount[] {
+  try {
+    const raw = localStorage.getItem(REGISTRY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as StoredAccount[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRegistry(rows: StoredAccount[]): void {
+  try {
+    localStorage.setItem(REGISTRY_KEY, JSON.stringify(rows));
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Locate the currently active Convex Auth token keys. */
+function activeKeys(): { jwtKey: string; refreshKey: string } | null {
+  const jwtKey = Object.keys(localStorage).find((k) => k.startsWith(JWT_PREFIX));
+  if (!jwtKey) return null;
+  const suffix = jwtKey.slice(JWT_PREFIX.length);
+  return { jwtKey, refreshKey: `${REFRESH_PREFIX}${suffix}` };
+}
+
+export function listAccounts(): SwitchAccount[] {
+  return readRegistry()
+    .map(({ jwt: _jwt, refresh: _refresh, ...rest }) => rest)
+    .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
+}
+
+/** Snapshot the live session into the account with this id. */
+export function rememberSession(id: string): void {
+  const keys = activeKeys();
+  if (!keys) return;
+  const jwt = localStorage.getItem(keys.jwtKey) ?? undefined;
+  const refresh = localStorage.getItem(keys.refreshKey) ?? undefined;
+  const rows = readRegistry();
+  const idx = rows.findIndex((r) => r.id === id);
+  if (idx >= 0) {
+    rows[idx] = { ...rows[idx], jwt, refresh, lastUsedAt: Date.now() };
+  } else {
+    rows.push({
+      id,
+      tag: "",
+      addedAt: Date.now(),
+      lastUsedAt: Date.now(),
+      jwt,
+      refresh,
+    });
+  }
+  writeRegistry(rows);
+}
+
+/** Register the signed-in account as switchable (idempotent). */
+export function addAccount(id: string, tag: string): void {
+  rememberSession(id);
+  const rows = readRegistry();
+  writeRegistry(rows.map((r) => (r.id === id ? { ...r, tag } : r)));
+}
+
+/** Switch to a saved account. Reloads so Convex Auth re-reads storage. */
+export function switchAccount(id: string): void {
+  const keys = activeKeys();
+  const row = readRegistry().find((r) => r.id === id);
+  if (!keys || !row) return;
+  if (row.jwt) localStorage.setItem(keys.jwtKey, row.jwt);
+  else localStorage.removeItem(keys.jwtKey);
+  if (row.refresh) localStorage.setItem(keys.refreshKey, row.refresh);
+  else localStorage.removeItem(keys.refreshKey);
+  row.lastUsedAt = Date.now();
+  writeRegistry(readRegistry().map((r) => (r.id === id ? row : r)));
+  window.location.reload();
+}
+
+/** Forget an account and drop its snapshot (signs out if it's active). */
+export function forgetAccount(id: string): void {
+  const keys = activeKeys();
+  const row = readRegistry().find((r) => r.id === id);
+  writeRegistry(readRegistry().filter((r) => r.id !== id));
+  if (!keys || !row) return;
+  if (localStorage.getItem(keys.jwtKey) === row.jwt) {
+    localStorage.removeItem(keys.jwtKey);
+    localStorage.removeItem(keys.refreshKey);
+  }
+}

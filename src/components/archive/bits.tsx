@@ -57,7 +57,7 @@ export function MetricChip({
         "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px]",
         tone === "muted" && "bg-muted text-muted-foreground",
         tone === "cyan" && "bg-primary/15 text-primary",
-        tone === "pink" && "bg-[#FF007A]/15 text-[#FF007A]",
+        tone === "pink" && "bg-[var(--neon-2)]/15 text-[var(--neon-2)]",
         className,
       )}
     >

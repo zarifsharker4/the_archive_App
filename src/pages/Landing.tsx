@@ -5,15 +5,18 @@ import {
   CloudOff,
   FileOutput,
   Gauge,
+  Ghost,
   Lock,
   MessageSquare,
   MonitorSmartphone,
+  Palette,
   ShieldCheck,
+  Users,
   Zap,
 } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
-import logo from "@/assets/logo.svg";
+
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -59,6 +62,24 @@ const FEATURES = [
     body: "Combine slides and screenshots into one formatted PDF on shared lab PCs, then drop it straight to the grid.",
     accent: "pink",
   },
+  {
+    icon: Users,
+    title: "Requests, APKs & files",
+    body: "A community board for open requests and universal file shares, backed by cloud storage that purges every upload after 24 hours.",
+    accent: "cyan",
+  },
+  {
+    icon: Ghost,
+    title: "Ghost drops",
+    body: "Hand out an anonymous link tied to your @tag. Anyone can send a message or a file without logging in — it lands in your private inbox.",
+    accent: "pink",
+  },
+  {
+    icon: Palette,
+    title: "Seven worlds",
+    body: "Switch the whole app between Cyberpunk Neon, Darkest OLED, The OG white, Dimension X red-mist, Fromville and more — instantly, everywhere.",
+    accent: "cyan",
+  },
 ] as const;
 
 const STEPS = [
@@ -85,12 +106,16 @@ export default function Landing() {
       {/* Backdrop */}
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-70" />
       <div className="pointer-events-none absolute -top-48 left-1/2 h-[30rem] w-[52rem] -translate-x-1/2 rounded-full bg-primary/12 blur-[130px]" />
-      <div className="pointer-events-none absolute right-[-10rem] top-[38rem] h-96 w-96 rounded-full bg-[#FF007A]/10 blur-[120px]" />
+      <div className="pointer-events-none absolute right-[-10rem] top-[38rem] h-96 w-96 rounded-full bg-[var(--neon-2)]/10 blur-[120px]" />
 
       {/* Nav */}
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
         <Link to="/" className="flex items-center gap-2.5">
-          <img src={logo} alt="The Archive" className="size-9 rounded-xl" />
+          <img
+            src="/the-archive-badge.svg"
+            alt="The Archive"
+            className="size-9 rounded-xl"
+          />
           <span className="text-lg font-black tracking-tight">
             Tag<span className="neon-cyan text-primary">Drop</span>
           </span>
@@ -174,7 +199,7 @@ export default function Landing() {
           className="glass scanlines relative mx-auto mt-14 max-w-4xl overflow-hidden rounded-2xl p-3 sm:p-4"
         >
           <div className="mb-3 flex items-center gap-2 px-1">
-            <span className="size-2.5 rounded-full bg-[#FF007A]/70" />
+            <span className="size-2.5 rounded-full bg-[var(--neon-2)]/70" />
             <span className="size-2.5 rounded-full bg-[#FFB800]/70" />
             <span className="size-2.5 rounded-full bg-[#00FFA3]/70" />
             <span className="ml-2 font-mono text-[10px] text-muted-foreground">
@@ -204,7 +229,7 @@ export default function Landing() {
                   </div>
                 )}
                 {t.pin && (
-                  <span className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-[#FF007A]">
+                  <span className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-[var(--neon-2)]">
                     <Lock className="size-2.5" />
                   </span>
                 )}
@@ -249,7 +274,7 @@ export default function Landing() {
                 className={`mb-4 flex size-10 items-center justify-center rounded-xl ${
                   f.accent === "cyan"
                     ? "bg-primary/10 text-primary"
-                    : "bg-[#FF007A]/10 text-[#FF007A]"
+                    : "bg-[var(--neon-2)]/10 text-[var(--neon-2)]"
                 }`}
               >
                 <f.icon className="size-5" />
@@ -304,7 +329,7 @@ export default function Landing() {
       <section id="safety" className="relative z-10 mx-auto max-w-6xl px-5 py-16">
         <div className="grid gap-4 lg:grid-cols-2">
           <motion.div {...fadeUp} className="glass rounded-2xl p-6">
-            <span className="mb-4 flex size-10 items-center justify-center rounded-xl bg-[#FF007A]/10 text-[#FF007A]">
+            <span className="mb-4 flex size-10 items-center justify-center rounded-xl bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
               <ShieldCheck className="size-5" />
             </span>
             <h3 className="text-base font-bold tracking-tight">A social safety net</h3>
@@ -383,21 +408,21 @@ const MOCK_TILES = [
     img:
       "data:image/svg+xml;utf8," +
       encodeURIComponent(
-        `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><defs><radialGradient id='g' cx='30%' cy='20%'><stop offset='0' stop-color='#00F0FF' stop-opacity='0.55'/><stop offset='1' stop-color='#0B0E14'/></radialGradient></defs><rect width='300' height='300' fill='url(#g)'/><circle cx='220' cy='210' r='46' fill='none' stroke='#FF007A' stroke-width='5'/><path d='M40 70 L150 70 L150 150 L40 150 Z' fill='none' stroke='#00F0FF' stroke-width='5'/><path d='M60 250 L260 250' stroke='#7C5CFF' stroke-width='6'/></svg>`,
+        `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><defs><radialGradient id='g' cx='30%' cy='20%'><stop offset='0' stop-color='#00F0FF' stop-opacity='0.55'/><stop offset='1' stop-color='#0B0E14'/></radialGradient></defs><rect width='300' height='300' fill='url(#g)'/><circle cx='220' cy='210' r='46' fill='none' stroke='var(--neon-2)' stroke-width='5'/><path d='M40 70 L150 70 L150 150 L40 150 Z' fill='none' stroke='#00F0FF' stroke-width='5'/><path d='M60 250 L260 250' stroke='#7C5CFF' stroke-width='6'/></svg>`,
       ),
   },
-  { name: "slides_week4", icon: FileOutput, from: "#FFB800", to: "#FF007A" },
+  { name: "slides_week4", icon: FileOutput, from: "#FFB800", to: "var(--neon-2)" },
   { name: "dataset.zip", icon: Boxes, from: "#7C8DA6", to: "#33415C" },
   {
     name: "neon_drops.mp4",
     icon: Gauge,
-    from: "#FF007A",
+    from: "var(--neon-2)",
     to: "#7C5CFF",
     img:
       "data:image/svg+xml;utf8," +
       encodeURIComponent(
-        `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><defs><radialGradient id='g' cx='70%' cy='30%'><stop offset='0' stop-color='#FF007A' stop-opacity='0.5'/><stop offset='1' stop-color='#05070B'/></radialGradient></defs><rect width='300' height='300' fill='url(#g)'/><path d='M30 220 Q120 120 270 180' stroke='#00F0FF' stroke-width='6' fill='none'/><path d='M30 250 Q150 170 270 220' stroke='#FF007A' stroke-width='4' fill='none' opacity='0.7'/><circle cx='80' cy='80' r='22' fill='none' stroke='#00F0FF' stroke-width='5'/></svg>`,
+        `<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><defs><radialGradient id='g' cx='70%' cy='30%'><stop offset='0' stop-color='var(--neon-2)' stop-opacity='0.5'/><stop offset='1' stop-color='#05070B'/></radialGradient></defs><rect width='300' height='300' fill='url(#g)'/><path d='M30 220 Q120 120 270 180' stroke='#00F0FF' stroke-width='6' fill='none'/><path d='M30 250 Q150 170 270 220' stroke='var(--neon-2)' stroke-width='4' fill='none' opacity='0.7'/><circle cx='80' cy='80' r='22' fill='none' stroke='#00F0FF' stroke-width='5'/></svg>`,
       ),
   },
-  { name: "pin_locked.rar", icon: Lock, from: "#FF007A", to: "#33415C", pin: true },
+  { name: "pin_locked.rar", icon: Lock, from: "var(--neon-2)", to: "#33415C", pin: true },
 ];

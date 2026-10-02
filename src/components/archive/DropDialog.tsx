@@ -176,10 +176,10 @@ export function DropDialog({
           )}
           {post.pinHash && !unlocked && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 backdrop-blur-sm">
-              <span className="glow-pink flex size-12 items-center justify-center rounded-2xl bg-[#FF007A]/15">
-                <Lock className="size-6 text-[#FF007A]" />
+              <span className="glow-pink flex size-12 items-center justify-center rounded-2xl bg-[var(--neon-2)]/15">
+                <Lock className="size-6 text-[var(--neon-2)]" />
               </span>
-              <p className="font-mono text-xs tracking-widest text-[#FF007A] uppercase">
+              <p className="font-mono text-xs tracking-widest text-[var(--neon-2)] uppercase">
                 Encrypted drop
               </p>
               <InputOTP maxLength={4} value={pin} onChange={setPin}>

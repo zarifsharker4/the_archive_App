@@ -53,7 +53,7 @@ function Tile({ post }: { post: Post }) {
 
       <div className="absolute right-1.5 top-1.5 flex gap-1">
         {post.pinHash && (
-          <span className="glow-pink rounded-full bg-black/70 p-1.5 text-[#FF007A]">
+          <span className="glow-pink rounded-full bg-black/70 p-1.5 text-[var(--neon-2)]">
             <Lock className="size-3" />
           </span>
         )}

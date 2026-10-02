@@ -126,7 +126,7 @@ function ThreadList({
                 {filteredRequests.length > 0 && (
                   <details className="mt-2 rounded-lg border border-border bg-muted/20">
                     <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-[11px] text-muted-foreground">
-                      <ShieldAlert className="size-3.5 text-[#FF007A]" />
+                      <ShieldAlert className="size-3.5 text-[var(--neon-2)]" />
                       Filtered requests ({filteredRequests.length})
                       <span className="ml-auto font-mono text-[10px]">restricted senders</span>
                     </summary>
@@ -184,7 +184,7 @@ function ThreadRow({
             {c.lastFileName ? `📎 ${c.lastFileName}` : c.lastText || "—"}
           </span>
           {c.unread > 0 && (
-            <span className="ml-auto shrink-0 rounded-full bg-[#FF007A] px-1.5 font-mono text-[9px] font-bold text-black">
+            <span className="ml-auto shrink-0 rounded-full bg-[var(--neon-2)] px-1.5 font-mono text-[9px] font-bold text-background">
               {c.unread > 9 ? "9+" : c.unread}
             </span>
           )}
@@ -448,7 +448,7 @@ function Bubble({ message: m, mine }: { message: Message; mine: boolean }) {
               </div>
             )}
             {a.pinHash && (
-              <span className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-[#FF007A]">
+              <span className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-[var(--neon-2)]">
                 <Lock className="size-3" />
               </span>
             )}

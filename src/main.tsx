@@ -1,6 +1,7 @@
 import '@vly-ai/integrations';
 import { Toaster } from "@/components/ui/sonner";
 import { RequireAuth } from "@/components/RequireAuth";
+import { ThemeProvider } from "@/lib/theme-provider";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexReactClient } from "convex/react";
@@ -20,6 +21,17 @@ const ReservePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({
 const GhostInboxPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GhostInboxPage })));
 const PdfToolPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.PdfToolPage })));
 const GhostDropPage = lazy(() => import("./pages/GhostDropPage.tsx"));
+const CommunityPage = lazy(() =>
+  import("./pages/CommunityPage.tsx").then((m) => ({ default: m.CommunityPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./components/archive/SettingsHub.tsx").then((m) => ({
+    default: m.SettingsHub,
+  })),
+);
+const UnlockPage = lazy(() =>
+  import("./pages/UnlockPage.tsx").then((m) => ({ default: m.UnlockPage })),
+);
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 
 // PWA: register the offline-capable service worker (network-first).
@@ -131,12 +143,24 @@ createRoot(document.getElementById("root")!).render(
         <VlyToolbar />
       </ToolbarErrorBoundary>
       <ConvexAuthProvider client={convex}>
+        <ThemeProvider>
         <BrowserRouter>
           <RouteSyncer />
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/ghost/:tag" element={<GhostDropPage />} />
+              <Route
+                path="/unlock"
+                element={
+                  <RequireAuth
+                    title="Sign in to redeem your Pro link"
+                    description="Referral links can only be redeemed by a signed-in account."
+                  >
+                    <UnlockPage />
+                  </RequireAuth>
+                }
+              />
               <Route
                 path="/auth"
                 element={<AuthPage redirectAfterAuth="/dashboard" />}
@@ -155,6 +179,8 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="reserve" element={<ReservePage />} />
                 <Route path="ghost" element={<GhostInboxPage />} />
                 <Route path="tools/pdf" element={<PdfToolPage />} />
+                <Route path="community" element={<CommunityPage />} />
+                <Route path="settings" element={<SettingsPage />} />
                 <Route path="u/:tag" element={<ProfilePage />} />
               </Route>
               <Route path="*" element={<NotFound />} />
@@ -162,6 +188,7 @@ createRoot(document.getElementById("root")!).render(
           </Suspense>
         </BrowserRouter>
         <Toaster />
+        </ThemeProvider>
       </ConvexAuthProvider>
     </RootErrorBoundary>
   </StrictMode>,

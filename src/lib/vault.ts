@@ -21,7 +21,7 @@ export interface UnlockRow {
 
 export const AUTO_PURGE_DAYS = 30;
 
-class The ArchiveVault extends Dexie {
+class ArchiveVault extends Dexie {
   files!: EntityTable<VaultFile, "id">;
   unlocked!: EntityTable<UnlockRow, "postId">;
 
@@ -34,7 +34,7 @@ class The ArchiveVault extends Dexie {
   }
 }
 
-export const vault = new The ArchiveVault();
+export const vault = new ArchiveVault();
 
 function uid(): string {
   return crypto.randomUUID();

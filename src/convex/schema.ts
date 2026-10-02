@@ -50,6 +50,9 @@ const schema = defineSchema(
       // Pro mode: 4-digit PIN hash (`salt$sha256(salt+pin)`), set on first
       // Pro unlock via a one-time referral token from the owner.
       proPinHash: v.optional(v.string()),
+      // Set the moment a single-use referral token is redeemed; the PIN is
+      // then required before the Upside Down opens.
+      proUnlocked: v.optional(v.boolean()),
     })
       .index("email", ["email"]) // index for the email. do not remove or modify
       .index("by_tag", ["tag"]),

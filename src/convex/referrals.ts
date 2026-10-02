@@ -2,7 +2,7 @@ import { sha256 } from "@oslojs/crypto/sha2";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { requireUser } from "./util";
+import { pinHashMatches, requireUser } from "./util";
 
 /** The one and only master owner tag — full admin rights live here. */
 export const OWNER_TAG = "@Zarif_Sarker";
@@ -36,7 +36,24 @@ export const me = query({
       tag: user.tag ?? null,
       isOwner: isOwner(user),
       hasProPin: !!user.proPinHash,
+      proUnlocked: !!user.proUnlocked,
     };
+  },
+});
+
+/**
+ * The master owner tag carries full admin rights. Promoted the first time the
+ * owner opens Settings, and re-asserted on every visit (idempotent).
+ */
+export const ensureOwnerRole = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { userId, user } = await requireUser(ctx);
+    if (!isOwner(user)) return false;
+    if (user.role !== "admin") {
+      await ctx.db.patch(userId, { role: "admin" });
+    }
+    return true;
   },
 });
 
@@ -109,7 +126,18 @@ export const redeemReferral = mutation({
       redeemedTag: user.tag,
       redeemedAt: Date.now(),
     });
+    await ctx.db.patch(user._id, { proUnlocked: true });
     return { needsPinSetup: true };
+  },
+});
+
+/** Verify the 4-digit Pro PIN to open the Upside Down overlay. */
+export const verifyProPin = mutation({
+  args: { pin: v.string() },
+  handler: async (ctx, { pin }) => {
+    const { user } = await requireUser(ctx);
+    if (!user.proPinHash) return { ok: true, needsPinSetup: true };
+    return { ok: pinHashMatches(user.proPinHash, pin), needsPinSetup: false };
   },
 });
 

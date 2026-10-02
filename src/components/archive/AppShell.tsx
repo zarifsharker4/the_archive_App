@@ -12,8 +12,10 @@ import {
   Grid3X3,
   MessageSquare,
   Plus,
+  Settings,
   ShieldCheck,
   User,
+  Users,
 } from "lucide-react";
 import { useEffect } from "react";
 import { Link, Navigate, Outlet, useLocation } from "react-router";
@@ -23,8 +25,18 @@ const NAV = [
   { to: "/dashboard", label: "Feed", icon: Grid3X3, end: true },
   { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true },
   { to: "/dashboard/ghost", label: "Ghost", icon: Ghost, end: true },
+  { to: "/dashboard/community", label: "Community", icon: Users, end: true },
   { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
   { to: "/dashboard/tools/pdf", label: "Studio", icon: FileOutput, end: true },
+  { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true },
+] as const;
+
+/** Secondary mobile destinations (header icons cover Ghost + Settings). */
+const MOBILE_CHIPS = [
+  { to: "/dashboard/community", label: "Community" },
+  { to: "/dashboard/reserve", label: "Reserve" },
+  { to: "/dashboard/tools/pdf", label: "Studio" },
+  { to: "/dashboard/ghost", label: "Ghost inbox" },
 ] as const;
 
 /** One-time client-side auto-purge: non-reserved vault files expire after 30 days. */
@@ -79,14 +91,14 @@ function Shell() {
         {/* Left rail */}
         <aside className="flex h-full flex-col border-r border-border/70 bg-sidebar/60 px-4 py-5">
           <Link to="/dashboard" className="mb-8 flex items-center gap-2.5 px-1">
-            <span className="glow-cyan flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <svg viewBox="0 0 96.81 96.81" className="size-5" fill="none" aria-hidden>
-                <path d="M48.4 20c9.5 11.2 16.4 20.6 16.4 29.1 0 9.7-7.3 17.3-16.4 17.3S32 58.8 32 49.1C32 40.6 38.9 31.2 48.4 20Z" stroke="currentColor" strokeWidth="6" strokeLinejoin="round" />
-                <path d="M30 76.8h36.8" stroke="currentColor" strokeWidth="6" strokeLinecap="round" />
-              </svg>
-            </span>
+            <img
+              src="/the-archive-badge.svg"
+              alt=""
+              aria-hidden
+              className="size-9 rounded-xl"
+            />
             <span className="text-lg font-black tracking-tight">
-              Tag<span className="neon-cyan text-primary">Drop</span>
+              The <span className="neon-cyan text-primary">Archive</span>
             </span>
           </Link>
 
@@ -115,7 +127,7 @@ function Shell() {
                   <Icon className="size-4" />
                   {label}
                   {label === "DMs" && unread > 0 && (
-                    <span className="ml-auto rounded-full bg-[#FF007A] px-1.5 py-px font-mono text-[10px] font-bold text-black">
+                    <span className="ml-auto rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[10px] font-bold text-background">
                       {unread > 9 ? "9+" : unread}
                     </span>
                   )}
@@ -161,14 +173,14 @@ function Shell() {
       <div className="flex min-h-dvh flex-col lg:hidden">
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border/70 bg-background/85 px-4 py-3 backdrop-blur-xl">
           <Link to="/dashboard" className="flex items-center gap-2">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <svg viewBox="0 0 96.81 96.81" className="size-4.5" fill="none" aria-hidden>
-                <path d="M48.4 20c9.5 11.2 16.4 20.6 16.4 29.1 0 9.7-7.3 17.3-16.4 17.3S32 58.8 32 49.1C32 40.6 38.9 31.2 48.4 20Z" stroke="currentColor" strokeWidth="7" strokeLinejoin="round" />
-                <path d="M30 76.8h36.8" stroke="currentColor" strokeWidth="7" strokeLinecap="round" />
-              </svg>
-            </span>
+            <img
+              src="/the-archive-badge.svg"
+              alt=""
+              aria-hidden
+              className="size-8 rounded-lg"
+            />
             <span className="text-base font-black tracking-tight">
-              Tag<span className="text-primary">Drop</span>
+              The <span className="text-primary">Archive</span>
             </span>
           </Link>
           <div className="flex items-center gap-1">
@@ -182,7 +194,7 @@ function Shell() {
               <Link to="/dashboard/ghost">
                 <Ghost className="size-5" />
                 {ghostUnread ? (
-                  <span className="absolute right-1 top-1 size-2 rounded-full bg-[#FF007A]" />
+                  <span className="absolute right-1 top-1 size-2 rounded-full bg-[var(--neon-2)]" />
                 ) : null}
               </Link>
             </Button>
@@ -190,14 +202,37 @@ function Shell() {
               variant="ghost"
               size="icon"
               asChild
-              aria-label="Personal Reserve"
+              aria-label="Settings"
             >
-              <Link to="/dashboard/reserve">
-                <ShieldCheck className="size-5" />
+              <Link to="/dashboard/settings">
+                <Settings className="size-5" />
               </Link>
             </Button>
           </div>
         </header>
+
+        {/* Secondary destinations: horizontally scrollable, touch-first */}
+        <div className="sticky top-[57px] z-20 -mx-0 overflow-x-auto border-b border-border/60 bg-background/80 px-4 py-2 backdrop-blur-xl lg:hidden">
+          <div className="flex w-max gap-2">
+            {MOBILE_CHIPS.map((chip) => {
+              const active = location.pathname.startsWith(chip.to);
+              return (
+                <Link
+                  key={chip.to}
+                  to={chip.to}
+                  className={cn(
+                    "whitespace-nowrap rounded-full border px-3 py-1.5 font-mono text-[11px] transition-colors",
+                    active
+                      ? "border-primary/60 bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {chip.label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
 
         <main className="flex-1 pb-28">
           <Outlet />
@@ -219,7 +254,7 @@ function Shell() {
               type="button"
               onClick={() => openComposer()}
               aria-label="New drop"
-              className="glow-cyan -mt-7 flex size-14 items-center justify-center rounded-2xl bg-primary text-black shadow-lg transition-transform active:scale-95"
+              className="glow-cyan -mt-7 flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95"
             >
               <Plus className="size-7" strokeWidth={2.5} />
             </button>
@@ -267,7 +302,7 @@ function BottomItem({
       {icon}
       {label}
       {badge ? (
-        <span className="absolute right-1.5 top-0 rounded-full bg-[#FF007A] px-1 font-mono text-[9px] font-bold text-black">
+        <span className="absolute right-1.5 top-0 rounded-full bg-[var(--neon-2)] px-1 font-mono text-[9px] font-bold text-background">
           {badge > 9 ? "9+" : badge}
         </span>
       ) : null}

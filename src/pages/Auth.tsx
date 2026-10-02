@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/input-otp";
 
 import { useAuth } from "@/hooks/use-auth";
-import logo from "@/assets/logo.svg";
+
 import { ArrowRight, Loader2, Mail, UserX } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -119,7 +119,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   <div className="flex justify-center">
                     <span className="glow-cyan mb-4 mt-2 flex size-14 items-center justify-center rounded-2xl bg-primary/10">
                       <img
-                        src={logo}
+                        src="/the-archive-badge.svg"
                         alt="The Archive"
                         width={32}
                         height={32}
