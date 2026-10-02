@@ -117,7 +117,7 @@ export default function Landing() {
             className="size-9 rounded-xl"
           />
           <span className="text-lg font-black tracking-tight">
-            Tag<span className="neon-cyan text-primary">Drop</span>
+            The <span className="neon-cyan text-primary">Archive</span>
           </span>
         </Link>
         <nav className="hidden items-center gap-6 font-mono text-xs text-muted-foreground sm:flex">

@@ -68,7 +68,7 @@ export const THEMES: ThemeMeta[] = [
 ];
 
 const STORAGE_KEY = "archive.theme";
-const BASE = document.documentElement.dataset.theme ?? "cyberpunk";
+const BASE = document.documentElement.dataset.theme ?? "og";
 
 export function readStoredTheme(): ThemeName {
   try {
@@ -77,7 +77,7 @@ export function readStoredTheme(): ThemeName {
   } catch {
     /* private mode */
   }
-  return "cyberpunk";
+  return "og";
 }
 
 export function applyTheme(theme: ThemeName) {

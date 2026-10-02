@@ -4,10 +4,12 @@ import { RequireAuth } from "@/components/RequireAuth";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { useQuery } from "convex/react";
 import { ConvexReactClient } from "convex/react";
+import { api } from "./convex/_generated/api";
 import React, { StrictMode, useEffect, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import "./index.css";
 
 // Lazy load route components for better code splitting
@@ -108,6 +110,18 @@ class RootErrorBoundary extends React.Component<
   }
 }
 
+/**
+ * Auto-session persistence: a returning signed-in user never sees the Launch
+ * screen again — they are routed straight into the Archive dashboard.
+ * `undefined` while the session check is in flight, `null` when signed out.
+ */
+function AutoHome() {
+  const user = useQuery(api.users.currentUser);
+  if (user === undefined) return <RouteLoading />;
+  if (user) return <Navigate to="/dashboard" replace />;
+  return <Landing />;
+}
+
 const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
 
 
@@ -148,7 +162,7 @@ createRoot(document.getElementById("root")!).render(
           <RouteSyncer />
           <Suspense fallback={<RouteLoading />}>
             <Routes>
-              <Route path="/" element={<Landing />} />
+              <Route path="/" element={<AutoHome />} />
               <Route path="/ghost/:tag" element={<GhostDropPage />} />
               <Route
                 path="/unlock"
