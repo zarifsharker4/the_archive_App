@@ -1,7 +1,7 @@
 /* The Archive service worker — network-first with runtime cache fallback.
  * Never caches non-GET traffic or API endpoints, so live Convex subscriptions
  * and mutations always hit the network. */
-const CACHE = "the-archive-runtime-v3";
+const CACHE = "the-archive-runtime-v4";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
