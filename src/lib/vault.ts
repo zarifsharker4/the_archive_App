@@ -21,12 +21,12 @@ export interface UnlockRow {
 
 export const AUTO_PURGE_DAYS = 30;
 
-class TagDropVault extends Dexie {
+class The ArchiveVault extends Dexie {
   files!: EntityTable<VaultFile, "id">;
   unlocked!: EntityTable<UnlockRow, "postId">;
 
   constructor() {
-    super("tagdrop-vault");
+    super("archive-vault");
     this.version(1).stores({
       files: "id, createdAt, reserved, postId",
       unlocked: "postId",
@@ -34,7 +34,7 @@ class TagDropVault extends Dexie {
   }
 }
 
-export const vault = new TagDropVault();
+export const vault = new The ArchiveVault();
 
 function uid(): string {
   return crypto.randomUUID();

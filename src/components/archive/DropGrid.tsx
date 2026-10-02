@@ -1,4 +1,4 @@
-import { MetricChip, TagAvatar } from "@/components/tagdrop/bits";
+import { MetricChip, TagAvatar } from "@/components/archive/bits";
 import { Doc } from "@/convex/_generated/dataModel";
 import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";

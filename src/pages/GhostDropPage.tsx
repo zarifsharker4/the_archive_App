@@ -2,7 +2,7 @@ import {
   GhostCard,
   useGhostCardExport,
   type GhostCardContent,
-} from "@/components/tagdrop/GhostCard";
+} from "@/components/archive/GhostCard";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
@@ -335,7 +335,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           to="/"
           className="font-mono text-[11px] text-muted-foreground transition-colors hover:text-primary"
         >
-          what is TagDrop? →
+          what is The Archive? →
         </Link>
       </div>
     </main>

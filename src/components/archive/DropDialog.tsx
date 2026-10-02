@@ -1,5 +1,5 @@
-import { MetricChip, TagAvatar } from "@/components/tagdrop/bits";
-import type { Post } from "@/components/tagdrop/DropGrid";
+import { MetricChip, TagAvatar } from "@/components/archive/bits";
+import type { Post } from "@/components/archive/DropGrid";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

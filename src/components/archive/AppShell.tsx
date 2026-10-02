@@ -1,5 +1,5 @@
-import { ComposerProvider, useComposer } from "@/components/tagdrop/composer-context";
-import { OnboardingTag } from "@/components/tagdrop/OnboardingTag";
+import { ComposerProvider, useComposer } from "@/components/archive/composer-context";
+import { OnboardingTag } from "@/components/archive/OnboardingTag";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";

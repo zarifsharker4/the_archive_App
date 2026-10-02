@@ -227,7 +227,7 @@ export const GhostCard = forwardRef<HTMLDivElement, GhostCardContent>(
               textAlign: "center",
             }}
           >
-            TAGDROP · ZERO-TRACE · NO LOGIN
+            THE ARCHIVE · ZERO-TRACE · NO LOGIN
           </div>
         </div>
       </div>

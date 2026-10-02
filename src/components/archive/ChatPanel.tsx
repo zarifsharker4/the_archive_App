@@ -1,4 +1,4 @@
-import { TagAvatar } from "@/components/tagdrop/bits";
+import { TagAvatar } from "@/components/archive/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";

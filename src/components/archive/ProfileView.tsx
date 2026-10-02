@@ -1,7 +1,7 @@
-import { TagAvatar } from "@/components/tagdrop/bits";
-import { useComposer } from "@/components/tagdrop/composer-context";
-import { DropDialog } from "@/components/tagdrop/DropDialog";
-import { DropGrid, type Post } from "@/components/tagdrop/DropGrid";
+import { TagAvatar } from "@/components/archive/bits";
+import { useComposer } from "@/components/archive/composer-context";
+import { DropDialog } from "@/components/archive/DropDialog";
+import { DropGrid, type Post } from "@/components/archive/DropGrid";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,

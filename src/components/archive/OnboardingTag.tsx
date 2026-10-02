@@ -8,7 +8,7 @@ import { AtSign, Loader2, LogOut, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-/** Full-screen gate: every user must claim a @tag before entering TagDrop. */
+/** Full-screen gate: every user must claim a @tag before entering The Archive. */
 export function OnboardingTag() {
   const { user, signOut } = useAuth();
   const updateProfile = useMutation(api.profile.updateProfile);

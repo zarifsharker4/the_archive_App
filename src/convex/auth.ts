@@ -5,7 +5,7 @@ import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import GoogleCore from "@auth/core/providers/google";
 import { emailOtp } from "./auth/emailOtp";
 
-// Google OAuth (TagDrop spec) activates as soon as GOOGLE_CLIENT_ID and
+// Google OAuth (The Archive spec) activates as soon as GOOGLE_CLIENT_ID and
 // GOOGLE_CLIENT_SECRET exist in the deployment environment (add them via the
 // project's Keys / API keys UI, redirect URI: `${CONVEX_SITE_URL}/api/auth/callback/google`).
 // Until then the provider stays unregistered so email/guest sign-in keeps working.

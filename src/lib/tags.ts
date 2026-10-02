@@ -1,4 +1,4 @@
-// TagDrop custom @tag engine: starts with @, letters and underscores only.
+// The Archive custom @tag engine: starts with @, letters and underscores only.
 export const TAG_REGEX = /^@[a-zA-Z_]+$/;
 
 export function isValidTag(value: string): boolean {

@@ -1,0 +1,129 @@
+import { sha256 } from "@oslojs/crypto/sha2";
+import { v } from "convex/values";
+import { Doc } from "./_generated/dataModel";
+import { mutation, query } from "./_generated/server";
+import { requireUser } from "./util";
+
+/** The one and only master owner tag — full admin rights live here. */
+export const OWNER_TAG = "@Zarif_Sarker";
+
+export function isOwner(user: Doc<"users">): boolean {
+  return user.tag === OWNER_TAG;
+}
+
+export function randomToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const hex = Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return hex;
+}
+
+export function tokenHash(token: string): string {
+  const bytes = new TextEncoder().encode("archive-referral:" + token);
+  return Array.from(sha256(bytes))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** Who am I? Includes owner + pro flags for UI gating. */
+export const me = query({
+  args: {},
+  handler: async (ctx) => {
+    const { user } = await requireUser(ctx);
+    return {
+      ownerId: user._id,
+      tag: user.tag ?? null,
+      isOwner: isOwner(user),
+      hasProPin: !!user.proPinHash,
+    };
+  },
+});
+
+/** Owner-only: generate the next single-use referral token. */
+export const generateReferral = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { userId, user } = await requireUser(ctx);
+    if (!isOwner(user)) {
+      throw new Error("Only the master owner (@Zarif_Sarker) can generate referral tokens");
+    }
+    const token = randomToken();
+    await ctx.db.insert("referrals", {
+      token: tokenHash(token),
+      createdBy: userId,
+      createdTag: user.tag ?? OWNER_TAG,
+      createdAt: Date.now(),
+    });
+    // Return the RAW token exactly once — only its hash is stored.
+    return { token, url: `/unlock?token=${token}` };
+  },
+});
+
+/** Owner-only: recent tokens with redemption status. */
+export const listReferrals = query({
+  args: {},
+  handler: async (ctx) => {
+    const { user } = await requireUser(ctx);
+    if (!isOwner(user)) return [];
+    const rows = await ctx.db
+      .query("referrals")
+      .withIndex("by_creator", (q) => q.eq("createdBy", user._id))
+      .order("desc")
+      .take(30);
+    return rows.map((r) => ({
+      _id: r._id,
+      redeemed: !!r.redeemedAt,
+      redeemedTag: r.redeemedTag ?? null,
+      createdAt: r.createdAt,
+      redeemedAt: r.redeemedAt ?? null,
+    }));
+  },
+});
+
+/**
+ * Redeem a referral token. Single use: the moment it succeeds, the token is
+ * permanently burned. Returns whether the caller still needs to set a PIN.
+ */
+export const redeemReferral = mutation({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const { userId, user } = await requireUser(ctx);
+    if (user.proPinHash) {
+      throw new Error("This account is already Pro");
+    }
+    const clean = token.trim();
+    if (!/^[0-9a-f]{48}$/.test(clean)) {
+      throw new Error("Invalid referral token format");
+    }
+    const row = await ctx.db
+      .query("referrals")
+      .withIndex("by_token", (q) => q.eq("token", tokenHash(clean)))
+      .first();
+    if (!row) throw new Error("Unknown referral token");
+    if (row.redeemedAt || row.redeemedBy) {
+      throw new Error("This referral link has already been used and is now dead");
+    }
+    await ctx.db.patch(row._id, {
+      redeemedBy: userId,
+      redeemedTag: user.tag ?? null,
+      redeemedAt: Date.now(),
+    });
+    return { needsPinSetup: true };
+  },
+});
+
+/** First Pro entry: set the 4-digit PIN (only allowed once, without a PIN). */
+export const setProPin = mutation({
+  args: { pinHash: v.string() },
+  handler: async (ctx, { pinHash }) => {
+    const { user } = await requireUser(ctx);
+    if (user.proPinHash) {
+      throw new Error("Pro PIN already set");
+    }
+    if (!/^[0-9a-f]{8}\$[0-9a-f]{64}$/.test(pinHash)) {
+      throw new Error("Malformed PIN hash");
+    }
+    await ctx.db.patch(user._id, { proPinHash: pinHash });
+  },
+});

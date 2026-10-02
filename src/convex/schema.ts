@@ -44,9 +44,12 @@ const schema = defineSchema(
 
       role: v.optional(roleValidator), // role of the user. do not remove
 
-      // TagDrop identity
+      // The Archive identity
       tag: v.optional(v.string()), // custom handle, /^@[a-zA-Z_]+$/
       bio: v.optional(v.string()),
+      // Pro mode: 4-digit PIN hash (`salt$sha256(salt+pin)`), set on first
+      // Pro unlock via a one-time referral token from the owner.
+      proPinHash: v.optional(v.string()),
     })
       .index("email", ["email"]) // index for the email. do not remove or modify
       .index("by_tag", ["tag"]),
@@ -135,6 +138,41 @@ const schema = defineSchema(
       opened: v.boolean(),
       createdAt: v.number(),
     }).index("by_to_time", ["toId", "createdAt"]),
+
+    // One-time Pro referral tokens. Generated exclusively by the master
+    // owner (@Zarif_Sarker); each token dies the moment it is redeemed.
+    referrals: defineTable({
+      token: v.string(),
+      createdBy: v.id("users"),
+      createdTag: v.string(),
+      redeemedBy: v.optional(v.id("users")),
+      redeemedTag: v.optional(v.string()),
+      redeemedAt: v.optional(v.number()),
+      createdAt: v.number(),
+    })
+      .index("by_token", ["token"])
+      .index("by_creator", ["createdBy", "createdAt"]),
+
+    // Community forum: open requests (text, persistent) and shared files
+    // (Firebase Cloud Storage, hard 24h TTL purge).
+    communityFiles: defineTable({
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      kind: v.union(v.literal("request"), v.literal("file")),
+      title: v.string(),
+      description: v.optional(v.string()),
+      fileName: v.optional(v.string()),
+      mime: v.optional(v.string()),
+      size: v.optional(v.number()),
+      storagePath: v.optional(v.string()),
+      purgeAt: v.number(),
+      purged: v.boolean(),
+      downloads: v.number(),
+      createdAt: v.number(),
+    })
+      .index("by_created", ["createdAt"])
+      .index("by_owner", ["ownerId", "createdAt"])
+      .index("by_purge", ["purgeAt"]),
   },
   {
     schemaValidation: false,

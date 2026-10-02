@@ -1,12 +1,12 @@
-import { AppShell } from "@/components/tagdrop/AppShell";
-import { DropDialog } from "@/components/tagdrop/DropDialog";
-import { DropGrid, type Post } from "@/components/tagdrop/DropGrid";
-import { ChatPanel } from "@/components/tagdrop/ChatPanel";
-import { GhostInbox } from "@/components/tagdrop/GhostInbox";
-import { ProfileView } from "@/components/tagdrop/ProfileView";
-import { ReserveView } from "@/components/tagdrop/ReserveView";
-import { SlideToPdf } from "@/components/tagdrop/SlideToPdf";
-import { useComposer } from "@/components/tagdrop/composer-context";
+import { AppShell } from "@/components/archive/AppShell";
+import { DropDialog } from "@/components/archive/DropDialog";
+import { DropGrid, type Post } from "@/components/archive/DropGrid";
+import { ChatPanel } from "@/components/archive/ChatPanel";
+import { GhostInbox } from "@/components/archive/GhostInbox";
+import { ProfileView } from "@/components/archive/ProfileView";
+import { ReserveView } from "@/components/archive/ReserveView";
+import { SlideToPdf } from "@/components/archive/SlideToPdf";
+import { useComposer } from "@/components/archive/composer-context";
 import { Button } from "@/components/ui/button";
 import {
   Empty,
@@ -22,7 +22,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { useParams } from "react-router";
 
-// Authenticated TagDrop shell (onboarding gate + composer + nav).
+// Authenticated The Archive shell (onboarding gate + composer + nav).
 export function AppDashboard() {
   return <AppShell />;
 }

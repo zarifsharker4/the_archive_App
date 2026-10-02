@@ -90,7 +90,7 @@ export default function Landing() {
       {/* Nav */}
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
         <Link to="/" className="flex items-center gap-2.5">
-          <img src={logo} alt="TagDrop" className="size-9 rounded-xl" />
+          <img src={logo} alt="The Archive" className="size-9 rounded-xl" />
           <span className="text-lg font-black tracking-tight">
             Tag<span className="neon-cyan text-primary">Drop</span>
           </span>
@@ -134,7 +134,7 @@ export default function Landing() {
             transition={{ delay: 0.12, duration: 0.6 }}
             className="mx-auto mt-6 max-w-xl text-balance text-sm leading-7 text-muted-foreground sm:text-base"
           >
-            TagDrop compresses every file in your browser, keeps the bytes in a
+            The Archive compresses every file in your browser, keeps the bytes in a
             device-side vault, and shares only metadata through the relay. A
             global neon grid, PIN-locked drops, DMs and a slide-to-PDF studio —
             on pure OLED black.
@@ -178,7 +178,7 @@ export default function Landing() {
             <span className="size-2.5 rounded-full bg-[#FFB800]/70" />
             <span className="size-2.5 rounded-full bg-[#00FFA3]/70" />
             <span className="ml-2 font-mono text-[10px] text-muted-foreground">
-              tagdrop://global-grid
+              archive://global-grid
             </span>
           </div>
           <div className="grid grid-cols-3 gap-2 sm:gap-3">
@@ -362,7 +362,7 @@ export default function Landing() {
       <footer className="relative z-10 border-t border-border/60 py-8">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5">
           <p className="font-mono text-[11px] text-muted-foreground">
-            TagDrop — local-first drops on pure OLED black
+            The Archive — local-first drops on pure OLED black
           </p>
           <p className="font-mono text-[11px] text-muted-foreground">
             IndexedDB · JSZip · Convex relay · PWA

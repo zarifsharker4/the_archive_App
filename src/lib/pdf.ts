@@ -98,5 +98,5 @@ export async function slidesToPdf(
 
   if (!doc) throw new Error("Conversion failed");
   const blob = doc.output("blob");
-  return { blob, fileName: `tagdrop-slides-${Date.now()}.pdf` };
+  return { blob, fileName: `archive-slides-${Date.now()}.pdf` };
 }

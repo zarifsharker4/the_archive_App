@@ -1,47 +1,53 @@
 {
-  "name": "TagDrop — Drop. Tag. Own.",
-  "short_name": "TagDrop",
-  "description": "Local-first file drops: compress in-browser, keep bytes in your device vault, share to a global grid with PIN-locked drops and DMs.",
+  "name": "The Archive — Drop. Tag. Own.",
+  "short_name": "The Archive",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "fullscreen", "minimal-ui"],
   "orientation": "any",
   "background_color": "#000000",
-  "theme_color": "#000000",
-  "lang": "en",
-  "dir": "ltr",
-  "categories": ["social", "utilities", "productivity"],
+  "theme_color": "#070203",
+  "description": "Local-first drops on pure OLED black. Compress, drop, tag and own your files with PIN-locked drops, ghost messages and a global grid.",
+  "categories": ["productivity", "social", "utilities"],
   "icons": [
     {
-      "src": "/logo.svg",
+      "src": "/the-archive-badge.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "/logo.svg",
+      "src": "/the-archive-badge.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "maskable"
+    },
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
   ],
   "shortcuts": [
     {
       "name": "New Drop",
       "short_name": "Drop",
-      "url": "/dashboard?compose=1"
+      "url": "/?compose=1",
+      "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
     },
     {
-      "name": "Messages",
-      "short_name": "DMs",
-      "url": "/dashboard/messages"
+      "name": "Ghost Inbox",
+      "short_name": "Ghosts",
+      "url": "/dashboard/ghost",
+      "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
     },
     {
-      "name": "Personal Reserve",
-      "short_name": "Reserve",
-      "url": "/dashboard/reserve"
+      "name": "Community Forum",
+      "short_name": "Community",
+      "url": "/dashboard/community",
+      "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
     }
   ]
 }

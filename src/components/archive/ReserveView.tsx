@@ -1,5 +1,5 @@
-import { DropDialog } from "@/components/tagdrop/DropDialog";
-import { DropRow, type Post } from "@/components/tagdrop/DropGrid";
+import { DropDialog } from "@/components/archive/DropDialog";
+import { DropRow, type Post } from "@/components/archive/DropGrid";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";

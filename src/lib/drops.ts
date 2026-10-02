@@ -124,8 +124,8 @@ export async function shareDrop(attach: Attachable, caption?: string): Promise<v
 
 async function copyDropLink(attach: Attachable, caption?: string): Promise<void> {
   const text = caption
-    ? `${caption} — ${attach.fileName} (TagDrop)`
-    : `${attach.fileName} — dropped on TagDrop`;
+    ? `${caption} — ${attach.fileName} (The Archive)`
+    : `${attach.fileName} — dropped on the Archive`;
   try {
     await navigator.clipboard.writeText(`${text} ${window.location.origin}/dashboard`);
     toast.success("Copied to clipboard");

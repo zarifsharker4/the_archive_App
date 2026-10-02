@@ -12,13 +12,13 @@ import "./index.css";
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
-const AppDashboard = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.AppDashboard })));
-const FeedPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.FeedPage })));
-const MessagesPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.MessagesPage })));
-const ProfilePage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.ProfilePage })));
-const ReservePage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.ReservePage })));
-const GhostInboxPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.GhostInboxPage })));
-const PdfToolPage = lazy(() => import("./pages/TagDropPages.tsx").then((m) => ({ default: m.PdfToolPage })));
+const AppDashboard = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.AppDashboard })));
+const FeedPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.FeedPage })));
+const MessagesPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.MessagesPage })));
+const ProfilePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ProfilePage })));
+const ReservePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ReservePage })));
+const GhostInboxPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GhostInboxPage })));
+const PdfToolPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.PdfToolPage })));
 const GhostDropPage = lazy(() => import("./pages/GhostDropPage.tsx"));
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 

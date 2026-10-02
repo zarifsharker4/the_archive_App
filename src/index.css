@@ -42,7 +42,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* TagDrop cyberpunk theme — pure OLED black, neon cyan + hot pink */
+/* The Archive — 7-theme dynamic engine. Base = Cyberpunk Neon. */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     sans-serif;
@@ -50,8 +50,11 @@
     monospace;
 }
 
-/* CHANGE VALUES FOR THEME */
+/* Theme 3 · CYBERPUNK NEON (default): pure OLED black, neon cyan + hot pink */
 :root {
+  color-scheme: dark;
+  --neon: #00f0ff;
+  --neon-2: #ff007a;
   --radius: 0.75rem;
   --background: #000000;
   --foreground: #e8f4ff;
@@ -86,8 +89,163 @@
   --sidebar-ring: #00f0ff;
 }
 
-/* TagDrop is a pure dark, OLED-first experience: light mode mirrors dark. */
-.dark {
+/* Theme 1 · DARK (balanced dark) */
+.dark[data-theme="dark"], [data-theme="dark"] {
+  color-scheme: dark;
+  --neon: #6ea8ff;
+  --neon-2: #ff5470;
+  --background: #0b0d10;
+  --foreground: #e7e9ec;
+  --card: #14171c;
+  --card-foreground: #e7e9ec;
+  --popover: #16191f;
+  --popover-foreground: #e7e9ec;
+  --primary: #6ea8ff;
+  --primary-foreground: #0b0d10;
+  --secondary: #1b2027;
+  --secondary-foreground: #c9ced6;
+  --muted: #191d23;
+  --muted-foreground: #8b93a1;
+  --accent: #1d2530;
+  --accent-foreground: #9cc3ff;
+  --destructive: #ff5470;
+  --border: #232830;
+  --input: #1a1e25;
+  --ring: #6ea8ff;
+  --chart-1: #6ea8ff;
+  --chart-2: #ff5470;
+  --chart-3: #9a7bff;
+  --chart-4: #3ddc97;
+  --chart-5: #ffb454;
+  --sidebar: #0e1114;
+  --sidebar-foreground: #e7e9ec;
+  --sidebar-primary: #6ea8ff;
+  --sidebar-primary-foreground: #0b0d10;
+  --sidebar-accent: #1d2530;
+  --sidebar-accent-foreground: #9cc3ff;
+  --sidebar-border: #232830;
+  --sidebar-ring: #6ea8ff;
+}
+
+/* Theme 2 · DARKER (high contrast) */
+.dark[data-theme="darker"], [data-theme="darker"] {
+  color-scheme: dark;
+  --neon: #e2e8f0;
+  --neon-2: #ff4d4d;
+  --background: #000000;
+  --foreground: #fafafa;
+  --card: #0a0a0a;
+  --card-foreground: #fafafa;
+  --popover: #0d0d0d;
+  --popover-foreground: #fafafa;
+  --primary: #e2e8f0;
+  --primary-foreground: #000000;
+  --secondary: #191919;
+  --secondary-foreground: #e5e5e5;
+  --muted: #141414;
+  --muted-foreground: #a3a3a3;
+  --accent: #202020;
+  --accent-foreground: #fafafa;
+  --destructive: #ff4d4d;
+  --border: #2e2e2e;
+  --input: #181818;
+  --ring: #e2e8f0;
+  --chart-1: #e2e8f0;
+  --chart-2: #ff4d4d;
+  --chart-3: #94a3b8;
+  --chart-4: #67e8f9;
+  --chart-5: #fbbf24;
+  --sidebar: #050505;
+  --sidebar-foreground: #fafafa;
+  --sidebar-primary: #e2e8f0;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #202020;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: #2e2e2e;
+  --sidebar-ring: #e2e8f0;
+}
+
+/* Theme 3 · DARKEST (pure OLED pitch black) */
+.dark[data-theme="darkest"], [data-theme="darkest"] {
+  color-scheme: dark;
+  --neon: #22d3ee;
+  --neon-2: #f43f7f;
+  --background: #000000;
+  --foreground: #d0d5dd;
+  --card: #050506;
+  --card-foreground: #d0d5dd;
+  --popover: #060607;
+  --popover-foreground: #d0d5dd;
+  --primary: #0ea5b7;
+  --primary-foreground: #000000;
+  --secondary: #0b0e12;
+  --secondary-foreground: #b7bec9;
+  --muted: #080a0d;
+  --muted-foreground: #6a7484;
+  --accent: #0c131c;
+  --accent-foreground: #67e8f9;
+  --destructive: #e11d6f;
+  --border: #16181d;
+  --input: #0a0c0f;
+  --ring: #0ea5b7;
+  --chart-1: #22d3ee;
+  --chart-2: #f43f7f;
+  --chart-3: #818cf8;
+  --chart-4: #34d399;
+  --chart-5: #fbbf24;
+  --sidebar: #000000;
+  --sidebar-foreground: #d0d5dd;
+  --sidebar-primary: #0ea5b7;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #0c131c;
+  --sidebar-accent-foreground: #67e8f9;
+  --sidebar-border: #16181d;
+  --sidebar-ring: #0ea5b7;
+}
+
+/* Theme 4 · THE OG (minimalist clean white) */
+[data-theme="og"] {
+  color-scheme: light;
+  --neon: #18181b;
+  --neon-2: #dc2626;
+  --background: #fafafa;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --card-foreground: #18181b;
+  --popover: #ffffff;
+  --popover-foreground: #18181b;
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #3f3f46;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --destructive: #dc2626;
+  --border: #e4e4e7;
+  --input: #ececee;
+  --ring: #a1a1aa;
+  --chart-1: #18181b;
+  --chart-2: #dc2626;
+  --chart-3: #52525b;
+  --chart-4: #0891b2;
+  --chart-5: #d97706;
+  --sidebar: #f4f4f5;
+  --sidebar-foreground: #18181b;
+  --sidebar-primary: #18181b;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #ececee;
+  --sidebar-accent-foreground: #18181b;
+  --sidebar-border: #e4e4e7;
+  --sidebar-ring: #a1a1aa;
+}
+
+/* Theme 5 · CYBERPUNK NEON (default) */
+.dark[data-theme="cyberpunk"], [data-theme="cyberpunk"] {
+  color-scheme: dark;
+  --neon: #00f0ff;
+  --neon-2: #ff007a;
   --background: #000000;
   --foreground: #e8f4ff;
   --card: #0b0e14;
@@ -121,6 +279,104 @@
   --sidebar-ring: #00f0ff;
 }
 
+/* Theme 6 · DIMENSION X (Stranger Things red-mist horror) */
+.dark[data-theme="dimension-x"], [data-theme="dimension-x"] {
+  color-scheme: dark;
+  --neon: #ff1e2d;
+  --neon-2: #ff8c1a;
+  --background: #0a0203;
+  --foreground: #f5dede;
+  --card: #150507;
+  --card-foreground: #f5dede;
+  --popover: #180608;
+  --popover-foreground: #f5dede;
+  --primary: #ff1e2d;
+  --primary-foreground: #1a0304;
+  --secondary: #200a0d;
+  --secondary-foreground: #e8c9c9;
+  --muted: #170507;
+  --muted-foreground: #a17f82;
+  --accent: #2a0a0e;
+  --accent-foreground: #ff6b6b;
+  --destructive: #ff3131;
+  --border: #3a1116;
+  --input: #1c080b;
+  --ring: #ff1e2d;
+  --chart-1: #ff1e2d;
+  --chart-2: #ff8c1a;
+  --chart-3: #8b0000;
+  --chart-4: #ffb199;
+  --chart-5: #ffd7c9;
+  --sidebar: #070101;
+  --sidebar-foreground: #f5dede;
+  --sidebar-primary: #ff1e2d;
+  --sidebar-primary-foreground: #1a0304;
+  --sidebar-accent: #2a0a0e;
+  --sidebar-accent-foreground: #ff6b6b;
+  --sidebar-border: #3a1116;
+  --sidebar-ring: #ff1e2d;
+}
+
+/* Theme 7 · FROMVILLE (FROM-series cold atmospheric night) */
+.dark[data-theme="fromville"], [data-theme="fromville"] {
+  color-scheme: dark;
+  --neon: #e8a13d;
+  --neon-2: #5fb8a5;
+  --background: #060a0c;
+  --foreground: #d9e2e0;
+  --card: #0c1216;
+  --card-foreground: #d9e2e0;
+  --popover: #0e1519;
+  --popover-foreground: #d9e2e0;
+  --primary: #e8a13d;
+  --primary-foreground: #060a0c;
+  --secondary: #101a1f;
+  --secondary-foreground: #b9c6c4;
+  --muted: #0d1519;
+  --muted-foreground: #74848a;
+  --accent: #14242b;
+  --accent-foreground: #7fd4c9;
+  --destructive: #e5484d;
+  --border: #1c2a30;
+  --input: #101a1f;
+  --ring: #e8a13d;
+  --chart-1: #e8a13d;
+  --chart-2: #5fb8a5;
+  --chart-3: #4f7ea8;
+  --chart-4: #c96f4a;
+  --chart-5: #93b3a1;
+  --sidebar: #04080a;
+  --sidebar-foreground: #d9e2e0;
+  --sidebar-primary: #e8a13d;
+  --sidebar-primary-foreground: #060a0c;
+  --sidebar-accent: #14242b;
+  --sidebar-accent-foreground: #7fd4c9;
+  --sidebar-border: #1c2a30;
+  --sidebar-ring: #e8a13d;
+}
+
+/* Theme ambience overlays (decorative, pointer-transparent) */
+[data-theme="dimension-x"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 80% at 50% 115%, rgb(255 20 30 / 0.14), transparent 60%),
+    radial-gradient(80% 60% at 15% -10%, rgb(120 0 10 / 0.12), transparent 55%);
+}
+[data-theme="fromville"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  background:
+    radial-gradient(110% 70% at 50% 120%, rgb(95 184 165 / 0.08), transparent 55%),
+    radial-gradient(70% 55% at 85% -5%, rgb(232 161 61 / 0.07), transparent 60%);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -135,8 +391,8 @@
     cursor: pointer;
   }
   ::selection {
-    background: #00f0ff;
-    color: #000000;
+    background: var(--neon);
+    color: var(--background);
   }
   /* D-pad / spatial navigation: high-contrast neon focus ring (3px cyan) */
   :where(
@@ -149,29 +405,29 @@
     textarea,
     summary
   ):focus-visible {
-    outline: 3px solid #00f0ff;
+    outline: 3px solid var(--neon);
     outline-offset: 2px;
   }
   * {
     scrollbar-width: thin;
-    scrollbar-color: #1e2638 transparent;
+    scrollbar-color: var(--border) transparent;
   }
   *::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   *::-webkit-scrollbar-thumb {
-    background: #1e2638;
+    background: var(--border);
     border-radius: 8px;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background: #00f0ff66;
+    background: color-mix(in oklab, var(--neon) 45%, transparent);
   }
 }
 
 @utility glass {
-  background: linear-gradient(160deg, rgb(11 14 20 / 0.88), rgb(5 7 11 / 0.92));
-  border: 1px solid #1e2638;
+  background: color-mix(in oklab, var(--card) 88%, transparent);
+  border: 1px solid var(--border);
   backdrop-filter: blur(18px);
 }
 
@@ -181,41 +437,41 @@
     box-shadow 0.25s ease,
     transform 0.25s ease;
   &:hover {
-    border-color: #00f0ff55;
+    border-color: color-mix(in oklab, var(--neon) 40%, transparent);
     box-shadow:
-      0 0 0 1px #00f0ff22,
-      0 0 28px #00f0ff14;
+      0 0 0 1px color-mix(in oklab, var(--neon) 15%, transparent),
+      0 0 28px color-mix(in oklab, var(--neon) 10%, transparent);
   }
 }
 
 @utility neon-cyan {
   text-shadow:
-    0 0 6px rgb(0 240 255 / 0.65),
-    0 0 24px rgb(0 240 255 / 0.35);
+    0 0 6px color-mix(in oklab, var(--neon) 65%, transparent),
+    0 0 24px color-mix(in oklab, var(--neon) 35%, transparent);
 }
 
 @utility neon-pink {
   text-shadow:
-    0 0 6px rgb(255 0 122 / 0.65),
-    0 0 24px rgb(255 0 122 / 0.35);
+    0 0 6px color-mix(in oklab, var(--neon-2) 65%, transparent),
+    0 0 24px color-mix(in oklab, var(--neon-2) 35%, transparent);
 }
 
 @utility glow-cyan {
   box-shadow:
-    0 0 0 1px #00f0ff33,
-    0 0 20px rgb(0 240 255 / 0.3);
+    0 0 0 1px color-mix(in oklab, var(--neon) 22%, transparent),
+    0 0 20px color-mix(in oklab, var(--neon) 30%, transparent);
 }
 
 @utility glow-pink {
   box-shadow:
-    0 0 0 1px #ff007a33,
-    0 0 20px rgb(255 0 122 / 0.3);
+    0 0 0 1px color-mix(in oklab, var(--neon-2) 22%, transparent),
+    0 0 20px color-mix(in oklab, var(--neon-2) 30%, transparent);
 }
 
 @utility bg-grid {
   background-image:
-    linear-gradient(rgb(0 240 255 / 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(0 240 255 / 0.05) 1px, transparent 1px);
+    linear-gradient(color-mix(in oklab, var(--neon) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklab, var(--neon) 6%, transparent) 1px, transparent 1px);
   background-size: 44px 44px;
 }
 
@@ -237,7 +493,12 @@
 }
 
 @utility text-gradient-neon {
-  background: linear-gradient(92deg, #00f0ff 10%, #7c5cff 55%, #ff007a 95%);
+  background: linear-gradient(
+    92deg,
+    var(--neon) 10%,
+    color-mix(in oklab, var(--neon) 50%, var(--neon-2)) 55%,
+    var(--neon-2) 95%
+  );
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

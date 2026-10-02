@@ -120,7 +120,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     <span className="glow-cyan mb-4 mt-2 flex size-14 items-center justify-center rounded-2xl bg-primary/10">
                       <img
                         src={logo}
-                        alt="TagDrop"
+                        alt="The Archive"
                         width={32}
                         height={32}
                         className="cursor-pointer rounded-lg"
@@ -303,7 +303,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
           onClick={() => navigate("/")}
           className="font-mono text-[11px] text-muted-foreground transition-colors hover:text-primary"
         >
-          ← back to tagdrop
+          ← back to the archive
         </button>
       </footer>
     </div>

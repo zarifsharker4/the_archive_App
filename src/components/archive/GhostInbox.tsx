@@ -2,7 +2,7 @@ import {
   GhostCard,
   useGhostCardExport,
   type GhostCardContent,
-} from "@/components/tagdrop/GhostCard";
+} from "@/components/archive/GhostCard";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
