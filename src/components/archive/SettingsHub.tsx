@@ -10,6 +10,8 @@ import { Vault } from "@/components/archive/Vault";
 import { HellfirePanel } from "@/components/archive/HellfirePanel";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
+import { AudioSettings } from "@/components/archive/AudioSettings";
+import { CoOwnerWipePanel, SelfDeleteCard } from "@/components/archive/AccountPurge";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { SlotAvatar } from "./bits";
@@ -123,6 +125,9 @@ export function SettingsHub() {
       <NotesEngine />
       <GhostMode />
 
+      {/* Section 2 — ambient background audio + custom track link */}
+      <AudioSettings />
+
       {me?.isOwner && (
         <>
           <OwnerPanel />
@@ -130,6 +135,12 @@ export function SettingsHub() {
           <HellfirePanel />
         </>
       )}
+
+      {/* Section 3 — co-owner quarantine wipe (Master + Secondary Owners) */}
+      <CoOwnerWipePanel />
+
+      {/* Section 1 — user self-delete, the absolute purge path */}
+      <SelfDeleteCard tag={me?.tag} />
     </div>
   );
 }

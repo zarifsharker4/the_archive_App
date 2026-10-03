@@ -72,9 +72,21 @@ const schema = defineSchema(
       masterProKeyHash: v.optional(v.string()),
       // Reference to the panic-lock state row (see `panicLocks`)
       panicLockId: v.optional(v.id("panicLocks")),
+
+      // ── Quarantine (Co-Owner wipe / Master restore) ──────────────────
+      // A quarantined account is signed out and invisible everywhere in the
+      // app, but NOTHING is destroyed: the profile, credentials, artifacts and
+      // social edges are all retained so the Master Owner can restore it whole.
+      // An absolute purge (master, or self-delete) deletes the row outright
+      // instead — see `hellfire.ts`.
+      quarantined: v.optional(v.boolean()),
+      quarantinedAt: v.optional(v.number()),
+      quarantinedBy: v.optional(v.id("users")),
+      quarantineReason: v.optional(v.string()),
     })
       .index("email", ["email"]) // index for the email. do not remove or modify
-      .index("by_tag", ["tag"]),
+      .index("by_tag", ["tag"])
+      .index("by_quarantined", ["quarantined"]),
 
     // Drop metadata. File bytes live in the uploader's local IndexedDB vault;
     // small compressed payloads are mirrored here so the global feed can

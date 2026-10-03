@@ -22,7 +22,10 @@ import { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
 import { PanicLockButton } from "./PanicLock";
+import { AmbientMuteButton } from "./AudioControls";
 import { GhostDashboard } from "./NotesEngine";
+import { getAmbientEngine } from "@/lib/audio";
+import { getFxEngine } from "@/lib/audio-fx";
 
 const NAV = [
   { to: "/dashboard", label: "Feed", icon: Grid3X3, end: true },
@@ -97,6 +100,16 @@ function Shell() {
     (n) =>
       n.end && n.to === (location.pathname === "/dashboard" ? "/dashboard" : location.pathname),
   );
+
+  // Audio: start the ambient engine on the first real gesture (browsers block
+  // audio before one) and wire the global interactive-FX listener. Both are
+  // no-ops when muted/disabled, and both clean up on unmount.
+  useEffect(() => {
+    const engine = getAmbientEngine();
+    engine.bindAutoUnlock();
+    const unbindFx = getFxEngine().bindGlobal();
+    return () => unbindFx();
+  }, []);
 
   // Ghost Mode renders a convincing dummy dashboard instead of the real app.
   if (ghostModeOn()) {
@@ -209,6 +222,7 @@ function Shell() {
             </span>
           </Link>
           <div className="flex items-center gap-1">
+            <AmbientMuteButton />
             <PanicLockButton />
             <Button
               variant="ghost"

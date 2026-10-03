@@ -9,7 +9,7 @@ import {
   mutation,
   query,
 } from "./_generated/server";
-import { requireUser } from "./util";
+import { requireUser, isQuarantined } from "./util";
 
 /**
  * Follow System + Web Push notification engine (Specification Section 6).
@@ -173,7 +173,7 @@ export const followerList = query({
       .query("users")
       .withIndex("by_tag", (q) => q.eq("tag", tag))
       .first();
-    if (!target) return [];
+    if (!target || isQuarantined(target)) return [];
     const rows = await ctx.db
       .query("follows")
       .withIndex("by_following", (q) => q.eq("followingId", target._id))
@@ -217,7 +217,15 @@ export const _followerTargets = internalQuery({
       .collect()) {
       blocking.add(b.blockerId);
     }
-    return rows.map((r) => r.followerId).filter((id) => !blocking.has(id));
+    // A quarantined follower must not be notified — their subscriptions may
+    // still be on file precisely so the Master can restore them intact.
+    const candidates = rows
+      .map((r) => r.followerId)
+      .filter((id) => !blocking.has(id));
+    const resolved = await Promise.all(
+      candidates.map((id) => ctx.db.get(id)),
+    );
+    return candidates.filter((_, i) => !isQuarantined(resolved[i]));
   },
 });
 

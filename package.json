@@ -10,7 +10,9 @@
     "format": "prettier --write .",
     "preview": "vite preview",
     "verify:community-storage": "bun --preload ./scripts/fake-idb-preload.ts scripts/verify-community-storage.ts",
-    "verify:themes": "bun scripts/verify-themes.ts"
+    "verify:themes": "bun scripts/verify-themes.ts",
+    "verify:purge": "bun scripts/verify-purge.ts",
+    "verify:share-links": "bun scripts/verify-share-links.ts"
   },
   "dependencies": {
     "@convex-dev/auth": "^0.0.90",
@@ -60,6 +62,7 @@
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
     "lucide-react": "^0.555.0",
+    "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-day-picker": "9.13.0",
     "react-dom": "^19.2.0",
@@ -78,6 +81,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@types/web-push": "^3.6.4",

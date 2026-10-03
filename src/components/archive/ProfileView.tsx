@@ -1,4 +1,6 @@
 import { TagAvatar } from "@/components/archive/bits";
+import { QrShare } from "@/components/archive/QrShare";
+import { profilePath } from "@/lib/qr";
 import { useComposer } from "@/components/archive/composer-context";
 import { DropDialog } from "@/components/archive/DropDialog";
 import { DropGrid, type Post } from "@/components/archive/DropGrid";
@@ -113,6 +115,11 @@ export function ProfileView({ tag }: { tag: string }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Section 4: scannable QR for this profile's share link. */}
+            <QrShare
+              path={profilePath(profile.tag ?? tag)}
+              label="Share profile"
+            />
             {state.isSelf ? (
               <>
                 <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setEditing(true)}>

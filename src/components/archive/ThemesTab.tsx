@@ -2,6 +2,7 @@ import { Check, Lock, Palette, RotateCcw, Type } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useTheme } from "@/lib/theme-provider";
 import { THEMES, type ThemeGroup, type ThemeName } from "@/lib/themes";
+import { getFxEngine } from "@/lib/audio-fx";
 import { cn } from "@/lib/utils";
 
 const FILTERS: { id: ThemeGroup | "all"; label: string }[] = [
@@ -102,7 +103,12 @@ export function ThemesTab() {
             <button
               key={theme.id}
               type="button"
-              onClick={() => setTheme(theme.id as ThemeName)}
+              onClick={() => {
+                  setTheme(theme.id as ThemeName);
+                  // Section 4: a distinct shimmer on theme swap, separate from
+                  // the generic press blip.
+                  getFxEngine().play("theme");
+                }}
               aria-pressed={active}
               className={cn(
                 "group overflow-hidden rounded-2xl border text-left transition-all",

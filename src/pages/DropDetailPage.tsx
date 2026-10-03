@@ -4,6 +4,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { DropDialog } from "@/components/archive/DropDialog";
+import { QrShare } from "@/components/archive/QrShare";
 import type { Post } from "@/components/archive/DropGrid";
 
 /**
@@ -68,6 +69,13 @@ export function DropDetailPage() {
       >
         <ArrowLeft className="size-4" /> Back to the Grid
       </Link>
+      {/* Section 4: scannable QR for this drop's share link. Rendered above the
+          dialog so the code stays reachable once the drop sheet is closed. */}
+      <QrShare
+        path={`/dashboard/drop/${post._id}`}
+        label="Share this drop"
+        className="mb-4"
+      />
       <DropDialog
         post={post as Post}
         onClose={() => {

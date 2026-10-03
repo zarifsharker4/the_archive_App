@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { requireUser, resolveUserByTag } from "./util";
+import { isQuarantined, requireUser, resolveUserByTag } from "./util";
 
 export const getSocialState = query({
   args: { tag: v.string() },
@@ -9,7 +9,9 @@ export const getSocialState = query({
     const { userId, user } = await requireUser(ctx);
     const target = await resolveUserByTag(ctx.db, tag);
 
-    if (!target) {
+    // Quarantined accounts have no public presence: no profile, no follower
+    // counts, and nothing to follow/block/restrict.
+    if (!target || isQuarantined(target)) {
       return null;
     }
 

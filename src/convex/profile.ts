@@ -1,7 +1,12 @@
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { requireUser, resolveUserByTag } from "./util";
+import {
+  NOT_QUARANTINED,
+  isQuarantined,
+  requireUser,
+  resolveUserByTag,
+} from "./util";
 
 const TAG_RE = /^@[a-zA-Z_]+$/;
 const BIO_MAX = 280;
@@ -38,7 +43,9 @@ export const updateProfile = mutation({
 export const getByTag = query({
   args: { tag: v.string() },
   handler: async (ctx, { tag }) => {
-    return await resolveUserByTag(ctx.db, tag);
+    // Quarantined accounts are unreachable by tag (resolveUserByTag filters them).
+    const found = await resolveUserByTag(ctx.db, tag);
+    return isQuarantined(found) ? null : found;
   },
 });
 
@@ -58,6 +65,7 @@ export const listDirectory = query({
     const users = await ctx.db
       .query("users")
       .filter((q) => q.neq(q.field("tag"), undefined))
+      .filter(NOT_QUARANTINED)
       .take(200);
 
     const [blockedByMe, blockingMe] = await Promise.all([

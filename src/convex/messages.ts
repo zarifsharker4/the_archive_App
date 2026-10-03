@@ -4,6 +4,7 @@ import { mutation, query } from "./_generated/server";
 import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
 import {
   PIN_HASH_RE,
+  isQuarantined,
   requireUser,
   resolveUserByTag,
   threadKeyOf,
@@ -159,19 +160,30 @@ export const listConversations = query({
       .sort((a, b) => b.lastAt - a.lastAt)
       .slice(0, 30);
 
-    const users = await Promise.all(
-      out.map((c) => ctx.db.get(c.otherId)),
+    // A quarantined counterpart must vanish from the DM list entirely. Resolved
+    // here rather than in the loop so the 30-row cap is applied *after* the
+    // hidden threads are removed (otherwise a wiped peer would silently eat a
+    // slot in the visible list).
+    //
+    // The conversation and its resolved user are kept in the SAME object so the
+    // pairing survives filtering — filtering `out` and `counterparts` as two
+    // parallel arrays would silently mis-pair every entry after the first
+    // hidden thread.
+    const resolved = await Promise.all(
+      out.map(async (c) => ({ c, u: await ctx.db.get(c.otherId) })),
     );
-    return out.map((c, i) => {
-      const u: Doc<"users"> | null = users[i];
-      return {
-        ...c,
-        otherTag: u?.tag ?? c.otherTag,
-        otherName: u?.name ?? null,
-        otherImage: u?.image ?? null,
-        unread: c._unread,
-      } satisfies Conversation;
-    });
+
+    return resolved
+      .filter(({ u }) => !isQuarantined(u))
+      .map(({ c, u }: { c: (typeof out)[number]; u: Doc<"users"> | null }) => {
+        return {
+          ...c,
+          otherTag: u?.tag ?? c.otherTag,
+          otherName: u?.name ?? null,
+          otherImage: u?.image ?? null,
+          unread: c._unread,
+        } satisfies Conversation;
+      });
   },
 });
 

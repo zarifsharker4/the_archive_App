@@ -4,8 +4,8 @@ import type { Auth } from "convex/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { isOwner } from "./referrals";
-import { pinHashMatches, resolveUserByTag } from "./util";
+import { isOwner, OWNER_TAG } from "./referrals";
+import { pinHashMatches, resolveUserByTag, isQuarantined } from "./util";
 
 /**
  * Hellfire Account Wipe Engine (Specification Section 3).
@@ -53,6 +53,33 @@ async function requireMaster(ctx: { auth: Auth; db: { get: (id: Id<"users">) => 
   return me;
 }
 
+/** Master or Secondary Owner. Both may quarantine a target account. */
+function isSecondary(user: {
+  tag?: string;
+  isSecondaryOwner?: boolean;
+  role?: string;
+}): boolean {
+  // Compared against the tag directly rather than via `isOwner`, which takes a
+  // full `Doc<"users">` and this helper is called with a loose shape.
+  return (
+    user.tag === OWNER_TAG ||
+    !!user.isSecondaryOwner ||
+    user.role === "secondary_owner"
+  );
+}
+
+async function requireCoOwner(ctx: { auth: Auth; db: { get: (id: Id<"users">) => Promise<Doc<"users"> | null> } }) {
+  const userId = await getAuthUserId(ctx);
+  if (!userId) throw new Error("Sign in required");
+  const me = await ctx.db.get(userId);
+  if (!me) throw new Error("Sign in required");
+  if (isQuarantined(me)) throw new Error("This account has been quarantined");
+  if (!isSecondary(me)) {
+    throw new Error("Master or Secondary Owner privileges required");
+  }
+  return me;
+}
+
 // ── Authorization ─────────────────────────────────────────────────────────
 
 /** Owner-only: is a Hellfire Wipe PIN configured yet? */
@@ -87,11 +114,11 @@ async function resolveTarget(db: any, tag: string): Promise<Doc<"users">> {
   const candidates = [clean, clean.startsWith("@") ? clean : `@${clean}`];
   let target: Doc<"users"> | null = null;
   for (const c of candidates) {
-    target = await resolveUserByTag(db, c);
-    if (target) break;
-    target = await resolveUserByTag(db, c.toLowerCase());
-    if (target) break;
-  }
+      target = await resolveUserByTag(db, c, { includeQuarantined: true });
+      if (target) break;
+      target = await resolveUserByTag(db, c.toLowerCase(), { includeQuarantined: true });
+      if (target) break;
+    }
   if (!target) throw new Error(`No account found for "${tag}"`);
   if (isOwner(target)) throw new Error("Refusing to wipe the master owner account");
   return target;
@@ -389,5 +416,265 @@ export const _requireMaster = internalQuery({
     if (!me) throw new Error("Sign in required");
     if (!isOwner(me)) throw new Error("Master owner privileges required (@Zarif_Sarker only)");
     return { _id: me._id, hellfirePinHash: me.hellfirePinHash ?? null, tag: me.tag ?? null };
+  },
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Quarantine (Secondary Owner wipe) + Master restore
+//
+// A quarantine is deliberately NOT a destroy. The account is signed out and
+// disappears from every directory, DM list, feed and follow graph, but the row,
+// its credentials and all of its artifacts are retained verbatim so the Master
+// Owner can restore it whole from the Quarantined Accounts dashboard.
+//
+// Absolute purge (`hellfireWipe`, or `deleteMyAccount`) is the irreversible path
+// and still deletes everything including the auth identity, which is what frees
+// the email/@tag for clean re-registration.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface QuarantineRecord {
+  tag: string | null;
+  name: string | null;
+  image: string | null;
+  email: string | null;
+  quarantinedAt: number;
+  quarantinedByTag: string | null;
+  reason: string | null;
+  /** Retained artifact counts — proof that restore has something to bring back. */
+  retained: { posts: number; messages: number; burnNotes: number; voiceNotes: number };
+}
+
+/**
+ * Master + Secondary Owner identity, for the wipe UI to render correctly.
+ *
+ * Returns `null` for everyone else rather than throwing: this panel is mounted
+ * in Settings for *every* signed-in account, and a throwing query would take
+ * the whole Settings page down for ordinary users. `null` simply means "you
+ * have no co-owner rights", and the panel renders nothing.
+ */
+export const wipeAuthority = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const me = await ctx.db.get(userId);
+    if (!me || !isSecondary(me)) return null;
+    return {
+      tag: me.tag ?? null,
+      isMaster: isOwner(me),
+      hasHellfirePin: !!me.hellfirePinHash,
+      hasOwnerAccessPin: !!me.ownerAccessPinHash,
+      /** Master may destroy outright; only the Master may restore. */
+      canAbsolutePurge: isOwner(me),
+      canRestore: isOwner(me),
+    };
+  },
+});
+
+/** Marks the target quarantined. Non-destructive — see the banner above. */
+export const _markQuarantined = internalMutation({
+  args: {
+    userId: v.id("users"),
+    byId: v.optional(v.id("users")),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, { userId, byId, reason }): Promise<QuarantineRecord> => {
+    const target = await ctx.db.get(userId);
+    if (!target) throw new Error("Account no longer exists");
+    if (isOwner(target)) throw new Error("Refusing to quarantine the master owner account");
+
+    await ctx.db.patch(userId, {
+      quarantined: true,
+      quarantinedAt: Date.now(),
+      quarantinedBy: byId,
+      quarantineReason: reason,
+    });
+
+    const count = async (rows: Promise<unknown[]>) => (await rows).length;
+    const by = byId ? await ctx.db.get(byId) : null;
+    return {
+      tag: target.tag ?? null,
+      name: target.name ?? null,
+      image: target.image ?? null,
+      email: target.email ?? null,
+      quarantinedAt: Date.now(),
+      quarantinedByTag: by?.tag ?? null,
+      reason: reason ?? null,
+      retained: {
+        posts: await count(ctx.db.query("posts").withIndex("by_owner", (q) => q.eq("ownerId", userId)).collect()),
+        messages:
+          (await count(ctx.db.query("messages").withIndex("by_to_time", (q) => q.eq("toId", userId)).collect())) +
+          (await count(ctx.db.query("messages").withIndex("by_from_time", (q) => q.eq("fromId", userId)).collect())),
+        burnNotes: await count(ctx.db.query("burnNotes").withIndex("by_owner", (q) => q.eq("ownerId", userId)).collect()),
+        voiceNotes: await count(ctx.db.query("voiceNotes").withIndex("by_owner", (q) => q.eq("ownerId", userId)).collect()),
+      },
+    };
+  },
+});
+
+/** Clears every quarantine field, returning the account to normal service. */
+export const _clearQuarantine = internalMutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId }): Promise<{ tag: string | null }> => {
+    const target = await ctx.db.get(userId);
+    if (!target) throw new Error("Account no longer exists");
+    await ctx.db.patch(userId, {
+      quarantined: undefined,
+      quarantinedAt: undefined,
+      quarantinedBy: undefined,
+      quarantineReason: undefined,
+    });
+    return { tag: target.tag ?? null };
+  },
+});
+
+/** Resolves a tag for admin use, including quarantined accounts. */
+export const _resolveForAdmin = internalQuery({
+  args: { tag: v.string() },
+  handler: async (ctx, { tag }): Promise<Id<"users">> => {
+    const target = await resolveTarget(ctx.db, tag);
+    return target._id;
+  },
+});
+
+/** Co-owner identity for actions. */
+export const _requireCoOwner = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Sign in required");
+    const me = await ctx.db.get(userId);
+    if (!me) throw new Error("Sign in required");
+    if (isQuarantined(me)) throw new Error("This account has been quarantined");
+    if (!isSecondary(me)) throw new Error("Master or Secondary Owner privileges required");
+    return {
+      _id: me._id,
+      isMaster: isOwner(me),
+      hellfirePinHash: me.hellfirePinHash ?? null,
+      ownerAccessPinHash: me.ownerAccessPinHash ?? null,
+    };
+  },
+});
+
+/**
+ * Secondary Owner / Master "wipe": quarantines the target and force-terminates
+ * every live session. Nothing is destroyed, so the Master can still restore it.
+ *
+ * Authorization: the caller proves their tier with the matching PIN — the Hellfire
+ * Wipe PIN for the Master, the Owner Access PIN for a Secondary Owner.
+ */
+export const quarantineAccount = action({
+  args: { tag: v.string(), pin: v.string(), reason: v.optional(v.string()) },
+  handler: async (ctx, { tag, pin, reason }): Promise<QuarantineRecord> => {
+    const me = await ctx.runQuery(internal.hellfire._requireCoOwner, {});
+    const expected = me.isMaster ? me.hellfirePinHash : me.ownerAccessPinHash;
+    if (!expected) {
+      throw new Error(me.isMaster ? "No Hellfire Wipe PIN is configured" : "No Owner Access PIN on this account");
+    }
+    if (!pinHashMatches(expected, pin)) {
+      throw new Error(me.isMaster ? "Incorrect Hellfire Wipe PIN" : "Incorrect Owner Access PIN");
+    }
+
+    const targetId = await ctx.runQuery(internal.hellfire._resolveForAdmin, { tag });
+    const record = await ctx.runMutation(internal.hellfire._markQuarantined, {
+      userId: targetId,
+      byId: me._id,
+      reason,
+    });
+
+    // Terminate sessions without deleting the auth rows, so the account is
+    // locked out now but restorable later.
+    try {
+      await invalidateSessions(ctx, { userId: targetId });
+    } catch {
+      /* already had no live sessions */
+    }
+    return record;
+  },
+});
+
+/** Master-only: the Quarantined Accounts list for the dashboard. */
+export const listQuarantined = query({
+  args: {},
+  handler: async (ctx): Promise<QuarantineRecord[]> => {
+    // Empty for non-masters instead of throwing: the route is reachable by any
+    // signed-in account, and a thrown query would crash the page rather than
+    // simply showing an empty trash. No data leaks either way.
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
+    const me = await ctx.db.get(userId);
+    if (!me || !isOwner(me)) return [];
+    const rows = await ctx.db
+      .query("users")
+      .withIndex("by_quarantined", (q) => q.eq("quarantined", true))
+      .collect();
+
+    const byId = new Map<string, Doc<"users"> | null>();
+    await Promise.all(
+      rows.map(async (u) => {
+        if (!u.quarantinedBy) return;
+        if (!byId.has(u.quarantinedBy)) byId.set(u.quarantinedBy, await ctx.db.get(u.quarantinedBy));
+      }),
+    );
+
+    return rows.map((u) => ({
+      tag: u.tag ?? null,
+      name: u.name ?? null,
+      image: u.image ?? null,
+      email: u.email ?? null,
+      quarantinedAt: u.quarantinedAt ?? 0,
+      quarantinedByTag: u.quarantinedBy ? byId.get(u.quarantinedBy)?.tag ?? null : null,
+      reason: u.quarantineReason ?? null,
+      retained: { posts: 0, messages: 0, burnNotes: 0, voiceNotes: 0 },
+    }));
+  },
+});
+
+/** Master-only: bring a quarantined account back, with all data intact. */
+export const restoreAccount = action({
+  args: { tag: v.string() },
+  handler: async (ctx, { tag }): Promise<{ restored: true; tag: string | null }> => {
+    await ctx.runQuery(internal.hellfire._requireMaster, {});
+    const targetId = await ctx.runQuery(internal.hellfire._resolveForAdmin, { tag });
+    const out = await ctx.runMutation(internal.hellfire._clearQuarantine, { userId: targetId });
+    return { restored: true, ...out };
+  },
+});
+
+/**
+ * User self-delete: the absolute path, identical to the Master's purge but
+ * authorised by simply being signed in as the account being destroyed.
+ *
+ * Deleting `authAccounts` is what makes the email clean-registerable again.
+ * The client is responsible for dropping its own IndexedDB/localStorage copies
+ * — see `src/lib/purge.ts`, which runs immediately after this resolves.
+ */
+/** Internal: the caller's own account row, for the self-delete action. */
+export const _selfAccount = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<{ _id: Id<"users">; isMaster: boolean }> => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new Error("Sign in required");
+    const me = await ctx.db.get(userId);
+    if (!me) throw new Error("Sign in required");
+    return { _id: me._id, isMaster: isOwner(me) };
+  },
+});
+
+export const deleteMyAccount = action({
+  args: {},
+  handler: async (ctx): Promise<{ deleted: true }> => {
+    const me = await ctx.runQuery(internal.hellfire._selfAccount, {});
+    const userId = me._id;
+    if (me.isMaster) {
+      throw new Error("The master owner account cannot be self-deleted");
+    }
+    await ctx.runMutation(internal.hellfire._sweepTarget, { userId });
+    try {
+      await invalidateSessions(ctx, { userId });
+    } catch {
+      /* the sweep already removed the session rows */
+    }
+    return { deleted: true };
   },
 });

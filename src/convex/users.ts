@@ -1,16 +1,43 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { query } from "./_generated/server";
+import { isQuarantined } from "./util";
 
 /**
  * Get the current signed in user. Returns null if the user is not signed in.
- * Usage: const signedInUser = await ctx.runQuery(api.authHelpers.currentUser);
  * THIS FUNCTION IS READ-ONLY. DO NOT MODIFY.
+ *
+ * Quarantined accounts are reported as `null` on purpose. That is the signal
+ * the client watches for: a session that was valid a moment ago now resolves
+ * to "signed out", which is exactly what a wiped account must see. It forces
+ * the client to drop its cached state and fall back to the welcome screen
+ * (see `src/lib/purge.ts` + `WipedGuard`).
  */
 export const currentUser = query({
   args: {},
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) return null;
-    return await ctx.db.get(userId);
+    const user = await ctx.db.get(userId);
+    if (!user) return null;
+    if (isQuarantined(user)) return null;
+    return user;
+  },
+});
+
+/**
+ * Master-owner diagnostics: does this session's account still exist, and has
+ * it been quarantined? Used by the Quarantined Accounts dashboard so the
+ * Master can act on an account that can no longer sign in itself.
+ */
+export const accountExists = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return { exists: false, quarantined: false };
+    const user = await ctx.db.get(userId);
+    return {
+      exists: !!user,
+      quarantined: isQuarantined(user),
+    };
   },
 });

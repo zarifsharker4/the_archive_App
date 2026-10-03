@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/lib/theme-provider";
 import { AccountProvider } from "@/lib/account-context";
 import { AddAccountModal } from "@/components/archive/AddAccountModal";
 import { PanicLockGate } from "@/components/archive/PanicLock";
+import { WipedGuard } from "@/components/archive/WipedGuard";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
@@ -37,6 +38,11 @@ const SettingsPage = lazy(() =>
 const ThemesPage = lazy(() =>
   import("./components/archive/ThemesTab.tsx").then((m) => ({
     default: m.ThemesTab,
+  })),
+);
+const MasterDashboardPage = lazy(() =>
+  import("./components/archive/MasterDashboard.tsx").then((m) => ({
+    default: m.MasterDashboard,
   })),
 );
 const DropDetailPage = lazy(() =>
@@ -174,6 +180,8 @@ createRoot(document.getElementById("root")!).render(
           <RouteSyncer />
           {/* Section 4: while locked this covers and disables the whole app. */}
           <PanicLockGate />
+          {/* Section 1d: force-logout + local purge if this account was wiped. */}
+          <WipedGuard />
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<AutoHome />} />
@@ -209,6 +217,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="tools/pdf" element={<PdfToolPage />} />
                 <Route path="community" element={<CommunityPage />} />
                 <Route path="themes" element={<ThemesPage />} />
+                <Route path="master" element={<MasterDashboardPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="drop/:postId" element={<DropDetailPage />} />
                 <Route path="u/:tag" element={<ProfilePage />} />
