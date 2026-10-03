@@ -251,8 +251,13 @@ const schema = defineSchema(
     })
       .index("by_owner", ["ownerId", "createdAt"]),
 
-    // Community forum: open requests (text, persistent) and shared files
-    // (Firebase Cloud Storage, hard 24h TTL purge).
+    // Community forum: open requests (text, persistent) and shared files.
+    //
+    // File BYTES never leave the uploader's browser — they live in IndexedDB
+    // under `storageKey`. Convex stores only the metadata, plus an optional
+    // base64 `payload` for files small enough to be inlined so other devices
+    // can fetch them directly (see MAX_INLINE_B64). Larger files are
+    // explicitly on-device-only. Hard 24h TTL, uncapped-extendable.
     communityFiles: defineTable({
       ownerId: v.id("users"),
       ownerTag: v.string(),
@@ -262,7 +267,12 @@ const schema = defineSchema(
       fileName: v.optional(v.string()),
       mime: v.optional(v.string()),
       size: v.optional(v.number()),
-      storagePath: v.optional(v.string()),
+      /** Local IndexedDB key of the uploader's copy. */
+      storageKey: v.optional(v.string()),
+      /** Inlined base64 bytes, present only for small files. */
+      payload: v.optional(v.string()),
+      /** False when the bytes were too large to relay to other devices. */
+      downloadable: v.optional(v.boolean()),
       purgeAt: v.number(),
       purged: v.boolean(),
       downloads: v.number(),

@@ -5,29 +5,34 @@ import {
   AlarmClock,
   ArrowDownToLine,
   CloudUpload,
+  Database,
   FileQuestion,
+  HardDrive,
   Loader2,
   MessageSquarePlus,
   Send,
   Trash2,
-  TriangleAlert,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { TagAvatar } from "@/components/archive/bits";
+import { base64ToBytes, bufToBase64, bytesToBlob } from "@/lib/codec";
 import {
-  communityPath,
-  deleteCommunityPaths,
-  downloadUrl,
-  firebaseConfigured,
-  FIREBASE_KEYS,
-  uploadCommunityFile,
-} from "@/lib/firebase";
+  deleteCommunityBlobs,
+  hasLocalBlob,
+  localCommunityUsage,
+  MAX_INLINE_B64,
+  MAX_UPLOAD_BYTES,
+  probeStorage,
+  readCommunityBlob,
+  requestPersistence,
+  saveCommunityFile,
+  storageQuota,
+  type StorageBackend,
+} from "@/lib/community-storage";
+import { saveBlob } from "@/lib/zip";
 import { formatBytes, kindIconOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-
-/** Mirrors the 200 MB ceiling enforced in storage.rules. */
-const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 
 interface CommunityEntry {
   _id: Id<"communityFiles">;
@@ -38,7 +43,9 @@ interface CommunityEntry {
   fileName: string | null;
   mime: string | null;
   size: number | null;
-  storagePath: string | null;
+  storageKey: string | null;
+  payload: string | null;
+  downloadable: boolean;
   purgeAt: number;
   downloads: number;
   createdAt: number;
@@ -59,15 +66,42 @@ export function CommunityPage() {
   const [description, setDescription] = useState("");
   const [progress, setProgress] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [backend, setBackend] = useState<StorageBackend | null>(null);
+  const [quota, setQuota] = useState<{ usage: number; quota: number } | null>(
+    null,
+  );
+  const [localBytes, setLocalBytes] = useState<number | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Automated 24h TTL cleanup: mark stale rows purged, then delete the blobs.
+  // Probe the local backend once so the UI can tell the truth about it.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const b = await probeStorage();
+      if (b === "indexeddb") {
+        // Keep a 200 MB community file from being evicted under pressure.
+        await requestPersistence();
+      }
+      if (alive) {
+        setBackend(b);
+        setQuota(await storageQuota());
+        setLocalBytes(await localCommunityUsage());
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Automated 24h TTL cleanup: mark stale rows purged, free local bytes.
   const swept = useRef(false);
   useEffect(() => {
     if (swept.current) return;
     swept.current = true;
     void purgeExpired()
-      .then((paths) => deleteCommunityPaths(paths))
+      .then((keys) => deleteCommunityBlobs(keys))
+      .then(() => storageQuota())
+      .then((q) => setQuota(q))
       .catch(() => undefined);
   }, [purgeExpired]);
 
@@ -85,25 +119,45 @@ export function CommunityPage() {
         await createRequest({ title, description: description || undefined });
         toast.success("Request posted");
       } else {
-        if (!firebaseConfigured) {
-          toast.error("Firebase isn't configured yet — see the setup card");
-          return;
-        }
         if (file.size > MAX_UPLOAD_BYTES) {
-          toast.error("That file is over the 200 MB community limit");
+          toast.error("That file is over the 200 MB limit");
           return;
         }
-        const path = communityPath(file.name);
-        await uploadCommunityFile(file, path, setProgress);
+
+        // 1. Bytes → local storage (chunked, with progress).
+        const stored = await saveCommunityFile(file, setProgress);
+
+        // 2. Small files get inlined so other devices can fetch them too.
+        let payload: string | undefined;
+        if (file.size <= MAX_INLINE_B64) {
+          const buf = await file.arrayBuffer();
+          const b64 = bufToBase64(buf);
+          if (b64.length <= MAX_INLINE_B64) payload = b64;
+        }
+
+        // 3. Metadata → Convex.
         await registerFile({
           title,
           description: description || undefined,
-          fileName: file.name,
-          mime: file.type || "application/octet-stream",
-          size: file.size,
-          storagePath: path,
+          fileName: stored.name,
+          mime: stored.mime,
+          size: stored.size,
+          storageKey: stored.key,
+          payload,
         });
-        toast.success("Shared — purged automatically in 24h");
+
+        toast.success(
+          payload
+            ? "Shared — other devices can download it"
+            : "Stored on this device — purged automatically in 24h",
+          {
+            description: payload
+              ? undefined
+              : "Files over ~600 KB stay local, so the bytes never leave this device.",
+          },
+        );
+        setQuota(await storageQuota());
+        setLocalBytes(await localCommunityUsage());
       }
       setTitle("");
       setDescription("");
@@ -117,42 +171,94 @@ export function CommunityPage() {
     }
   }
 
-  async function download(row: CommunityEntry) {
-    if (!row.storagePath) return;
-    try {
-      const url = await downloadUrl(row.storagePath);
-      window.open(url, "_blank", "noopener");
-      await recordDownload({ id: row._id });
-    } catch {
-      toast.error("Could not open that file");
-    }
-  }
+  const download = useCallback(
+    async (row: CommunityEntry) => {
+      // Path 1: the bytes were inlined for cross-device retrieval.
+      if (row.payload) {
+        try {
+          const bytes = base64ToBytes(row.payload);
+          saveBlob(
+            bytesToBlob(bytes, row.mime ?? "application/octet-stream"),
+            row.fileName ?? "download",
+          );
+          await recordDownload({ id: row._id });
+          return;
+        } catch {
+          /* fall through to the local copy */
+        }
+      }
+
+      // Path 2: the uploader's own device still has the IndexedDB copy.
+      try {
+        const blob = await readCommunityBlob(row.storageKey ?? "");
+        if (blob) {
+          saveBlob(blob, row.fileName ?? "download");
+          await recordDownload({ id: row._id });
+          return;
+        }
+      } catch {
+        /* fall through */
+      }
+
+      toast.error("This file's bytes never left the uploader's device", {
+        description:
+          "Only the device that dropped it holds the copy. Ask the owner for a smaller version.",
+      });
+    },
+    [recordDownload],
+  );
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5 px-3 pb-8 pt-4">
       <header>
-        <h1 className="text-xl font-bold tracking-tight">
+        <h1 className="text-2xl font-bold tracking-tight">
           Requests, APKs &amp; Files
         </h1>
         <p className="font-mono text-xs text-muted-foreground">
-          Community board · every file is purged exactly 24h after upload
+          Local-first · no cloud keys needed · up to 200 MB per file · purged
+          automatically in 24h
         </p>
       </header>
 
-      {!firebaseConfigured && (
-        <div className="rounded-xl border border-[var(--neon-2)]/50 bg-[var(--neon-2)]/10 p-3">
-          <p className="flex items-center gap-2 text-xs font-semibold text-[var(--neon-2)]">
-            <TriangleAlert className="size-3.5" />
-            Cloud storage not connected yet
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Add {FIREBASE_KEYS.join(", ")} in the Keys tab, then publish the
-            bundled <code className="text-foreground">storage.rules</code>{" "}
-            (Firebase console → Storage → Rules). Requests still post in the
-            meantime, and uploads cap at 200&nbsp;MB per file.
-          </p>
-        </div>
-      )}
+      {/* Storage status — replaces the old "cloud not connected" banner */}
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-2 rounded-xl border p-3 text-xs",
+          backend === "memory"
+            ? "border-[var(--neon-2)]/50 bg-[var(--neon-2)]/10"
+            : "border-border bg-card/50",
+        )}
+      >
+        {backend === null ? (
+          <>
+            <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
+            <span className="text-muted-foreground">Checking local storage…</span>
+          </>
+        ) : backend === "indexeddb" ? (
+          <>
+            <Database className="size-3.5 shrink-0 text-primary" />
+            <span className="font-semibold">Browser storage (IndexedDB)</span>
+            <span className="text-muted-foreground">
+              Files are written straight to this device — nothing is uploaded.
+              {localBytes ? ` ${formatBytes(localBytes)} in community files.` : ""}
+              {quota?.quota
+                ? ` ${formatBytes(quota.usage)} of ${formatBytes(quota.quota)} used.`
+                : ""}
+            </span>
+          </>
+        ) : (
+          <>
+            <HardDrive className="size-3.5 shrink-0 text-[var(--neon-2)]" />
+            <span className="font-semibold text-[var(--neon-2)]">
+              Memory-only session storage
+            </span>
+            <span className="text-muted-foreground">
+              IndexedDB is unavailable (private mode?), so files live in this tab
+              and are lost on reload. Everything else works normally.
+            </span>
+          </>
+        )}
+      </div>
 
       {/* Composer */}
       <section className="glass rounded-2xl p-4">
@@ -177,7 +283,11 @@ export function CommunityPage() {
             ref={fileRef}
             type="file"
             className="hidden"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            onChange={(e) => {
+              const picked = e.target.files?.[0] ?? null;
+              setFile(picked);
+              setProgress(0);
+            }}
           />
           <button
             type="button"
@@ -188,16 +298,24 @@ export function CommunityPage() {
             {file ? `${file.name} · ${formatBytes(file.size)}` : "Attach any file"}
           </button>
           {file && (
-            <button
-              type="button"
-              onClick={() => {
-                setFile(null);
-                if (fileRef.current) fileRef.current.value = "";
-              }}
-              className="font-mono text-[11px] text-muted-foreground hover:text-destructive"
-            >
-              remove
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setFile(null);
+                  setProgress(0);
+                  if (fileRef.current) fileRef.current.value = "";
+                }}
+                className="font-mono text-[11px] text-muted-foreground hover:text-destructive"
+              >
+                remove
+              </button>
+              {file.size > MAX_UPLOAD_BYTES && (
+                <span className="font-mono text-[11px] text-destructive">
+                  over the 200 MB limit
+                </span>
+              )}
+            </>
           )}
           <button
             type="button"
@@ -212,7 +330,7 @@ export function CommunityPage() {
             ) : (
               <MessageSquarePlus className="size-3.5" />
             )}
-            {busy ? `${progress}%` : file ? "Share file" : "Post request"}
+            {busy ? `${progress}%` : file ? "Store & share" : "Post request"}
           </button>
         </div>
         {busy && file && (
@@ -258,8 +376,10 @@ export function CommunityPage() {
             isMine={row.ownerTag === me?.tag}
             onDownload={() => void download(row)}
             onRemove={async () => {
-              if (row.storagePath) await deleteCommunityPaths([row.storagePath]);
+              if (row.storageKey) await deleteCommunityBlobs([row.storageKey]);
               await removePost({ id: row._id });
+              setQuota(await storageQuota());
+              setLocalBytes(await localCommunityUsage());
             }}
           />
         ))}
@@ -284,6 +404,8 @@ function CommunityRow({
       ? kindIconOf(row.mime ?? "", row.fileName ?? "")
       : FileQuestion;
   const [left, setLeft] = useState(() => row.purgeAt - Date.now());
+  // Whether *this* device still holds the bytes.
+  const [local, setLocal] = useState<boolean | null>(null);
 
   useEffect(() => {
     const t = window.setInterval(
@@ -293,8 +415,22 @@ function CommunityRow({
     return () => window.clearInterval(t);
   }, [row.purgeAt]);
 
+  useEffect(() => {
+    let alive = true;
+    if (row.kind === "file" && row.storageKey) {
+      void hasLocalBlob(row.storageKey).then((has) => {
+        if (alive) setLocal(has);
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [row.kind, row.storageKey]);
+
   const hours = Math.max(0, Math.floor(left / 3_600_000));
   const mins = Math.max(0, Math.floor((left % 3_600_000) / 60_000));
+  // Downloadable if relayed inline, or if the bytes are on this device.
+  const canFetch = row.kind === "file" && (!!row.payload || local === true);
 
   return (
     <article className="glass flex gap-3 rounded-xl p-3">
@@ -324,6 +460,15 @@ function CommunityRow({
                 <AlarmClock className="size-3" />
                 {left > 0 ? `purge in ${hours}h ${mins}m` : "purging…"}
               </span>
+              {!row.payload && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5"
+                  title="Too large to relay — the bytes never left the uploader's device"
+                >
+                  <HardDrive className="size-3" />
+                  on uploader&apos;s device only
+                </span>
+              )}
             </>
           ) : (
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5">
@@ -334,7 +479,7 @@ function CommunityRow({
         </div>
       </div>
       <div className="flex shrink-0 flex-col gap-1.5">
-        {row.kind === "file" && row.storagePath && (
+        {canFetch && (
           <button
             type="button"
             onClick={onDownload}

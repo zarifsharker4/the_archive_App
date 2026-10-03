@@ -6,6 +6,10 @@ import { requireUser } from "./util";
 const TITLE_MAX = 140;
 const DESC_MAX = 1000;
 const FILE_TTL_MS = 24 * 60 * 60 * 1000;
+/** Hard per-file ceiling, enforced here as well as in the browser. */
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
+/** Inlined base64 cap; matches MAX_INLINE_B64 in lib/community-storage.ts. */
+const MAX_INLINE_B64 = 850_000;
 
 /** Community wall: open requests + live files, newest first. */
 export const list = query({
@@ -28,7 +32,9 @@ export const list = query({
         fileName: r.fileName ?? null,
         mime: r.mime ?? null,
         size: r.size ?? null,
-        storagePath: r.storagePath ?? null,
+        storageKey: r.storageKey ?? null,
+        payload: r.payload ?? null,
+        downloadable: r.payload ? true : (r.downloadable ?? false),
         purgeAt: r.purgeAt,
         downloads: r.downloads,
         createdAt: r.createdAt,
@@ -61,7 +67,12 @@ export const createRequest = mutation({
 });
 
 /**
- * Register a file that was just uploaded to Firebase Cloud Storage.
+ * Register a file already written to the uploader's local IndexedDB.
+ *
+ * The bytes stay on the uploader's device. `payload` carries base64 bytes only
+ * when the file is small enough to fit the relay cap — that is what lets other
+ * devices download it. Anything larger is recorded as on-device-only.
+ *
  * Hard 24h TTL: purgeAt is computed server-side and cannot be extended.
  */
 export const registerFile = mutation({
@@ -71,7 +82,8 @@ export const registerFile = mutation({
     fileName: v.string(),
     mime: v.string(),
     size: v.number(),
-    storagePath: v.string(),
+    storageKey: v.string(),
+    payload: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { userId, user } = await requireUser(ctx);
@@ -79,6 +91,13 @@ export const registerFile = mutation({
     if (t.length < 3) throw new Error("Give your file a title (3+ chars)");
     if (t.length > TITLE_MAX) throw new Error(`Title must be under ${TITLE_MAX} chars`);
     if (args.size <= 0) throw new Error("Empty file");
+    if (args.size > MAX_FILE_BYTES) {
+      throw new Error("That file is over the 200 MB limit");
+    }
+    if (args.payload && args.payload.length > MAX_INLINE_B64) {
+      throw new Error("Inline payload exceeds the relay cap");
+    }
+
     const id = await ctx.db.insert("communityFiles", {
       ownerId: userId,
       ownerTag: user.tag ?? "anonymous",
@@ -88,7 +107,9 @@ export const registerFile = mutation({
       fileName: args.fileName.slice(0, 180),
       mime: args.mime.slice(0, 120) || "application/octet-stream",
       size: Math.round(args.size),
-      storagePath: args.storagePath,
+      storageKey: args.storageKey.slice(0, 200),
+      payload: args.payload,
+      downloadable: !!args.payload,
       purgeAt: Date.now() + FILE_TTL_MS,
       purged: false,
       downloads: 0,
@@ -124,8 +145,8 @@ export const remove = mutation({
 
 /**
  * Expiry sweep. Marks everything past its TTL as purged so it disappears from
- * the wall immediately. Returns the storage paths so the client can delete the
- * blobs from Firebase in the same pass.
+ * the wall immediately, and drops the inlined payload. Returns the local
+ * storage keys so the client can free the IndexedDB bytes in the same pass.
  */
 async function sweepExpired(db: DatabaseWriter): Promise<string[]> {
   const now = Date.now();
@@ -133,12 +154,14 @@ async function sweepExpired(db: DatabaseWriter): Promise<string[]> {
     .query("communityFiles")
     .withIndex("by_purge", (q) => q.lte("purgeAt", now))
     .collect();
-  const paths: string[] = [];
+  const keys: string[] = [];
   for (const row of stale) {
-    if (!row.purged) await db.patch(row._id, { purged: true });
-    if (row.storagePath) paths.push(row.storagePath);
+    if (!row.purged || row.payload) {
+      await db.patch(row._id, { purged: true, payload: undefined });
+    }
+    if (row.storageKey) keys.push(row.storageKey);
   }
-  return paths;
+  return keys;
 }
 
 /** Client-triggered sweep (also runs on page load). */
