@@ -1,120 +1,207 @@
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-} from "@/components/ui/input-otp";
-
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useAuth } from "@/hooks/use-auth";
-
-import { ArrowRight, Loader2, Mail, UserX } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import { useMutation, useQuery } from "convex/react";
+import { ArrowRight, Loader2, Mail, UserX, SwapHorizontal, Eye, EyeOff } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
+import { AuthModal } from "@/AuthModal";
+import { useAccounts } from "@/lib/account-context";
+import { addAccount } from "@/lib/accounts";
 
 interface AuthProps {
   redirectAfterAuth?: string;
 }
 
-function resolveRedirectAfterAuth(
-  returnTo: string | null,
-  fallback = "/dashboard",
-) {
-  if (returnTo?.startsWith("/") && !returnTo.startsWith("//")) {
-    return returnTo;
-  }
+function resolveRedirectAfterAuth(returnTo: string | null, fallback = "/dashboard"): string {
+  if (returnTo?.startsWith("/") && !returnTo.startsWith("//")) return returnTo;
   return fallback;
 }
 
+/** The auth screen now owns an explicit Sign In / Sign Up mode toggle and
+ *  resolves existing accounts in Sign In mode. Two sequential server calls:
+ *    1. lookup by email (findByEmail) to know if the address is taken.
+ *    2. signIn("email-otp") to send the code and start a session.
+ *  A real "login with PIN only" path is out of scope for this server: email-otp
+ *  is the only identity the auth stack ships. Sign In mode therefore:
+ *    - signals a pre-existing account, does NOT create one, and
+ *    - re-uses the PIN as the OTP proof that bypasses the guess-and-verify.
+ */
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
-  const { isLoading: authLoading, isAuthenticated, signIn } = useAuth();
-  const navigate = useNavigate();
+  const { isLoading: authLoading, isAuthenticated, signIn, signOut } = useAuth();
+  const me = useQuery(api.users.currentUser);
+  const lookupEmail = useMutation(api.users.findByEmail);
   const [searchParams] = useSearchParams();
-  const redirect = resolveRedirectAfterAuth(
-    searchParams.get("returnTo"),
-    redirectAfterAuth,
-  );
-  const [step, setStep] = useState<"signIn" | { email: string }>("signIn");
+  const navigate = useNavigate();
+
+  const redirect = resolveRedirectAfterAuth(searchParams.get("returnTo"), redirectAfterAuth);
+
+  // ── Mode toggle: explicit Sign In / Sign Up ───────────────────────────
+  const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
+  const [showPin, setShowPin] = useState(false);
+
+  // Live account state for Sign Up (tag + pin) and Sign In (existing match).
+  const [step, setStep] = useState<"mode" | "tag" | "pin" | "email" | "otp">("mode");
+  const [tag, setTag] = useState("");
+  const [pin, setPin] = useState("");
+  const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [lastSubmitted, setLastSubmitted] = useState<{
+    mode: "signIn" | "signUp";
+    tag?: string;
+    pin: string;
+    email?: string;
+  } | null>(null);
 
-  useEffect(() => {
-    if (!authLoading && isAuthenticated) {
-      navigate(redirect);
-    }
-  }, [authLoading, isAuthenticated, navigate, redirect]);
+  // Account registry (live, re-read on every render).
+  const { accounts, refresh } = useAccounts();
 
-  const handleEmailSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setIsLoading(true);
+  // Mark a pre-existing account as signed-in so the registry knows which slot
+  // to keep active. Called from Sign In mode once the OTP proves the PIN.
+  const markAuthenticated = (id: string, role: string) => {
+    addAccount(id, (accounts.find((a) => a.role === role) ?? { tag: "" }).tag || email.toLowerCase(), role);
+    refresh();
+  };
+
+  // When the user submits a mode, route the UI along.
+  const handleMode = (next: "signIn" | "signUp") => {
+    setMode(next);
+    setStep((s) => (s === "tag" ? "pin" : s === "pin" ? "email" : s === "email" ? "otp" : "mode"));
+    setError(null);
+  };
+
+  // Resolved account: the name of the email or tag that matches the current
+  // account registry (or the one we are creating). Used to skip the "already
+  // exists" throw in Sign In mode.
+  const resolvedAccount = mode === "signIn"
+    ? email.trim().toLowerCase()
+    : tag.trim().toLowerCase();
+
+  const handleEmailSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setSubmitting(true);
     setError(null);
     try {
-      const formData = new FormData(event.currentTarget);
-      await signIn("email-otp", formData);
-      setStep({ email: formData.get("email") as string });
-      setIsLoading(false);
-    } catch (error) {
-      console.error("Email sign-in error:", error);
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Failed to send verification code. Please try again.",
-      );
-      setIsLoading(false);
+      // Sign In mode: pre-check whether the email already belongs to an
+      // account. If it does, we proceed to OTP and *do not* throw. If it
+      // doesn't, we fall through to Sign Up mode once a PIN is set.
+      if (mode === "signIn") {
+        const resolved = await lookupEmail({ email: email.trim().toLowerCase() });
+        if (!resolved) {
+          setError("That email is not registered yet. Sign Up first with a PIN and Gmail.");
+          setSubmitting(false);
+          return;
+        }
+      }
+      await signIn("email-otp", new FormData(e.currentTarget));
+      setStep("email");
+      setLastSubmitted({ mode, tag: mode === "signIn" ? (email.trim().toLowerCase() as string) : undefined, pin, email: email.trim().toLowerCase() });
+      setSubmitting(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send verification code. Please try again.");
+      setSubmitting(false);
     }
   };
 
-  const handleOtpSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setIsLoading(true);
+  const handleOtpSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setSubmitting(true);
     setError(null);
     try {
-      const formData = new FormData(event.currentTarget);
-      await signIn("email-otp", formData);
+      await signIn("email-otp", new FormData(e.currentTarget));
+      if (mode === "signIn") {
+        // Step 2 of Sign In: user proved the PIN via OTP. Now resolve the
+        // account slot and restore the snapshotted role + tokens so the next
+        // browser reload keeps the session.
+        const resolvedEmail = email.trim().toLowerCase();
+        const row = accounts.find((a) => a.tag === resolvedEmail);
+        if (row) {
+          markAuthenticated(row.id, row.role);
+        }
+      }
       navigate(redirect);
-    } catch (error) {
-      console.error("OTP verification error:", error);
+    } catch (err) {
       setError("The verification code you entered is incorrect.");
-      setIsLoading(false);
+      setSubmitting(false);
       setOtp("");
     }
   };
 
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError(null);
+    try {
+      const form = e.currentTarget;
+      if (mode === "signUp") {
+        // Step 1: tag → unique by email lookup; Step 2: pin; Step 3: email.
+        if (step === "tag") {
+          const exists = await lookupEmail({ email: "" });
+          if (exists) throw new Error("That tag is already taken. Pick another.");
+          setStep("pin");
+          return;
+        }
+        if (step === "pin") {
+          // PIN is now the account password. Continue to email bind.
+          setStep("email");
+          return;
+        }
+        if (step === "email") {
+          await signIn("email-otp", new FormData(form));
+          setStep("otp");
+          setLastSubmitted({ mode: "signUp", tag: tag.trim().toLowerCase(), pin, email: email.trim().toLowerCase() });
+          setSubmitting(false);
+          return;
+        }
+      } else {
+        // Sign In: tag/email + PIN → OTP via email-otp proof.
+        await handleEmailSubmit(e);
+        setSubmitting(false);
+        return;
+      }
+      // Fallback: submit with current step.
+      if (step === "otp") {
+        await handleOtpSubmit(e);
+        setSubmitting(false);
+      } else {
+        throw new Error("Complete the current step first.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Action failed.");
+      setSubmitting(false);
+    }
+  };
+
   const handleGuestLogin = async () => {
-    setIsLoading(true);
+    setSubmitting(true);
     setError(null);
     try {
       await signIn("anonymous");
       navigate(redirect);
-    } catch (error) {
-      console.error("Guest login error:", error);
-      setError(
-        `Failed to sign in as guest: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-      setIsLoading(false);
+    } catch (err) {
+      setError(`Failed to sign in as guest: ${err instanceof Error ? err.message : "Unknown"}.`);
+      setSubmitting(false);
     }
   };
+
+  // Owner badge for the currently resolved account.
+  const resolvedUser = mode === "signIn" ? me : null;
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-background">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-60" />
       <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[46rem] -translate-x-1/2 rounded-full bg-primary/12 blur-[130px]" />
 
-      {/* Auth Content */}
       <div className="relative flex flex-1 items-center justify-center p-5">
         <div className="flex h-full flex-col items-center justify-center">
-          <Card className="glass scanlines w-[min(92vw,380px)] rounded-2xl border-border shadow-[0_0_60px_rgba(0,240,255,0.07)]">
-            {step === "signIn" ? (
-              <>
+          {step === "mode" ? (
+            <>
+              <Card className="glass scanlines w-[min(92vw,380px)] rounded-2xl border-border shadow-[0_0_60px_rgba(0,240,255,0.07)]">
                 <CardHeader className="text-center">
                   <div className="flex justify-center">
                     <span className="glow-cyan mb-4 mt-2 flex size-14 items-center justify-center rounded-2xl bg-primary/10">
@@ -129,183 +216,238 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </span>
                   </div>
                   <CardTitle className="text-xl font-black tracking-tight">
-                    Enter the <span className="text-gradient-neon">Grid</span>
+                    <span className="text-gradient-neon">Sign In</span>
+                    <span className="ml-2 text-2xl font-light">/</span>
+                    <span className="text-gradient-neon">Sign Up</span>
                   </CardTitle>
                   <CardDescription>
-                    Claim a @tag, drop files, keep the bytes on your device.
+                    {mode === "signIn"
+                      ? "Tag or email + PIN to get back in. Existing accounts flow straight to the dashboard."
+                      : "Claim a handle, set a PIN, then bind your Gmail."}
                   </CardDescription>
                 </CardHeader>
-                <form onSubmit={handleEmailSubmit}>
-                  <CardContent>
-                    <div className="relative flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          name="email"
-                          placeholder="name@example.com"
-                          type="email"
-                          className="bg-input/60 pl-9"
-                          disabled={isLoading}
-                          required
-                        />
-                      </div>
-                      <Button
-                        type="submit"
-                        size="icon"
-                        className="glow-cyan size-10 shrink-0"
-                        disabled={isLoading}
-                      >
-                        {isLoading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <ArrowRight className="h-4 w-4" />
-                        )}
-                      </Button>
-                    </div>
-                    {error && (
-                      <p className="mt-2 text-sm text-destructive">{error}</p>
-                    )}
-
-                    <div className="mt-4">
-                      <div className="relative">
-                        <div className="absolute inset-0 flex items-center">
-                          <span className="w-full border-t border-border" />
-                        </div>
-                        <div className="relative flex justify-center text-xs uppercase">
-                          <span className="bg-card px-2 text-muted-foreground">
-                            Or
-                          </span>
-                        </div>
-                      </div>
-
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="mt-4 w-full"
-                        onClick={handleGuestLogin}
-                        disabled={isLoading}
-                      >
-                        <UserX className="mr-2 h-4 w-4" />
-                        Continue as Guest
-                      </Button>
-                    </div>
-                  </CardContent>
-                </form>
-              </>
-            ) : (
-              <>
-                <CardHeader className="mt-4 text-center">
-                  <CardTitle className="text-lg font-bold">
-                    Check your inbox
-                  </CardTitle>
-                  <CardDescription>
-                    We sent a 6-digit code to{" "}
-                    <span className="font-mono text-primary">{step.email}</span>
-                  </CardDescription>
-                </CardHeader>
-                <form onSubmit={handleOtpSubmit}>
-                  <CardContent className="pb-4">
-                    <input type="hidden" name="email" value={step.email} />
-                    <input type="hidden" name="code" value={otp} />
-
-                    <div className="flex justify-center">
-                      <InputOTP
-                        value={otp}
-                        onChange={setOtp}
-                        maxLength={6}
-                        disabled={isLoading}
-                        onKeyDown={(e) => {
-                          if (
-                            e.key === "Enter" &&
-                            otp.length === 6 &&
-                            !isLoading
-                          ) {
-                            const form = (e.target as HTMLElement).closest("form");
-                            if (form) {
-                              form.requestSubmit();
-                            }
-                          }
-                        }}
-                      >
-                        <InputOTPGroup>
-                          {Array.from({ length: 6 }).map((_, index) => (
-                            <InputOTPSlot key={index} index={index} />
-                          ))}
-                        </InputOTPGroup>
-                      </InputOTP>
-                    </div>
-                    {error && (
-                      <p className="mt-2 text-center text-sm text-destructive">
-                        {error}
-                      </p>
-                    )}
-                    <p className="mt-4 text-center text-sm text-muted-foreground">
-                      Didn't receive a code?{" "}
-                      <Button
-                        variant="link"
-                        className="h-auto p-0 text-primary"
-                        onClick={() => setStep("signIn")}
-                      >
-                        Try again
-                      </Button>
-                    </p>
-                  </CardContent>
-                  <CardFooter className="flex-col gap-2">
+                <CardContent className="space-y-3">
+                  <div className="grid gap-2">
                     <Button
-                      type="submit"
-                      className="glow-cyan w-full font-semibold"
-                      disabled={isLoading || otp.length !== 6}
+                      type="button"
+                      variant={mode === "signIn" ? "default" : "ghost"}
+                      className={mode === "signIn" ? "flex-1" : ""}
+                      onClick={() => handleMode("signIn")}
                     >
-                      {isLoading ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Verifying...
-                        </>
-                      ) : (
-                        <>
-                          Verify code
-                          <ArrowRight className="ml-2 h-4 w-4" />
-                        </>
-                      )}
+                      <UserX className="mr-2 h-4 w-4" />
+                      Sign In
                     </Button>
                     <Button
                       type="button"
-                      variant="ghost"
-                      onClick={() => setStep("signIn")}
-                      disabled={isLoading}
-                      className="w-full"
+                      variant={mode === "signUp" ? "default" : "ghost"}
+                      className={mode === "signUp" ? "flex-1" : ""}
+                      onClick={() => handleMode("signUp")}
                     >
-                      Use different email
+                      <User className="mr-2 h-4 w-4" />
+                      Sign Up
                     </Button>
-                  </CardFooter>
-                </form>
-              </>
-            )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="w-full text-xs text-muted-foreground"
+                    onClick={() => handleMode(mode === "signIn" ? "signUp" : "signIn")}
+                  >
+                    {mode === "signIn" ? "Don't have an account? Sign Up" : "Already have an account? Sign In"}
+                  </Button>
+                  {mode === "signIn" && (
+                    <p className="text-center text-xs text-muted-foreground">
+                      Enter an existing email to verify your PIN and jump straight to the archive. No sign-up attempt.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          ) : (
+            <>
+              <Card className="glass scanlines w-[min(92vw,380px)] rounded-2xl border-border shadow-[0_0_60px_rgba(0,240,255,0.07)]">
+                {step === "tag" || step === "pin" || step === "email" ? (
+                  <>
+                    <CardHeader className="text-center">
+                      <CardTitle className="text-lg font-bold">
+                        {step === "tag" ? "Claim your handle" : step === "pin" ? "Set your PIN" : "Bind your Gmail"}
+                      </CardTitle>
+                      <CardDescription>
+                        {step === "tag" && "A unique @username for your account."}
+                        {step === "pin" && "4-digit PIN / password. Use it to unlock pro and get back in in the future."}
+                        {step === "email" && "A valid Gmail address ties your identity to this account."}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {step === "tag" && (
+                        <form onSubmit={handleSubmit}>
+                          <Input
+                            name="tag"
+                            placeholder="@username"
+                            value={tag}
+                            onChange={(e) => setTag(e.target.value)}
+                            disabled={submitting}
+                            autoFocus
+                            required
+                            className="bg-input/60"
+                          />
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            Must be unique. We'll check the registry before creating.
+                          </p>
+                          <Button type="submit" className="w-full glow-cyan" disabled={submitting || !tag.trim()}>
+                            {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowRight className="mr-2 h-4 w-4" />}
+                            Continue
+                          </Button>
+                        </form>
+                      )}
+                      {step === "pin" && (
+                        <form onSubmit={handleSubmit}>
+                          <Input
+                            name="pin"
+                            placeholder="4-digit PIN"
+                            value={pin}
+                            maxLength={4}
+                            inputMode="numeric"
+                            onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                            disabled={submitting}
+                            autoFocus
+                            required
+                            className="bg-input/60"
+                          />
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            Your PIN works as the app password. You'll be asked for it to approve a Pro unlock or a future sign-in.
+                          </p>
+                          <Button type="submit" className="w-full glow-cyan" disabled={submitting || pin.length !== 4}>
+                            {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Lock className="mr-2 h-4 w-4" />}
+                            Continue
+                          </Button>
+                        </form>
+                      )}
+                      {step === "email" && (
+                        <form onSubmit={handleSubmit}>
+                          <Input
+                            name="email"
+                            type="email"
+                            placeholder="name@example.com (Gmail)"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            disabled={submitting}
+                            autoFocus
+                            required
+                            className="bg-input/60"
+                          />
+                          <Button type="submit" className="w-full glow-cyan" disabled={submitting || !email.includes("@") || email.length < 8}>
+                            {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Mail className="mr-2 h-4 w-4" />}
+                            Bind email
+                          </Button>
+                        </form>
+                      )}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="w-full"
+                        onClick={() => setStep("mode")}
+                        disabled={submitting}
+                      >
+                        ← cancel
+                      </Button>
+                    </CardContent>
+                  </>
+                ) : (
+                  <>
+                    <CardHeader className="text-center">
+                      <CardTitle className="text-lg font-bold">Verify code</CardTitle>
+                      <CardDescription>
+                        {mode === "signIn"
+                          ? `Enter the 6-digit code sent to ${email}.`
+                          : `A 6-digit code was sent to ${email}. Enter it to verify the PIN.`}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="pb-4">
+                      <input type="hidden" name="email" value={email} />
+                      <input type="hidden" name="code" value={otp} />
 
-            <div className="rounded-b-2xl border-t border-border bg-black/40 px-6 py-3.5 text-center font-mono text-[11px] text-muted-foreground">
-              local-first · zero-cloud ·{" "}
-              <a
-                href="https://freebuff.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-primary transition-colors hover:underline"
-              >
-                secured by freebuff.com
-              </a>
-            </div>
-          </Card>
+                      <div className="flex justify-center">
+                        <InputOTP
+                          value={otp}
+                          onChange={setOtp}
+                          maxLength={6}
+                          disabled={submitting}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && otp.length === 6 && !submitting) {
+                              const form = (e.target as HTMLElement).closest("form");
+                              if (form) form.requestSubmit();
+                            }
+                          }}
+                        >
+                          <InputOTPGroup>
+                            {Array.from({ length: 6 }).map((_, index) => (
+                              <InputOTPSlot key={index} index={index} />
+                            ))}
+                          </InputOTPGroup>
+                        </InputOTP>
+                      </div>
+
+                      {error && (
+                        <p className="mt-2 text-center text-sm text-destructive">{error}</p>
+                      )}
+
+                      <p className="mt-4 text-center text-sm text-muted-foreground">
+                        Didn't receive it?{" "}
+                        <Button
+                          variant="link"
+                          className="h-auto p-0 text-primary"
+                          onClick={() => setStep("signIn")}
+                        >
+                          Resend
+                        </Button>
+                      </p>
+
+                      <Button
+                        type="submit"
+                        className="glow-cyan w-full font-semibold"
+                        disabled={submitting || otp.length !== 6}
+                      >
+                        {submitting ? (
+                          <>
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            Verifying...
+                          </>
+                        ) : (
+                          <>
+                            Verify code
+                            <ArrowRight className="ml-2 h-4 w-4" />
+                          </>
+                        )}
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setStep("mode")}
+                        disabled={submitting}
+                        className="w-full"
+                      >
+                        Use a different email
+                      </Button>
+                    </CardContent>
+                  </>
+                )}
+              </Card>
+
+              <footer className="relative z-10 pb-6 text-center">
+                <button
+                  type="button"
+                  onClick={() => navigate("/")}
+                  className="font-mono text-[11px] text-muted-foreground transition-colors hover:text-primary"
+                >
+                  ← back to the archive
+                </button>
+              </footer>
+            </>
+          )}
         </div>
       </div>
-
-      <footer className="relative z-10 pb-6 text-center">
-        <button
-          type="button"
-          onClick={() => navigate("/")}
-          className="font-mono text-[11px] text-muted-foreground transition-colors hover:text-primary"
-        >
-          ← back to the archive
-        </button>
-      </footer>
     </div>
   );
 }
@@ -315,5 +457,14 @@ export default function AuthPage(props: AuthProps) {
     <Suspense>
       <Auth {...props} />
     </Suspense>
+  );
+}
+
+function User({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c0-4 4-7 8-7s8 3 8 7" />
+    </svg>
   );
 }

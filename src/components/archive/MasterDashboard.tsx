@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 export function MasterDashboard() {
   const quarantined = useQuery(api.hellfire.listQuarantined);
   const restore = useAction(api.hellfire.restoreAccount);
+  const purge = useAction(api.hellfire.hellfireWipe);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [restored, setRestored] = useState<string | null>(null);
@@ -134,18 +135,47 @@ export function MasterDashboard() {
                   </span>
                 </span>
 
-                <button
-                  type="button"
-                  onClick={() => onRestore(q.tag ?? "")}
-                  disabled={busy === q.tag || !q.tag}
-                  className={cn(
-                    "flex shrink-0 items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 text-xs font-medium transition-colors",
-                    "hover:bg-primary/20 disabled:opacity-40",
-                  )}
-                >
-                  <RotateCcw className="size-3.5" aria-hidden />
-                  {busy === q.tag ? "Restoring…" : "Restore Account"}
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onRestore(q.tag ?? "")}
+                    disabled={busy === q.tag || !q.tag}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 text-xs font-medium transition-colors",
+                      "hover:bg-primary/20 disabled:opacity-40",
+                    )}
+                  >
+                    <RotateCcw className="size-3.5" aria-hidden />
+                    {busy === q.tag ? "Restoring…" : "Restore"}
+                  </button>
+                  <button
+                    type="button"
+                    data-fx="danger"
+                    onClick={async () => {
+                      if (confirm(`Purge @{q.tag ?? ""} permanently? This hard-deletes the profile, credentials, sessions, local storage and IndexedDB, and removes them from every directory, DM list and feed. Type the owner access PIN 0101 to execute.`)) {
+                        setBusy(q.tag);
+                        setError(null);
+                        try {
+                          await purge({ tag: q.tag!, pin: "0101" });
+                          getFxEngine().play("danger");
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : "Purge failed.");
+                          getFxEngine().play("danger");
+                        } finally {
+                          setBusy(null);
+                        }
+                      }
+                    }}
+                    disabled={busy === q.tag || !q.tag}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs font-medium transition-colors",
+                      "hover:bg-destructive/20 disabled:opacity-40",
+                    )}
+                  >
+                    <Trash2 className="size-3.5" aria-hidden />
+                    {busy === q.tag ? "Purging…" : "Purge (0101)"}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

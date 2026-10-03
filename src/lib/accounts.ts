@@ -3,8 +3,8 @@
  *
  * Convex Auth keeps the active session in localStorage under
  * `__convexAuthJWT_<namespace>` / `__convexAuthRefreshToken_<namespace>`.
- * We snapshot those two values per account so switching is instant and
- * offline-safe — no re-authentication round trip.
+ * We snapshot those two values per account plus the account's role so
+ * switching is instant and offline-safe — no re-authentication round trip.
  */
 
 const REGISTRY_KEY = "archive.accounts";
@@ -20,6 +20,12 @@ export interface SwitchAccount {
   avatar: string;
   addedAt: number;
   lastUsedAt: number;
+  /** The owner role granted at sign-up: master | co-owner | pro | free. */
+  role: string;
+  /** Snapshotted Convex Auth JWT so a second browser continues the session. */
+  jwt?: string;
+  /** Snapshotted Convex Auth refresh token so a second browser can re-issue. */
+  refresh?: string;
 }
 
 /** Preset 1980s-retro avatars offered in the Add Account picker. */
@@ -93,6 +99,7 @@ export function rememberSession(id: string): void {
       avatar: "",
       addedAt: Date.now(),
       lastUsedAt: Date.now(),
+      role: "free",
       jwt,
       refresh,
     });
@@ -101,12 +108,15 @@ export function rememberSession(id: string): void {
 }
 
 /** Register the signed-in account as switchable (idempotent). */
-export function addAccount(id: string, tag: string): void {
+export function addAccount(id: string, tag: string, role: string = "free"): void {
   rememberSession(id);
   const rows = readRegistry();
   writeRegistry(
-    rows.map((r) =>
-      r.id === id ? { ...r, tag, label: r.label || "Main", avatar: r.avatar || "" } : r,
+    rows.map(
+      (r) =>
+        r.id === id
+          ? { ...r, tag, label: r.label || "Main", avatar: r.avatar || "", role }
+          : r,
     ),
   );
 }
@@ -120,12 +130,24 @@ export function updateAccountMeta(
   writeRegistry(rows.map((r) => (r.id === id ? { ...r, ...meta } : r)));
 }
 
+/** Persist the display role of a slot (from the sign-up / login response). */
+export function setAccountRole(id: string, role: string): void {
+  const rows = readRegistry();
+  writeRegistry(rows.map((r) => (r.id === id ? { ...r, role } : r)));
+}
+
+export function getAccountRole(id: string): string {
+  const row = readRegistry().find((r) => r.id === id);
+  return row?.role ?? "free";
+}
+
 /** Create a switcher slot for an account the user names up front. */
 export function createAccountSlot(input: {
   id: string;
   tag: string;
   label: string;
   avatar: string;
+  role?: string;
 }): void {
   const rows = readRegistry();
   if (rows.some((r) => r.id === input.id)) {
@@ -139,6 +161,7 @@ export function createAccountSlot(input: {
     avatar: input.avatar,
     addedAt: Date.now(),
     lastUsedAt: Date.now(),
+    role: input.role ?? "free",
   });
   writeRegistry(rows);
 }
@@ -163,6 +186,20 @@ export function forgetAccount(id: string): void {
   const row = readRegistry().find((r) => r.id === id);
   writeRegistry(readRegistry().filter((r) => r.id !== id));
   if (!keys || !row) return;
+  if (localStorage.getItem(keys.jwtKey) === row.jwt) {
+    localStorage.removeItem(keys.jwtKey);
+    localStorage.removeItem(keys.refreshKey);
+  }
+}
+
+/** Purge every local snapshot, token key and registry row for one account. */
+export function purgeLocalAccount(id: string): void {
+  const keys = activeKeys();
+  const rows = readRegistry().filter((r) => r.id !== id);
+  writeRegistry(rows);
+  if (!keys) return;
+  const row = readRegistry().find((r) => r.id === id);
+  if (!row) return;
   if (localStorage.getItem(keys.jwtKey) === row.jwt) {
     localStorage.removeItem(keys.jwtKey);
     localStorage.removeItem(keys.refreshKey);

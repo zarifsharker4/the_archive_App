@@ -1,5 +1,5 @@
 import { query } from "./_generated/server";
-import { v } from "./_generated/values";
+import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 
 export type UsersFindByEmailArgs = {
@@ -21,10 +21,6 @@ export const findByEmail = query({
     const email = args.email.trim().toLowerCase();
     if (!email) return null;
 
-    const userId = await getAuthUserId(ctx);
-    // Anonymous/guests are allowed a limited diagnostic before being
-    // redirected to the true sign-in flow. The row is only returned when it is
-    // not quarantined, so a wiped account stays invisible.
     const rows = await ctx.db
       .query("users")
       .withIndex("email", (q) => q.eq("email", email))

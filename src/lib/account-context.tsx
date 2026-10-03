@@ -24,7 +24,7 @@ interface AccountContextValue {
   /** Re-read the registry from storage. */
   refresh: () => void;
   /** Register the currently signed-in account as a slot. */
-  saveCurrent: (id: string, tag: string) => void;
+  saveCurrent: (id: string, tag: string, role?: string) => void;
   /** Create a slot with user-supplied tag/label/avatar. */
   addSlot: (slot: { id: string; tag: string; label: string; avatar: string }) => void;
   updateSlot: (id: string, meta: { tag?: string; label?: string; avatar?: string }) => void;
@@ -47,8 +47,8 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     () => ({
       accounts,
       refresh,
-      saveCurrent: (id, tag) => {
-        addAccount(id, tag);
+      saveCurrent: (id, tag, role) => {
+        addAccount(id, tag, role);
         refresh();
       },
       addSlot: (slot) => {

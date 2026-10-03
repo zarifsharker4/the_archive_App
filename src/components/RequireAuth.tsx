@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/card";
 import { useAuth } from "@/hooks/use-auth";
 import { Loader2, Lock } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 
 /**
@@ -27,7 +27,7 @@ export function RequireAuth({
   description = "This page is only available to signed-in users.",
   redirectImmediately = false,
 }: {
-  children: ReactNode;
+  children: ReactElement | ReactNode;
   /** Headline on the blocked screen. */
   title?: string;
   /** Says what the visitor gets by signing in. */
