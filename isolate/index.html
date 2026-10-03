@@ -23,12 +23,30 @@
       // unauthenticated first-time visitor sees The OG with no flash, and a
       // returning user sees their exact saved appearance.
       try {
+        // value = isDark. Mirrors the `dark` flag on every entry in
+        // src/lib/themes.ts — all 20 themes are unlocked, so this map is a
+        // lookup, never a gate.
         var THEMES = {
           og: false,
+          "dimension-x": true,
+          fromville: true,
+          winden: true,
           cyberpunk: true,
           oled: true,
           nordic: false,
           retro: true,
+          matrix: true,
+          dracula: true,
+          synthwave: true,
+          monochrome: true,
+          tokyo: true,
+          solarized: true,
+          emerald: true,
+          ocean: true,
+          royal: true,
+          volcano: true,
+          "nordic-light": false,
+          paper: false,
         };
         var t = localStorage.getItem("archive.theme");
         if (!THEMES.hasOwnProperty(t)) t = "og"; // ultimate fallback: The OG
@@ -51,12 +69,12 @@
         s.setProperty("--app-font-weight", v[2]);
       } catch (e) {}
     </script>
-    <script type="module" crossorigin src="/assets/index-6GaUQG40.js"></script>
+    <script type="module" crossorigin src="/assets/index-BVofdpo0.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/react-vendor-CjmkWkTi.js">
     <link rel="modulepreload" crossorigin href="/assets/framer-motion-DBuW53ny.js">
     <link rel="modulepreload" crossorigin href="/assets/radix-ui-G-mc8cpF.js">
     <link rel="modulepreload" crossorigin href="/assets/charts-C66qKVub.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-CyQSKuLX.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-DlM4OJv8.css">
   </head>
   <body>
     <div id="root"></div>

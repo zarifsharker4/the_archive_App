@@ -254,6 +254,576 @@
   --sidebar-ring: #33ff66;
 }
 
+/* Theme 6 · STRANGER THINGS: DIMENSION X — void black, crimson, eerie glow */
+[data-theme="dimension-x"] {
+  color-scheme: dark;
+  --neon: #ff2d3f;
+  --neon-2: #b91c2a;
+  --background: #05060a;
+  --foreground: #e8e4e0;
+  --card: #0c0d12;
+  --card-foreground: #e8e4e0;
+  --popover: #0a0b0f;
+  --popover-foreground: #e8e4e0;
+  --primary: #ff2d3f;
+  --primary-foreground: #0a0206;
+  --secondary: #14161d;
+  --secondary-foreground: #d6d2cd;
+  --muted: #0e1014;
+  --muted-foreground: #8a8580;
+  --accent: #1c1116;
+  --accent-foreground: #ff8f97;
+  --destructive: #ff2d3f;
+  --border: #24262e;
+  --input: #101218;
+  --ring: #ff2d3f;
+  --chart-1: #ff2d3f;
+  --chart-2: #b91c2a;
+  --chart-3: #8a1c26;
+  --chart-4: #d97706;
+  --chart-5: #6b7280;
+  --sidebar: #040508;
+  --sidebar-foreground: #e8e4e0;
+  --sidebar-primary: #ff2d3f;
+  --sidebar-primary-foreground: #0a0206;
+  --sidebar-accent: #1c1116;
+  --sidebar-accent-foreground: #ff8f97;
+  --sidebar-border: #24262e;
+  --sidebar-ring: #ff2d3f;
+}
+
+/* Theme 7 · FROM: COLONY HOUSE — forest green, rust wood, talisman gold */
+[data-theme="fromville"] {
+  color-scheme: dark;
+  --neon: #d4a373;
+  --neon-2: #7fbf6a;
+  --background: #0b120d;
+  --foreground: #e4ece2;
+  --card: #121b15;
+  --card-foreground: #e4ece2;
+  --popover: #101813;
+  --popover-foreground: #e4ece2;
+  --primary: #d4a373;
+  --primary-foreground: #120d07;
+  --secondary: #1a2419;
+  --secondary-foreground: #cfdccb;
+  --muted: #0f1710;
+  --muted-foreground: #7f8f79;
+  --accent: #1e2a1c;
+  --accent-foreground: #9fd18a;
+  --destructive: #b3541e;
+  --border: #22301f;
+  --input: #141d16;
+  --ring: #d4a373;
+  --chart-1: #d4a373;
+  --chart-2: #7fbf6a;
+  --chart-3: #3d2b1f;
+  --chart-4: #c9a227;
+  --chart-5: #5b7f5a;
+  --sidebar: #08100a;
+  --sidebar-foreground: #e4ece2;
+  --sidebar-primary: #d4a373;
+  --sidebar-primary-foreground: #120d07;
+  --sidebar-accent: #1e2a1c;
+  --sidebar-accent-foreground: #9fd18a;
+  --sidebar-border: #22301f;
+  --sidebar-ring: #d4a373;
+}
+
+/* Theme 8 · DARK: WINDEN CAVE — rain slate, neon yellow temporal highlights */
+[data-theme="winden"] {
+  color-scheme: dark;
+  --neon: #f5e625;
+  --neon-2: #a3b1bf;
+  --background: #08090b;
+  --foreground: #dde3e9;
+  --card: #111418;
+  --card-foreground: #dde3e9;
+  --popover: #0f1216;
+  --popover-foreground: #dde3e9;
+  --primary: #f5e625;
+  --primary-foreground: #0a0a05;
+  --secondary: #171b20;
+  --secondary-foreground: #c4ccd4;
+  --muted: #0d1013;
+  --muted-foreground: #7b858f;
+  --accent: #1b2027;
+  --accent-foreground: #eaf19a;
+  --destructive: #e2483f;
+  --border: #20252c;
+  --input: #12161a;
+  --ring: #f5e625;
+  --chart-1: #f5e625;
+  --chart-2: #8fa0b3;
+  --chart-3: #3a4149;
+  --chart-4: #e2483f;
+  --chart-5: #5f7d8c;
+  --sidebar: #050607;
+  --sidebar-foreground: #dde3e9;
+  --sidebar-primary: #f5e625;
+  --sidebar-primary-foreground: #0a0a05;
+  --sidebar-accent: #1b2027;
+  --sidebar-accent-foreground: #eaf19a;
+  --sidebar-border: #20252c;
+  --sidebar-ring: #f5e625;
+}
+
+/* Theme 9 · HACKER MATRIX — phosphor green on black, scanline CRT */
+[data-theme="matrix"] {
+  color-scheme: dark;
+  --neon: #00ff41;
+  --neon-2: #00cc33;
+  --background: #000000;
+  --foreground: #a8ffc0;
+  --card: #001a06;
+  --card-foreground: #a8ffc0;
+  --popover: #001407;
+  --popover-foreground: #a8ffc0;
+  --primary: #00ff41;
+  --primary-foreground: #000000;
+  --secondary: #00260c;
+  --secondary-foreground: #8ef5aa;
+  --muted: #001104;
+  --muted-foreground: #4f9e68;
+  --accent: #003312;
+  --accent-foreground: #63ffa0;
+  --destructive: #ff3333;
+  --border: #0a3d19;
+  --input: #001a08;
+  --ring: #00ff41;
+  --chart-1: #00ff41;
+  --chart-2: #00cc33;
+  --chart-3: #008f26;
+  --chart-4: #c8ff00;
+  --chart-5: #00ffcc;
+  --sidebar: #000502;
+  --sidebar-foreground: #a8ffc0;
+  --sidebar-primary: #00ff41;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #003312;
+  --sidebar-accent-foreground: #63ffa0;
+  --sidebar-border: #0a3d19;
+  --sidebar-ring: #00ff41;
+}
+
+/* Theme 10 · DRACULA BLOOD — purple-black base, sharp crimson accents */
+[data-theme="dracula"] {
+  color-scheme: dark;
+  --neon: #bd93f9;
+  --neon-2: #ff5555;
+  --background: #14141f;
+  --foreground: #f0eff2;
+  --card: #1e1f2b;
+  --card-foreground: #f0eff2;
+  --popover: #1a1b26;
+  --popover-foreground: #f0eff2;
+  --primary: #bd93f9;
+  --primary-foreground: #16161f;
+  --secondary: #282a36;
+  --secondary-foreground: #e6e6ea;
+  --muted: #21222d;
+  --muted-foreground: #9a97b0;
+  --accent: #343544;
+  --accent-foreground: #ff79c6;
+  --destructive: #ff5555;
+  --border: #343746;
+  --input: #22232f;
+  --ring: #bd93f9;
+  --chart-1: #bd93f9;
+  --chart-2: #ff5555;
+  --chart-3: #50fa7b;
+  --chart-4: #ffb86c;
+  --chart-5: #ff79c6;
+  --sidebar: #12121c;
+  --sidebar-foreground: #f0eff2;
+  --sidebar-primary: #bd93f9;
+  --sidebar-primary-foreground: #16161f;
+  --sidebar-accent: #343544;
+  --sidebar-accent-foreground: #ff79c6;
+  --sidebar-border: #343746;
+  --sidebar-ring: #bd93f9;
+}
+
+/* Theme 11 · SYNTHWAVE 80s — sunset orange over deep violet */
+[data-theme="synthwave"] {
+  color-scheme: dark;
+  --neon: #ff6b35;
+  --neon-2: #ff2079;
+  --background: #150a2e;
+  --foreground: #ffe9f2;
+  --card: #211041;
+  --card-foreground: #ffe9f2;
+  --popover: #1c0d38;
+  --popover-foreground: #ffe9f2;
+  --primary: #ff6b35;
+  --primary-foreground: #1a0a26;
+  --secondary: #2e1454;
+  --secondary-foreground: #f0d4ea;
+  --muted: #1c0d38;
+  --muted-foreground: #b48ac4;
+  --accent: #3b1266;
+  --accent-foreground: #ff9ecb;
+  --destructive: #ff2079;
+  --border: #3d1d66;
+  --input: #25114a;
+  --ring: #ff6b35;
+  --chart-1: #ff6b35;
+  --chart-2: #ff2079;
+  --chart-3: #ffcc00;
+  --chart-4: #8b5cf6;
+  --chart-5: #00e5ff;
+  --sidebar: #0e0620;
+  --sidebar-foreground: #ffe9f2;
+  --sidebar-primary: #ff6b35;
+  --sidebar-primary-foreground: #1a0a26;
+  --sidebar-accent: #3b1266;
+  --sidebar-accent-foreground: #ff9ecb;
+  --sidebar-border: #3d1d66;
+  --sidebar-ring: #ff6b35;
+}
+
+/* Theme 12 · MONOCHROME STEALTH — pure grayscale and charcoal */
+[data-theme="monochrome"] {
+  color-scheme: dark;
+  --neon: #e8e8e8;
+  --neon-2: #9a9a9a;
+  --background: #16181a;
+  --foreground: #e6e6e6;
+  --card: #1c1e21;
+  --card-foreground: #e6e6e6;
+  --popover: #191b1e;
+  --popover-foreground: #e6e6e6;
+  --primary: #e8e8e8;
+  --primary-foreground: #16181a;
+  --secondary: #24262a;
+  --secondary-foreground: #d0d0d0;
+  --muted: #1a1c1f;
+  --muted-foreground: #8b8d90;
+  --accent: #2a2c30;
+  --accent-foreground: #f0f0f0;
+  --destructive: #c94a4a;
+  --border: #2c2f33;
+  --input: #1f2125;
+  --ring: #e8e8e8;
+  --chart-1: #e8e8e8;
+  --chart-2: #9a9a9a;
+  --chart-3: #6d6f72;
+  --chart-4: #c94a4a;
+  --chart-5: #4c4e51;
+  --sidebar: #101214;
+  --sidebar-foreground: #e6e6e6;
+  --sidebar-primary: #e8e8e8;
+  --sidebar-primary-foreground: #16181a;
+  --sidebar-accent: #2a2c30;
+  --sidebar-accent-foreground: #f0f0f0;
+  --sidebar-border: #2c2f33;
+  --sidebar-ring: #e8e8e8;
+}
+
+/* Theme 13 · TOKYO MIDNIGHT — electric blue, neon purple streetlights */
+[data-theme="tokyo"] {
+  color-scheme: dark;
+  --neon: #7aa2f7;
+  --neon-2: #bb9af7;
+  --background: #1a1b26;
+  --foreground: #c0caf5;
+  --card: #20222f;
+  --card-foreground: #c0caf5;
+  --popover: #1f2130;
+  --popover-foreground: #c0caf5;
+  --primary: #7aa2f7;
+  --primary-foreground: #12131c;
+  --secondary: #2a2d3e;
+  --secondary-foreground: #a9b1d6;
+  --muted: #24273a;
+  --muted-foreground: #7982b0;
+  --accent: #343850;
+  --accent-foreground: #c7d0ff;
+  --destructive: #f7768e;
+  --border: #2f3349;
+  --input: #24263a;
+  --ring: #7aa2f7;
+  --chart-1: #7aa2f7;
+  --chart-2: #bb9af7;
+  --chart-3: #7dcfff;
+  --chart-4: #9ece6a;
+  --chart-5: #f7768e;
+  --sidebar: #16161e;
+  --sidebar-foreground: #c0caf5;
+  --sidebar-primary: #7aa2f7;
+  --sidebar-primary-foreground: #12131c;
+  --sidebar-accent: #343850;
+  --sidebar-accent-foreground: #c7d0ff;
+  --sidebar-border: #2f3349;
+  --sidebar-ring: #7aa2f7;
+}
+
+/* Theme 14 · SOLARIZED DARK — precision teal, warm amber, IDE tones */
+[data-theme="solarized"] {
+  color-scheme: dark;
+  --neon: #2aa198;
+  --neon-2: #b58900;
+  --background: #002b36;
+  --foreground: #93a1a1;
+  --card: #073642;
+  --card-foreground: #d5dcd4;
+  --popover: #06323d;
+  --popover-foreground: #eee8d5;
+  --primary: #2aa198;
+  --primary-foreground: #002b36;
+  --secondary: #0b4351;
+  --secondary-foreground: #c3cccc;
+  --muted: #04303a;
+  --muted-foreground: #7d98a0;
+  --accent: #14606d;
+  --accent-foreground: #b6e5e1;
+  --destructive: #dc322f;
+  --border: #14505d;
+  --input: #04333d;
+  --ring: #2aa198;
+  --chart-1: #2aa198;
+  --chart-2: #b58900;
+  --chart-3: #268bd2;
+  --chart-4: #859900;
+  --chart-5: #cb4b16;
+  --sidebar: #01323d;
+  --sidebar-foreground: #93a1a1;
+  --sidebar-primary: #2aa198;
+  --sidebar-primary-foreground: #002b36;
+  --sidebar-accent: #14606d;
+  --sidebar-accent-foreground: #b6e5e1;
+  --sidebar-border: #14505d;
+  --sidebar-ring: #2aa198;
+}
+
+/* Theme 15 · EMERALD VAULT — high-security slate, glowing emerald borders */
+[data-theme="emerald"] {
+  color-scheme: dark;
+  --neon: #10b981;
+  --neon-2: #34d399;
+  --background: #0b1214;
+  --foreground: #dff3ea;
+  --card: #111b1d;
+  --card-foreground: #dff3ea;
+  --popover: #0e1719;
+  --popover-foreground: #dff3ea;
+  --primary: #10b981;
+  --primary-foreground: #04120c;
+  --secondary: #162325;
+  --secondary-foreground: #c3e0d5;
+  --muted: #0f181a;
+  --muted-foreground: #74998c;
+  --accent: #1a2c29;
+  --accent-foreground: #7ee8c1;
+  --destructive: #ef4444;
+  --border: #1d2d2f;
+  --input: #131e20;
+  --ring: #10b981;
+  --chart-1: #10b981;
+  --chart-2: #34d399;
+  --chart-3: #059669;
+  --chart-4: #a3e635;
+  --chart-5: #22d3ee;
+  --sidebar: #070d0e;
+  --sidebar-foreground: #dff3ea;
+  --sidebar-primary: #10b981;
+  --sidebar-primary-foreground: #04120c;
+  --sidebar-accent: #1a2c29;
+  --sidebar-accent-foreground: #7ee8c1;
+  --sidebar-border: #1d2d2f;
+  --sidebar-ring: #10b981;
+}
+
+/* Theme 16 · DEEP OCEAN — abyss navy, aquamarine and coral */
+[data-theme="ocean"] {
+  color-scheme: dark;
+  --neon: #22d3ee;
+  --neon-2: #fb7185;
+  --background: #04182b;
+  --foreground: #d6f0fb;
+  --card: #082542;
+  --card-foreground: #d6f0fb;
+  --popover: #061f38;
+  --popover-foreground: #d6f0fb;
+  --primary: #22d3ee;
+  --primary-foreground: #02141f;
+  --secondary: #0c3055;
+  --secondary-foreground: #b6dced;
+  --muted: #072039;
+  --muted-foreground: #6f9ab3;
+  --accent: #0d3a63;
+  --accent-foreground: #8fe8f7;
+  --destructive: #fb7185;
+  --border: #123f66;
+  --input: #082944;
+  --ring: #22d3ee;
+  --chart-1: #22d3ee;
+  --chart-2: #fb7185;
+  --chart-3: #2dd4bf;
+  --chart-4: #38bdf8;
+  --chart-5: #facc15;
+  --sidebar: #03121f;
+  --sidebar-foreground: #d6f0fb;
+  --sidebar-primary: #22d3ee;
+  --sidebar-primary-foreground: #02141f;
+  --sidebar-accent: #0d3a63;
+  --sidebar-accent-foreground: #8fe8f7;
+  --sidebar-border: #123f66;
+  --sidebar-ring: #22d3ee;
+}
+
+/* Theme 17 · ROYAL GOLD — premium obsidian, champagne gold */
+[data-theme="royal"] {
+  color-scheme: dark;
+  --neon: #d4af37;
+  --neon-2: #e8d9a0;
+  --background: #0b0b0d;
+  --foreground: #f2ead6;
+  --card: #121214;
+  --card-foreground: #f2ead6;
+  --popover: #101012;
+  --popover-foreground: #f2ead6;
+  --primary: #d4af37;
+  --primary-foreground: #0a0a0c;
+  --secondary: #1c1a16;
+  --secondary-foreground: #e2d8bd;
+  --muted: #131315;
+  --muted-foreground: #9a927f;
+  --accent: #252115;
+  --accent-foreground: #f0dfa8;
+  --destructive: #c0392b;
+  --border: #28251c;
+  --input: #16161a;
+  --ring: #d4af37;
+  --chart-1: #d4af37;
+  --chart-2: #e8d9a0;
+  --chart-3: #b8860b;
+  --chart-4: #c9a227;
+  --chart-5: #8a7340;
+  --sidebar: #08080a;
+  --sidebar-foreground: #f2ead6;
+  --sidebar-primary: #d4af37;
+  --sidebar-primary-foreground: #0a0a0c;
+  --sidebar-accent: #252115;
+  --sidebar-accent-foreground: #f0dfa8;
+  --sidebar-border: #28251c;
+  --sidebar-ring: #d4af37;
+}
+
+/* Theme 18 · VOLCANO MAGMA — molten orange-red on burnt charcoal */
+[data-theme="volcano"] {
+  color-scheme: dark;
+  --neon: #ff6b1a;
+  --neon-2: #ff2d00;
+  --background: #140d0b;
+  --foreground: #f7e3d8;
+  --card: #1e1411;
+  --card-foreground: #f7e3d8;
+  --popover: #1a100e;
+  --popover-foreground: #f7e3d8;
+  --primary: #ff6b1a;
+  --primary-foreground: #1a0a02;
+  --secondary: #2a1a15;
+  --secondary-foreground: #e9cdbd;
+  --muted: #181110;
+  --muted-foreground: #a5867a;
+  --accent: #3a1f14;
+  --accent-foreground: #ffb27a;
+  --destructive: #ff2d00;
+  --border: #3d241b;
+  --input: #201512;
+  --ring: #ff6b1a;
+  --chart-1: #ff6b1a;
+  --chart-2: #ff2d00;
+  --chart-3: #ffab00;
+  --chart-4: #8d5524;
+  --chart-5: #a33f2b;
+  --sidebar: #0e0807;
+  --sidebar-foreground: #f7e3d8;
+  --sidebar-primary: #ff6b1a;
+  --sidebar-primary-foreground: #1a0a02;
+  --sidebar-accent: #3a1f14;
+  --sidebar-accent-foreground: #ffb27a;
+  --sidebar-border: #3d241b;
+  --sidebar-ring: #ff6b1a;
+}
+
+/* Theme 19 · NORDIC LIGHT — Scandinavian off-white, soft pastel blue */
+[data-theme="nordic-light"] {
+  color-scheme: light;
+  --neon: #5b87a8;
+  --neon-2: #8aa9c4;
+  --background: #fafaf7;
+  --foreground: #2e3a42;
+  --card: #ffffff;
+  --card-foreground: #2e3a42;
+  --popover: #ffffff;
+  --popover-foreground: #2e3a42;
+  --primary: #5b87a8;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f4;
+  --secondary-foreground: #3a4a56;
+  --muted: #f1f4f5;
+  --muted-foreground: #667c8a;
+  --accent: #e6eef2;
+  --accent-foreground: #35566b;
+  --destructive: #c0554f;
+  --border: #dde5e9;
+  --input: #f7f9fa;
+  --ring: #8fb0c7;
+  --chart-1: #5b87a8;
+  --chart-2: #8aa9c4;
+  --chart-3: #7fb0a8;
+  --chart-4: #c9a06b;
+  --chart-5: #a4b4bd;
+  --sidebar: #f4f7f8;
+  --sidebar-foreground: #2e3a42;
+  --sidebar-primary: #5b87a8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6eef2;
+  --sidebar-accent-foreground: #35566b;
+  --sidebar-border: #dde5e9;
+  --sidebar-ring: #8fb0c7;
+}
+
+/* Theme 20 · PAPER INK — warm parchment, sepia, typewriter ink */
+[data-theme="paper"] {
+  color-scheme: light;
+  --neon: #8b5e34;
+  --neon-2: #a8452f;
+  --background: #f4ecd8;
+  --foreground: #2b2620;
+  --card: #faf4e4;
+  --card-foreground: #2b2620;
+  --popover: #f8f1e0;
+  --popover-foreground: #2b2620;
+  --primary: #8b5e34;
+  --primary-foreground: #fdf8ec;
+  --secondary: #e8dcc3;
+  --secondary-foreground: #3f382e;
+  --muted: #ece2cc;
+  --muted-foreground: #6b5b45;
+  --accent: #dfd0b0;
+  --accent-foreground: #3a2f22;
+  --destructive: #a8452f;
+  --border: #d4c4a4;
+  --input: #fbf6e9;
+  --ring: #a08a63;
+  --chart-1: #8b5e34;
+  --chart-2: #a8452f;
+  --chart-3: #6b5b45;
+  --chart-4: #4f7a5a;
+  --chart-5: #9c8a5f;
+  --sidebar: #ece2cc;
+  --sidebar-foreground: #2b2620;
+  --sidebar-primary: #8b5e34;
+  --sidebar-primary-foreground: #fdf8ec;
+  --sidebar-accent: #dfd0b0;
+  --sidebar-accent-foreground: #3a2f22;
+  --sidebar-border: #d4c4a4;
+  --sidebar-ring: #a08a63;
+}
+
 /* Retro Terminal renders every glyph in the mono face, with a faint phosphor
  * bloom. Applied at the token layer so it covers third-party markup too. */
 [data-theme="retro"] body {
@@ -267,10 +837,108 @@
     0 0 22px color-mix(in oklab, var(--neon) 45%, transparent);
 }
 
-/* Legacy theme ids (dark, darker, darkest, dimension-x, fromville) were folded
- * into the five canonical themes above. Their tokens are intentionally gone:
- * an old stored value falls back to The OG rather than rendering a half-defined
- * palette. */
+/* Hacker Matrix shares the mono treatment and adds a CRT scanline veil over the
+ * whole viewport. The overlay is a `body::after` on a fixed layer, so it needs
+ * no markup and stays behind interaction via `pointer-events: none`. */
+[data-theme="matrix"] body {
+  font-family: var(--font-mono);
+  letter-spacing: 0.01em;
+  background-image: radial-gradient(
+    100% 80% at 50% 0%,
+    color-mix(in oklab, var(--neon) 8%, transparent) 0%,
+    transparent 65%
+  );
+}
+[data-theme="matrix"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgb(0 255 65 / 0.045) 0px,
+    rgb(0 255 65 / 0.045) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+[data-theme="matrix"] .neon-cyan,
+[data-theme="matrix"] .neon-pink {
+  text-shadow:
+    0 0 7px color-mix(in oklab, var(--neon) 70%, transparent),
+    0 0 22px color-mix(in oklab, var(--neon) 45%, transparent);
+}
+
+/* Atmosphere passes: themes whose identity is a background mood rather than a
+ * token swap get a fixed wash on the body's own background layer. Painting it
+ * there (rather than as a pseudo-element) guarantees it sits under every child
+ * instead of relying on negative z-index against an opaque body background.
+ * Alpha is kept low so it never fights foreground text. */
+[data-theme="dimension-x"] body,
+[data-theme="fromville"] body,
+[data-theme="volcano"] body,
+[data-theme="synthwave"] body,
+[data-theme="ocean"] body {
+  background-image: var(--archive-atmosphere);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+/* Upside Down: an eerie crimson glow creeping in from the edges. */
+[data-theme="dimension-x"] body {
+  --archive-atmosphere: radial-gradient(
+      80% 60% at 50% 110%,
+      color-mix(in oklab, var(--neon) 22%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      60% 40% at 12% -10%,
+      color-mix(in oklab, var(--neon-2) 18%, transparent) 0%,
+      transparent 65%
+    );
+}
+/* Colony House: talisman gold lantern light over damp forest green. */
+[data-theme="fromville"] body {
+  --archive-atmosphere: radial-gradient(
+      55% 45% at 78% 8%,
+      color-mix(in oklab, var(--neon) 16%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      90% 70% at 20% 100%,
+      color-mix(in oklab, var(--neon-2) 12%, transparent) 0%,
+      transparent 70%
+    );
+}
+/* Volcano: molten glow rising from below. */
+[data-theme="volcano"] body {
+  --archive-atmosphere: radial-gradient(
+    90% 70% at 50% 120%,
+    color-mix(in oklab, var(--neon) 20%, transparent) 0%,
+    transparent 70%
+  );
+}
+/* Synthwave: a sunset horizon behind the violet sky. */
+[data-theme="synthwave"] body {
+  --archive-atmosphere: linear-gradient(
+    180deg,
+    transparent 45%,
+    color-mix(in oklab, var(--neon-2) 12%, transparent) 78%,
+    color-mix(in oklab, var(--neon) 20%, transparent) 100%
+  );
+}
+/* Deep Ocean: light filtering down from the surface. */
+[data-theme="ocean"] body {
+  --archive-atmosphere: radial-gradient(
+    70% 50% at 50% -5%,
+    color-mix(in oklab, var(--neon) 18%, transparent) 0%,
+    transparent 70%
+  );
+}
+
+/* Legacy theme ids (dark, darker, darkest) predate the canonical registry and
+ * were folded into it. Their tokens are intentionally gone: an old stored value
+ * falls back to The OG rather than rendering a half-defined palette. */
 
 @layer base {
   * {

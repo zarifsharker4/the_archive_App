@@ -1,17 +1,46 @@
 /**
- * The Archive theme engine (Specification Section 1).
+ * The Archive theme registry.
  *
- * Five high-fidelity themes, each a full set of CSS custom properties declared
- * in `src/index.css` under `[data-theme="<id>"]`. Selecting one injects the
- * variables instantly by setting `<html data-theme>`; the choice is persisted
- * to `localStorage["archive.theme"]`.
+ * Twenty fully-unlocked themes. Theme selection is a core UX feature: there is
+ * no `pro`/`locked` field on this registry by design, and the Themes tab renders
+ * every entry with the same markup — Free, Pro and Owner all see the same
+ * gallery. (Access control lives in one place, `applyTheme`, which validates
+ * against this list and therefore cannot reject anyone.)
  *
- * "The OG" is the hardcoded fallback: an unauthenticated first-time visitor
+ * Each id has a full set of CSS custom properties declared in `src/index.css`
+ * under `[data-theme="<id>"]`. Selecting one injects the variables instantly by
+ * setting `<html data-theme>`; the choice is persisted to
+ * `localStorage["archive.theme"]`.
+ *
+ * "The OG" is the hardcoded fallback: a new session with no stored preference
  * always lands on it, before the app's JavaScript has even parsed — the
  * pre-paint script in index.html reads the same key and applies the same rule.
  */
 
-export type ThemeName = "og" | "cyberpunk" | "oled" | "nordic" | "retro";
+export type ThemeName =
+  | "og"
+  | "dimension-x"
+  | "fromville"
+  | "winden"
+  | "cyberpunk"
+  | "oled"
+  | "nordic"
+  | "retro"
+  | "matrix"
+  | "dracula"
+  | "synthwave"
+  | "monochrome"
+  | "tokyo"
+  | "solarized"
+  | "emerald"
+  | "ocean"
+  | "royal"
+  | "volcano"
+  | "nordic-light"
+  | "paper";
+
+/** Gallery filter buckets. Not an access tier — purely a way to scan 20 cards. */
+export type ThemeGroup = "light" | "dark" | "terminal";
 
 export interface ThemeMeta {
   id: ThemeName;
@@ -20,8 +49,9 @@ export interface ThemeMeta {
   /** Surface, accent, secondary — used to paint the preview card. */
   swatch: [string, string, string];
   dark: boolean;
-  /** Retro Terminal renders UI copy in the mono face. */
+  /** Terminal themes render UI copy in the mono face. */
   mono: boolean;
+  group: ThemeGroup;
 }
 
 export const DEFAULT_THEME: ThemeName = "og";
@@ -34,22 +64,52 @@ export const THEMES: ThemeMeta[] = [
     swatch: ["#ffffff", "#18181b", "#e4e4e7"],
     dark: false,
     mono: false,
+    group: "light",
+  },
+  {
+    id: "dimension-x",
+    label: "Stranger Things: Dimension X",
+    tagline: "Crimson on void black, eerie upside-down glow",
+    swatch: ["#05060a", "#ff2d3f", "#b91c2a"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "fromville",
+    label: "FROM: Colony House",
+    tagline: "Forest green, rust wood, talisman gold",
+    swatch: ["#0b120d", "#d4a373", "#1e2a1c"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "winden",
+    label: "Dark: Winden Cave",
+    tagline: "Rain-slicked slate, neon yellow temporal glow",
+    swatch: ["#08090b", "#f5e625", "#3a4149"],
+    dark: true,
+    mono: false,
+    group: "dark",
   },
   {
     id: "cyberpunk",
     label: "Cyberpunk Neon",
-    tagline: "Cyan + electric purple on black",
-    swatch: ["#000000", "#00f0ff", "#a855f7"],
+    tagline: "Electric cyan + magenta on ambient black",
+    swatch: ["#000000", "#00f0ff", "#ff007a"],
     dark: true,
     mono: false,
+    group: "dark",
   },
   {
     id: "oled",
     label: "Midnight OLED",
-    tagline: "Pitch black, OLED power saving",
+    tagline: "Pure #000 black, OLED power saving",
     swatch: ["#000000", "#5b8cff", "#121212"],
     dark: true,
     mono: false,
+    group: "dark",
   },
   {
     id: "nordic",
@@ -58,21 +118,137 @@ export const THEMES: ThemeMeta[] = [
     swatch: ["#eef4f9", "#3f7ea8", "#c9dcea"],
     dark: false,
     mono: false,
+    group: "light",
   },
   {
     id: "retro",
     label: "Retro Terminal",
-    tagline: "Matrix green on deep black",
-    swatch: ["#000000", "#33ff66", "#0d1a0d"],
+    tagline: "Matrix green on deep terminal black",
+    swatch: ["#000000", "#33ff66", "#0a2412"],
     dark: true,
     mono: true,
+    group: "terminal",
+  },
+  {
+    id: "matrix",
+    label: "Hacker Matrix",
+    tagline: "Phosphor green, code matrix, scanlines",
+    swatch: ["#000000", "#00ff41", "#00260c"],
+    dark: true,
+    mono: true,
+    group: "terminal",
+  },
+  {
+    id: "dracula",
+    label: "Dracula Blood",
+    tagline: "Purple-black base, sharp crimson",
+    swatch: ["#14141f", "#bd93f9", "#ff5555"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "synthwave",
+    label: "Synthwave 80s",
+    tagline: "Sunset orange, deep violet arcade",
+    swatch: ["#150a2e", "#ff6b35", "#ff2079"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "monochrome",
+    label: "Monochrome Stealth",
+    tagline: "Grayscale and charcoal, ultra-sleek",
+    swatch: ["#16181a", "#e8e8e8", "#2c2f33"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "tokyo",
+    label: "Tokyo Midnight",
+    tagline: "Electric blue, neon purple streetlights",
+    swatch: ["#1a1b26", "#7aa2f7", "#bb9af7"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "solarized",
+    label: "Solarized Dark",
+    tagline: "Precision teal + warm amber, IDE tones",
+    swatch: ["#002b36", "#2aa198", "#b58900"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "emerald",
+    label: "Emerald Vault",
+    tagline: "Dark slate, glowing emerald borders",
+    swatch: ["#0b1214", "#10b981", "#1d2d2f"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "ocean",
+    label: "Deep Ocean",
+    tagline: "Abyss navy, aquamarine + coral",
+    swatch: ["#04182b", "#22d3ee", "#fb7185"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "royal",
+    label: "Royal Gold",
+    tagline: "Obsidian black, champagne gold",
+    swatch: ["#0b0b0d", "#d4af37", "#252115"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "volcano",
+    label: "Volcano Magma",
+    tagline: "Molten lava orange on burnt charcoal",
+    swatch: ["#140d0b", "#ff6b1a", "#3d241b"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "nordic-light",
+    label: "Nordic Light",
+    tagline: "Scandinavian off-white, soft pastel blue",
+    swatch: ["#fafaf7", "#5b87a8", "#dde5e9"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "paper",
+    label: "Paper Ink",
+    tagline: "Warm parchment, retro typewriter ink",
+    swatch: ["#f4ecd8", "#8b5e34", "#d4c4a4"],
+    dark: false,
+    mono: false,
+    group: "light",
   },
 ];
 
 export const STORAGE_KEY = "archive.theme";
 
+const VALID_IDS = new Set<string>(THEMES.map((t) => t.id));
+
 export function isValidTheme(v: string): v is ThemeName {
-  return THEMES.some((t) => t.id === v);
+  return VALID_IDS.has(v);
+}
+
+export function themeMeta(theme: ThemeName): ThemeMeta {
+  return THEMES.find((t) => t.id === theme) ?? THEMES[0];
 }
 
 /** Read the persisted theme, falling back to "The OG". */
@@ -86,20 +262,20 @@ export function readStoredTheme(): ThemeName {
   return DEFAULT_THEME;
 }
 
-/** Inject a theme instantly and persist the choice. */
+/**
+ * Inject a theme instantly and persist the choice.
+ *
+ * Unconditional by design — every id in `THEMES` is unlocked for every tier, so
+ * there is no entitlement check here and nothing to disable later.
+ */
 export function applyTheme(theme: ThemeName) {
-  document.documentElement.dataset.theme = theme;
-  const meta = THEMES.find((t) => t.id === theme);
-  document.documentElement.classList.toggle("dark", meta?.dark ?? false);
+  const meta = themeMeta(theme);
+  const root = document.documentElement;
+  root.dataset.theme = meta.id;
+  root.classList.toggle("dark", meta.dark);
   try {
-    localStorage.setItem(STORAGE_KEY, theme);
+    localStorage.setItem(STORAGE_KEY, meta.id);
   } catch {
     /* private mode */
   }
-}
-
-export const BASE = document.documentElement.dataset.theme ?? DEFAULT_THEME;
-
-export function storedThemeBase(): string {
-  return BASE;
 }

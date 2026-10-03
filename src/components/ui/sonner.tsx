@@ -5,15 +5,19 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from "lucide-react"
-import { useTheme } from "next-themes"
+import { useTheme as useArchiveTheme } from "@/lib/theme-provider"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme()
+  // Driven by the Archive theme registry, not the OS preference. This used to
+  // read `useTheme` from next-themes, but no next-themes provider is ever
+  // mounted — so it always resolved to "system" and toasts followed the device
+  // colour scheme instead of the theme the user picked.
+  const { meta } = useArchiveTheme()
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={meta.dark ? "dark" : "light"}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4" />,

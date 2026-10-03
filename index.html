@@ -23,12 +23,30 @@
       // unauthenticated first-time visitor sees The OG with no flash, and a
       // returning user sees their exact saved appearance.
       try {
+        // value = isDark. Mirrors the `dark` flag on every entry in
+        // src/lib/themes.ts — all 20 themes are unlocked, so this map is a
+        // lookup, never a gate.
         var THEMES = {
           og: false,
+          "dimension-x": true,
+          fromville: true,
+          winden: true,
           cyberpunk: true,
           oled: true,
           nordic: false,
           retro: true,
+          matrix: true,
+          dracula: true,
+          synthwave: true,
+          monochrome: true,
+          tokyo: true,
+          solarized: true,
+          emerald: true,
+          ocean: true,
+          royal: true,
+          volcano: true,
+          "nordic-light": false,
+          paper: false,
         };
         var t = localStorage.getItem("archive.theme");
         if (!THEMES.hasOwnProperty(t)) t = "og"; // ultimate fallback: The OG

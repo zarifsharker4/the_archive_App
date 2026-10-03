@@ -1,73 +1,108 @@
-import { Check, Palette, Type } from "lucide-react";
-import { useEffect, useState } from "react";
-import {
-  applyTheme,
-  readStoredTheme,
-  THEMES,
-  type ThemeName,
-} from "@/lib/themes";
-import {
-  applyTypePreset,
-  readStoredType,
-  TYPE_PRESETS,
-  type TypePreset,
-} from "@/lib/typography";
+import { Check, Lock, Palette, RotateCcw, Type } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useTheme } from "@/lib/theme-provider";
+import { THEMES, type ThemeGroup, type ThemeName } from "@/lib/themes";
 import { cn } from "@/lib/utils";
+
+const FILTERS: { id: ThemeGroup | "all"; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "dark", label: "Dark" },
+  { id: "light", label: "Light" },
+  { id: "terminal", label: "Terminal" },
+];
 
 /**
  * Themes (Specification Sections 1 & 2).
  *
- * A top-level tab, deliberately outside Settings: five theme preview cards with
- * live swatches, plus the "Font Size & Scaling" controller bar. Selecting
- * either injects the change instantly — no reload, no save button.
+ * A top-level tab, deliberately outside Settings: all 20 theme preview cards
+ * with live swatches, plus the "Font Size & Scaling" controller bar.
+ *
+ * Every theme is free and unlocked for every tier. There is intentionally no
+ * lock state, no `isPro` branch and no upsell in this file — the only thing
+ * that varies per card is which palette it paints. Selecting a theme or a type
+ * preset injects the change instantly: no reload, no save button.
  */
 export function ThemesTab() {
-  const [current, setCurrent] = useState<ThemeName>(() => readStoredTheme());
-  const [preset, setPreset] = useState<TypePreset>(() => readStoredType());
+  const {
+    theme: current,
+    setTheme,
+    resetTheme,
+    defaultTheme,
+    typePresets: TYPE_PRESETS,
+    typePreset: preset,
+    setTypePreset: pickType,
+  } = useTheme();
+  const [filter, setFilter] = useState<ThemeGroup | "all">("all");
 
-  useEffect(() => {
-    const sync = () => {
-      setCurrent(readStoredTheme());
-      setPreset(readStoredType());
-    };
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, []);
-
-  const pickTheme = (id: ThemeName) => {
-    applyTheme(id);
-    setCurrent(id);
-  };
-
-  const pickType = (id: TypePreset) => {
-    applyTypePreset(id);
-    setPreset(id);
-  };
+  const visible = useMemo(
+    () => (filter === "all" ? THEMES : THEMES.filter((t) => t.group === filter)),
+    [filter],
+  );
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 px-3 pb-10 pt-4">
+    <div className="mx-auto w-full max-w-5xl space-y-6 px-3 pb-10 pt-4">
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
           <Palette className="size-5 text-primary" />
           Themes
         </h1>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {THEMES.length} themes · applied instantly · saved to this device
+          {THEMES.length} themes · all free and unlocked for every account ·
+          applied instantly · saved to this device
         </p>
       </header>
 
-      {/* ── Theme gallery ────────────────────────────────────────────── */}
+      {/* ── Filter + reset ─────────────────────────────────────────────── */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="tablist" aria-label="Filter themes" className="flex gap-1.5">
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.id}
+              onClick={() => setFilter(f.id)}
+              className={cn(
+                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                filter === f.id
+                  ? "border-primary/70 bg-primary/15 text-foreground"
+                  : "border-border text-muted-foreground hover:border-primary/40",
+              )}
+            >
+              {f.label}
+              <span className="ml-1.5 opacity-60">
+                {f.id === "all"
+                  ? THEMES.length
+                  : THEMES.filter((t) => t.group === f.id).length}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {current !== defaultTheme && (
+          <button
+            type="button"
+            onClick={resetTheme}
+            className="ml-auto flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+          >
+            <RotateCcw className="size-3.5" />
+            Reset to The OG
+          </button>
+        )}
+      </div>
+
+      {/* ── Theme gallery ──────────────────────────────────────────────── */}
       <section
         aria-label="Theme selection"
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
       >
-        {THEMES.map((theme) => {
+        {visible.map((theme) => {
           const active = theme.id === current;
           return (
             <button
               key={theme.id}
               type="button"
-              onClick={() => pickTheme(theme.id)}
+              onClick={() => setTheme(theme.id as ThemeName)}
               aria-pressed={active}
               className={cn(
                 "group overflow-hidden rounded-2xl border text-left transition-all",
@@ -119,10 +154,10 @@ export function ThemesTab() {
                   ))}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold">
+                  <span className="block text-sm font-semibold leading-tight">
                     {theme.label}
                   </span>
-                  <span className="block text-xs text-muted-foreground">
+                  <span className="block text-xs leading-snug text-muted-foreground">
                     {theme.tagline}
                   </span>
                 </span>
@@ -137,7 +172,13 @@ export function ThemesTab() {
         })}
       </section>
 
-      {/* ── Font Size & Scaling controller ───────────────────────────── */}
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Lock className="size-3.5" />
+        No theme is gated behind Pro or Owner — Free, Pro and Owner accounts get
+        the same {THEMES.length} themes.
+      </p>
+
+      {/* ── Font Size & Scaling controller ─────────────────────────────── */}
       <section aria-label="Font size and scaling" className="glass rounded-2xl p-4 sm:p-5">
         <div className="mb-1 flex items-center gap-2">
           <Type className="size-4 text-primary" />
