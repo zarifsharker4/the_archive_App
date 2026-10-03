@@ -55,11 +55,11 @@ const ThemesPage = lazy(() =>
 const MasterDashboardPage = lazy(() =>
   import("./components/archive/MasterDashboard.tsx").then((m) => ({ default: m.MasterDashboard })),
 );
-const DropDetailPage = lazy(() => import("./pages/DropDetailPage.tsx"));
-const UnlockPage = lazy(() => import("./pages/UnlockPage.tsx"));
-const NotFound = lazy(() => import("./pages/NotFound.tsx"));
-const AuthRouter = lazy(() => import("./AuthRouter.tsx"));
-const DirectMessages = lazy(() => import("./DirectMessages.tsx"));
+const DropDetailPage = lazy(() => import("./pages/DropDetailPage.tsx").then((m) => ({ default: m.DropDetailPage })));
+const UnlockPage = lazy(() => import("./pages/UnlockPage.tsx").then((m) => ({ default: m.UnlockPage })));
+const NotFound = lazy(() => import("./pages/NotFound.tsx").then((m) => ({ default: m.default })));
+const AuthRouter = lazy(() => import("./AuthRouter.tsx").then((m) => ({ default: m.AuthRouter })));
+const DirectMessages = lazy(() => import("./DirectMessages.tsx").then((m) => ({ default: m.DirectMessages })));
 
 // PWA: register the offline-capable service worker (network-first).
 if ("serviceWorker" in navigator) {

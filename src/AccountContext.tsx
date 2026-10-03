@@ -74,7 +74,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
         forgetAccount(id);
         refresh();
       },
-      switchTo,
+      switchTo: (id) => switchAccount(id),
       addOpen,
       setAddOpen,
     }),

@@ -5,7 +5,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowRight, Loader2, Mail, UserX, SwapHorizontal, Eye, EyeOff } from "lucide-react";
+import { ArrowRight, Loader2, Mail, UserX, Eye, EyeOff, Lock } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AuthModal } from "@/AuthModal";
@@ -397,7 +397,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                         <Button
                           variant="link"
                           className="h-auto p-0 text-primary"
-                          onClick={() => setStep("signIn")}
+                          onClick={() => setStep("mode")}
                         >
                           Resend
                         </Button>
