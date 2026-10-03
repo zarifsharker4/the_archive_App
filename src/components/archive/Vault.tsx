@@ -50,8 +50,11 @@ export function Vault() {
   const verifyKey = useMutation(api.vault.verifyKey);
   const referralHistory = useQuery(
     api.referrals.listReferrals,
-    vault?.tier === "master" || vault?.tier === "secondary" ? {} : "skip",
+    vault?.tier === "master" || vault?.tier === "co-owner" ? {} : "skip",
   );
+  // Co-Owner minting goes through the Co-Owner mutation, which verifies the
+  // Owner Access PIN and generates + hashes the token server-side.
+  const secondaryMint = useMutation(api.vault.secondaryMintPro);
   const generate = useMutation(api.referrals.generateReferral);
 
   const [pin, setPin] = useState("");
@@ -198,7 +201,7 @@ export function Vault() {
   }
 
   // ── Secondary Owner ──────────────────────────────────────────────────────
-  if (vault.tier === "secondary") {
+  if (vault.tier === "co-owner") {
     return (
       <section className="rounded-2xl border border-primary/40 bg-card/60 p-4 sm:p-5">
         <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -231,7 +234,10 @@ export function Vault() {
               onClick={async () => {
                 setBusy(true);
                 try {
-                  const res = await generate({});
+                  // NOTE: `generateReferral` is master-only and would throw for a
+                  // Co-Owner — this used to call it, so Co-Owner minting never
+                  // worked. `secondaryMintPro` is the correct endpoint.
+                  const res = await secondaryMint({ pin });
                   setLink(`${window.location.origin}${res.url}`);
                   setPin("");
                   toast.success("Pro referral link minted");

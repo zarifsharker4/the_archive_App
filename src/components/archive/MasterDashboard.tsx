@@ -125,6 +125,13 @@ export function MasterDashboard() {
                     {q.quarantinedByTag ? ` by ${q.quarantinedByTag}` : ""}
                     {q.reason ? ` · ${q.reason}` : ""}
                   </span>
+                  {/* Proof that restore has something to bring back. */}
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                    Retained: {q.retained.posts} drop{q.retained.posts === 1 ? "" : "s"}{", "}
+                    {q.retained.messages} message{q.retained.messages === 1 ? "" : "s"}{", "}
+                    {q.retained.burnNotes} note{q.retained.burnNotes === 1 ? "" : "s"}{", "}
+                    {q.retained.voiceNotes} voice note{q.retained.voiceNotes === 1 ? "" : "s"}
+                  </span>
                 </span>
 
                 <button

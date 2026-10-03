@@ -1,4 +1,4 @@
-import { TagAvatar } from "@/components/archive/bits";
+import { RoleBadge, TagAvatar } from "@/components/archive/bits";
 import { QrShare } from "@/components/archive/QrShare";
 import { profilePath } from "@/lib/qr";
 import { useComposer } from "@/components/archive/composer-context";
@@ -104,8 +104,12 @@ export function ProfileView({ tag }: { tag: string }) {
             <h1 className="truncate font-mono text-lg font-bold text-primary neon-cyan sm:text-xl">
               {profile.tag ?? tag}
             </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              {/* Tier badge — Co-Owner is visually distinct from Pro and Master. */}
+              <RoleBadge user={profile} />
+            </div>
             {profile.name && (
-              <p className="truncate text-sm text-muted-foreground">{profile.name}</p>
+              <p className="mt-1 truncate text-sm text-muted-foreground">{profile.name}</p>
             )}
             {profile.bio ? (
               <p className="mt-2 max-w-prose text-sm leading-6 text-foreground/85">

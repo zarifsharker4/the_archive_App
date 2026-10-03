@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { OWNER_TAG } from "./referrals";
+import { OWNER_TAG, randomToken, tierOf, tokenHash } from "./referrals";
 import { PIN_HASH_RE, pinHashMatches, requireUser, resolveUserByTag } from "./util";
 
 /**
@@ -37,14 +37,13 @@ export const vault = query({
     const { user } = await requireUser(ctx);
     const master = isMaster(user);
     const secondary = isSecondary(user);
-    const pro = !!user.proUnlocked;
 
     return {
       tag: user.tag ?? null,
-      tier: master ? "master" : secondary ? "secondary" : pro ? "pro" : "free",
+      tier: tierOf(user),
       isMaster: master,
       isSecondary: secondary,
-      isPro: pro,
+      isPro: tierOf(user) === "pro",
       hasProPin: !!user.proPinHash,
       hasHellfirePin: !!user.hellfirePinHash,
       hasSecondaryOwnerPin: !!user.secondaryOwnerPinHash,
@@ -139,24 +138,33 @@ export const createSecondaryOwner = mutation({
   },
 });
 
-/** Secondary Owner verifies their Owner Access PIN and mints a Pro link. */
+/**
+ * Secondary Owner (Co-Owner) mints a single-use Pro referral link.
+ *
+ * The token is generated SERVER-SIDE and only its hash is stored — exactly like
+ * the Master's `generateReferral`. An earlier version accepted a client-supplied
+ * token and stored it in plaintext, which let the holder of any referral row read
+ * the live link out of the database; that is a real privilege leak, not a
+ * cosmetic issue, so the client no longer chooses the token at all.
+ */
 export const secondaryMintPro = mutation({
-  args: { pin: v.string(), token: v.string() },
-  handler: async (ctx, { pin, token }) => {
+  args: { pin: v.string() },
+  handler: async (ctx, { pin }) => {
     const { user } = await requireUser(ctx);
-    if (!isSecondary(user)) throw new Error("Secondary owner privileges required");
+    if (!isSecondary(user)) throw new Error("Co-Owner privileges required");
     if (!user.ownerAccessPinHash) throw new Error("No Owner Access PIN on this account");
     if (!pinHashMatches(user.ownerAccessPinHash, pin)) {
       throw new Error("Incorrect Owner Access PIN");
     }
-    // Reuse the same single-use referral row shape.
+    const token = randomToken();
     await ctx.db.insert("referrals", {
-      token,
+      token: tokenHash(token),
       createdBy: user._id,
       createdTag: user.tag ?? "@anonymous",
       createdAt: Date.now(),
     });
-    return { ok: true };
+    // Raw token returned exactly once; only the hash is persisted.
+    return { token, url: `/unlock?token=${token}` };
   },
 });
 

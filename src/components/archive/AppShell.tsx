@@ -1,5 +1,6 @@
 import { ComposerProvider, useComposer } from "@/components/archive/composer-context";
 import { OnboardingTag } from "@/components/archive/OnboardingTag";
+import { RoleBadge } from "@/components/archive/bits";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
@@ -185,7 +186,10 @@ function Shell() {
 
           {user?.tag && (
             <div className="mt-4 rounded-xl border border-border bg-card/60 p-3">
-              <p className="font-mono text-xs text-primary neon-cyan">{user.tag}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="min-w-0 truncate font-mono text-xs text-primary neon-cyan">{user.tag}</p>
+                <RoleBadge user={user} />
+              </div>
               <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                 {user.email ?? "local session"}
               </p>

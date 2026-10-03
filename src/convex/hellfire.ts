@@ -124,19 +124,6 @@ async function resolveTarget(db: any, tag: string): Promise<Doc<"users">> {
   return target;
 }
 
-const TABLES = [
-  "posts",
-  "messages",
-  "ghostMessages",
-  "communityFiles",
-  "burnNotes",
-  "voiceNotes",
-  "follows",
-  "blocks",
-  "restrictions",
-  "pushSubscriptions",
-] as const;
-
 /** Read-only pass: everything that would be destroyed, plus live sessions. */
 export const _targetReport = internalQuery({
   args: { tag: v.string() },
@@ -617,16 +604,31 @@ export const listQuarantined = query({
       }),
     );
 
-    return rows.map((u) => ({
-      tag: u.tag ?? null,
-      name: u.name ?? null,
-      image: u.image ?? null,
-      email: u.email ?? null,
-      quarantinedAt: u.quarantinedAt ?? 0,
-      quarantinedByTag: u.quarantinedBy ? byId.get(u.quarantinedBy)?.tag ?? null : null,
-      reason: u.quarantineReason ?? null,
-      retained: { posts: 0, messages: 0, burnNotes: 0, voiceNotes: 0 },
-    }));
+    const count = async (rows: Promise<unknown[]>) => (await rows).length;
+
+    return await Promise.all(
+      rows.map(async (u) => ({
+        tag: u.tag ?? null,
+        name: u.name ?? null,
+        image: u.image ?? null,
+        email: u.email ?? null,
+        quarantinedAt: u.quarantinedAt ?? 0,
+        quarantinedByTag: u.quarantinedBy ? byId.get(u.quarantinedBy)?.tag ?? null : null,
+        reason: u.quarantineReason ?? null,
+        // Real counts, not placeholders: this is what tells the Master that
+        // restoring has something to bring back. Hardcoding zeros here (an
+        // earlier version did) would have made the interface lie in exactly the
+        // case it exists to resolve.
+        retained: {
+          posts: await count(ctx.db.query("posts").withIndex("by_owner", (q) => q.eq("ownerId", u._id)).collect()),
+          messages:
+            (await count(ctx.db.query("messages").withIndex("by_to_time", (q) => q.eq("toId", u._id)).collect())) +
+            (await count(ctx.db.query("messages").withIndex("by_from_time", (q) => q.eq("fromId", u._id)).collect())),
+          burnNotes: await count(ctx.db.query("burnNotes").withIndex("by_owner", (q) => q.eq("ownerId", u._id)).collect()),
+          voiceNotes: await count(ctx.db.query("voiceNotes").withIndex("by_owner", (q) => q.eq("ownerId", u._id)).collect()),
+        },
+      })),
+    );
   },
 });
 

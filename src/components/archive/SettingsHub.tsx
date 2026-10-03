@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { BadgeCheck, Copy, Crown, KeyRound, Link2, Palette, Plus, Repeat, Shield, Trash2, Users } from "lucide-react";
+import { BadgeCheck, Copy, Crown, KeyRound, Link2, Palette, Plus, Repeat, Shield, Trash2, UserCog, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -14,7 +14,8 @@ import { AudioSettings } from "@/components/archive/AudioSettings";
 import { CoOwnerWipePanel, SelfDeleteCard } from "@/components/archive/AccountPurge";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
-import { SlotAvatar } from "./bits";
+import { makePinHash } from "@/lib/pin";
+import { RoleBadge, SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
 type Mode = "standard" | "pro";
@@ -52,9 +53,10 @@ export function SettingsHub() {
     <div className="mx-auto w-full max-w-3xl space-y-6 px-3 pb-8 pt-4">
       <header>
         <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
-        <p className="font-mono text-xs text-muted-foreground">
-          {me?.tag ?? "…"} · {me?.isOwner ? "MASTER OWNER" : "standard account"}
-        </p>
+        <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
+          <span>{me?.tag ?? "…"}</span>
+          <RoleBadge user={me ? { ...me, role: profile?.role } : null} />
+        </div>
       </header>
 
       {/* Appearance moved to the standalone Themes tab (Specification Section 1) */}
@@ -373,9 +375,14 @@ function ProPanel({ unlocked }: { unlocked: boolean }) {
 
 function OwnerPanel() {
   const generate = useMutation(api.referrals.generateReferral);
+  const createCoOwner = useMutation(api.vault.createSecondaryOwner);
   const history = useQuery(api.referrals.listReferrals);
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [coTag, setCoTag] = useState("");
+  const [coPin, setCoPin] = useState("");
+  const [coAccessPin, setCoAccessPin] = useState("");
+  const [coBusy, setCoBusy] = useState(false);
 
   return (
     <section className="glass rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
@@ -452,6 +459,75 @@ function OwnerPanel() {
           ))}
         </div>
       )}
+
+      {/* ── Promote a Co-Owner (Secondary Owner) ──────────────────────────
+          This is the only place the role can be granted. It was missing
+          entirely, so `createSecondaryOwner` had no caller and the role was
+          unreachable without editing the database by hand. */}
+      <div className="mt-5 border-t border-border pt-4">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <UserCog className="size-3.5 text-emerald-400" />
+          Promote a Co-Owner
+        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Grants Secondary Admin powers: minting Pro referral links and
+          quarantining accounts. Requires the Secondary Owner Creation PIN. The
+          Co-Owner gets their own Owner Access PIN to authorize those actions.
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <input
+            value={coTag}
+            onChange={(e) => setCoTag(e.target.value)}
+            placeholder="@target_tag"
+            aria-label="Target account tag"
+            className="rounded-lg border border-border bg-input px-3 py-2 text-sm outline-none focus:border-primary/60"
+          />
+          <input
+            value={coPin}
+            onChange={(e) => setCoPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="Creation PIN"
+            aria-label="Secondary Owner Creation PIN"
+            className="rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary/60"
+          />
+          <input
+            value={coAccessPin}
+            onChange={(e) => setCoAccessPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="Their Owner Access PIN"
+            aria-label="New Owner Access PIN"
+            className="rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary/60"
+          />
+        </div>
+        <button
+          type="button"
+          data-fx="danger"
+          disabled={coBusy || !coTag.trim() || coPin.length !== 4 || coAccessPin.length !== 4}
+          onClick={async () => {
+            setCoBusy(true);
+            try {
+              await createCoOwner({
+                tag: coTag.trim(),
+                ownerAccessPinHash: makePinHash(coAccessPin),
+              });
+              toast.success(`${coTag.trim()} is now a Co-Owner`);
+              setCoTag("");
+              setCoPin("");
+              setCoAccessPin("");
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Failed");
+            } finally {
+              setCoBusy(false);
+            }
+          }}
+          className="mt-2 inline-flex items-center gap-2 rounded-lg border border-emerald-400/60 bg-emerald-400/10 px-3 py-2 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-400/20 disabled:opacity-50"
+        >
+          <UserCog className="size-3.5" />
+          {coBusy ? "Promoting…" : "Grant Co-Owner"}
+        </button>
+      </div>
     </section>
   );
 }

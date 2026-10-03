@@ -26,7 +26,40 @@ export function tokenHash(token: string): string {
     .join("");
 }
 
-/** Who am I? Includes owner + pro flags for UI gating. */
+/**
+ * The four account tiers, in ascending order of authority.
+ *
+ * Co-Owner is the Secondary Owner role: promoted by the Master with the
+ * Secondary Owner Creation PIN, entitled to mint Pro referral links and to
+ * quarantine (wipe) other accounts — but never to restore them, which is
+ * Master-only.
+ */
+export type AccountTier = "free" | "pro" | "co-owner" | "master";
+
+export function tierOf(user: {
+  tag?: string;
+  isSecondaryOwner?: boolean;
+  role?: string;
+  proUnlocked?: boolean;
+}): AccountTier {
+  // Compared against the tag directly — `isOwner` takes a full Doc<"users"> and
+  // this helper is called with loose shapes from several modules.
+  if (user.tag === OWNER_TAG) return "master";
+  if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
+  if (user.proUnlocked) return "pro";
+  return "free";
+}
+
+export function isSecondary(user: {
+  tag?: string;
+  isSecondaryOwner?: boolean;
+  role?: string;
+}): boolean {
+  const t = tierOf(user);
+  return t === "master" || t === "co-owner";
+}
+
+/** Who am I? Includes tier + owner flags for UI gating and badges. */
 export const me = query({
   args: {},
   handler: async (ctx) => {
@@ -35,6 +68,8 @@ export const me = query({
       ownerId: user._id,
       tag: user.tag ?? null,
       isOwner: isOwner(user),
+      tier: tierOf(user),
+      isSecondaryOwner: tierOf(user) === "co-owner",
       hasProPin: !!user.proPinHash,
       proUnlocked: !!user.proUnlocked,
     };
