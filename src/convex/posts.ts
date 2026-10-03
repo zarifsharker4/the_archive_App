@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { makeFunctionReference } from "convex/server";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import {
@@ -13,6 +14,18 @@ import {
 } from "./util";
 
 export type FeedPost = Doc<"posts"> & { mine: boolean };
+
+/**
+ * The Web Push fan-out action lives in `pushNode.ts`, which carries the
+ * `"use node"` directive (web-push needs Node's crypto + http stack). Node
+ * modules are excluded from the generated `api.d.ts`, so it is referenced by
+ * name rather than through `internal.*`.
+ */
+const NOTIFY_FOLLOWERS = makeFunctionReference<"action", {
+  ownerTag: string;
+  fileName: string;
+  postId: string;
+}>("pushNode.js:notifyFollowersOfDrop");
 
 export const createDrop = mutation({
   args: {
@@ -41,7 +54,7 @@ export const createDrop = mutation({
       throw new Error("Invalid PIN hash");
     }
 
-    return await ctx.db.insert("posts", {
+    const postId = await ctx.db.insert("posts", {
       ownerId: userId,
       ownerTag: user.tag,
       fileName: args.fileName,
@@ -56,6 +69,53 @@ export const createDrop = mutation({
       onDeviceOnly: args.onDeviceOnly,
       createdAt: Date.now(),
     });
+
+    // Section 6: push a notification to every follower of this account. Only
+    // public drops are announced — reserved/PIN-locked vault items stay silent.
+    if (!args.reserved) {
+      try {
+        await ctx.scheduler.runAfter(0, NOTIFY_FOLLOWERS, {
+          ownerTag: user.tag!,
+          fileName: args.fileName,
+          postId,
+        });
+      } catch {
+        // Push is best-effort; a scheduler failure must not fail the drop.
+      }
+    }
+
+    return postId;
+  },
+});
+
+/** Single drop for the push-notification deep link (/dashboard/drop/:id). */
+export const getById = query({
+  args: { id: v.id("posts") },
+  handler: async (ctx, { id }) => {
+    const { userId } = await requireUser(ctx);
+    const post = await ctx.db.get(id);
+    if (!post) return null;
+
+    // Respect the same block matrix the feed uses.
+    const owner = await ctx.db.get(post.ownerId);
+    if (!owner) return null;
+    const blocks = await Promise.all([
+      ctx.db
+        .query("blocks")
+        .withIndex("by_blocker", (q) => q.eq("blockerId", userId))
+        .filter((q) => q.eq(q.field("blockedId"), post.ownerId))
+        .first(),
+      ctx.db
+        .query("blocks")
+        .withIndex("by_blocker", (q) => q.eq("blockerId", post.ownerId))
+        .filter((q) => q.eq(q.field("blockedId"), userId))
+        .first(),
+    ]);
+    if (blocks[0] || blocks[1]) return null;
+    // A reserved drop is only reachable by its owner.
+    if (post.reserved && post.ownerId !== userId) return null;
+
+    return { ...post, mine: post.ownerId === userId };
   },
 });
 

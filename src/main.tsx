@@ -2,6 +2,9 @@ import '@vly-ai/integrations';
 import { Toaster } from "@/components/ui/sonner";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ThemeProvider } from "@/lib/theme-provider";
+import { AccountProvider } from "@/lib/account-context";
+import { AddAccountModal } from "@/components/archive/AddAccountModal";
+import { PanicLockGate } from "@/components/archive/PanicLock";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
@@ -30,6 +33,14 @@ const SettingsPage = lazy(() =>
   import("./components/archive/SettingsHub.tsx").then((m) => ({
     default: m.SettingsHub,
   })),
+);
+const ThemesPage = lazy(() =>
+  import("./components/archive/ThemesTab.tsx").then((m) => ({
+    default: m.ThemesTab,
+  })),
+);
+const DropDetailPage = lazy(() =>
+  import("./pages/DropDetailPage.tsx").then((m) => ({ default: m.DropDetailPage })),
 );
 const UnlockPage = lazy(() =>
   import("./pages/UnlockPage.tsx").then((m) => ({ default: m.UnlockPage })),
@@ -158,8 +169,11 @@ createRoot(document.getElementById("root")!).render(
       </ToolbarErrorBoundary>
       <ConvexAuthProvider client={convex}>
         <ThemeProvider>
+        <AccountProvider>
         <BrowserRouter>
           <RouteSyncer />
+          {/* Section 4: while locked this covers and disables the whole app. */}
+          <PanicLockGate />
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<AutoHome />} />
@@ -194,14 +208,18 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="ghost" element={<GhostInboxPage />} />
                 <Route path="tools/pdf" element={<PdfToolPage />} />
                 <Route path="community" element={<CommunityPage />} />
+                <Route path="themes" element={<ThemesPage />} />
                 <Route path="settings" element={<SettingsPage />} />
+                <Route path="drop/:postId" element={<DropDetailPage />} />
                 <Route path="u/:tag" element={<ProfilePage />} />
               </Route>
               <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
         </BrowserRouter>
+        <AddAccountModal />
         <Toaster />
+        </AccountProvider>
         </ThemeProvider>
       </ConvexAuthProvider>
     </RootErrorBoundary>

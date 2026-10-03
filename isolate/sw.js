@@ -1,7 +1,7 @@
 /* The Archive service worker — network-first with runtime cache fallback.
  * Never caches non-GET traffic or API endpoints, so live Convex subscriptions
  * and mutations always hit the network. */
-const CACHE = "the-archive-runtime-v4";
+const CACHE = "the-archive-runtime-v5";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -17,6 +17,71 @@ self.addEventListener("activate", (event) => {
       await self.clients.claim();
     })(),
   );
+});
+
+/* ── Web Push (Specification Section 6) ─────────────────────────────────
+ * The server fans out one VAPID-signed payload per follower browser when a
+ * followed account drops a file, e.g.
+ *   { title: "@neo dropped a new file", body: "app-v1.apk",
+ *     url: "/dashboard/drop/<id>", tag: "drop-<id>" }                    */
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (e) {
+    payload = { title: "The Archive", body: event.data ? event.data.text() : "" };
+  }
+
+  const title = payload.title || "The Archive";
+  const options = {
+    body: payload.body || "",
+    icon: "/the-archive-badge.svg",
+    badge: "/the-archive-badge.svg",
+    tag: payload.tag || "archive-drop",
+    renotify: true,
+    // Full-screen-ish alert so it is noticed without looking at the tab
+    requireInteraction: true,
+    vibrate: [80, 40, 80],
+    data: { url: payload.url || "/dashboard" },
+  };
+
+  // The client posts { type: "push", title, body } for self-confirms.
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+/* Tapping the notification routes straight to the drop detail view. */
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/dashboard";
+
+  event.waitUntil(
+    (async () => {
+      const clientList = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const client of clientList) {
+        // Already open an Archive tab: focus it and navigate in place.
+        if (client.url.includes(self.location.origin) && "focus" in client) {
+          await client.focus();
+          if ("navigate" in client) {
+            await client.navigate(new URL(target, self.location.origin).href);
+          } else {
+            client.postMessage({ type: "navigate-to", url: target });
+          }
+          return;
+        }
+      }
+      // Cold start.
+      await self.clients.openWindow(new URL(target, self.location.origin).href);
+    })(),
+  );
+});
+
+/* In-app navigation request forwarded from an already-open tab. */
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (data && data.type === "skip-waiting") self.skipWaiting();
 });
 
 self.addEventListener("fetch", (event) => {

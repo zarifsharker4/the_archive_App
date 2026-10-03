@@ -7,12 +7,15 @@ export const ROLES = {
   ADMIN: "admin",
   USER: "user",
   MEMBER: "member",
+  /** Secondary Owner: may mint Pro referral links once unlocked by the Master. */
+  SECONDARY_OWNER: "secondary_owner",
 } as const;
 
 export const roleValidator = v.union(
   v.literal(ROLES.ADMIN),
   v.literal(ROLES.USER),
   v.literal(ROLES.MEMBER),
+  v.literal(ROLES.SECONDARY_OWNER),
 );
 export type Role = Infer<typeof roleValidator>;
 
@@ -53,6 +56,22 @@ const schema = defineSchema(
       // Set the moment a single-use referral token is redeemed; the PIN is
       // then required before the Upside Down opens.
       proUnlocked: v.optional(v.boolean()),
+
+      // ── Master / Secondary Owner key material (Section 5 vault) ──────
+      // Master owner (@Zarif_Sarker) is granted these three 4-digit keys.
+      // Only hashes are persisted; the vault re-derives the plaintext from
+      // the operator's input at unlock time.
+      isSecondaryOwner: v.optional(v.boolean()),
+      // hash of the 4-digit "Hellfire Wipe PIN" (Section 3)
+      hellfirePinHash: v.optional(v.string()),
+      // hash of the 4-digit "Secondary Owner Creation PIN"
+      secondaryOwnerPinHash: v.optional(v.string()),
+      // hash of the 4-digit "Owner Access PIN" for secondary owners
+      ownerAccessPinHash: v.optional(v.string()),
+      // hash of the 4-digit "Master Pro Key" (grants the owner Pro tools)
+      masterProKeyHash: v.optional(v.string()),
+      // Reference to the panic-lock state row (see `panicLocks`)
+      panicLockId: v.optional(v.id("panicLocks")),
     })
       .index("email", ["email"]) // index for the email. do not remove or modify
       .index("by_tag", ["tag"]),
@@ -155,6 +174,82 @@ const schema = defineSchema(
     })
       .index("by_token", ["token"])
       .index("by_creator", ["createdBy", "createdAt"]),
+
+    // ── Web Push VAPID keys (Section 6) ─────────────────────────────────
+    // Generated on first use and stored server-side so the deployment is
+    // self-contained (no external secret to provision). Exactly one row.
+    pushVapidKeys: defineTable({
+      publicKey: v.string(), // base64url applicationServerKey
+      privateKey: v.string(), // PEM PKCS#8
+      createdAt: v.number(),
+    }),
+
+    // ── Web Push subscriptions (Section 6) ─────────────────────────────
+    // One row per browser profile that granted notification permission.
+    // `endpoint` is the FCM/Mozilla push service URL; it is unique per
+    // browser and is removed automatically when the push service 410s.
+    pushSubscriptions: defineTable({
+      userId: v.id("users"),
+      userTag: v.string(),
+      endpoint: v.string(),
+      p256dh: v.string(),
+      auth: v.string(),
+      userAgent: v.optional(v.string()),
+      createdAt: v.number(),
+      lastNotifiedAt: v.optional(v.number()),
+    })
+      .index("by_user", ["userId"])
+      .index("by_endpoint", ["endpoint"]),
+
+    // ── Panic Lock (Section 4) ──────────────────────────────────────────
+    // Server-side mirror of the local lock so a cooldown survives reloads
+    // and so the owner can audit who locked and when.
+    panicLocks: defineTable({
+      userId: v.id("users"),
+      userTag: v.string(),
+      lockedAt: v.number(),
+      // ms epoch the 90s cooldown ends
+      cooldownEndsAt: v.number(),
+      // incremented on every lock; used to reject stale unlock attempts
+      nonce: v.number(),
+      restoredAt: v.optional(v.number()),
+    })
+      .index("by_user", ["userId"]),
+
+    // ── Burn Notes (Section 9) ──────────────────────────────────────────
+    // Self-destruct on first read and/or after a hard 24h expiry.
+    burnNotes: defineTable({
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      title: v.string(),
+      body: v.string(),
+      // burn on first read
+      burnOnRead: v.boolean(),
+      // hard expiry (createdAt + 24h); never extendable
+      expiresAt: v.optional(v.number()),
+      // tombstone after destruction — the row survives so a second reader
+      // sees "this note burned" instead of "not found".
+      destroyed: v.boolean(),
+      destroyedAt: v.optional(v.number()),
+      destroyedReason: v.optional(v.string()),
+      readAt: v.optional(v.number()),
+      readCount: v.number(),
+      createdAt: v.number(),
+    })
+      .index("by_owner", ["ownerId", "createdAt"])
+      .index("by_expiry", ["expiresAt"]),
+
+    // ── Voice Notebook (Section 7) ─────────────────────────────────────
+    voiceNotes: defineTable({
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      title: v.string(),
+      transcript: v.string(),
+      language: v.string(),
+      durationMs: v.optional(v.number()),
+      createdAt: v.number(),
+    })
+      .index("by_owner", ["ownerId", "createdAt"]),
 
     // Community forum: open requests (text, persistent) and shared files
     // (Firebase Cloud Storage, hard 24h TTL purge).

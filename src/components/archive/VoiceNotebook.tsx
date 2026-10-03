@@ -1,0 +1,413 @@
+import { useMutation, useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import {
+  Download,
+  FileText,
+  Languages,
+  Lock,
+  Mic,
+  MicOff,
+  Square,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { downloadBlob, textToPdf } from "@/lib/pdf";
+import { timeAgo } from "@/lib/format";
+
+/**
+ * Voice Notebook (Specification Section 7).
+ *
+ * Real-time transcription via the Web Speech API in Bengali (bn-BD) and English
+ * (en-US). Speech-to-Text runs entirely in the browser — only finished
+ * transcripts are persisted. Locked to Pro and Owner tiers, enforced on the
+ * server (see convex/voiceNotes.ts), not merely hidden here.
+ *
+ * Export: neatly formatted PDF (paginated A4) or Markdown.
+ */
+
+interface SpeechRecognitionEventLike extends Event {
+  resultIndex: number;
+  results: {
+    length: number;
+    [i: number]: { isFinal: boolean; 0: { transcript: string }; length: number };
+  };
+}
+
+interface SpeechRecognitionErrorEventLike extends Event {
+  error: string;
+}
+
+interface SpeechRecognitionLike extends EventTarget {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start(): void;
+  stop(): void;
+  abort(): void;
+  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((e: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+const LANGS = [
+  { id: "bn-BD", label: "বাংলা", hint: "Bengali" },
+  { id: "en-US", label: "English", hint: "English" },
+] as const;
+
+export function VoiceNotebook() {
+  const vault = useQuery(api.vault.vault);
+  const notes = useQuery(
+    api.voiceNotes.listVoiceNotes,
+    vault?.isPro === false ? "skip" : {},
+  );
+  const save = useMutation(api.voiceNotes.saveVoiceNote);
+  const remove = useMutation(api.voiceNotes.deleteVoiceNote);
+
+  const [lang, setLang] = useState<string>("bn-BD");
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState("");
+  const [final, setFinal] = useState("");
+  const [title, setTitle] = useState("");
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const supported = getRecognitionCtor() !== null;
+
+  // Free accounts see a locked panel, not a broken recorder.
+  const locked = vault !== undefined && !vault.isPro;
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.abort();
+      } catch {
+        /* already stopped */
+      }
+    };
+  }, []);
+
+  const start = () => {
+    const Ctor = getRecognitionCtor();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = lang;
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+
+    rec.onresult = (event) => {
+      let interimText = "";
+      let appended = "";
+      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        const transcript = result[0].transcript;
+        if (result.isFinal) appended += transcript;
+        else interimText += transcript;
+      }
+      if (appended) setFinal((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}${appended.trim()}`);
+      setInterim(interimText);
+    };
+    rec.onerror = (event) => {
+      toast.error(
+        event.error === "not-allowed"
+          ? "Microphone permission was denied"
+          : `Speech recognition error: ${event.error}`,
+      );
+      setListening(false);
+    };
+    rec.onend = () => setListening(false);
+
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      setListening(true);
+      setStartedAt(Date.now());
+      setInterim("");
+    } catch {
+      toast.error("Could not start the microphone");
+    }
+  };
+
+  const stop = () => {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      /* not running */
+    }
+    setListening(false);
+    setInterim("");
+  };
+
+  const transcript = final.trim();
+
+  const persist = async () => {
+    if (!transcript) return;
+    setBusy(true);
+    try {
+      await save({
+        title,
+        transcript,
+        language: lang,
+        durationMs: startedAt ? Date.now() - startedAt : undefined,
+      });
+      setFinal("");
+      setInterim("");
+      setTitle("");
+      setStartedAt(null);
+      toast.success("Transcript saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportMarkdown = (t: string, noteTitle: string) => {
+    const md = `# ${noteTitle}\n\n_Language: ${t} · exported ${new Date().toLocaleString()}_\n\n${t}\n`;
+    downloadBlob(new Blob([md], { type: "text/markdown;charset=utf-8" }), `${noteTitle.replace(/[^a-z0-9]+/gi, "-")}.md`);
+  };
+
+  const exportPdf = async (t: string, noteTitle: string) => {
+    setBusy(true);
+    try {
+      const { blob, fileName } = await textToPdf(noteTitle, t, {
+        subtitle: `Voice Notebook · ${t}`,
+      });
+      downloadBlob(blob, fileName);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "PDF export failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (locked) {
+    return (
+      <section className="glass rounded-2xl p-4 sm:p-5">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          <Lock className="size-4 text-[var(--neon-2)]" />
+          Voice Notebook is Pro
+        </h2>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Real-time Bengali and English transcription is a Pro feature. Redeem a
+          Pro referral link in Settings to unlock recording and export.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="glass rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <Mic className="size-4 text-primary" />
+            Voice Notebook
+          </h2>
+          <span className="font-mono text-[11px] text-muted-foreground">
+            Web Speech-to-Text · Pro
+          </span>
+        </div>
+
+        {/* Language picker */}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Languages className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          {LANGS.map((l) => (
+            <button
+              key={l.id}
+              type="button"
+              onClick={() => setLang(l.id)}
+              disabled={listening}
+              aria-pressed={lang === l.id}
+              className={
+                "rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 " +
+                (lang === l.id
+                  ? "border-primary/60 bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:text-foreground")
+              }
+            >
+              {l.label}
+              <span className="ml-1 font-mono text-[10px] opacity-70">
+                {l.hint}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {!supported && (
+          <p className="mt-3 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs">
+            This browser has no Speech Recognition API. Chrome, Edge and Safari
+            support Bengali and English dictation; saved transcripts can still
+            be exported from any browser.
+          </p>
+        )}
+
+        {/* Recorder */}
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={listening ? stop : start}
+            disabled={!supported}
+            className={
+              "inline-flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition-opacity hover:opacity-90 disabled:opacity-50 " +
+              (listening ? "bg-destructive text-white" : "bg-primary text-primary-foreground")
+            }
+          >
+            {listening ? (
+              <>
+                <Square className="size-4 fill-current" /> Stop
+              </>
+            ) : (
+              <>
+                <Mic className="size-4" /> Record
+              </>
+            )}
+          </button>
+          {listening && (
+            <span className="flex items-center gap-2 text-xs font-semibold text-destructive">
+              <span className="size-2 animate-pulse rounded-full bg-destructive" />
+              listening · {lang}
+            </span>
+          )}
+          <input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Title (optional)"
+            aria-label="Transcript title"
+            className="min-w-[10rem] flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+          />
+          <button
+            type="button"
+            disabled={!transcript || busy}
+            onClick={persist}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+          >
+            <FileText className="size-3.5" /> Save
+          </button>
+        </div>
+
+        {/* Live transcript */}
+        <div className="mt-3 min-h-[7rem] rounded-xl border border-border bg-background/70 p-3">
+          {transcript || interim ? (
+            <p className="whitespace-pre-wrap text-sm leading-relaxed">
+              {transcript}
+              <span className="text-muted-foreground">{interim}</span>
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {listening
+                ? "Listening… start speaking."
+                : "Transcript appears here as you speak. Nothing is uploaded while recording."}
+            </p>
+          )}
+        </div>
+
+        {transcript && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => exportPdf(transcript, title.trim() || "Voice transcript")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
+            >
+              <Download className="size-3.5" /> Export PDF
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => exportMarkdown(transcript, title.trim() || "Voice transcript")}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
+            >
+              <Download className="size-3.5" /> Export Markdown
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFinal("");
+                setInterim("");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <MicOff className="size-3.5" /> Clear
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Saved transcripts */}
+      {notes && notes.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">
+            Saved transcripts
+            <span className="ml-2 font-mono text-xs text-muted-foreground">
+              {notes.length}
+            </span>
+          </h3>
+          {notes.map((n) => (
+            <div
+              key={n._id}
+              className="rounded-xl border border-border bg-card/60 p-3"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                  {n.title}
+                </span>
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                  {n.language} · {timeAgo(n.createdAt)}
+                </span>
+              </div>
+              <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-xs text-muted-foreground">
+                {n.transcript}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => exportPdf(n.transcript, n.title)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-semibold transition-colors hover:border-primary/50 hover:text-primary"
+                >
+                  <Download className="size-3" /> PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => exportMarkdown(n.transcript, n.title)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-semibold transition-colors hover:border-primary/50 hover:text-primary"
+                >
+                  <Download className="size-3" /> .md
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await remove({ id: n._id });
+                    } catch (err) {
+                      toast.error(
+                        err instanceof Error ? err.message : "Could not delete",
+                      );
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground transition-colors hover:text-destructive"
+                >
+                  <Trash2 className="size-3" /> Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

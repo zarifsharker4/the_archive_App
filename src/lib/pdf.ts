@@ -100,3 +100,86 @@ export async function slidesToPdf(
   const blob = doc.output("blob");
   return { blob, fileName: `archive-slides-${Date.now()}.pdf` };
 }
+
+/**
+ * Typeset a plain-text transcript as a paginated A4 PDF (Specification
+ * Section 7). Wraps on word boundaries, paginates on overflow, and measures
+ * real glyph widths so nothing runs off the page.
+ */
+export async function textToPdf(
+  title: string,
+  body: string,
+  meta: { subtitle?: string } = {},
+): Promise<{ blob: Blob; fileName: string }> {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const margin = 18;
+  const pageW = A4.w;
+  const pageH = A4.h;
+  const contentW = pageW - margin * 2;
+  const lineH = 5.4;
+  let y = margin;
+
+  const newPage = () => {
+    doc.addPage([pageW, pageH], "portrait");
+    y = margin;
+  };
+
+  // Header
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(18);
+  doc.setTextColor(17, 17, 17);
+  const titleLines = doc.splitTextToSize(title, contentW) as string[];
+  for (const line of titleLines) {
+    doc.text(line, margin, y);
+    y += 8;
+  }
+  if (meta.subtitle) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(10);
+    doc.setTextColor(110, 110, 110);
+    for (const line of doc.splitTextToSize(meta.subtitle, contentW) as string[]) {
+      doc.text(line, margin, y);
+      y += 5;
+    }
+  }
+  y += 3;
+  doc.setDrawColor(200, 200, 200);
+  doc.line(margin, y, pageW - margin, y);
+  y += 8;
+
+  // Body — word-wrapped, paginated.
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(11);
+  doc.setTextColor(25, 25, 25);
+  const paragraphs = body.split("\n");
+  for (const para of paragraphs) {
+    if (y + lineH > pageH - margin) newPage();
+    if (!para.trim()) {
+      y += lineH * 0.6;
+      continue;
+    }
+    const lines = doc.splitTextToSize(para, contentW) as string[];
+    for (const line of lines) {
+      if (y + lineH > pageH - margin) newPage();
+      doc.text(line, margin, y);
+      y += lineH;
+    }
+  }
+
+  const blob = doc.output("blob");
+  const safe = title.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "transcript";
+  return { blob, fileName: `${safe}-${Date.now()}.pdf` };
+}
+
+/** Trigger a browser download for any blob. */
+export function downloadBlob(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // Revoke on the next tick so Safari has time to start the download.
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

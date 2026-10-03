@@ -42,7 +42,7 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* The Archive — 7-theme dynamic engine. Base = Cyberpunk Neon. */
+/* The Archive — 5-theme dynamic engine (Specification Section 1). */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
     sans-serif;
@@ -50,202 +50,63 @@
     monospace;
 }
 
-/* Theme 3 · CYBERPUNK NEON (default): pure OLED black, neon cyan + hot pink */
+/* ── Typography Scaling (Specification Section 2) ─────────────────────────
+ * Every `rem` value in the app resolves against the root font size, so these
+ * three variables rescale headers, badges, buttons, inputs, cards and subtext
+ * together. `--app-line-height` keeps long strings from crowding, and the
+ * flex-grow rules further down stop scaled text from being clipped.
+ * Defaults = the "Medium" preset (already boosted over stock Tailwind). */
 :root {
-  color-scheme: dark;
-  --neon: #00f0ff;
-  --neon-2: #ff007a;
+  --app-font-size: 17px;
+  --app-line-height: 1.55;
+  --app-font-weight: 400;
   --radius: 0.75rem;
-  --background: #000000;
-  --foreground: #e8f4ff;
-  --card: #0b0e14;
-  --card-foreground: #e8f4ff;
-  --popover: #0a0d12;
-  --popover-foreground: #e8f4ff;
-  --primary: #00f0ff;
-  --primary-foreground: #000000;
-  --secondary: #101826;
-  --secondary-foreground: #c9e6f7;
-  --muted: #0e1420;
-  --muted-foreground: #7c8da6;
-  --accent: #0a2230;
-  --accent-foreground: #00f0ff;
-  --destructive: #ff007a;
-  --border: #1e2638;
-  --input: #121826;
-  --ring: #00f0ff;
-  --chart-1: #00f0ff;
-  --chart-2: #ff007a;
-  --chart-3: #7c5cff;
-  --chart-4: #00ffa3;
-  --chart-5: #ffb800;
-  --sidebar: #05070b;
-  --sidebar-foreground: #e8f4ff;
-  --sidebar-primary: #00f0ff;
-  --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #0a2230;
-  --sidebar-accent-foreground: #00f0ff;
-  --sidebar-border: #1e2638;
-  --sidebar-ring: #00f0ff;
 }
 
-/* Theme 1 · DARK (balanced dark) */
-.dark[data-theme="dark"], [data-theme="dark"] {
-  color-scheme: dark;
-  --neon: #6ea8ff;
-  --neon-2: #ff5470;
-  --background: #0b0d10;
-  --foreground: #e7e9ec;
-  --card: #14171c;
-  --card-foreground: #e7e9ec;
-  --popover: #16191f;
-  --popover-foreground: #e7e9ec;
-  --primary: #6ea8ff;
-  --primary-foreground: #0b0d10;
-  --secondary: #1b2027;
-  --secondary-foreground: #c9ced6;
-  --muted: #191d23;
-  --muted-foreground: #8b93a1;
-  --accent: #1d2530;
-  --accent-foreground: #9cc3ff;
-  --destructive: #ff5470;
-  --border: #232830;
-  --input: #1a1e25;
-  --ring: #6ea8ff;
-  --chart-1: #6ea8ff;
-  --chart-2: #ff5470;
-  --chart-3: #9a7bff;
-  --chart-4: #3ddc97;
-  --chart-5: #ffb454;
-  --sidebar: #0e1114;
-  --sidebar-foreground: #e7e9ec;
-  --sidebar-primary: #6ea8ff;
-  --sidebar-primary-foreground: #0b0d10;
-  --sidebar-accent: #1d2530;
-  --sidebar-accent-foreground: #9cc3ff;
-  --sidebar-border: #232830;
-  --sidebar-ring: #6ea8ff;
-}
-
-/* Theme 2 · DARKER (high contrast) */
-.dark[data-theme="darker"], [data-theme="darker"] {
-  color-scheme: dark;
-  --neon: #e2e8f0;
-  --neon-2: #ff4d4d;
-  --background: #000000;
-  --foreground: #fafafa;
-  --card: #0a0a0a;
-  --card-foreground: #fafafa;
-  --popover: #0d0d0d;
-  --popover-foreground: #fafafa;
-  --primary: #e2e8f0;
-  --primary-foreground: #000000;
-  --secondary: #191919;
-  --secondary-foreground: #e5e5e5;
-  --muted: #141414;
-  --muted-foreground: #a3a3a3;
-  --accent: #202020;
-  --accent-foreground: #fafafa;
-  --destructive: #ff4d4d;
-  --border: #2e2e2e;
-  --input: #181818;
-  --ring: #e2e8f0;
-  --chart-1: #e2e8f0;
-  --chart-2: #ff4d4d;
-  --chart-3: #94a3b8;
-  --chart-4: #67e8f9;
-  --chart-5: #fbbf24;
-  --sidebar: #050505;
-  --sidebar-foreground: #fafafa;
-  --sidebar-primary: #e2e8f0;
-  --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #202020;
-  --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: #2e2e2e;
-  --sidebar-ring: #e2e8f0;
-}
-
-/* Theme 3 · DARKEST (pure OLED pitch black) */
-.dark[data-theme="darkest"], [data-theme="darkest"] {
-  color-scheme: dark;
-  --neon: #22d3ee;
-  --neon-2: #f43f7f;
-  --background: #000000;
-  --foreground: #d0d5dd;
-  --card: #050506;
-  --card-foreground: #d0d5dd;
-  --popover: #060607;
-  --popover-foreground: #d0d5dd;
-  --primary: #0ea5b7;
-  --primary-foreground: #000000;
-  --secondary: #0b0e12;
-  --secondary-foreground: #b7bec9;
-  --muted: #080a0d;
-  --muted-foreground: #6a7484;
-  --accent: #0c131c;
-  --accent-foreground: #67e8f9;
-  --destructive: #e11d6f;
-  --border: #16181d;
-  --input: #0a0c0f;
-  --ring: #0ea5b7;
-  --chart-1: #22d3ee;
-  --chart-2: #f43f7f;
-  --chart-3: #818cf8;
-  --chart-4: #34d399;
-  --chart-5: #fbbf24;
-  --sidebar: #000000;
-  --sidebar-foreground: #d0d5dd;
-  --sidebar-primary: #0ea5b7;
-  --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #0c131c;
-  --sidebar-accent-foreground: #67e8f9;
-  --sidebar-border: #16181d;
-  --sidebar-ring: #0ea5b7;
-}
-
-/* Theme 4 · THE OG (minimalist clean white) */
+/* Theme 1 · THE OG — hardcoded default. Crisp white, high-contrast ink. */
+:root,
 [data-theme="og"] {
   color-scheme: light;
   --neon: #18181b;
   --neon-2: #dc2626;
-  --background: #fafafa;
-  --foreground: #18181b;
+  --background: #ffffff;
+  --foreground: #0a0a0a;
   --card: #ffffff;
-  --card-foreground: #18181b;
+  --card-foreground: #0a0a0a;
   --popover: #ffffff;
-  --popover-foreground: #18181b;
+  --popover-foreground: #0a0a0a;
   --primary: #18181b;
-  --primary-foreground: #fafafa;
+  --primary-foreground: #ffffff;
   --secondary: #f4f4f5;
-  --secondary-foreground: #3f3f46;
+  --secondary-foreground: #27272a;
   --muted: #f4f4f5;
-  --muted-foreground: #71717a;
+  --muted-foreground: #52525b;
   --accent: #f4f4f5;
   --accent-foreground: #18181b;
   --destructive: #dc2626;
   --border: #e4e4e7;
-  --input: #ececee;
-  --ring: #a1a1aa;
+  --input: #fafafa;
+  --ring: #71717a;
   --chart-1: #18181b;
   --chart-2: #dc2626;
   --chart-3: #52525b;
   --chart-4: #0891b2;
   --chart-5: #d97706;
-  --sidebar: #f4f4f5;
-  --sidebar-foreground: #18181b;
+  --sidebar: #fafafa;
+  --sidebar-foreground: #0a0a0a;
   --sidebar-primary: #18181b;
-  --sidebar-primary-foreground: #fafafa;
-  --sidebar-accent: #ececee;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4f4f5;
   --sidebar-accent-foreground: #18181b;
   --sidebar-border: #e4e4e7;
-  --sidebar-ring: #a1a1aa;
+  --sidebar-ring: #71717a;
 }
 
-/* Theme 5 · CYBERPUNK NEON (default) */
-.dark[data-theme="cyberpunk"], [data-theme="cyberpunk"] {
+/* Theme 2 · CYBERPUNK NEON — OLED black, cyan + electric purple + hot pink */
+[data-theme="cyberpunk"] {
   color-scheme: dark;
   --neon: #00f0ff;
-  --neon-2: #ff007a;
+  --neon-2: #a855f7;
   --background: #000000;
   --foreground: #e8f4ff;
   --card: #0b0e14;
@@ -257,134 +118,201 @@
   --secondary: #101826;
   --secondary-foreground: #c9e6f7;
   --muted: #0e1420;
-  --muted-foreground: #7c8da6;
-  --accent: #0a2230;
-  --accent-foreground: #00f0ff;
+  --muted-foreground: #8ba0bd;
+  --accent: #1a1030;
+  --accent-foreground: #c4b5fd;
   --destructive: #ff007a;
-  --border: #1e2638;
+  --border: #232b3d;
   --input: #121826;
   --ring: #00f0ff;
   --chart-1: #00f0ff;
-  --chart-2: #ff007a;
-  --chart-3: #7c5cff;
+  --chart-2: #a855f7;
+  --chart-3: #ff007a;
   --chart-4: #00ffa3;
   --chart-5: #ffb800;
   --sidebar: #05070b;
   --sidebar-foreground: #e8f4ff;
   --sidebar-primary: #00f0ff;
   --sidebar-primary-foreground: #000000;
-  --sidebar-accent: #0a2230;
-  --sidebar-accent-foreground: #00f0ff;
-  --sidebar-border: #1e2638;
+  --sidebar-accent: #1a1030;
+  --sidebar-accent-foreground: #c4b5fd;
+  --sidebar-border: #232b3d;
   --sidebar-ring: #00f0ff;
 }
 
-/* Theme 6 · DIMENSION X (Stranger Things red-mist horror) */
-.dark[data-theme="dimension-x"], [data-theme="dimension-x"] {
+/* Theme 3 · MIDNIGHT OLED — pure black, stealth contrast, power saving */
+[data-theme="oled"] {
   color-scheme: dark;
-  --neon: #ff1e2d;
-  --neon-2: #ff8c1a;
-  --background: #0a0203;
-  --foreground: #f5dede;
-  --card: #150507;
-  --card-foreground: #f5dede;
-  --popover: #180608;
-  --popover-foreground: #f5dede;
-  --primary: #ff1e2d;
-  --primary-foreground: #1a0304;
-  --secondary: #200a0d;
-  --secondary-foreground: #e8c9c9;
-  --muted: #170507;
-  --muted-foreground: #a17f82;
-  --accent: #2a0a0e;
-  --accent-foreground: #ff6b6b;
-  --destructive: #ff3131;
-  --border: #3a1116;
-  --input: #1c080b;
-  --ring: #ff1e2d;
-  --chart-1: #ff1e2d;
-  --chart-2: #ff8c1a;
-  --chart-3: #8b0000;
-  --chart-4: #ffb199;
-  --chart-5: #ffd7c9;
-  --sidebar: #070101;
-  --sidebar-foreground: #f5dede;
-  --sidebar-primary: #ff1e2d;
-  --sidebar-primary-foreground: #1a0304;
-  --sidebar-accent: #2a0a0e;
-  --sidebar-accent-foreground: #ff6b6b;
-  --sidebar-border: #3a1116;
-  --sidebar-ring: #ff1e2d;
+  --neon: #5b8cff;
+  --neon-2: #9d7bff;
+  --background: #000000;
+  --foreground: #d7dbe3;
+  --card: #08090c;
+  --card-foreground: #d7dbe3;
+  --popover: #0a0b0f;
+  --popover-foreground: #d7dbe3;
+  --primary: #5b8cff;
+  --primary-foreground: #000000;
+  --secondary: #101217;
+  --secondary-foreground: #b6bcc8;
+  --muted: #0b0c10;
+  --muted-foreground: #6b7280;
+  --accent: #0f1524;
+  --accent-foreground: #9dbcff;
+  --destructive: #ff4d5e;
+  --border: #16181e;
+  --input: #0c0d11;
+  --ring: #5b8cff;
+  --chart-1: #5b8cff;
+  --chart-2: #9d7bff;
+  --chart-3: #34d399;
+  --chart-4: #fbbf24;
+  --chart-5: #f87171;
+  --sidebar: #000000;
+  --sidebar-foreground: #d7dbe3;
+  --sidebar-primary: #5b8cff;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #0f1524;
+  --sidebar-accent-foreground: #9dbcff;
+  --sidebar-border: #16181e;
+  --sidebar-ring: #5b8cff;
 }
 
-/* Theme 7 · FROMVILLE (FROM-series cold atmospheric night) */
-.dark[data-theme="fromville"], [data-theme="fromville"] {
-  color-scheme: dark;
-  --neon: #e8a13d;
-  --neon-2: #5fb8a5;
-  --background: #060a0c;
-  --foreground: #d9e2e0;
-  --card: #0c1216;
-  --card-foreground: #d9e2e0;
-  --popover: #0e1519;
-  --popover-foreground: #d9e2e0;
-  --primary: #e8a13d;
-  --primary-foreground: #060a0c;
-  --secondary: #101a1f;
-  --secondary-foreground: #b9c6c4;
-  --muted: #0d1519;
-  --muted-foreground: #74848a;
-  --accent: #14242b;
-  --accent-foreground: #7fd4c9;
-  --destructive: #e5484d;
-  --border: #1c2a30;
-  --input: #101a1f;
-  --ring: #e8a13d;
-  --chart-1: #e8a13d;
-  --chart-2: #5fb8a5;
-  --chart-3: #4f7ea8;
-  --chart-4: #c96f4a;
-  --chart-5: #93b3a1;
-  --sidebar: #04080a;
-  --sidebar-foreground: #d9e2e0;
-  --sidebar-primary: #e8a13d;
-  --sidebar-primary-foreground: #060a0c;
-  --sidebar-accent: #14242b;
-  --sidebar-accent-foreground: #7fd4c9;
-  --sidebar-border: #1c2a30;
-  --sidebar-ring: #e8a13d;
+/* Theme 4 · NORDIC FROST — cool pastel icy-blue, low eye strain */
+[data-theme="nordic"] {
+  color-scheme: light;
+  --neon: #3f7ea8;
+  --neon-2: #7c6ea8;
+  --background: #eef4f9;
+  --foreground: #24333f;
+  --card: #ffffff;
+  --card-foreground: #24333f;
+  --popover: #ffffff;
+  --popover-foreground: #24333f;
+  --primary: #3f7ea8;
+  --primary-foreground: #ffffff;
+  --secondary: #dfeaf3;
+  --secondary-foreground: #2c4356;
+  --muted: #e4edf4;
+  --muted-foreground: #5c7488;
+  --accent: #d8e8f2;
+  --accent-foreground: #23506e;
+  --destructive: #c0504f;
+  --border: #c9dcea;
+  --input: #f7fbfd;
+  --ring: #7fa8c4;
+  --chart-1: #3f7ea8;
+  --chart-2: #7c6ea8;
+  --chart-3: #5fa8a8;
+  --chart-4: #c98a4b;
+  --chart-5: #8fa6b8;
+  --sidebar: #e4edf4;
+  --sidebar-foreground: #24333f;
+  --sidebar-primary: #3f7ea8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #d8e8f2;
+  --sidebar-accent-foreground: #23506e;
+  --sidebar-border: #c9dcea;
+  --sidebar-ring: #7fa8c4;
 }
 
-/* Theme ambience overlays (decorative, pointer-transparent) */
-[data-theme="dimension-x"] body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  pointer-events: none;
-  background:
-    radial-gradient(120% 80% at 50% 115%, rgb(255 20 30 / 0.14), transparent 60%),
-    radial-gradient(80% 60% at 15% -10%, rgb(120 0 10 / 0.12), transparent 55%);
+/* Theme 5 · RETRO TERMINAL — matrix green glyphs on deep black */
+[data-theme="retro"] {
+  color-scheme: dark;
+  --neon: #33ff66;
+  --neon-2: #9dff4d;
+  --background: #000000;
+  --foreground: #b8ffc9;
+  --card: #04140a;
+  --card-foreground: #b8ffc9;
+  --popover: #05170c;
+  --popover-foreground: #b8ffc9;
+  --primary: #33ff66;
+  --primary-foreground: #000000;
+  --secondary: #0a2412;
+  --secondary-foreground: #9df5b4;
+  --muted: #061a0d;
+  --muted-foreground: #5da878;
+  --accent: #0d2b15;
+  --accent-foreground: #7dff9f;
+  --destructive: #ff5544;
+  --border: #14401f;
+  --input: #071f10;
+  --ring: #33ff66;
+  --chart-1: #33ff66;
+  --chart-2: #9dff4d;
+  --chart-3: #00d9a0;
+  --chart-4: #d9e05a;
+  --chart-5: #5affc8;
+  --sidebar: #010802;
+  --sidebar-foreground: #b8ffc9;
+  --sidebar-primary: #33ff66;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #0d2b15;
+  --sidebar-accent-foreground: #7dff9f;
+  --sidebar-border: #14401f;
+  --sidebar-ring: #33ff66;
 }
-[data-theme="fromville"] body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  pointer-events: none;
-  background:
-    radial-gradient(110% 70% at 50% 120%, rgb(95 184 165 / 0.08), transparent 55%),
-    radial-gradient(70% 55% at 85% -5%, rgb(232 161 61 / 0.07), transparent 60%);
+
+/* Retro Terminal renders every glyph in the mono face, with a faint phosphor
+ * bloom. Applied at the token layer so it covers third-party markup too. */
+[data-theme="retro"] body {
+  font-family: var(--font-mono);
+  letter-spacing: 0.01em;
 }
+[data-theme="retro"] .neon-cyan,
+[data-theme="retro"] .neon-pink {
+  text-shadow:
+    0 0 7px color-mix(in oklab, var(--neon) 70%, transparent),
+    0 0 22px color-mix(in oklab, var(--neon) 45%, transparent);
+}
+
+/* Legacy theme ids (dark, darker, darkest, dimension-x, fromville) were folded
+ * into the five canonical themes above. Their tokens are intentionally gone:
+ * an old stored value falls back to The OG rather than rendering a half-defined
+ * palette. */
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+
+  /* ── Typography Scaling (Specification Section 2) ───────────────────
+   * The root font size is driven by `--app-font-size` (set by the Font Size
+   * controller), so every `rem`-based utility — headings, badges, buttons,
+   * inputs, card copy and subtext — scales in one step. */
+  html {
+    font-size: var(--app-font-size, 17px);
+  }
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-sans);
+    line-height: var(--app-line-height, 1.55);
+    font-weight: var(--app-font-weight, 400);
     text-rendering: optimizeLegibility;
+    /* Scaled text must never widen the viewport into a horizontal scroll. */
+    overflow-wrap: break-word;
+  }
+
+  /* Form controls and buttons inherit the scaled rhythm so their labels are
+   * not stuck at the browser default size. */
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    line-height: inherit;
+  }
+
+  /* At the two largest presets, labels inside flex rows are allowed to take
+   * the free space and wrap instead of being squeezed into an ellipsis. */
+  html[data-type="xlarge"] label,
+  html[data-type="ultra"] label {
+    flex-grow: 1;
+  }
+  html[data-type="xlarge"] .flex > span,
+  html[data-type="ultra"] .flex > span {
+    min-width: 0;
   }
   button:not([disabled]),
   [role="button"]:not([disabled]) {

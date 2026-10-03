@@ -14,4 +14,15 @@ crons.hourly(
   internal.community.runPurge,
 );
 
+/**
+ * Section 9: Burn Notes past their hard 24h expiry are destroyed here. The
+ * destructive read is transactional in notes.readBurnNote; this cron covers
+ * notes nobody ever opened.
+ */
+crons.hourly(
+  "burn expired notes",
+  { minuteUTC: 27 },
+  internal.notes.purgeExpired,
+);
+
 export default crons;

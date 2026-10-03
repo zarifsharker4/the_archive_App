@@ -14,9 +14,28 @@ const REFRESH_PREFIX = "__convexAuthRefreshToken_";
 export interface SwitchAccount {
   id: string;
   tag: string;
+  /** Main / Alt / Personal / Testing — the user's own name for this slot. */
+  label: string;
+  /** Either a preset retro icon id, or an arbitrary image URL. */
+  avatar: string;
   addedAt: number;
   lastUsedAt: number;
 }
+
+/** Preset 1980s-retro avatars offered in the Add Account picker. */
+export const PRESET_AVATARS: { id: string; label: string; glyph: string }[] = [
+  { id: "badge", label: "Archive Badge", glyph: "★" },
+  { id: "flame", label: "Flame", glyph: "▲" },
+  { id: "crown", label: "Crown", glyph: "♛" },
+  { id: "bolt", label: "Bolt", glyph: "⚡" },
+  { id: "skull", label: "Skull", glyph: "☠" },
+  { id: "ghost", label: "Ghost", glyph: "◈" },
+  { id: "tape", label: "Cassette", glyph: "◉" },
+  { id: "pixel", label: "Pixel", glyph: "▚" },
+];
+
+export const ACCOUNT_LABELS = ["Main", "Alt", "Personal", "Testing"] as const;
+export type AccountLabel = (typeof ACCOUNT_LABELS)[number];
 
 interface StoredAccount extends SwitchAccount {
   jwt?: string;
@@ -70,6 +89,8 @@ export function rememberSession(id: string): void {
     rows.push({
       id,
       tag: "",
+      label: "Main",
+      avatar: "",
       addedAt: Date.now(),
       lastUsedAt: Date.now(),
       jwt,
@@ -83,7 +104,43 @@ export function rememberSession(id: string): void {
 export function addAccount(id: string, tag: string): void {
   rememberSession(id);
   const rows = readRegistry();
-  writeRegistry(rows.map((r) => (r.id === id ? { ...r, tag } : r)));
+  writeRegistry(
+    rows.map((r) =>
+      r.id === id ? { ...r, tag, label: r.label || "Main", avatar: r.avatar || "" } : r,
+    ),
+  );
+}
+
+/** Save a slot's display metadata (tag name, avatar, label). */
+export function updateAccountMeta(
+  id: string,
+  meta: { tag?: string; label?: string; avatar?: string },
+): void {
+  const rows = readRegistry();
+  writeRegistry(rows.map((r) => (r.id === id ? { ...r, ...meta } : r)));
+}
+
+/** Create a switcher slot for an account the user names up front. */
+export function createAccountSlot(input: {
+  id: string;
+  tag: string;
+  label: string;
+  avatar: string;
+}): void {
+  const rows = readRegistry();
+  if (rows.some((r) => r.id === input.id)) {
+    updateAccountMeta(input.id, input);
+    return;
+  }
+  rows.push({
+    id: input.id,
+    tag: input.tag,
+    label: input.label,
+    avatar: input.avatar,
+    addedAt: Date.now(),
+    lastUsedAt: Date.now(),
+  });
+  writeRegistry(rows);
 }
 
 /** Switch to a saved account. Reloads so Convex Auth re-reads storage. */

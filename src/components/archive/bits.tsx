@@ -66,3 +66,64 @@ export function MetricChip({
     </span>
   );
 }
+
+const PRESET_GLYPH: Record<string, string> = {
+  badge: "★",
+  flame: "▲",
+  crown: "♛",
+  bolt: "⚡",
+  skull: "☠",
+  ghost: "◈",
+  tape: "◉",
+  pixel: "▚",
+};
+
+/**
+ * Account-slot avatar (Specification Section 8): a custom image URL if the user
+ * supplied one, a preset retro glyph if they picked a preset, and finally the
+ * deterministic tag-hue initials from `TagAvatar`.
+ */
+export function SlotAvatar({
+  tag,
+  avatar,
+  label,
+  className,
+}: {
+  tag: string;
+  avatar?: string;
+  label?: string;
+  className?: string;
+}) {
+  const isUrl = avatar && /^(https?:|data:image\/)/.test(avatar);
+  const glyph = avatar && !isUrl ? PRESET_GLYPH[avatar] : undefined;
+
+  if (isUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={avatar}
+        alt={label ? `${label} — ${tag}` : tag}
+        className={cn(
+          "shrink-0 rounded-2xl border border-border object-cover",
+          className,
+        )}
+      />
+    );
+  }
+
+  if (glyph) {
+    return (
+      <span
+        aria-label={label ? `${label} — ${tag}` : tag}
+        className={cn(
+          "flex shrink-0 items-center justify-center rounded-2xl border border-primary/40 bg-primary/10 font-semibold text-primary",
+          className,
+        )}
+      >
+        {glyph}
+      </span>
+    );
+  }
+
+  return <TagAvatar tag={tag} className={cn("rounded-2xl", className)} />;
+}

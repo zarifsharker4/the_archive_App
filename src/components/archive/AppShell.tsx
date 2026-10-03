@@ -11,6 +11,7 @@ import {
   Ghost,
   Grid3X3,
   MessageSquare,
+  Palette,
   Plus,
   Settings,
   ShieldCheck,
@@ -20,6 +21,8 @@ import {
 import { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
+import { PanicLockButton } from "./PanicLock";
+import { GhostDashboard } from "./NotesEngine";
 
 const NAV = [
   { to: "/dashboard", label: "Feed", icon: Grid3X3, end: true },
@@ -28,16 +31,27 @@ const NAV = [
   { to: "/dashboard/community", label: "Community", icon: Users, end: true },
   { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
   { to: "/dashboard/tools/pdf", label: "Studio", icon: FileOutput, end: true },
+  { to: "/dashboard/themes", label: "Themes", icon: Palette, end: true },
   { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true },
 ] as const;
 
 /** Secondary mobile destinations (header icons cover Ghost + Settings). */
 const MOBILE_CHIPS = [
+  { to: "/dashboard/themes", label: "Themes" },
   { to: "/dashboard/community", label: "Community" },
   { to: "/dashboard/reserve", label: "Reserve" },
   { to: "/dashboard/tools/pdf", label: "Studio" },
   { to: "/dashboard/ghost", label: "Ghost inbox" },
 ] as const;
+
+/** Section 9.2: the decoy dashboard replaces the real app in Ghost Mode. */
+function ghostModeOn(): boolean {
+  try {
+    return localStorage.getItem("archive.ghost") === "1";
+  } catch {
+    return false;
+  }
+}
 
 /** One-time client-side auto-purge: non-reserved vault files expire after 30 days. */
 let purgeRan = false;
@@ -83,6 +97,15 @@ function Shell() {
     (n) =>
       n.end && n.to === (location.pathname === "/dashboard" ? "/dashboard" : location.pathname),
   );
+
+  // Ghost Mode renders a convincing dummy dashboard instead of the real app.
+  if (ghostModeOn()) {
+    return (
+      <div className="min-h-dvh bg-background text-foreground">
+        <GhostDashboard />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -142,10 +165,9 @@ function Shell() {
                   ? "bg-primary/10 text-primary"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
-            >
-              <User className="size-4" />
-              Profile
-            </Link>
+            ><User className="size-4" />
+            Profile
+          </Link>
           </nav>
 
           {user?.tag && (
@@ -154,6 +176,9 @@ function Shell() {
               <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
                 {user.email ?? "local session"}
               </p>
+              <div className="mt-2 border-t border-border pt-2">
+                <PanicLockButton className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-mono text-[10px] uppercase tracking-widest text-muted-foreground transition-colors hover:bg-muted hover:text-destructive" />
+              </div>
             </div>
           )}
         </aside>
@@ -184,6 +209,7 @@ function Shell() {
             </span>
           </Link>
           <div className="flex items-center gap-1">
+            <PanicLockButton />
             <Button
               variant="ghost"
               size="icon"

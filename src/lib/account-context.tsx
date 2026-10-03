@@ -1,0 +1,82 @@
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import {
+  addAccount,
+  forgetAccount,
+  listAccounts,
+  rememberSession,
+  switchAccount,
+  updateAccountMeta,
+  createAccountSlot,
+  type SwitchAccount,
+} from "@/lib/accounts";
+
+/**
+ * AccountContext (Specification Section 8).
+ *
+ * A single source of truth for the local account registry: the saved slots,
+ * which one is active, and the "+ Add Account" modal. The registry itself
+ * lives in localStorage (see lib/accounts.ts) — Convex Auth sessions are
+ * snapshotted per slot so switching never touches the network.
+ */
+
+interface AccountContextValue {
+  accounts: SwitchAccount[];
+  /** Re-read the registry from storage. */
+  refresh: () => void;
+  /** Register the currently signed-in account as a slot. */
+  saveCurrent: (id: string, tag: string) => void;
+  /** Create a slot with user-supplied tag/label/avatar. */
+  addSlot: (slot: { id: string; tag: string; label: string; avatar: string }) => void;
+  updateSlot: (id: string, meta: { tag?: string; label?: string; avatar?: string }) => void;
+  remove: (id: string) => void;
+  switchTo: (id: string) => void;
+  /** "+ Add Account" modal visibility. */
+  addOpen: boolean;
+  setAddOpen: (open: boolean) => void;
+}
+
+const AccountContext = createContext<AccountContextValue | null>(null);
+
+export function AccountProvider({ children }: { children: React.ReactNode }) {
+  const [accounts, setAccounts] = useState<SwitchAccount[]>(() => listAccounts());
+  const [addOpen, setAddOpen] = useState(false);
+
+  const refresh = useCallback(() => setAccounts(listAccounts()), []);
+
+  const value = useMemo<AccountContextValue>(
+    () => ({
+      accounts,
+      refresh,
+      saveCurrent: (id, tag) => {
+        addAccount(id, tag);
+        refresh();
+      },
+      addSlot: (slot) => {
+        createAccountSlot(slot);
+        refresh();
+      },
+      updateSlot: (id, meta) => {
+        updateAccountMeta(id, meta);
+        refresh();
+      },
+      remove: (id) => {
+        forgetAccount(id);
+        refresh();
+      },
+      switchTo: (id) => switchAccount(id),
+      addOpen,
+      setAddOpen,
+    }),
+    [accounts, refresh, addOpen],
+  );
+
+  return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
+}
+
+export function useAccounts(): AccountContextValue {
+  const ctx = useContext(AccountContext);
+  if (!ctx) throw new Error("useAccounts must be used inside <AccountProvider>");
+  return ctx;
+}
+
+export { rememberSession };

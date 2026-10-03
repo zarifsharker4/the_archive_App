@@ -19,11 +19,36 @@
     />
     <title>The Archive</title>
     <script>
-      // Paint the persisted theme before first frame to avoid a flash.
+      // Paint the persisted theme + type scale before the first frame so an
+      // unauthenticated first-time visitor sees The OG with no flash, and a
+      // returning user sees their exact saved appearance.
       try {
-        var t = localStorage.getItem("archive.theme") || "og";
+        var THEMES = {
+          og: false,
+          cyberpunk: true,
+          oled: true,
+          nordic: false,
+          retro: true,
+        };
+        var t = localStorage.getItem("archive.theme");
+        if (!THEMES.hasOwnProperty(t)) t = "og"; // ultimate fallback: The OG
         document.documentElement.dataset.theme = t;
-        if (t !== "og") document.documentElement.classList.add("dark");
+        if (THEMES[t]) document.documentElement.classList.add("dark");
+
+        var TYPES = {
+          medium: ["17px", "1.55", "400"],
+          large: ["19px", "1.6", "400"],
+          xlarge: ["21px", "1.65", "450"],
+          ultra: ["23px", "1.7", "600"],
+        };
+        var y = localStorage.getItem("archive.type");
+        if (!TYPES.hasOwnProperty(y)) y = "medium";
+        document.documentElement.dataset.type = y;
+        var v = TYPES[y];
+        var s = document.documentElement.style;
+        s.setProperty("--app-font-size", v[0]);
+        s.setProperty("--app-line-height", v[1]);
+        s.setProperty("--app-font-weight", v[2]);
       } catch (e) {}
     </script>
   </head>

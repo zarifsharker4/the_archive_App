@@ -1,20 +1,18 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { BadgeCheck, Copy, Crown, KeyRound, Link2, Plus, Repeat, Shield, Trash2, Users } from "lucide-react";
+import { BadgeCheck, Copy, Crown, KeyRound, Link2, Palette, Plus, Repeat, Shield, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { ThemeSwitcher } from "@/components/archive/ThemeSwitcher";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
-import {
-  addAccount,
-  forgetAccount,
-  listAccounts,
-  switchAccount,
-  type SwitchAccount,
-} from "@/lib/accounts";
+import { GhostMode, NotesEngine } from "@/components/archive/NotesEngine";
+import { Vault } from "@/components/archive/Vault";
+import { HellfirePanel } from "@/components/archive/HellfirePanel";
+import { NotificationEngine } from "@/components/archive/NotificationEngine";
+import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
+import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
-import { TagAvatar } from "./bits";
+import { SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
 type Mode = "standard" | "pro";
@@ -29,7 +27,11 @@ export function SettingsHub() {
 
   // Keep the signed-in account in the switcher registry.
   useEffect(() => {
-    if (me?.ownerId) addAccount(me.ownerId, me.tag ?? "anonymous");
+    if (me?.ownerId) {
+      import("@/lib/accounts").then(({ addAccount }) =>
+        addAccount(me.ownerId!, me.tag ?? "anonymous"),
+      );
+    }
   }, [me?.ownerId, me?.tag]);
 
   // The owner tag always carries full admin rights.
@@ -47,27 +49,32 @@ export function SettingsHub() {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-3 pb-8 pt-4">
       <header>
-        <h1 className="text-xl font-bold tracking-tight">Settings</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
         <p className="font-mono text-xs text-muted-foreground">
           {me?.tag ?? "…"} · {me?.isOwner ? "MASTER OWNER" : "standard account"}
         </p>
       </header>
 
-      {/* Appearance */}
-      <section className="glass rounded-2xl p-4 sm:p-5">
-        <div className="mb-3 flex items-center gap-2">
-          <h2 className="text-sm font-semibold">Appearance</h2>
-          <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-            7 themes
+      {/* Appearance moved to the standalone Themes tab (Specification Section 1) */}
+      <Link
+        to="/dashboard/themes"
+        className="glass flex items-center gap-3 rounded-2xl p-4 transition-colors hover:border-primary/50"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
+          <Palette className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Themes &amp; Font Size</span>
+          <span className="block text-xs text-muted-foreground">
+            5 themes and 4 scaling presets
           </span>
-        </div>
-        <ThemeSwitcher />
-      </section>
+        </span>
+      </Link>
 
       {/* Dual mode */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold">Mode</h2>
+          <h2 className="text-base font-semibold">Mode</h2>
           <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
             standard / pro
           </span>
@@ -103,7 +110,26 @@ export function SettingsHub() {
         <ProPanel unlocked={!!me?.proUnlocked} />
       )}
 
-      {me?.isOwner && <OwnerPanel />}
+      {/* Section 5 — Saved Keys & Passwords */}
+      <Vault />
+
+      {/* Section 6 — Follow graph + Web Push */}
+      <NotificationEngine />
+
+      {/* Section 7 — Pro-exclusive voice notebook */}
+      <VoiceNotebook />
+
+      {/* Section 9 — burn notes + decoy dashboard */}
+      <NotesEngine />
+      <GhostMode />
+
+      {me?.isOwner && (
+        <>
+          <OwnerPanel />
+          {/* Section 3 — master-owner wipe engine */}
+          <HellfirePanel />
+        </>
+      )}
     </div>
   );
 }
@@ -160,86 +186,110 @@ function AccountSwitcher({
   currentId?: string;
   currentTag?: string | null;
 }) {
-  const [accounts, setAccounts] = useState<SwitchAccount[]>(() => listAccounts());
-
-  useEffect(() => {
-    setAccounts(listAccounts());
-  }, [currentId]);
+  const { accounts, refresh, saveCurrent, remove, switchTo, setAddOpen } =
+    useAccounts();
 
   return (
     <section className="glass rounded-2xl p-4 sm:p-5">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
           <Repeat className="size-4 text-primary" />
           Account switcher
         </h2>
-        <button
-          type="button"
-          onClick={() => {
-            if (!currentId) return;
-            addAccount(currentId, currentTag ?? "anonymous");
-            setAccounts(listAccounts());
-            toast.success("Saved for 1-tap switching");
-          }}
-          className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
-        >
-          <Plus className="size-3" />
-          Add current
-        </button>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (!currentId) return;
+              saveCurrent(currentId, currentTag ?? "anonymous");
+              toast.success("Saved for 1-tap switching");
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+          >
+            <Plus className="size-3" />
+            Add current
+          </button>
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 font-mono text-[11px] font-bold text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            <Plus className="size-3" />+ Add Account
+          </button>
+        </div>
       </div>
-      <p className="mb-3 font-mono text-[10px] text-muted-foreground">
-        Unlimited free accounts. Sessions are snapshotted locally — switching never
-        hits the network.
+      <p className="mb-3 text-xs text-muted-foreground">
+        Unlimited free accounts. Sessions are snapshotted locally — switching
+        never hits the network.
       </p>
 
       {accounts.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-          No saved accounts yet. Add this one, then sign in as another to build your
-          switcher.
+          No saved accounts yet. Tap “+ Add Account” to name a slot, or save the
+          one you're signed into now.
         </p>
       ) : (
-        <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {accounts.map((acct) => {
             const isCurrent = acct.id === currentId;
             return (
-              <div
+              <button
                 key={acct.id}
-                className="flex items-center gap-3 rounded-xl border border-border bg-card/60 px-3 py-2"
+                type="button"
+                onClick={() => !isCurrent && switchTo(acct.id)}
+                disabled={isCurrent}
+                aria-label={`Switch to ${acct.label} ${acct.tag}`}
+                className={cn(
+                  "group relative flex flex-col items-center gap-2 rounded-2xl border p-3 text-center transition-all",
+                  isCurrent
+                    ? "border-primary/70 bg-primary/10"
+                    : "border-border bg-card/60 hover:border-primary/50 hover:bg-card",
+                )}
               >
-                <TagAvatar tag={acct.tag || "@ghost"} className="size-8 text-[10px]" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-mono text-xs">
-                    {acct.tag || "@ghost"}
-                  </p>
-                  <p className="font-mono text-[10px] text-muted-foreground">
-                    used {timeAgo(acct.lastUsedAt)}
-                  </p>
-                </div>
-                {isCurrent ? (
-                  <span className="font-mono text-[10px] uppercase tracking-widest text-primary">
+                {isCurrent && (
+                  <span className="absolute right-2 top-2 rounded-full bg-primary px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-primary-foreground">
                     active
                   </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => switchAccount(acct.id)}
-                    className="rounded-lg border border-primary/50 bg-primary/10 px-2.5 py-1.5 font-mono text-[11px] text-primary transition-colors hover:bg-primary/20"
-                  >
-                    Switch
-                  </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    forgetAccount(acct.id);
-                    setAccounts(listAccounts());
+                <SlotAvatar
+                  tag={acct.tag || "@ghost"}
+                  avatar={acct.avatar}
+                  label={acct.label}
+                  className="size-14 text-lg"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold">{acct.label}</span>
+                  <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                    {acct.tag || "@ghost"}
+                  </span>
+                  <span className="block font-mono text-[10px] text-muted-foreground/70">
+                    {isCurrent ? "in use" : timeAgo(acct.lastUsedAt)}
+                  </span>
+                </span>
+                {!isCurrent && (
+                  <span className="mt-auto inline-flex items-center gap-1 rounded-lg border border-primary/50 bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-bold text-primary">
+                    <Repeat className="size-3" /> 1-tap switch
+                  </span>
+                )}
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    remove(acct.id);
                   }}
-                  aria-label="Forget account"
-                  className="rounded-lg border border-border p-2 text-muted-foreground transition-colors hover:text-destructive"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.stopPropagation();
+                      remove(acct.id);
+                    }
+                  }}
+                  aria-label={`Forget ${acct.label} ${acct.tag}`}
+                  className="absolute left-2 top-2 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
                 >
-                  <Trash2 className="size-3.5" />
-                </button>
-              </div>
+                  <Trash2 className="size-3" />
+                </span>
+              </button>
             );
           })}
         </div>
