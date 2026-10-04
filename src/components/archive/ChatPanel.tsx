@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { useComposer } from "./composer-context";
+import { MorseConverter } from "./MorseConverter";
 
 type Message = Doc<"messages">;
 
@@ -116,7 +117,8 @@ function ThreadList({
               </div>
             ) : main.length === 0 && filteredRequests.length === 0 ? (
               <p className="px-3 py-8 text-center text-xs text-muted-foreground">
-                No conversations yet. Hit <span className="text-primary">New</span> to start one.
+                No conversations yet. Hit <span className="text-primary">New</span> to
+                start one.
               </p>
             ) : (
               <>
@@ -128,7 +130,8 @@ function ThreadList({
                     <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-[11px] text-muted-foreground">
                       <ShieldAlert className="size-3.5 text-[var(--neon-2)]" />
                       Filtered requests ({filteredRequests.length})
-                      <span className="ml-auto font-mono text-[10px]">restricted senders</span>
+                      <span className="ml-auto font-mono text-[10px]">restricted
+                        senders</span>
                     </summary>
                     <div className="p-1">
                       {filteredRequests.map((c) => (
@@ -195,7 +198,8 @@ function ThreadRow({
 }
 
 function StartChat({ onPick }: { onPick: (tag: string) => void }) {
-  const users = useQuery(api.profile.listDirectory);  const [q, setQ] = useState("");
+  const users = useQuery(api.profile.listDirectory);
+  const [q, setQ] = useState("");
 
   const results = useMemo(() => {
     const list = users ?? [];
@@ -340,7 +344,7 @@ function ThreadView({ otherTag, onBack }: { otherTag: string; onBack: () => void
             <div className="py-10 text-center">
               <p className="text-sm font-medium">Say hi to {otherTag}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Text or drop a file — PIN-locked drops supported.
+                Text, Morse, or drop a file — PIN-locked drops supported.
               </p>
             </div>
           ) : (
@@ -379,6 +383,9 @@ function ThreadView({ otherTag, onBack }: { otherTag: string; onBack: () => void
           {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
         </Button>
       </div>
+
+      {/* Transmogrifier — Morse code encryptor/decryptor (Specification Section 1). */}
+      <MorseConverter />
     </div>
   );
 }

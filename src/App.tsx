@@ -1,4 +1,14 @@
-import "@vly-ai/integrations";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { lazy, Suspense, useEffect } from "react";
+import { useQuery } from "convex/react";
+import { ConvexReactClient } from "convex/react";
+import { api } from "./convex/_generated/api";
+import { StrictMode } from "react";
+import * as React from "react";
+import { createRoot } from "react-dom/client";
+
+import "./index.css";
+import "vly-toolbar-readonly.tsx" with { type: "css" };
 import { Toaster } from "@/components/ui/sonner";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ThemeProvider } from "@/lib/theme-provider";
@@ -7,61 +17,28 @@ import { AccountProvider as ArchiveAccountProvider } from "@/AccountContext";
 import { AddAccountModal } from "@/components/archive/AddAccountModal";
 import { PanicLockGate } from "@/components/archive/PanicLock";
 import { WipedGuard } from "@/components/archive/WipedGuard";
-import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
+import { VlyToolbar } from "vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
-import { useQuery } from "convex/react";
-import { ConvexReactClient } from "convex/react";
-import { api } from "./convex/_generated/api";
-import { StrictMode, Suspense, useEffect } from "react";
-import * as React from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
-import { lazy } from "react";
-import { createRoot } from "react-dom/client";
 
-import "./index.css";
-
-// Lazy load route components for better code splitting
-const Landing = lazy(() => import("./pages/Landing.tsx"));
-const AuthPage = lazy(() => import("./pages/Auth.tsx"));
-const AppDashboard = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.AppDashboard as React.ComponentType) })),
-);
-const FeedPage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.FeedPage as React.ComponentType) })),
-);
-const MessagesPage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.MessagesPage as React.ComponentType) })),
-);
-const ProfilePage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.ProfilePage as React.ComponentType) })),
-);
-const ReservePage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.ReservePage as React.ComponentType) })),
-);
-const GhostInboxPage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.GhostInboxPage as React.ComponentType) })),
-);
-const PdfToolPage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.PdfToolPage as React.ComponentType) })),
-);
-const GhostDropPage = lazy(() => import("./pages/GhostDropPage.tsx"));
-const CommunityPage = lazy(() =>
-  import("./pages/CommunityPage.tsx").then((m) => ({ default: (m.CommunityPage as React.ComponentType) })),
-);
-const SettingsPage = lazy(() =>
-  import("./components/archive/SettingsHub.tsx").then((m) => ({ default: (m.SettingsHub as React.ComponentType) })),
-);
-const ThemesPage = lazy(() =>
-  import("./components/archive/ThemesTab.tsx").then((m) => ({ default: (m.ThemesTab as React.ComponentType) })),
-);
-const MasterDashboardPage = lazy(() =>
-  import("./components/archive/MasterDashboard.tsx").then((m) => ({ default: (m.MasterDashboard as React.ComponentType) })),
-);
-const DropDetailPage = lazy(() => import("./pages/DropDetailPage.tsx").then((m) => ({ default: (m.DropDetailPage as React.ComponentType) })));
-const UnlockPage = lazy(() => import("./pages/UnlockPage.tsx").then((m) => ({ default: (m.UnlockPage as React.ComponentType) })));
-const NotFound = lazy(() => import("./pages/NotFound.tsx").then((m) => ({ default: (m.default as React.ComponentType) })));
-const AuthRouter = lazy(() => import("./AuthRouter.tsx").then((m) => ({ default: (m.AuthRouter as React.ComponentType) })));
-const DirectMessages = lazy(() => import("./DirectMessages.tsx").then((m) => ({ default: (m.DirectMessages as React.ComponentType) })));
+import { Landing } from "./pages/Landing";
+import { AuthPage } from "./pages/Auth";
+import { AppDashboard } from "./pages/ArchivePages";
+import { FeedPage } from "./pages/ArchivePages";
+import { MessagesPage } from "./pages/ArchivePages";
+import { ProfilePage } from "./pages/ArchivePages";
+import { ReservePage } from "./pages/ArchivePages";
+import { GhostInboxPage } from "./pages/ArchivePages";
+import { PdfToolPage } from "./pages/ArchivePages";
+import { GhostDropPage } from "./pages/GhostDropPage";
+import { CommunityPage } from "./pages/CommunityPage";
+import { SettingsHub } from "./components/archive/SettingsHub";
+import { ThemesTab } from "./components/archive/ThemesTab";
+import { MasterDashboard } from "./components/archive/MasterDashboard";
+import { DropDetailPage } from "./pages/DropDetailPage";
+import { UnlockPage } from "./pages/UnlockPage";
+import { NotFound } from "./pages/NotFound";
+import { AuthRouter } from "./AuthRouter";
+import { DirectMessages } from "./DirectMessages";
 
 // PWA: register the offline-capable service worker (network-first).
 if ("serviceWorker" in navigator) {
@@ -240,9 +217,9 @@ createRoot(document.getElementById("root")!).render(
                       <Route path="ghost" element={<GhostInboxPage />} />
                       <Route path="tools/pdf" element={<PdfToolPage />} />
                       <Route path="community" element={<CommunityPage />} />
-                      <Route path="themes" element={<ThemesPage />} />
-                      <Route path="master" element={<MasterDashboardPage />} />
-                      <Route path="settings" element={<SettingsPage />} />
+                      <Route path="themes" element={<ThemesTab />} />
+                      <Route path="master" element={<MasterDashboard />} />
+                      <Route path="settings" element={<SettingsHub />} />
                       <Route path="drop/:postId" element={<DropDetailPage />} />
                       <Route path="u/:tag" element={<ProfilePage />} />
                     </Route>

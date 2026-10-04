@@ -12,6 +12,7 @@ import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { AudioSettings } from "@/components/archive/AudioSettings";
 import { CoOwnerWipePanel, SelfDeleteCard } from "@/components/archive/AccountPurge";
+import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { makePinHash } from "@/lib/pin";
@@ -135,6 +136,8 @@ export function SettingsHub() {
           <OwnerPanel />
           {/* Section 3 — master-owner wipe engine */}
           <HellfirePanel />
+          {/* Section 2b — master-owner broadcast beacon */}
+          <LighthouseBeacon />
         </>
       )}
 

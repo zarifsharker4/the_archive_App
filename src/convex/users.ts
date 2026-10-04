@@ -60,7 +60,7 @@ export const findByTag = mutation({
     if (!tag) return null;
     const rows = await ctx.db
       .query("users")
-      .withIndex("email", (q) => q.eq("tag", tag))
+      .withIndex("by_tag", (q) => q.eq("tag", tag))
       .filter((q) => !q.eq(q.field("quarantined"), true))
       .collect();
     if (rows.length > 0) {

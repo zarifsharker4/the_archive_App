@@ -84,9 +84,18 @@ const schema = defineSchema(
       quarantinedBy: v.optional(v.id("users")),
       quarantineReason: v.optional(v.string()),
     })
-      .index("email", ["email"]) // index for the email. do not remove or modify
-      .index("by_tag", ["tag"])
-      .index("by_quarantined", ["quarantined"]),
+      .index("by_quarantined", ["quarantined"])
+      .index("email", ["email"])
+      .index("by_tag", ["tag"]),
+
+    // Lighthouse beacon broadcast log.
+    lighthouse: defineTable({
+      message: v.string(),
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      createdAt: v.number(),
+    })
+      .index("by_owner", ["ownerId", "createdAt"]),
 
     // Drop metadata. File bytes live in the uploader's local IndexedDB vault;
     // small compressed payloads are mirrored here so the global feed can
