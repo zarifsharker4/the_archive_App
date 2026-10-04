@@ -15,52 +15,53 @@ import { api } from "./convex/_generated/api";
 import { StrictMode, Suspense, useEffect } from "react";
 import * as React from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
-import { lazy, Suspense } from "react";
+import { lazy } from "react";
 import { createRoot } from "react-dom/client";
+
 import "./index.css";
 
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
 const AppDashboard = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: m.AppDashboard })),
+  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.AppDashboard as React.ComponentType) })),
 );
 const FeedPage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: m.FeedPage })),
+  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.FeedPage as React.ComponentType) })),
 );
 const MessagesPage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: m.MessagesPage })),
+  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.MessagesPage as React.ComponentType) })),
 );
 const ProfilePage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ProfilePage })),
+  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.ProfilePage as React.ComponentType) })),
 );
 const ReservePage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ReservePage })),
+  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.ReservePage as React.ComponentType) })),
 );
 const GhostInboxPage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GhostInboxPage })),
+  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.GhostInboxPage as React.ComponentType) })),
 );
 const PdfToolPage = lazy(() =>
-  import("./pages/ArchivePages.tsx").then((m) => ({ default: m.PdfToolPage })),
+  import("./pages/ArchivePages.tsx").then((m) => ({ default: (m.PdfToolPage as React.ComponentType) })),
 );
 const GhostDropPage = lazy(() => import("./pages/GhostDropPage.tsx"));
 const CommunityPage = lazy(() =>
-  import("./pages/CommunityPage.tsx").then((m) => ({ default: m.CommunityPage })),
+  import("./pages/CommunityPage.tsx").then((m) => ({ default: (m.CommunityPage as React.ComponentType) })),
 );
 const SettingsPage = lazy(() =>
-  import("./components/archive/SettingsHub.tsx").then((m) => ({ default: m.SettingsHub })),
+  import("./components/archive/SettingsHub.tsx").then((m) => ({ default: (m.SettingsHub as React.ComponentType) })),
 );
 const ThemesPage = lazy(() =>
-  import("./components/archive/ThemesTab.tsx").then((m) => ({ default: m.ThemesTab })),
+  import("./components/archive/ThemesTab.tsx").then((m) => ({ default: (m.ThemesTab as React.ComponentType) })),
 );
 const MasterDashboardPage = lazy(() =>
-  import("./components/archive/MasterDashboard.tsx").then((m) => ({ default: m.MasterDashboard })),
+  import("./components/archive/MasterDashboard.tsx").then((m) => ({ default: (m.MasterDashboard as React.ComponentType) })),
 );
-const DropDetailPage = lazy(() => import("./pages/DropDetailPage.tsx"));
-const UnlockPage = lazy(() => import("./pages/UnlockPage.tsx"));
-const NotFound = lazy(() => import("./pages/NotFound.tsx"));
-const AuthRouter = lazy(() => import("./AuthRouter.tsx"));
-const DirectMessages = lazy(() => import("./DirectMessages.tsx"));
+const DropDetailPage = lazy(() => import("./pages/DropDetailPage.tsx").then((m) => ({ default: (m.DropDetailPage as React.ComponentType) })));
+const UnlockPage = lazy(() => import("./pages/UnlockPage.tsx").then((m) => ({ default: (m.UnlockPage as React.ComponentType) })));
+const NotFound = lazy(() => import("./pages/NotFound.tsx").then((m) => ({ default: (m.default as React.ComponentType) })));
+const AuthRouter = lazy(() => import("./AuthRouter.tsx").then((m) => ({ default: (m.AuthRouter as React.ComponentType) })));
+const DirectMessages = lazy(() => import("./DirectMessages.tsx").then((m) => ({ default: (m.DirectMessages as React.ComponentType) })));
 
 // PWA: register the offline-capable service worker (network-first).
 if ("serviceWorker" in navigator) {

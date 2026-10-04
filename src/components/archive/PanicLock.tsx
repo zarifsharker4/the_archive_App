@@ -40,8 +40,8 @@ export function PanicLockButton({ className }: { className?: string }) {
     <>
       <button
         type="button"
-        aria-label="Panic Lock"
-        title="Panic Lock"
+        aria-label="Talisman Rune Protection"
+        title="Talisman Rune Protection"
         onClick={() => setConfirming(true)}
         className={
           className ??
@@ -60,11 +60,9 @@ export function PanicLockButton({ className }: { className?: string }) {
         >
           <div className="glass w-full max-w-sm rounded-2xl p-5">
             <h2
-              id="panic-confirm-title"
-              className="flex items-center gap-2 text-base font-bold"
-            >
+              id="panic-confirm-title"className="flex items-center gap-2 text-base font-bold">
               <ShieldAlert className="size-5 text-destructive" />
-              Panic Lock
+              Talisman Rune Protection
             </h2>
             <p className="mt-2 text-sm">{PANIC_CONFIRM_TEXT}</p>
             <p className="mt-2 text-xs text-muted-foreground">
@@ -107,6 +105,16 @@ export function PanicLockGate() {
   const [showBanner, setShowBanner] = useState(
     () => !panicBannerAcknowledged(),
   );
+  const [flicker, setFlicker] = useState(false);
+
+  // Wrong PIN: a grandfather-clock flicker passes over the screen, then the
+  // next attempt starts a clean countdown.
+  useEffect(() => {
+    if (!error) return;
+    setFlicker(true);
+    const id = window.setTimeout(() => setFlicker(false), 4500);
+    return () => window.clearTimeout(id);
+  }, [error]);
 
   // Tick once a second for the countdown.
   useEffect(() => {
@@ -126,6 +134,15 @@ export function PanicLockGate() {
     };
   }, []);
 
+  // Wrong PIN: a grandfather-clock flicker passes over the screen, then the
+  // next attempt starts a clean countdown.
+  useEffect(() => {
+    if (!error) return;
+    setFlicker(true);
+    const id = window.setTimeout(() => setFlicker(false), 4500);
+    return () => window.clearTimeout(id);
+  }, [error]);
+
   // While locked: hard-lock scrolling so nothing behind the overlay moves.
   useEffect(() => {
     if (!state) return;
@@ -144,7 +161,7 @@ export function PanicLockGate() {
   const unlock = useCallback(() => {
     if (!state) return;
     if (!panicPinMatches(pin)) {
-      setError("Incorrect recovery PIN");
+      setError("Night Monsters detected!");
       setPin("");
       return;
     }
@@ -169,12 +186,15 @@ export function PanicLockGate() {
       aria-modal="true"
       aria-label="Panic Lock active"
     >
+      {flicker && (
+        <div className="neon-grandfather-flicker-overlay" />
+      )}
       <div className="w-full max-w-sm space-y-5">
         <ShieldAlert className="mx-auto size-10 text-neutral-700" />
 
         {!cooldownDone ? (
           <>
-            <p className="text-sm text-neutral-600">Panic Lock active</p>
+            <p className="text-sm text-neutral-600">Talisman Active</p>
             <p className="font-mono text-5xl font-bold tabular-nums text-neutral-800">
               {formatRemaining(remaining)}
             </p>
@@ -213,7 +233,7 @@ export function PanicLockGate() {
               disabled={pin.length !== 4}
               className="w-full rounded-lg border border-neutral-800 px-3 py-2 text-sm font-semibold text-neutral-200 transition-colors hover:bg-neutral-900 disabled:opacity-40"
             >
-              Restore account
+              Restore
             </button>
           </>
         )}

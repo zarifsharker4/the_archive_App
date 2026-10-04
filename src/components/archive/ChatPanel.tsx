@@ -195,8 +195,7 @@ function ThreadRow({
 }
 
 function StartChat({ onPick }: { onPick: (tag: string) => void }) {
-  const users = useQuery(api.profile.listDirectory);
-  const [q, setQ] = useState("");
+  const users = useQuery(api.profile.listDirectory);  const [q, setQ] = useState("");
 
   const results = useMemo(() => {
     const list = users ?? [];
@@ -205,15 +204,26 @@ function StartChat({ onPick }: { onPick: (tag: string) => void }) {
     return list.filter((u) => u.tag.toLowerCase().includes(needle)).slice(0, 20);
   }, [users, q]);
 
+  const [flashing, setFlashing] = useState(false);
+
+  useEffect(() => {
+    if (!flashing) return;
+    const id = window.setTimeout(() => setFlashing(false), 900);
+    return () => window.clearTimeout(id);
+  }, [flashing]);
+
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
       <div className="relative mb-3">
         <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            if (e.target.value === "011") setFlashing(true);
+          }}
           placeholder="Find a @tag…"
-          className="pl-9 font-mono text-xs"
+          className={cn("pl-9 font-mono text-xs", flashing && "neon-011-flicker")}
           autoFocus
         />
       </div>

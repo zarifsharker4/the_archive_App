@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * a polled snapshot rather than the engine instance so the whole app shares one
  * engine and this component stays a pure view.
  */
-export function AmbientMuteButton({ className }: { className?: string }) {
+export function MaxBoomboxButton({ className }: { className?: string }) {
   const [muted, setMuted] = useState(() => getAmbientEngine().isMuted);
   const [running, setRunning] = useState(() => getAmbientEngine().isRunning);
 
@@ -62,6 +62,51 @@ export function AmbientMuteButton({ className }: { className?: string }) {
       ) : (
         <Volume2 className="size-4" aria-hidden />
       )}
+    </button>
+  );
+}
+
+export function AmbientMuteButton({
+  color,
+  size,
+}: {
+  color?: "ghost" | "default" | "secondary";
+  size?: "sm" | "icon" | "default";
+}) {
+  const engine = getAmbientEngine();
+  const [muted, setMuted] = useState(() => engine.isMuted);
+  const [running, setRunning] = useState(() => engine.isRunning);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const e = getAmbientEngine();
+      setMuted((p) => (p === e.isMuted ? p : e.isMuted));
+      setRunning((p) => (p === e.isRunning ? p : e.isRunning));
+    }, 500);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const toggle = () => {
+    engine.unlock();
+    const next = engine.toggleMute();
+    setMuted(next);
+    setRunning(engine.isRunning);
+    getFxEngine().play("switch");
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      className={
+        color === "ghost"
+          ? "flex size-9 items-center justify-center rounded-xl border border-border/70 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          : size === "icon"
+            ? "flex size-9 items-center justify-center rounded-xl border border-border/70 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+            : ""
+      }
+    >
+      {muted ? <VolumeX className="size-4" aria-hidden /> : <Volume2 className="size-4" aria-hidden />}
     </button>
   );
 }

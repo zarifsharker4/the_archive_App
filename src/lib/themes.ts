@@ -28,6 +28,7 @@ export type ThemeName =
   | "retro"
   | "matrix"
   | "dracula"
+  | "starcourt-neon-85"
   | "synthwave"
   | "monochrome"
   | "tokyo"
@@ -236,6 +237,15 @@ export const THEMES: ThemeMeta[] = [
     dark: false,
     mono: false,
     group: "light",
+  },
+  {
+    id: "starcourt-neon-85",
+    label: "Starcourt Neon '85",
+    tagline: "Pink + gold skyline, 1985 prom night glow",
+    swatch: ["#0b0308", "#ff2d63", "#ffd700"],
+    dark: true,
+    mono: false,
+    group: "dark",
   },
 ];
 

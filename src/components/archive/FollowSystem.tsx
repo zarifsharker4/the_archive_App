@@ -56,7 +56,7 @@ export function FollowButton({
       }
     >
       {isFollowing ? <UserCheck className="size-3.5" /> : <UserPlus className="size-3.5" />}
-      {busy ? "…" : isFollowing ? "Following" : "Follow"}
+      {busy ? "Sending Radio Tower Signal into the Forest..." : isFollowing ? "Following" : "Follow"}
     </button>
   );
 }

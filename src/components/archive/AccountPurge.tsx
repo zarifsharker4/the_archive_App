@@ -68,7 +68,7 @@ export function CoOwnerWipePanel() {
     >
       <h2 className="flex items-center gap-2 text-base font-semibold">
         <ShieldAlert className="size-4 text-[var(--neon-2)]" />
-        Account Wipe
+        Demogorgon Consumed This Tag — Erased into The Upside Down
         <span className="rounded-full bg-[color-mix(in_oklab,var(--neon-2)_18%,transparent)] px-2 py-0.5 font-mono text-[10px] uppercase">
           {authority.isMaster ? "master" : "co-owner"}
         </span>
@@ -114,7 +114,7 @@ export function CoOwnerWipePanel() {
         className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--neon-2)]/60 bg-[color-mix(in_oklab,var(--neon-2)_14%,transparent)] px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-[color-mix(in_oklab,var(--neon-2)_24%,transparent)] disabled:opacity-40"
       >
         <Trash2 className="size-4" />
-        {busy ? "Quarantining…" : "Wipe Account (reversible)"}
+        {busy ? "Quarantining…" : "Erase into the Void (reversible)"}
       </button>
       {!authority.canRestore && (
         <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">

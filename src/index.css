@@ -786,6 +786,51 @@
   --sidebar-ring: #8fb0c7;
 }
 
+/* Theme 20b · STARCOURT NEON '85 — pink + gold skyline, 1985 prom night glow */
+[data-theme="starcourt-neon-85"] {
+  --background: #12040a;
+  --foreground: #ffd700;
+  --card: #1a0710;
+  --card-foreground: #ffd700;
+  --popover: #1a0710;
+  --popover-foreground: #ffd700;
+  --primary: #ff2d63;
+  --primary-foreground: #12040a;
+  --secondary: #ffb347;
+  --secondary-foreground: #12040a;
+  --muted: #4a1220;
+  --muted-foreground: #ffd700;
+  --accent: #ff2d63;
+  --accent-foreground: #12040a;
+  --border: #ff2d63;
+  --ring: #ffd700;
+  --input: #2a060f;
+  --destructive: #ff1a3a;
+  --chart-1: #ff2d63;
+  --chart-2: #ffd700;
+  --chart-3: #ff6b9d;
+  --radius: 10px;
+}
+
+/* Theme 20b overlays: neon city haze drifting over the skyline. */
+[data-theme="starcourt-neon-85"] body {
+  --archive-atmosphere: radial-gradient(
+      70% 50% at 50% 90%,
+      color-mix(in oklab, #ff2d63 18%, transparent) 0%,
+      transparent 55%
+    ),
+    radial-gradient(
+      60% 45% at 85% 10%,
+      color-mix(in oklab, #ffd700 14%, transparent) 0%,
+      transparent 60%
+    );
+}
+
+/* Mood overlays for every theme */
+[data-theme="starcourt-neon-85"] body {
+  background-attachment: fixed;
+}
+
 /* Theme 20 · PAPER INK — warm parchment, sepia, typewriter ink */
 [data-theme="paper"] {
   color-scheme: light;
@@ -822,6 +867,57 @@
   --sidebar-accent-foreground: #3a2f22;
   --sidebar-border: #d4c4a4;
   --sidebar-ring: #a08a63;
+}
+
+/* Easter egg: red neon flicker for the "011" search reveal. */
+[data-theme*="-neon-85"] .neon-011-flicker,
+[data-theme*="-neon-85"] .neon-red-flicker {
+  animation: neon-flicker 0.9s ease-in-out infinite;
+  background: linear-gradient(90deg, #ff2d63, #ff6b9d, #ffcc00);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Easter egg: grandfather-clock flicker overlay for wrong-PIN attempts. */
+.neon-grandfather-flicker-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0;
+  background-image: radial-gradient(circle at 50% 30%, #ffd700 0%, #b8860b 12%, transparent 30%);
+  background-size: 200% 200%;
+  animation: clock-flicker 4.5s steps(4) infinite;
+  mix-blend-mode: screen;
+}
+
+@keyframes neon-flicker {
+  0%, 100% { opacity: 1; text-shadow: 0 0 6px #ff2d63, 0 0 14px #ff2d63; }
+  28% { opacity: 1; text-shadow: 0 0 4px #ff2d63, 0 0 8px #ff2d63; }
+  42% { opacity: 0.85; text-shadow: 0 0 2px #ff2d63, 0 0 4px #ff2d63, 0 0 10px #ff6b9d; }
+  62% { opacity: 1; background-position: 100% 50%; text-shadow: 0 0 6px #ff2d63, 0 0 14px #ff2d63; }
+  100% { opacity: 1; background-position: 100% 50%; text-shadow: 0 0 6px #ff2d63, 0 0 14px #ff2d63; }
+}
+
+@keyframes clock-flicker {
+  0%, 100% { opacity: 0; }
+  6% { opacity: 0.9; }
+  12% { opacity: 0.5; }
+  18% { opacity: 0.9; }
+  24% { opacity: 0.7; }
+  30% { opacity: 0.95; }
+  36% { opacity: 0.6; }
+  42% { opacity: 0.9; }
+  48% { opacity: 0.8; }
+  54% { opacity: 0.95; }
+  60% { opacity: 0.7; }
+  66% { opacity: 0.9; }
+  72% { opacity: 0.85; }
+  78% { opacity: 0.95; }
+  84% { opacity: 0.8; }
+  90% { opacity: 0.95; }
+  96% { opacity: 0.7; }
 }
 
 /* Retro Terminal renders every glyph in the mono face, with a faint phosphor

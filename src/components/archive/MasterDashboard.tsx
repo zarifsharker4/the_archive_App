@@ -52,10 +52,10 @@ export function MasterDashboard() {
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
           <Crown className="size-5 text-primary" />
-          Master Dashboard
+          Hellfire Club Dungeon Master
         </h1>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          @Zarif_Sarker exclusive · recovery console
+          The Ascendant Directive
         </p>
       </header>
 
