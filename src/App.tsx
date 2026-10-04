@@ -12,9 +12,10 @@ import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { ConvexReactClient } from "convex/react";
 import { api } from "./convex/_generated/api";
-import React, { StrictMode, Suspense, useEffect } from "react";
+import { StrictMode, Suspense, useEffect } from "react";
+import * as React from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
-import { lazy } from "react";
+import { lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 
@@ -55,11 +56,11 @@ const ThemesPage = lazy(() =>
 const MasterDashboardPage = lazy(() =>
   import("./components/archive/MasterDashboard.tsx").then((m) => ({ default: m.MasterDashboard })),
 );
-const DropDetailPage = lazy(() => import("./pages/DropDetailPage.tsx").then((m) => ({ default: m.DropDetailPage })));
-const UnlockPage = lazy(() => import("./pages/UnlockPage.tsx").then((m) => ({ default: m.UnlockPage })));
-const NotFound = lazy(() => import("./pages/NotFound.tsx").then((m) => ({ default: m.default })));
-const AuthRouter = lazy(() => import("./AuthRouter.tsx").then((m) => ({ default: m.AuthRouter })));
-const DirectMessages = lazy(() => import("./DirectMessages.tsx").then((m) => ({ default: m.DirectMessages })));
+const DropDetailPage = lazy(() => import("./pages/DropDetailPage.tsx"));
+const UnlockPage = lazy(() => import("./pages/UnlockPage.tsx"));
+const NotFound = lazy(() => import("./pages/NotFound.tsx"));
+const AuthRouter = lazy(() => import("./AuthRouter.tsx"));
+const DirectMessages = lazy(() => import("./DirectMessages.tsx"));
 
 // PWA: register the offline-capable service worker (network-first).
 if ("serviceWorker" in navigator) {

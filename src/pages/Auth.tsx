@@ -6,7 +6,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
 import { ArrowRight, Loader2, Mail, UserX, Eye, EyeOff, Lock } from "lucide-react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AuthModal } from "@/AuthModal";
 import { useAccounts } from "@/lib/account-context";

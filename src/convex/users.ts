@@ -1,6 +1,8 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { query } from "./_generated/server";
+import { mutation } from "./_generated/server";
 import { isQuarantined } from "./util";
+import { v } from "convex/values";
 
 /**
  * Get the current signed in user. Returns null if the user is not signed in.
@@ -21,6 +23,26 @@ export const currentUser = query({
     if (!user) return null;
     if (isQuarantined(user)) return null;
     return user;
+  },
+});
+
+/**
+ * Verify an account by its registered email address.
+ * Public mutation used by the sign-in flow to resolve a tag to a user.
+ */
+export const findByEmail = mutation({
+  args: {
+    email: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const email = args.email.trim().toLowerCase();
+    if (!email) return null;
+    const rows = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", email))
+      .filter((q) => !q.eq(q.field("quarantined"), true))
+      .collect();
+    return rows[0] ?? null;
   },
 });
 
