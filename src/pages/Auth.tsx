@@ -142,7 +142,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         // Step 1: tag → unique by email lookup; Step 2: pin; Step 3: email.
         if (step === "tag") {
           const exists = await lookupEmail({ email: "" });
-          if (exists) throw new Error("That tag is already taken. Pick another.");
+          if (exists) throw new Error("Tag already claimed. Choose a unique account tag.");
           setStep("pin");
           return;
         }

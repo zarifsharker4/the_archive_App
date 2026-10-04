@@ -47,6 +47,30 @@ export const findByEmail = mutation({
 });
 
 /**
+ * Resolve a user by their claimed @tag. Throws server-side when the tag is
+ * already claimed, so a client can never register or overwrite an existing
+ * account (including the master owner @Zarif_Sarker) with a duplicate tag.
+ */
+export const findByTag = mutation({
+  args: {
+    tag: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const tag = args.tag.trim().toLowerCase();
+    if (!tag) return null;
+    const rows = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("tag", tag))
+      .filter((q) => !q.eq(q.field("quarantined"), true))
+      .collect();
+    if (rows.length > 0) {
+      throw new Error("Tag already claimed. Choose a unique account tag.");
+    }
+    return null;
+  },
+});
+
+/**
  * Master-owner diagnostics: does this session's account still exist, and has
  * it been quarantined? Used by the Quarantined Accounts dashboard so the
  * Master can act on an account that can no longer sign in itself.

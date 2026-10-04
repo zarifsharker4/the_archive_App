@@ -38,8 +38,6 @@ export function AuthModal({
   const [tag, setTag] = useState("");
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
-  const [forgottenTag, setForgottenTag] = useState("");
-  const [confirm, setConfirm] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,8 +45,6 @@ export function AuthModal({
     setTag("");
     setPin("");
     setEmail("");
-    setForgottenTag("");
-    setConfirm("");
     setError(null);
   };
 
@@ -57,24 +53,7 @@ export function AuthModal({
     (step === "pin" && pin.length === 4) ||
     (step === "email" && email.includes("@"));
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setError(null);
-    try {
-      await onSubmitted({
-        mode,
-        tag: step === "tag" ? tag.trim().toLowerCase() : undefined,
-        pin,
-        email: step === "email" ? email.trim().toLowerCase() : undefined,
-      });
-      reset();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Action failed");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+
 
   if (!open) return null;
 
@@ -122,7 +101,7 @@ export function AuthModal({
           ) : step === "tag" ? (
             <form onSubmit={handleSubmit}>
               <Input
-                placeholder="@username"
+                placeholder="e.g. @Stranger_99"
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
                 disabled={isLoading}

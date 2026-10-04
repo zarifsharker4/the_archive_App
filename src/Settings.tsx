@@ -26,6 +26,20 @@ export function Settings() {
   const [copied, setCopied] = useState(false);
 
   const [qrData, setQrData] = useState("");
+  const [openRouterKey, setOpenRouterKey] = useState(() => (import("@/lib/settings").then((m) => m.readOpenRouterKey)() ?? ""));
+  const [openRouterKeySaved, setOpenRouterKeySaved] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const saveOpenRouterKey = async () => {
+    if (!openRouterKey) return;
+    try {
+      await (await import("@/lib/settings")).writeOpenRouterKey(openRouterKey);
+      setOpenRouterKeySaved(true);
+      setTimeout(() => setOpenRouterKeySaved(false), 3000);
+    } catch {
+      /* storage may be unavailable */
+    }
+  };
 
   const refreshTrack = () => {
     const t = readTrack();
@@ -269,6 +283,93 @@ export function Settings() {
                 : "Your profile link appears once your tag is set."}
             </p>
           </div>
+        </CardContent>
+      </Card>
+
+      {/* ── OpenRouter AI key (chatbot gateway) ─────────────────────────── */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle className="text-base">OpenRouter API Key</CardTitle>
+            <CardDescription>
+              AI gateway key for Archive_ai, 008.ai and Henderson. Get one at
+              https://openrouter.ai/keys
+            </CardDescription>
+          </div>
+          {openRouterKey && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                navigator.clipboard.writeText(openRouterKey);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+              }}
+              className="text-[11px] text-muted-foreground"
+            >
+              {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          <div className="flex gap-2">
+            <Input
+              value={openRouterKey}
+              onChange={(e) => setOpenRouterKey(e.target.value.trim())}
+              placeholder="sk-or-v1-…"
+              aria-label="OpenRouter API key"
+              className="flex-1 bg-input/60"
+            />
+            <Button
+              onClick={saveOpenRouterKey}
+              disabled={!openRouterKey}
+              className="shrink-0"
+            >
+              Save
+            </Button>
+          </div>
+          {openRouterKeySaved && (
+          <p className="mt-1 text-xs text-primary">
+            OpenRouter key saved. Reset the chat panels to pick it up.
+          </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Chatbots</CardTitle>
+          <CardDescription>
+            Three themed AIs — support/moderation, illusion image generator,
+            and the global homework assistant.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <ChatbotButton
+            id="Archive_ai"
+            label="Archive_ai"
+            role="App support & system moderation AI"
+            prompt="Ask me anything about The Archive — its features, user reports, guidelines and Owner purge rules."
+            avatar="A"
+            icon={<Archive className="size-4" />}
+          />
+          <ChatbotButton
+            id="008.ai"
+            label="008.ai"
+            role="Illusion & AI image generator (Stranger Things Kali/008)"
+            prompt="Describe the illusion you want to see."
+            avatar="0"
+            icon={<Camera className="size-4" />}
+          />
+          <ChatbotButton
+            id="Henderson"
+            label="Henderson"
+            role="All-in-one global assistant & homework solver (Dustin)"
+            prompt="Ask me anything — homework, code, general questions, complex tasks."
+            avatar="H"
+            icon={<User className="size-4" />}
+          />
         </CardContent>
       </Card>
     </div>
