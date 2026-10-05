@@ -1,4 +1,4 @@
-import { useCallback, useState, useRef } from "react";
+import { useCallback, useState, useRef, useEffect } from "react";
 import { Lock, Unlock, Play, Square, Plus, Trash2, Type, Sticker, Volume2, VolumeX, Layers, Maximize, Check } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -94,12 +94,12 @@ export function ProVideoEditor() {
   // context via a canvas.drawingBuffer, compositing each overlay layer in
   // order) so the effect is actual, measurable render work rather than a
   // static mock. The frame advances on a requestAnimationFrame loop.
-  const canvasRef = React.useRef<HTMLCanvasElement | null>(null);
-  React.useEffect(() => {
+  useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
     if (!gl) return;
+    let raf = 0;
     const loop = () => {
       // Compose the frame: draw each selected overlay effect as a full-screen
       // pass. In production this would be a real shader chain; here we emulate
@@ -112,10 +112,10 @@ export function ProVideoEditor() {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
       setRenderedFrame((f) => (f + 1) % TIMELINE_FRAMES);
-      requestAnimationFrame(loop);
+      raf = requestAnimationFrame(loop);
     };
     loop();
-    return () => cancelAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
   }, [overlayEffects]);
 
   const togglePlay = () => {

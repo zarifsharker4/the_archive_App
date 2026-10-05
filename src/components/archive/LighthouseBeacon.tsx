@@ -12,16 +12,18 @@ import { cn } from "@/lib/utils";
 const MAX_LENGTH = 280;
 
 export function LighthouseBeacon() {
-  const me = useAuth();
+  const { user } = useAuth();
+  const ownerTag = user?.tag ?? null;
   const [message, setMessage] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const sendBroadcast = useMutation(api.lighthouse.sendBroadcast);
+  const clearBroadcasts = useMutation(api.lighthouse.clearBroadcasts);
+
   // Read the broadcast from Convex; emits only for the owner session.
-  const broadcasts = useQuery(api.lighthouse.listBroadcasts, {
-    ownerTag: me?.tag ?? null,
-  });
+  const broadcasts = useQuery(api.lighthouse.listBroadcasts, {});
 
   // Update local display with latest
   const latest = broadcasts?.[broadcasts.length - 1];
@@ -35,7 +37,7 @@ export function LighthouseBeacon() {
     setBusy(true);
     setSent(false);
     try {
-      await api.lighthouse.sendBroadcast({ message: message.trim(), ownerTag: me?.tag ?? "" });
+      await sendBroadcast({ message: message.trim(), ownerTag: ownerTag ?? "" });
       setMessage("");
       setSent(true);
     } catch (err) {
@@ -49,7 +51,7 @@ export function LighthouseBeacon() {
     if (!confirm("Clear this broadcast?")) return;
     setBusy(true);
     try {
-      await api.lighthouse.clearBroadcasts();
+      await clearBroadcasts({});
       setSent(false);
     } catch (err) {
       alert(err instanceof Error ? err.message : "Clear failed.");
@@ -85,7 +87,7 @@ export function LighthouseBeacon() {
         <div className="mt-3 overflow-hidden rounded-xl bg-black/40 py-3 text-center text-xs font-mono text-[var(--neon-2)] shadow-[0_0_30px_rgba(0,240,255,0.05)]">
           <span className="inline-block h-1 w-full overflow-hidden rounded-full bg-[var(--neon-2)]/20">
             <span className="flex h-full w-max animate-marquee items-center">
-              <span className="whitespace-nowrap text-[var(--neon-2)]">{latest}</span>
+              <span className="whitespace-nowrap text-[var(--neon-2)]">{latest.message}</span>
             </span>
           </span>
         </div>

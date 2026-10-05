@@ -111,3 +111,43 @@ export function releasePanicLock(): { route: string; scrollY: number } | null {
 export function panicPinMatches(pin: string): boolean {
   return pin === PANIC_RECOVERY_PIN;
 }
+
+/**
+ * Talisman Knock Lock persistence (Specification Section 5).
+ *
+ * The raw knock pattern is never stored: only a salted hash and the salt
+ * itself (needed to re-derive the attempt hash client-side), plus an
+ * optional registered timestamp. Mirrors the panic-state localStorage
+ * pattern so a refresh or relaunch cannot bypass the lock.
+ */
+export const KNOCK_STORAGE_KEY = "archive.knock";
+
+export interface KnockState {
+  /** Hex-encoded SHA-256 of `salt:patternHash` — required. */
+  hash: string;
+  /** Salt used when the pattern was registered. */
+  salt?: string;
+  /** ms epoch when the pattern was registered. */
+  registeredAt?: number;
+}
+
+export function readKnockState(): KnockState | null {
+  try {
+    const raw = localStorage.getItem(KNOCK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as KnockState;
+    if (typeof parsed?.hash !== "string" || parsed.hash.length === 0) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function writeKnockState(state: KnockState | null): void {
+  try {
+    if (state) localStorage.setItem(KNOCK_STORAGE_KEY, JSON.stringify(state));
+    else localStorage.removeItem(KNOCK_STORAGE_KEY);
+  } catch {
+    /* private mode */
+  }
+}

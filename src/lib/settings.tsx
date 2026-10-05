@@ -61,7 +61,6 @@ export function ChatbotButton({
   id,
   label,
   role,
-  prompt,
   avatar,
   icon,
 }: {
@@ -76,6 +75,7 @@ export function ChatbotButton({
   const borderClass = is008
     ? "border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]"
     : "border-primary/40 bg-primary/10 text-primary";
+  const Icon = icon;
 
   return (
     <button
@@ -86,8 +86,8 @@ export function ChatbotButton({
       <span
         className={"flex size-10 shrink-0 items-center justify-center rounded-xl border " + borderClass}
       >
-        {icon ? (
-          <icon className="size-5" />
+        {Icon ? (
+          <Icon className="size-5" />
         ) : (
           <span className="text-base">{avatar}</span>
         )}

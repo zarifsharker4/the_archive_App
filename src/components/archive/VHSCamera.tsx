@@ -1,5 +1,5 @@
 import { useRef, useState, useCallback } from "react";
-import { Camera, Film, Download, Ground, RotateCcw } from "lucide-react";
+import { Camera, Film, Download, Video, RotateCcw } from "lucide-react";
 
 /**
  * Retro VHS Camera Capture Widget (workstream 4d).
@@ -179,7 +179,7 @@ function VideoOverlay({
     <div className="flex items-center gap-2">
       <Film className="size-3 shrink-0 text-white/60" />
       <span className="font-mono text-[10px] text-white/60">{timestamp}</span>
-      <Ground className="size-2.5 shrink-0 text-white/40" />
+      <Video className="size-2.5 shrink-0 text-white/40" />
     </div>
   );
 }

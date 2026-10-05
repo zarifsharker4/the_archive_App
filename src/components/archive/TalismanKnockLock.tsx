@@ -168,7 +168,7 @@ export function TalismanKnockLock() {
   const [showInput, setShowInput] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const clearTimeout = () => {
+  const clearScheduledTimeout = () => {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;

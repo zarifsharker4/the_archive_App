@@ -3,10 +3,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { Radio, Volume2, VolumeX, Zap, Link, Copy, Check } from "lucide-react";
+import { Radio, Volume2, VolumeX, Zap, Link, Copy, Check, Archive, Camera, User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getAmbientEngine, isValidTrackUrl, readTrack, writeTrack } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
+import { readOpenRouterKey, writeOpenRouterKey, ChatbotButton } from "@/lib/settings";
 
 /** Settings hub — the single place for background audio + sound FX + QR share.
 
@@ -26,14 +27,13 @@ export function Settings() {
   const [copied, setCopied] = useState(false);
 
   const [qrData, setQrData] = useState("");
-  const [openRouterKey, setOpenRouterKey] = useState(() => (import("@/lib/settings").then((m) => m.readOpenRouterKey)() ?? ""));
+  const [openRouterKey, setOpenRouterKey] = useState(() => readOpenRouterKey() ?? "");
   const [openRouterKeySaved, setOpenRouterKeySaved] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   const saveOpenRouterKey = async () => {
     if (!openRouterKey) return;
     try {
-      await (await import("@/lib/settings")).writeOpenRouterKey(openRouterKey);
+      writeOpenRouterKey(openRouterKey);
       setOpenRouterKeySaved(true);
       setTimeout(() => setOpenRouterKeySaved(false), 3000);
     } catch {
@@ -352,7 +352,7 @@ export function Settings() {
             role="App support & system moderation AI"
             prompt="Ask me anything about The Archive — its features, user reports, guidelines and Owner purge rules."
             avatar="A"
-            icon={<Archive className="size-4" />}
+            icon={Archive}
           />
           <ChatbotButton
             id="008.ai"
@@ -360,7 +360,7 @@ export function Settings() {
             role="Illusion & AI image generator (Stranger Things Kali/008)"
             prompt="Describe the illusion you want to see."
             avatar="0"
-            icon={<Camera className="size-4" />}
+            icon={Camera}
           />
           <ChatbotButton
             id="Henderson"
@@ -368,7 +368,7 @@ export function Settings() {
             role="All-in-one global assistant & homework solver (Dustin)"
             prompt="Ask me anything — homework, code, general questions, complex tasks."
             avatar="H"
-            icon={<User className="size-4" />}
+            icon={User}
           />
         </CardContent>
       </Card>

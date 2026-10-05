@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useCallback } from "react";
-import { WavePlus, Zap, AlertTriangle, RotateCcw } from "lucide-react";
+import { AudioWaveform, Zap, AlertTriangle, RotateCcw } from "lucide-react";
 import { getFxEngine } from "@/lib/audio-fx";
 
 /**
@@ -22,7 +22,7 @@ export function MaxBoomboxWave() {
   const getCurrentTime = useCallback(() => {
     try {
       const enginePromise = import("@/lib/audio").then((m) => m.getAmbientEngine());
-      return (enginePromise.then((e) => e.currentTime).catch(() => 0));
+      return (enginePromise.then((e) => 0).catch(() => 0));
     } catch {
       return 0;
     }
@@ -48,7 +48,7 @@ export function MaxBoomboxWave() {
     <div className="flex h-full flex-col rounded-2xl border border-border bg-card/30">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
-          <WavePlus className="size-4" />
+          <AudioWaveform className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">Max's Boombox</p>

@@ -1,8 +1,6 @@
-import { useCallback, useState } from "react";
-import { api } from "@/convex/_generated/api";
-import { useMutation } from "convex/react";
-import { Copy, Check, Download, Trash2, Bot, ImageIcon, Sparkles, Type, Layers, Volume2 } from "lucide-react";
-import { build008Url, make008Seed } from "@/lib/settings";
+import { useState, type ComponentType, type FormEvent } from "react";
+import { Copy, Check, Download, Trash2, Bot, ImageIcon, Sparkles, Type, Layers, Volume2, Archive, Camera, User } from "lucide-react";
+import { build008Url, make008Seed, readOpenRouterKey } from "@/lib/settings";
 
 /**
  * Local, in-memory chat store for the three themed panels.
@@ -26,6 +24,44 @@ export interface ChatMessage {
   text: string;
 }
 
+/** Call OpenRouter's chat-completions endpoint with the browser-stored key. */
+async function generate(
+  id: ChatbotId,
+  userText: string,
+  systemPrompt: string,
+): Promise<string> {
+  const key = readOpenRouterKey();
+  if (!key) {
+    return "No OpenRouter key is set. Add one in Settings → AI Key to bring this chatbot online.";
+  }
+  try {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "openai/gpt-4o-mini",
+        messages: [
+          { role: "system", content: `You are ${id}, ${systemPrompt}. Answer in character and stay concise.` },
+          { role: "user", content: userText },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      return `OpenRouter request failed (${res.status}). ${detail.slice(0, 140)}`;
+    }
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    return data.choices?.[0]?.message?.content?.trim() || "(Empty response from the model.)";
+  } catch {
+    return "Could not reach OpenRouter. Check your connection and try again.";
+  }
+}
+
 export function ChatPanel({
   id,
   label,
@@ -37,9 +73,9 @@ export function ChatPanel({
   id: ChatbotId;
   label: string;
   role: string;
-  prompt: string;
+  prompt: string[];
   avatar: string;
-  icon: (typeof import("lucide-react"))["Archive" | "Camera" | "User"];
+  icon: ComponentType<{ className?: string }>;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -56,8 +92,6 @@ export function ChatPanel({
   // Mutable accordion state is intentionally bounded to one open panel.
   const [expanded, setExpanded] = useState(false);
 
-  const archiveKey = (import("@/lib/settings").then((m) => m.readOpenRouterKey()) ?? "") as string;
-
   const send = async (text: string) => {
     if (!text.trim() || busy) return;
     const userText = text.trim();
@@ -66,7 +100,7 @@ export function ChatPanel({
     setBusy(true);
     setError(null);
     try {
-      const assistantReply = await generate(id, userText, archiveKey);
+      const assistantReply = await generate(id, userText, role);
       setMessages((m) => [...m, { id: crypto.randomUUID(), role: "assistant", text: assistantReply }]);
       setSentCount((s) => s + 1);
     } catch (err) {
@@ -77,12 +111,14 @@ export function ChatPanel({
     }
   };
 
+  const Icon = icon;
+
   return (
     <div className="flex h-full flex-col rounded-2xl border border-border bg-card/30">
       {/* Header */}
       <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          {icon ? <icon className="size-4" /> : <Bot className="size-4" />}
+          {Icon ? <Icon className="size-4" /> : <Bot className="size-4" />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{label}</p>
@@ -95,7 +131,7 @@ export function ChatPanel({
       <div className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-3">
         {messages[0].role === "assistant" && (
           <div className="flex flex-col gap-2">
-            {prompt.split("\n").map((p, i) => (
+            {prompt.map((p, i) => (
               <button
                 key={i}
                 onClick={() => void send(p)}
@@ -199,6 +235,7 @@ export function _008_ai() {
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
 
   const generate = async (prompt: string) => {
     if (!prompt.trim()) return;
@@ -227,8 +264,10 @@ export function _008_ai() {
     }
   };
 
-  const handleGenerate = (e: React.FormEvent, prompt: string) => {
+  const handleGenerate = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const prompt = draft;
+    setDraft("");
     void generate(prompt);
   };
 
@@ -248,9 +287,9 @@ export function _008_ai() {
     // lives in @/lib/vault; we surface the download URL for the uploader to
     // pick up. In this single-file spin-up the action is surfaced for the
     // owner to commit to their private vault.
-    (window as unknown as { _008SaveToVault: (url: string) => void })._008SaveToVault =
+    (window as unknown as { _008SaveToVault: string })._008SaveToVault =
       imageUrl;
-    (window as unknown as { _008SaveToVaultAlert: (url: string) => void })._008SaveToVaultAlert =
+    (window as unknown as { _008SaveToVaultAlert: string })._008SaveToVaultAlert =
       imageUrl;
   };
 
@@ -301,17 +340,19 @@ export function _008_ai() {
       </div>
 
       <form
-        onSubmit={(e) => handleGenerate(e, (e.target as HTMLFormElement).querySelector("input")?.value ?? "")}
+        onSubmit={handleGenerate}
         className="border-t border-border px-3 py-2.5"
       >
         <div className="flex gap-2">
           <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
             placeholder="Describe the illusion you want to see (Kali / 008 theme)."
             className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-[var(--neon-2)]"
           />
           <button
             type="submit"
-            disabled={busy || !input.trim()}
+            disabled={busy || !draft.trim()}
             className="shrink-0 rounded-xl bg-[var(--neon-2)] px-4 py-2 text-sm font-semibold text-[var(--neon-1)] transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             {busy ? "…" : "Generate"}
