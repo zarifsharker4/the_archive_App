@@ -16,6 +16,7 @@ import { AccountProvider } from "@/lib/account-context";
 import { AccountProvider as ArchiveAccountProvider } from "@/AccountContext";
 import { AddAccountModal } from "@/components/archive/AddAccountModal";
 import { PanicLockGate } from "@/components/archive/PanicLock";
+import { TalismanKnockLockGate } from "@/components/archive/TalismanKnockLock";
 import { WipedGuard } from "@/components/archive/WipedGuard";
 import { VlyToolbar } from "vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
@@ -165,6 +166,8 @@ createRoot(document.getElementById("root")!).render(
                 <PanicLockGate />
                 {/* Section 1d: force-logout + local purge if this account was wiped. */}
                 <WipedGuard />
+                {/* Section 5: talisman pattern-knock gate before the router. */}
+                <TalismanKnockLockGate />
                 <Suspense fallback={<RouteLoading />}>
                   <Routes>
                     <Route path="/" element={<AutoHome />} />

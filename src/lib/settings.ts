@@ -53,9 +53,7 @@ export function build008Url(prompt: string): string {
   return (
     "https://image.pollinations.ai/prompt/" +
     encodeURIComponent(prompt) +
-    "?width=1024&height=1024&seed=" +
-    seed +
-    "&model=flux"
+    `?width=1024&height=1024&seed=${seed}&model=flux`
   );
 }
 
@@ -88,7 +86,11 @@ export function ChatbotButton({
       <span
         className={"flex size-10 shrink-0 items-center justify-center rounded-xl border " + borderClass}
       >
-        <span className="text-base">{icon ? <icon className="size-5" /> : avatar}</span>
+        {icon ? (
+          <icon className="size-5" />
+        ) : (
+          <span className="text-base">{avatar}</span>
+        )}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-semibold">{label}</span>
