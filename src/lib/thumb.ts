@@ -1,6 +1,41 @@
 // Grid thumbnails are generated in-browser (canvas → JPEG dataURL) and stored
 // as lightweight metadata so the global feed renders instantly without any
 // server-side image processing.
+
+/**
+ * Strip metadata (EXIF/main/secondary chunks) from an image before it leaves
+ * the uploader's device. Operates on the pixel data only by re-encoding via
+ * canvas → Blob, so device/camera/Geo/software tags are removed.
+ */
+export async function stripImageMetadata(
+  file: File,
+): Promise<Blob | null> {
+  if (!file.type.startsWith("image/")) return null;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close?.();
+    const type = file.type === "image/png" || file.type === "image/svg+xml"
+      ? "image/png"
+      : "image/jpeg";
+    const quality = type === "image/png" ? undefined : 0.82;
+    return await new Promise((resolve) => {
+      canvas.toBlob(
+        (b) => resolve(b ?? null),
+        type,
+        quality,
+      );
+    });
+  } catch {
+    return null;
+  }
+}
+
 export async function makeThumb(
   file: File,
   max = 512,

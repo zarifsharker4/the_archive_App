@@ -10,9 +10,22 @@ import { saveBlob, unzipArchive } from "./zip";
 export interface Attachable {
   fileName: string;
   mime?: string;
+  originalSize?: number;
+  compressedSize?: number;
   payload?: string;
+  thumb?: string;
   pinHash?: string;
   onDeviceOnly: boolean;
+}
+
+/** A public guest drop (cross-device, no owner session required). */
+export interface PublicGuestDrop {
+  _id: string;
+  toTag: string;
+  body?: string;
+  attachment?: Attachable;
+  colorSeed: number;
+  createdAt: number;
 }
 
 /** A drop is openable if it has no PIN or was already unlocked on this device. */
@@ -80,6 +93,40 @@ export async function downloadFromVault(postId: string): Promise<void> {
     toast.error("Download failed");
   }
 }
+
+/**
+ * Download a public guest drop directly from its inlined Convex payload.
+ * Cross-device: no owner session required. PIN-locked drops are not
+ * downloadable this way (payload is not mirrored).
+ */
+export async function downloadGuestDrop(
+  attachment?: Attachable,
+  fallbackName?: string,
+): Promise<void> {
+  if (!attachment || !attachment.payload) {
+    toast.error("This public drop has no downloadable file", {
+      description:
+        "The file is either on-device only or PIN-locked. Ask the uploader to share the file through a direct link instead.",
+    });
+    return;
+  }
+  if (attachment.pinHash) {
+    toast.error("PIN-locked public drop", {
+      description:
+        "This file is PIN-locked. The file bytes are only available on the uploader's device.",
+    });
+    return;
+  }
+  try {
+    const bytes = base64ToBytes(attachment.payload);
+    await saveZipOrRaw(bytes, fallbackName ?? attachment.fileName);
+  } catch {
+    toast.error("Download failed", { description: "Corrupted payload." });
+  }
+}
+
+
+export type GuestDrop = PublicGuestDrop;
 
 /**
  * Native share-sheet trigger (mobile spec): shares the restored file when the

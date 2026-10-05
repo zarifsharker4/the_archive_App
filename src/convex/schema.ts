@@ -182,6 +182,18 @@ const schema = defineSchema(
       createdAt: v.number(),
     }).index("by_to_time", ["toId", "createdAt"]),
 
+    // Public guest drops: anonymous drops indexed by target tag with server-
+    // side metadata + optional mirrored payload so ANY device can fetch and
+    // download them cross-device without the receiver owning the tag.
+    // See `guestDrops.ts`.
+    guestDrops: defineTable({
+      toTag: v.string(),
+      body: v.optional(v.string()),
+      attachment: v.optional(attachment),
+      colorSeed: v.number(),
+      createdAt: v.number(),
+    }).index("by_tag", ["toTag"]),
+
     // One-time Pro referral tokens. Generated exclusively by the master
     // owner (@Zarif_Sarker); each token dies the moment it is redeemed.
     referrals: defineTable({

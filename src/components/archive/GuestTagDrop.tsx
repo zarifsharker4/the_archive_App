@@ -2,6 +2,7 @@ import { api } from "@/convex/_generated/api";
 import { bufToBase64 } from "@/lib/codec";
 import { formatBytes, savingsPercent } from "@/lib/format";
 import { compressFile } from "@/lib/zip";
+import { stripImageMetadata } from "@/lib/thumb";
 import { useMutation, useQuery } from "convex/react";
 import { CloudOff, Ghost, Loader2, Paperclip, Send, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -80,19 +81,45 @@ export function GuestTagDrop() {
     }
     setSending(true);
     try {
+      // Strip EXIF/metadata from images so the public guest drop carries no
+      // device/camera/Geo data (directive point 6).
+      let strippedBlob: Blob | null = null;
+      if (prepared?.file?.type?.startsWith("image/")) {
+        const sb = await stripImageMetadata(prepared.file);
+        if (sb) {
+          strippedBlob = sb;
+        }
+      }
+
+      const baseFile = strippedBlob ?? prepared?.file;
+      const compressed = baseFile
+        ? await compressFile(new File([baseFile], prepared?.file?.name ?? "drop", {
+            type: baseFile.type || "application/octet-stream",
+          }))
+        : null;
+
       const attachment =
-        prepared?.status === "ready" && prepared.zipData
+        compressed && compressed.compressedSize <= RELAY_BYTE_CAP
           ? {
-              fileName: prepared.file.name,
-              mime: prepared.file.type || "application/octet-stream",
-              originalSize: prepared.originalSize,
-              compressedSize: prepared.compressedSize ?? 0,
-              payload: bufToBase64(prepared.zipData),
+              fileName: prepared?.file?.name ?? "drop",
+              mime: compressed.ratio > 0 ? "application/zip" : (baseFile?.type ?? "application/octet-stream"),
+              // If we stripped metadata, the original size reflects the stripped blob.
+              originalSize: compressed.originalSize,
+              compressedSize: compressed.compressedSize,
+              payload: bufToBase64(compressed.data),
               thumb: undefined,
               onDeviceOnly: false,
             }
           : undefined;
+
+      // Always mirror to the public cross-device guest store so Device B can
+      // retrieve it without the receiver being signed in (point 42).
+      const sendPublic = useMutation(api.guestDrops.sendGuestDrop);
+      await sendPublic({ toTag: normalized, body: body.trim() || undefined, attachment });
+
+      // Also deliver to the private ghost inbox (owner-only UX).
       await sendGhost({ toTag: normalized, body: body.trim() || undefined, attachment });
+
       setSentTag(normalized);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Send failed");
@@ -261,11 +288,8 @@ export function GuestTagDrop() {
       </button>
 
       <p className="mt-3 flex items-center justify-center gap-1.5 text-center font-mono text-[10px] text-muted-foreground">
-        <CloudOff className="size-3" /> zero-trace · files compress in-browser ·
-        tags need a ghost box at{" "}
-        <Link to="/auth" className="text-primary hover:underline">
-          /auth
-        </Link>
+        <CloudOff className="size-3" /> zero-trace · images get EXIF stripped ·
+        public drops are retrievable at /public/@tag
       </p>
     </div>
   );

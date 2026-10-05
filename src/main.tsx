@@ -55,6 +55,10 @@ const UnlockPage = lazy(() =>
   import("./pages/UnlockPage.tsx").then((m) => ({ default: m.UnlockPage })),
 );
 const NotFound = lazy(() => import("./pages/NotFound.tsx"));
+const PublicTagPage = lazy(
+  () => import("./pages/PublicTagPage.tsx").then((m) => ({ default: m.default })),
+);
+
 
 // PWA: register the offline-capable service worker (network-first).
 if ("serviceWorker" in navigator) {
@@ -189,6 +193,7 @@ createRoot(document.getElementById("root")!).render(
             <Routes>
               <Route path="/" element={<AutoHome />} />
               <Route path="/ghost/:tag" element={<GhostDropPage />} />
+              <Route path="/public/:tag" element={<PublicTagPage />} />
               <Route
                 path="/unlock"
                 element={

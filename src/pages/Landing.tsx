@@ -195,6 +195,9 @@ export default function Landing() {
         {/* Guest drop: upload to any tag without an account (directive #1) */}
         <div id="guest-drop" className="relative z-10 mt-12">
           <GuestTagDrop />
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-center font-mono text-[10px] text-muted-foreground">
+            <CloudOff className="size-3" /> public drops can be viewed + downloaded by anyone at /public/@tag
+          </p>
         </div>
 
         {/* Hero mock */}
