@@ -1,9 +1,22 @@
 /* The Archive service worker — network-first with runtime cache fallback.
  * Never caches non-GET traffic or API endpoints, so live Convex subscriptions
  * and mutations always hit the network. */
-const CACHE = "the-archive-runtime-v5";
+const CACHE = "the-archive-runtime-v6";
 
-self.addEventListener("install", () => {
+/* Precache the app shell so the PWA boots fully offline; the runtime cache
+ * (network-first below) keeps it warm afterwards. Vault files live in
+ * IndexedDB and are available offline by design. */
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const cache = await caches.open(CACHE);
+        await cache.addAll(["/", "/manifest.webmanifest", "/the-archive-badge.svg"]);
+      } catch (e) {
+        /* precache is best-effort */
+      }
+    })(),
+  );
   self.skipWaiting();
 });
 

@@ -26,6 +26,9 @@ const ProfilePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({
 const ReservePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ReservePage })));
 const GhostInboxPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GhostInboxPage })));
 const PdfToolPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.PdfToolPage })));
+const CerebroStudio = lazy(() => import("./components/archive/CerebroStudio.tsx").then((m) => ({ default: m.CerebroStudio })));
+const RadarDrop = lazy(() => import("./components/archive/RadarDrop.tsx").then((m) => ({ default: m.RadarDrop })));
+const StegoShield = lazy(() => import("./components/archive/StegoShield.tsx").then((m) => ({ default: m.StegoShield })));
 const GhostDropPage = lazy(() => import("./pages/GhostDropPage.tsx"));
 const CommunityPage = lazy(() =>
   import("./pages/CommunityPage.tsx").then((m) => ({ default: m.CommunityPage })),
@@ -215,6 +218,9 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="reserve" element={<ReservePage />} />
                 <Route path="ghost" element={<GhostInboxPage />} />
                 <Route path="tools/pdf" element={<PdfToolPage />} />
+                <Route path="tools/cerebro" element={<CerebroStudio />} />
+                <Route path="tools/radar" element={<RadarDrop />} />
+                <Route path="tools/shield" element={<StegoShield />} />
                 <Route path="community" element={<CommunityPage />} />
                 <Route path="themes" element={<ThemesPage />} />
                 <Route path="master" element={<MasterDashboardPage />} />

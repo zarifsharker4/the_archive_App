@@ -19,7 +19,6 @@ export interface UnlockRow {
   at: number;
 }
 
-export const AUTO_PURGE_DAYS = 30;
 
 class ArchiveVault extends Dexie {
   files!: EntityTable<VaultFile, "id">;
@@ -85,21 +84,30 @@ export async function markPostUnlocked(postId: string): Promise<void> {
   await vault.unlocked.put({ postId, at: Date.now() });
 }
 
-// ── Auto-purge: non-reserved local files older than 30 days are swept ───────
-export async function runAutoPurge(): Promise<number> {
-  const cutoff = Date.now() - AUTO_PURGE_DAYS * 24 * 60 * 60 * 1000;
-  const stale = await vault.files
-    .where("createdAt")
-    .below(cutoff)
-    .filter((f) => !f.reserved)
-    .toArray();
-  await vault.files.bulkDelete(stale.map((f) => f.id));
-  return stale.length;
+// ── 10 GB per-device capacity — NO auto-delete, manual control only ────────
+export const VAULT_CAPACITY_BYTES = 10 * 1024 * 1024 * 1024;
+
+export interface VaultUsage {
+  /** Bytes of vault payload stored in IndexedDB on this device. */
+  usedBytes: number;
+  /** Fixed per-device Archive capacity: 10 GB. */
+  capacityBytes: number;
+  /** Browser-reported total origin usage (all sources). */
+  systemUsage: number;
+  /** Browser-reported total origin quota. */
+  systemQuota: number;
 }
 
-export async function purgeDaysLeft(createdAt: number): Promise<number> {
-  const cutoff = createdAt + AUTO_PURGE_DAYS * 24 * 60 * 60 * 1000;
-  return Math.max(0, Math.ceil((cutoff - Date.now()) / (24 * 60 * 60 * 1000)));
+export async function vaultUsage(): Promise<VaultUsage> {
+  const files = await vault.files.toArray();
+  const usedBytes = files.reduce((sum, f) => sum + f.compressedSize, 0);
+  const est = await storageEstimate();
+  return {
+    usedBytes,
+    capacityBytes: VAULT_CAPACITY_BYTES,
+    systemUsage: est.usage,
+    systemQuota: est.quota,
+  };
 }
 
 export async function storageEstimate(): Promise<{

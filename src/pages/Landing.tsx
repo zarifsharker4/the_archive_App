@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
+import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
 
 
 const fadeUp = {
@@ -65,7 +66,7 @@ const FEATURES = [
   {
     icon: Users,
     title: "Requests, APKs & files",
-    body: "A community board for open requests and universal file shares, backed by cloud storage that purges every upload after 24 hours.",
+    body: "A community board for open requests and universal file shares, backed by a strict 10 GB per-device vault — nothing auto-deletes, you control every byte.",
     accent: "cyan",
   },
   {
@@ -189,6 +190,11 @@ export default function Landing() {
           >
             free forever · installs as an app · converts to APK via PWABuilder
           </motion.p>
+        </div>
+
+        {/* Guest drop: upload to any tag without an account (directive #1) */}
+        <div id="guest-drop" className="relative z-10 mt-12">
+          <GuestTagDrop />
         </div>
 
         {/* Hero mock */}

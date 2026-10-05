@@ -118,7 +118,7 @@ export function AuthModal({
           ) : step === "tag" ? (
             <form onSubmit={handleSubmit}>
               <Input
-                placeholder="e.g. @Stranger_99"
+                placeholder="your unique tag"
                 value={tag}
                 onChange={(e) => setTag(e.target.value)}
                 disabled={isLoading}

@@ -283,7 +283,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                         <form onSubmit={handleSubmit}>
                           <Input
                             name="tag"
-                            placeholder="@username"
+                            placeholder="choose-a-unique-tag"
                             value={tag}
                             onChange={(e) => setTag(e.target.value)}
                             disabled={submitting}

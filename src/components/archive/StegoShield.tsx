@@ -1,0 +1,246 @@
+import { formatBytes } from "@/lib/format";
+import { embedPayload, extractPayload } from "@/lib/steganography";
+import { saveVaultFile } from "@/lib/vault";
+import {
+  Download,
+  Eye,
+  Image as ImageIcon,
+  Loader2,
+  ShieldCheck,
+  Upload,
+  Vault as VaultIcon,
+} from "lucide-react";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+
+/**
+ * Steganography Image Shield.
+ *
+ * Hide any secret file inside a standard PNG image (LSB, zero-knowledge,
+ * fully in-browser) and reveal shielded files again. Shielded images can be
+ * saved straight into the per-device vault.
+ */
+
+function ShieldPanel({
+  mode,
+}: {
+  mode: "hide" | "reveal";
+}) {
+  const carrierRef = useRef<HTMLInputElement>(null);
+  const payloadRef = useRef<HTMLInputElement>(null);
+  const [carrier, setCarrier] = useState<File | null>(null);
+  const [payload, setPayload] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<
+    | { kind: "hidden"; blob: Blob; name: string; capacityBytes: number; payloadBytes: number }
+    | { kind: "revealed"; name: string; url: string; size: number }
+    | null
+  >(null);
+
+  const run = async () => {
+    if (!carrier) {
+      toast.error("Pick a carrier image first");
+      return;
+    }
+    if (mode === "hide" && !payload) {
+      toast.error("Pick the secret file to hide");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (mode === "hide" && payload) {
+        const res = await embedPayload(carrier, payload);
+        setResult({
+          kind: "hidden",
+          blob: res.blob,
+          capacityBytes: res.capacityBytes,
+          payloadBytes: res.payloadBytes,
+          name: payload.name,
+        });
+        toast.success("File shielded inside the image");
+      } else {
+        const res = await extractPayload(carrier);
+        const url = URL.createObjectURL(res.data);
+        setResult({ kind: "revealed", name: res.name, url, size: res.data.size });
+        toast.success("Hidden file recovered");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Shield operation failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const download = () => {
+    if (!result) return;
+    const a = document.createElement("a");
+    a.href = result.kind === "hidden" ? URL.createObjectURL(result.blob) : result.url;
+    a.download = result.kind === "hidden" ? carrierNameOut(result.name) : result.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const saveToVault = async () => {
+    if (!result) return;
+    try {
+      if (result.kind === "hidden") {
+        const buf = await result.blob.arrayBuffer();
+        await saveVaultFile({
+          name: carrierNameOut(result.name),
+          mime: "image/png",
+          originalSize: result.blob.size,
+          compressedSize: result.blob.size,
+          data: buf,
+          reserved: true,
+        });
+      } else {
+        const res = await fetch(result.url);
+        const buf = await res.arrayBuffer();
+        await saveVaultFile({
+          name: result.name,
+          mime: "application/octet-stream",
+          originalSize: result.size,
+          compressedSize: result.size,
+          data: buf,
+          reserved: true,
+        });
+      }
+      toast.success("Saved to the local vault");
+    } catch {
+      toast.error("Could not save to the vault");
+    }
+  };
+
+  return (
+    <div className="glass rounded-2xl p-4 sm:p-5">
+      <div className="flex items-center gap-2">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          {mode === "hide" ? <ShieldCheck className="size-4" /> : <Eye className="size-4" />}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">
+            {mode === "hide" ? "Hide a file in an image" : "Reveal a shielded file"}
+          </p>
+          <p className="font-mono text-[10px] text-muted-foreground">
+            {mode === "hide"
+              ? "LSB steganography · PNG output · zero-knowledge"
+              : "reads Archive shields (ASTG header)"}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 space-y-2">
+        <button
+          type="button"
+          onClick={() => carrierRef.current?.click()}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/30 px-3 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/50"
+        >
+          <ImageIcon className="size-3.5" />
+          {carrier ? carrier.name : "Carrier image (PNG / JPEG)"}
+        </button>
+        <input
+          ref={carrierRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) setCarrier(f);
+            e.target.value = "";
+          }}
+        />
+
+        {mode === "hide" && (
+          <>
+            <button
+              type="button"
+              onClick={() => payloadRef.current?.click()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/30 px-3 py-3 text-xs text-muted-foreground transition-colors hover:border-primary/50"
+            >
+              <Upload className="size-3.5" />
+              {payload ? `${payload.name} (${formatBytes(payload.size)})` : "Secret file to hide"}
+            </button>
+            <input
+              ref={payloadRef}
+              type="file"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) setPayload(f);
+                e.target.value = "";
+              }}
+            />
+          </>
+        )}
+
+        <button
+          type="button"
+          disabled={busy || !carrier || (mode === "hide" && !payload)}
+          onClick={() => void run()}
+          className="glow-cyan flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
+        >
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+          {mode === "hide" ? "Shield it" : "Reveal it"}
+        </button>
+      </div>
+
+      {result && (
+        <div className="mt-3 rounded-xl border border-primary/30 bg-primary/5 p-3">
+          {result.kind === "hidden" ? (
+            <p className="font-mono text-[11px] text-muted-foreground">
+              <span className="text-primary">Shielded {result.name}</span> · used{" "}
+              {formatBytes(result.payloadBytes)} of {formatBytes(result.capacityBytes)} capacity ·
+              output is a lossless PNG
+            </p>
+          ) : (
+            <p className="font-mono text-[11px] text-muted-foreground">
+              <span className="text-primary">Recovered {result.name}</span> ·{" "}
+              {formatBytes(result.size)}
+            </p>
+          )}
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              onClick={download}
+              className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-[11px] font-medium hover:border-primary/50"
+            >
+              <Download className="size-3" /> Download
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveToVault()}
+              className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-[11px] font-medium text-primary"
+            >
+              <VaultIcon className="size-3" /> Save to vault
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function carrierNameOut(payloadName: string): string {
+  const base = payloadName.replace(/\.[^.]+$/, "").slice(0, 40) || "shielded";
+  return `${base}.shielded.png`;
+}
+
+export function StegoShield() {
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
+      <header className="mb-5">
+        <h1 className="flex items-center gap-2 text-xl font-black tracking-tight sm:text-2xl">
+          <ShieldCheck className="size-5 text-primary" /> Image Shield
+        </h1>
+        <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+          zero-knowledge steganography · files never leave this browser
+        </p>
+      </header>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ShieldPanel mode="hide" />
+        <ShieldPanel mode="reveal" />
+      </div>
+    </div>
+  );
+}

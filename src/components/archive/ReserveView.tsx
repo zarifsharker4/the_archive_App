@@ -9,9 +9,10 @@ import {
   deleteVaultFile,
   getVaultFileByPostId,
   listVaultFiles,
-  purgeDaysLeft,
-  storageEstimate,
+  vaultUsage,
+  VAULT_CAPACITY_BYTES,
   type VaultFile,
+  type VaultUsage,
 } from "@/lib/vault";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -31,12 +32,12 @@ export function ReserveView() {
   const deleteDrop = useMutation(api.posts.deleteDrop);
 
   const [vaultFiles, setVaultFiles] = useState<VaultFile[] | null>(null);
-  const [storage, setStorage] = useState({ usage: 0, quota: 0 });
+  const [usage, setUsage] = useState<VaultUsage | null>(null);
   const [selected, setSelected] = useState<Post | null>(null);
 
   const refreshVault = useCallback(async () => {
     setVaultFiles(await listVaultFiles());
-    setStorage(await storageEstimate());
+    setUsage(await vaultUsage());
   }, []);
 
   useEffect(() => {
@@ -73,7 +74,7 @@ export function ReserveView() {
           Personal Reserve <span className="font-mono text-primary">#pin</span>
         </h1>
         <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-          shielded from the feed · immune to auto-purge
+          shielded from the feed · yours until you delete it
         </p>
       </header>
 
@@ -81,8 +82,9 @@ export function ReserveView() {
         <CloudOff className="mt-0.5 size-4 shrink-0 text-primary" />
         <p className="text-xs leading-5 text-muted-foreground">
           Reserve drops stay isolated to your account and this device's vault.
-          Regular vault files are swept after <b className="text-foreground">30 days</b>;
-          anything reserved is permanent until you release or delete it.
+          Nothing here auto-deletes — every file is kept until you remove it,
+          inside a strict <b className="text-foreground">10 GB per-device</b>{" "}
+          capacity with itemized manual deletion when it fills up.
         </p>
       </div>
 
@@ -155,23 +157,28 @@ export function ReserveView() {
         </div>
       )}
 
-      {/* Storage meter */}
-      {storage.quota > 0 && (
+      {/* 10 GB vault storage meter */}
+      {usage && (
         <div className="mt-6 rounded-xl border border-border bg-muted/20 p-3.5">
           <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
             <span className="flex items-center gap-1.5">
-              <HardDrive className="size-3.5" /> browser storage
+              <HardDrive className="size-3.5" /> vault capacity (this device)
             </span>
             <span>
-              {formatBytes(storage.usage)} / {formatBytes(storage.quota)}
+              Used: {formatBytes(usage.usedBytes)} / {formatBytes(usage.capacityBytes)}
             </span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-primary"
-              style={{ width: `${Math.min(100, (storage.usage / storage.quota) * 100)}%` }}
+              style={{ width: `${Math.min(100, (usage.usedBytes / usage.capacityBytes) * 100)}%` }}
             />
           </div>
+          {usage.systemQuota > 0 && (
+            <p className="mt-1.5 text-right font-mono text-[10px] text-muted-foreground">
+              browser quota: {formatBytes(usage.systemUsage)} / {formatBytes(usage.systemQuota)} · delete any file above to free space
+            </p>
+          )}
         </div>
       )}
 
@@ -186,7 +193,6 @@ async function deleteVaultFileSafe(postId: string) {
 }
 
 function VaultRow({ file, onChanged }: { file: VaultFile; onChanged: () => Promise<void> }) {
-  const daysLeft = purgeDaysLeft(file.createdAt);
   const shielded = file.reserved;
 
   return (
@@ -206,7 +212,7 @@ function VaultRow({ file, onChanged }: { file: VaultFile; onChanged: () => Promi
           {shielded ? (
             <span className="text-primary">shielded</span>
           ) : (
-            `purges in ${daysLeft}d`
+            "kept until you delete it"
           )}
         </p>
       </div>

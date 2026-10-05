@@ -5,17 +5,19 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
-import { runAutoPurge } from "@/lib/vault";
 import { useQuery } from "convex/react";
 import {
   FileOutput,
+  Fingerprint,
   Ghost,
   Grid3X3,
   MessageSquare,
   Palette,
   Plus,
+  Radar,
   Settings,
   ShieldCheck,
+  Sparkles,
   User,
   Users,
 } from "lucide-react";
@@ -34,7 +36,10 @@ const NAV = [
   { to: "/dashboard/ghost", label: "Ghost", icon: Ghost, end: true },
   { to: "/dashboard/community", label: "Community", icon: Users, end: true },
   { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
+  { to: "/dashboard/tools/cerebro", label: "Cerebro", icon: Sparkles, end: true },
   { to: "/dashboard/tools/pdf", label: "Studio", icon: FileOutput, end: true },
+  { to: "/dashboard/tools/radar", label: "Radar", icon: Radar, end: true },
+  { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true },
   { to: "/dashboard/themes", label: "Themes", icon: Palette, end: true },
   { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true },
 ] as const;
@@ -44,7 +49,10 @@ const MOBILE_CHIPS = [
   { to: "/dashboard/themes", label: "Themes" },
   { to: "/dashboard/community", label: "Community" },
   { to: "/dashboard/reserve", label: "Reserve" },
+  { to: "/dashboard/tools/cerebro", label: "Cerebro" },
   { to: "/dashboard/tools/pdf", label: "Studio" },
+  { to: "/dashboard/tools/radar", label: "Radar" },
+  { to: "/dashboard/tools/shield", label: "Shield" },
   { to: "/dashboard/ghost", label: "Ghost inbox" },
 ] as const;
 
@@ -57,9 +65,6 @@ function ghostModeOn(): boolean {
   }
 }
 
-/** One-time client-side auto-purge: non-reserved vault files expire after 30 days. */
-let purgeRan = false;
-
 function Shell() {
   const { user } = useAuth();
   const { openComposer } = useComposer();
@@ -68,21 +73,6 @@ function Shell() {
   const conversations = useQuery(api.messages.listConversations);
   const unread = (conversations ?? []).reduce((s, c) => s + c.unread, 0);
   const ghostUnread = useQuery(api.ghost.unreadCount);
-
-  useEffect(() => {
-    if (!purgeRan) {
-      purgeRan = true;
-      void runAutoPurge().then((n) => {
-        if (n > 0) {
-          import("sonner").then(({ toast }) =>
-            toast.info("Vault auto-purge", {
-              description: `${n} non-reserved file${n > 1 ? "s" : ""} expired after 30 days.`,
-            }),
-          );
-        }
-      });
-    }
-  }, []);
 
   // PWA shortcut: /dashboard?compose=1 opens the drop composer immediately.
   useEffect(() => {

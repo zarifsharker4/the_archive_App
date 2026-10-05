@@ -33,6 +33,9 @@ import { PdfToolPage } from "./pages/ArchivePages";
 import GhostDropPage from "./pages/GhostDropPage";
 import { CommunityPage } from "./pages/CommunityPage";
 import { SettingsHub } from "./components/archive/SettingsHub";
+import { CerebroStudio } from "./components/archive/CerebroStudio";
+import { RadarDrop } from "./components/archive/RadarDrop";
+import { StegoShield } from "./components/archive/StegoShield";
 import { ThemesTab } from "./components/archive/ThemesTab";
 import { MasterDashboard } from "./components/archive/MasterDashboard";
 import { DropDetailPage } from "./pages/DropDetailPage";
@@ -219,6 +222,30 @@ createRoot(document.getElementById("root")!).render(
                       <Route path="reserve" element={<ReservePage />} />
                       <Route path="ghost" element={<GhostInboxPage />} />
                       <Route path="tools/pdf" element={<PdfToolPage />} />
+                      <Route
+                        path="tools/cerebro"
+                        element={
+                          <Suspense fallback={<RouteLoading />}>
+                            <CerebroStudio />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="tools/radar"
+                        element={
+                          <Suspense fallback={<RouteLoading />}>
+                            <RadarDrop />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="tools/shield"
+                        element={
+                          <Suspense fallback={<RouteLoading />}>
+                            <StegoShield />
+                          </Suspense>
+                        }
+                      />
                       <Route path="community" element={<CommunityPage />} />
                       <Route path="themes" element={<ThemesTab />} />
                       <Route path="master" element={<MasterDashboard />} />
