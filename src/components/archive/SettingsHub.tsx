@@ -604,7 +604,7 @@ function OwnerPanel() {
         <BadgeCheck className="size-3.5 text-[var(--neon-2)]" />
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Visible only to @Zarif_sarker11. Each button mints one single-use Pro referral
+        Visible only to @Zarif_Sarker. Each button mints one single-use Pro referral
         link; it expires permanently the moment it is redeemed.
       </p>
       <Link

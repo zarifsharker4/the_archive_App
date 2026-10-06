@@ -16,7 +16,7 @@ import { pinHashMatches, resolveUserByTag, isQuarantined } from "./util";
  * then force-terminates every live session so the target is logged out and
  * cannot mint a new one from a cached refresh token.
  *
- * Authorization is two-factor by design: the caller must be @Zarif_sarker11 AND
+ * Authorization is two-factor by design: the caller must be @Zarif_Sarker AND
  * supply the dedicated 4-digit "Hellfire Wipe PIN". The PIN is only ever
  * persisted as `salt$sha256(salt+pin)`.
  */
@@ -49,7 +49,7 @@ async function requireMaster(ctx: { auth: Auth; db: { get: (id: Id<"users">) => 
   if (!userId) throw new Error("Sign in required");
   const me = await ctx.db.get(userId);
   if (!me) throw new Error("Sign in required");
-  if (!isOwner(me)) throw new Error("Master owner privileges required (@Zarif_sarker11 only)");
+  if (!isOwner(me)) throw new Error("Master owner privileges required (@Zarif_Sarker only)");
   return me;
 }
 
@@ -401,7 +401,7 @@ export const _requireMaster = internalQuery({
     if (!userId) throw new Error("Sign in required");
     const me = await ctx.db.get(userId);
     if (!me) throw new Error("Sign in required");
-    if (!isOwner(me)) throw new Error("Master owner privileges required (@Zarif_sarker11 only)");
+    if (!isOwner(me)) throw new Error("Master owner privileges required (@Zarif_Sarker only)");
     return { _id: me._id, hellfirePinHash: me.hellfirePinHash ?? null, tag: me.tag ?? null };
   },
 });

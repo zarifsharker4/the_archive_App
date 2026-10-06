@@ -35,7 +35,7 @@ export function uiTierOf(user: {
 }): UiTier {
   // Master is keyed on the tag, exactly as the server does. Keep this in
   // sync with OWNER_TAG in src/convex/referrals.ts.
-  if (user.tag === "@Zarif_sarker11") return "master";
+  if (user.tag === "@Zarif_Sarker") return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
   if (user.proUnlocked) return "pro";
   return "free";

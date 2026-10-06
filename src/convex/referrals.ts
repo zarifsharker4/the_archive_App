@@ -5,7 +5,7 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import { pinHashMatches, requireUser } from "./util";
 
 /** The one and only master owner tag — full admin rights live here. */
-export const OWNER_TAG = "@Zarif_sarker11";
+export const OWNER_TAG = "@Zarif_Sarker";
 
 /**
  * The master owner's email. A session that verifies this address through the
@@ -25,7 +25,7 @@ export const OWNER_EMAIL = "zarifsharker3@gmail.com";
 export const EMERGENCY_MASTER_PIN = "0000";
 
 /**
- * Hand the @Zarif_sarker11 tag to `userId`, releasing it from any other row that
+ * Hand the @Zarif_Sarker tag to `userId`, releasing it from any other row that
  * still holds it (for example an older account for the same person). Returns
  * the tag that was taken away, if any, so callers can report it.
  */
@@ -101,54 +101,95 @@ export function isOwner(user: Doc<"users">): boolean {
 }
 
 /**
- * Server-only ownership handover: promote the account that owns `tag` to the
- * Master Owner tag + role. Internal so it can never be called from a client —
- * it is run from the Convex CLI during account recovery/provisioning.
+ * Server-only sole-owner restoration, run from the Convex CLI (internal, so a
+ * client can never call it):
  *
- * - Releases the master tag from any other row that still holds it.
- * - Demotes any legacy holder of the previous master tag ("@Zarif_Sarker").
- * - Clears a quarantine on the promoted account (the Master is unrestricied).
+ *  1. Promotes the account holding the master tag to `role: "admin"` and
+ *     clears any quarantine on it — full Master Control access.
+ *  2. Completely purges the account identified by `purgeTag` (when given):
+ *     every row it owns across all tables, its Convex Auth credential + live
+ *     sessions (so any browser token dies and WipedGuard clears the local
+ *     storage copies), and finally the users row itself.
  */
-export const promoteToMasterOwner = internalMutation({
-  args: { tag: v.string() },
-  handler: async (ctx, { tag }) => {
+export const restoreSoleMasterOwner = internalMutation({
+  args: { purgeTag: v.optional(v.string()), masterName: v.optional(v.string()) },
+  handler: async (ctx, { purgeTag, masterName }) => {
     const norm = (t: string) => t.trim().replace(/^@+/, "").toLowerCase();
-    const wanted = norm(tag);
-    if (!wanted) throw new Error("A tag is required");
+    const users = await ctx.db.query("users").collect();
 
-    const users = await ctx.db.query("users").take(5000);
-    const target = users.find(
-      (u) => !u.quarantined && norm(u.tag ?? "") === wanted,
-    );
-    if (!target) throw new Error(`No account found for tag "${tag}"`);
+    const master = users.find((u) => norm(u.tag ?? "") === norm(OWNER_TAG));
+    if (!master) throw new Error(`No account holds the master tag ${OWNER_TAG}`);
+    await ctx.db.patch(master._id, {
+      role: "admin",
+      quarantined: false,
+      ...(masterName ? { name: masterName } : {}),
+    });
 
-    const released: string[] = [];
-    for (const holder of users) {
-      if (holder._id === target._id) continue;
-      if (holder.tag === OWNER_TAG) {
-        // Another row still holds the master tag: release it like takeOwnerTag.
-        await ctx.db.patch(holder._id, {
-          tag: `@released_owner_${String(holder._id).slice(-6)}`,
-          role: "user",
-        });
-        released.push(holder.tag);
-      } else if (holder.tag === "@Zarif_Sarker" && holder.role === "admin") {
-        // Legacy master tag holder: strip the stale admin role.
-        await ctx.db.patch(holder._id, { role: "user" });
+    let purged: {
+      userId: string;
+      tag: string | null;
+      email: string | null;
+      rowsDeleted: number;
+    } | null = null;
+
+    if (purgeTag) {
+      const victim = users.find(
+        (u) => u._id !== master._id && norm(u.tag ?? "") === norm(purgeTag),
+      );
+      if (victim) {
+        const ownerId = victim._id;
+        let rowsDeleted = 0;
+        const sweep = async (table: any, field: string) => {
+          const rows = await ctx.db.query(table).collect();
+          for (const row of rows) {
+            if (row[field] === ownerId) {
+              await ctx.db.delete(row._id);
+              rowsDeleted++;
+            }
+          }
+        };
+        await sweep("posts", "ownerId");
+        await sweep("messages", "ownerId");
+        await sweep("follows", "followerId");
+        await sweep("follows", "followingId");
+        await sweep("blocks", "blockerId");
+        await sweep("blocks", "blockedId");
+        await sweep("restrictions", "restricterId");
+        await sweep("restrictions", "restrictedId");
+        await sweep("ghostMessages", "ownerId");
+        await sweep("guestDrops", "ownerId");
+        await sweep("referrals", "createdBy");
+        await sweep("pushSubscriptions", "userId");
+        await sweep("panicLocks", "userId");
+        await sweep("burnNotes", "ownerId");
+        await sweep("voiceNotes", "ownerId");
+        await sweep("communityFiles", "ownerId");
+        await sweep("forumThreads", "ownerId");
+        await sweep("forumReplies", "ownerId");
+        await sweep("lighthouse", "ownerId");
+        // Convex Auth: kill the credential link and every live session, so
+        // no browser can keep using the purged account.
+        await sweep("authAccounts", "userId");
+        await sweep("authSessions", "userId");
+        await ctx.db.delete(ownerId);
+        rowsDeleted++;
+        purged = {
+          userId: ownerId,
+          tag: victim.tag ?? null,
+          email: victim.email ?? null,
+          rowsDeleted,
+        };
       }
     }
 
-    await ctx.db.patch(target._id, {
-      tag: OWNER_TAG,
-      role: "admin",
-      quarantined: false,
-    });
     return {
-      promoted: target._id,
-      previousTag: target.tag ?? null,
-      email: target.email ?? null,
-      newTag: OWNER_TAG,
-      released,
+      master: {
+        userId: master._id,
+        tag: master.tag ?? null,
+        email: master.email ?? null,
+        role: "admin" as const,
+      },
+      purged,
     };
   },
 });
