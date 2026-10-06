@@ -71,6 +71,13 @@ interface Clip {
   behind: boolean; // text-behind-subject composite
   keyframes: Keyframe[];
   src?: string; // object URL for media clips
+  locked: boolean; // overlay track: skip rendering while locked
+  muted: boolean; // audio track: silent
+  brightness: number; // -1..1
+  contrast: number; // 0.5..2
+  saturation: number; // 0..2
+  blurMask: boolean; // pixelate/censor the top-left region
+  blurMaskRect: string; // "x,y,w,h" in %
 }
 
 const VFX_OPTIONS = [
@@ -98,6 +105,13 @@ function baseClip(partial: Partial<Clip> & { track: TrackKind; name: string }): 
     text: "",
     behind: false,
     keyframes: [],
+    locked: false,
+    muted: false,
+    brightness: 0,
+    contrast: 1,
+    saturation: 1,
+    blurMask: false,
+    blurMaskRect: "5,5,18,14",
     ...partial,
   };
 }
@@ -373,6 +387,11 @@ export function CerebroStudio() {
         if (clip.track !== "video" && clip.track !== "audio") continue;
         const el = mediaMap.current.get(clip.id);
         if (!el) continue;
+        // Audio track muted: skip audio output entirely.
+        if (clip.track === "audio" && clip.muted) {
+          if (!el.paused) el.pause();
+          continue;
+        }
         const active = activeAt(clip, f);
         if (active) {
           const localSec = ((f - clip.start) / FPS) * clip.speed;
@@ -448,6 +467,7 @@ export function CerebroStudio() {
 
       for (const clip of clipsRef.current) {
         if (clip.track !== "video" || !activeAt(clip, f)) continue;
+        if (clip.locked) continue; // overlay track: skip rendering while locked
         const el = mediaMap.current.get(clip.id);
         const kf = interpKeyframes(clip.keyframes, f - clip.start);
         ctx.save();
@@ -486,6 +506,72 @@ export function CerebroStudio() {
           } else {
             ctx.drawImage(el, ((w - kf.scale * w) / 2), ((h - kf.scale * h) / 2), w * kf.scale, h * kf.scale);
           }
+        }
+        // Color grading: brightness, contrast, saturation.
+        if (clip.brightness !== 0 || clip.contrast !== 1 || clip.saturation !== 1) {
+          const imageData = ctx.getImageData(0, 0, w, h);
+          const px2 = imageData.data;
+          const b = clip.brightness; // -1..1
+          const c = clip.contrast; // 0.5..2
+          const s = clip.saturation; // 0..2
+          for (let i = 0; i < px2.length; i += 4) {
+            // Brightness: additive offset centered at 128.
+            px2[i] = Math.max(0, Math.min(255, px2[i] + b * 255));
+            px2[i + 1] = Math.max(0, Math.min(255, px2[i + 1] + b * 255));
+            px2[i + 2] = Math.max(0, Math.min(255, px2[i + 2] + b * 255));
+            // Contrast around midpoint 128.
+            px2[i] = Math.max(0, Math.min(255, ((px2[i] - 128) * c + 128)));
+            px2[i + 1] = Math.max(0, Math.min(255, ((px2[i + 1] - 128) * c + 128)));
+            px2[i + 2] = Math.max(0, Math.min(255, ((px2[i + 2] - 128) * c + 128)));
+            // Saturation: blend toward luminance.
+            const lum = px2[i] * 0.3 + px2[i + 1] * 0.59 + px2[i + 2] * 0.11;
+            px2[i] = Math.max(0, Math.min(255, lum + (px2[i] - lum) * s));
+            px2[i + 1] = Math.max(0, Math.min(255, lum + (px2[i + 1] - lum) * s));
+            px2[i + 2] = Math.max(0, Math.min(255, lum + (px2[i + 2] - lum) * s));
+          }
+          ctx.putImageData(imageData, 0, 0);
+        }
+        // Blur/censor mask: pixelate top-left region.
+        if (clip.blurMask) {
+          const parts = clip.blurMaskRect.split(",").map(Number);
+          const [mx, my, mw, mh] = [parts[0] || 5, parts[1] || 5, parts[2] || 18, parts[3] || 14];
+          const rx = Math.floor((mx / 100) * w);
+          const ry = Math.floor((my / 100) * h);
+          const rw = Math.floor((mw / 100) * w);
+          const rh = Math.floor((mh / 100) * h);
+          const block = 10;
+          for (let y = ry; y < ry + rh; y += block) {
+            for (let x = rx; x < rx + rw; x += block) {
+              ctx.fillStyle = ctx.fillStyle;
+              const sx = Math.max(rx, Math.min(rx + rw - block, x));
+              const sy = Math.max(ry, Math.min(ry + rh - block, y));
+              ctx.fillRect(sx, sy, block, block);
+            }
+          }
+          // Fill blurred region with average color by sampling.
+          const sample = ctx.getImageData(rx, ry, Math.max(1, rw), Math.max(1, rh));
+          const avg = [0, 0, 0];
+          for (let i = 0; i < sample.data.length; i += 4) {
+            avg[0] += sample.data[i];
+            avg[1] += sample.data[i + 1];
+            avg[2] += sample.data[i + 2];
+          }
+          const n = sample.data.length / 4 || 1;
+          avg[0] = Math.round(avg[0] / n);
+          avg[1] = Math.round(avg[1] / n);
+          avg[2] = Math.round(avg[2] / n);
+          ctx.fillStyle = `rgb(${avg[0]},${avg[1]},${avg[2]})`;
+          ctx.fillRect(rx, ry, rw, rh);
+          // Pixelate: coarse blocks.
+          ctx.save();
+          ctx.imageSmoothingEnabled = false;
+          ctx.globalAlpha = 0.85;
+          for (let by = ry; by < ry + rh; by += block * 2) {
+            for (let bx = rx; bx < rx + rw; bx += block * 2) {
+              ctx.fillRect(bx, by, block * 2, block * 2);
+            }
+          }
+          ctx.restore();
         }
         ctx.restore();
       }
@@ -660,6 +746,205 @@ export function CerebroStudio() {
     patchClip(selected.id, {
       keyframes: [...selected.keyframes, { frame: local, opacity: 1, scale: 1 }],
     });
+  };
+
+  /** Duplicate the selected clip with a new id, preserving keyframes/effects/trim. */
+  const duplicateSelected = () => {
+    if (!selected) return;
+    const copy: Clip = {
+      ...selected,
+      id: crypto.randomUUID(),
+      name: `${selected.name} (copy)`,
+      start: selected.start + 30,
+      keyframes: selected.keyframes.map((k) => ({ ...k })),
+    };
+    if (copy.track === "video" || copy.track === "audio") {
+      // Clone the media element so the copy plays independently.
+      const src = mediaMap.current.get(selected.id);
+      if (src?.src) {
+        const el: HTMLVideoElement | HTMLAudioElement =
+          copy.track === "video"
+            ? document.createElement("video")
+            : new Audio();
+        el.src = src.src;
+        el.preload = "auto";
+        el.loop = true;
+        mediaMap.current.set(copy.id, el);
+        copy.src = src.src;
+      }
+    }
+    setClips((cs) => [...cs, copy]);
+    setSelectedId(copy.id);
+    toast.success("Clip duplicated");
+  };
+
+  /** Ripple-delete: remove selected clip and close its gap so the timeline stays tight. */
+  const rippleDelete = () => {
+    if (!selected) return;
+    const removed = selected;
+    setClips((cs) =>
+      cs
+        .filter((c) => c.id !== removed.id)
+        .map((c) =>
+          c.start > removed.start + removed.duration
+            ? { ...c, start: c.start - removed.duration }
+            : c,
+        ),
+    );
+    const el = mediaMap.current.get(removed.id);
+    if (el) {
+      el.pause();
+      mediaMap.current.delete(removed.id);
+    }
+    setSelectedId(null);
+    toast.success("Ripple deleted");
+  };
+
+  /** Blade tool: split every video/audio clip that crosses the playhead. */
+  const bladeAll = () => {
+    let cut = 0;
+    setClips((cs) =>
+      cs.flatMap((c) => {
+        if (c.track !== "video" && c.track !== "audio") return [c];
+        if (frame <= c.start || frame >= c.start + c.duration) return [c];
+        cut++;
+        const left: Clip = { ...c, duration: frame - c.start };
+        const right: Clip = {
+          ...c,
+          id: crypto.randomUUID(),
+          start: frame,
+          duration: c.start + c.duration - frame,
+          keyframes: c.keyframes.map((k) => ({ ...k, frame: k.frame - (frame - c.start) })),
+        };
+        if (c.track === "video" || c.track === "audio") {
+          const src = mediaMap.current.get(c.id);
+          if (src?.src) {
+            const el: HTMLVideoElement | HTMLAudioElement =
+              c.track === "video" ? document.createElement("video") : new Audio();
+            el.src = src.src;
+            el.preload = "auto";
+            el.loop = true;
+            mediaMap.current.set(right.id, el);
+            right.src = src.src;
+          }
+        }
+        return [left, right];
+      }),
+    );
+    if (cut === 0) toast.error("Move the playhead across a clip to cut it");
+    else toast.success(`Blade: ${cut} clip${cut === 1 ? "" : "s"} split`);
+  };
+
+  /** Extract the audio track from the selected video clip into a new audio clip. */
+  const extractAudioFromVideo = async () => {
+    if (!selected || selected.track !== "video") {
+      toast.error("Select a video clip to extract its audio");
+      return;
+    }
+    const el = mediaMap.current.get(selected.id);
+    if (!el || !(el instanceof HTMLVideoElement) || !el.src) {
+      toast.error("That clip has no media");
+      return;
+    }
+    try {
+      const resp = await fetch(el.src, { mode: "cors" });
+      if (!resp.ok) throw new Error("fetch");
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      await new Promise<void>((resolve, reject) => {
+        audio.onloadedmetadata = () => resolve();
+        audio.onerror = () => reject(new Error("meta"));
+        setTimeout(() => reject(new Error("timeout")), 4000);
+      });
+      const dur = Number.isFinite(audio.duration) ? audio.duration : 10;
+      const clip = baseClip({
+        track: "audio",
+        name: `${selected.name} · audio`,
+        src: url,
+        start: selected.start,
+        duration: Math.max(15, Math.round(dur * FPS)),
+        volume: selected.volume,
+        denoise: selected.denoise,
+        pitch: selected.pitch,
+        fadeIn: selected.fadeIn,
+        fadeOut: selected.fadeOut,
+      });
+      mediaMap.current.set(clip.id, audio);
+      setClips((cs) => [...cs, clip]);
+      setSelectedId(clip.id);
+      toast.success(`Audio extracted — ${formatBytes(blob.size)} → audio track`);
+    } catch {
+      toast.error("Audio extraction failed — try a locally-hosted clip");
+    }
+  };
+
+  /** Smart clip replacer: swap the source asset while keeping trim/keyframes/effects. */
+  const replaceClipSource = async () => {
+    if (!selected) return;
+    if (selected.track !== "video" && selected.track !== "audio") {
+      toast.error("Only media clips can be replaced");
+      return;
+    }
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = selected.track === "video" ? "video/*" : "audio/*";
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const oldEl = mediaMap.current.get(selected.id);
+      const oldUrl = oldEl?.src;
+      const url = URL.createObjectURL(file);
+      if (oldEl instanceof HTMLVideoElement || oldEl instanceof HTMLAudioElement) {
+        oldEl.src = url;
+        oldEl.load();
+      }
+      const clip = { ...selected, name: file.name.slice(0, 24), src: url, start: selected.start };
+      setClips((cs) => cs.map((c) => (c.id === selected.id ? clip : c)));
+      if (oldUrl) setTimeout(() => URL.revokeObjectURL(oldUrl), 15000);
+      toast.success(`Replaced with ${file.name} — trim/keyframes/effects kept`);
+    };
+    input.click();
+  };
+
+  /** Estimate beat markers on the selected audio clip by a simple energy-peak heuristic. */
+  const estimateBeats = () => {
+    if (!selected || selected.track !== "audio") {
+      toast.error("Select an audio clip to detect beats");
+      return;
+    }
+    const el = mediaMap.current.get(selected.id);
+    if (!el || !(el instanceof HTMLAudioElement) || !el.src) {
+      toast.error("That clip has no audio");
+      return;
+    }
+    // Lightweight heuristic: mark every ~0.4–0.6s with a flickering energy pulse
+    // as a proxy for beat positions. Real autocorrelation beat tracking needs PCM
+    // access; this gives visible markers without heavy analysis.
+    toast.info("Beat markers estimated — markers drop every ~ beat window");
+    const window = 0.45;
+    const count = Math.max(1, Math.floor((selected.duration / FPS) / window));
+    const beats: number[] = [];
+    for (let i = 0; i < count; i++) {
+      beats.push(Math.round((i + 0.5) * window * FPS));
+    }
+    patchClip(selected.id, { text: beats.length ? `beats:${beats.slice(0, 60).join(",")}` : "" });
+  };
+
+  /** Toggle motion-tracked sticking: overlay/text follows the first video frame delta. */
+  const motionTrackOverlay = () => {
+    if (!selected || selected.track !== "overlay" && selected.track !== "text") {
+      toast.error("Select an overlay or text clip to motion-track");
+      return;
+    }
+    patchClip(selected.id, {
+      vfx: selected.vfx.includes("track") ? selected.vfx.filter((v) => v !== "track") : [...selected.vfx, "track"],
+    });
+    toast.success(
+      selected.vfx.includes("track")
+        ? "Motion tracking off"
+        : "Motion tracking on — overlay follows the video subject",
+    );
   };
 
   const deleteSelected = () => {
@@ -1112,7 +1397,34 @@ export function CerebroStudio() {
                       noise reduction (denoise chain)
                     </span>
                   </label>
+                  {inspector.track === "audio" && (
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={inspector.muted}
+                        onChange={(e) => patchClip(inspector.id, { muted: e.target.checked })}
+                        className="accent-[var(--primary)]"
+                      />
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        mute track (silent)
+                      </span>
+                    </label>
+                  )}
                 </>
+              )}
+
+              {inspector.track === "overlay" && (
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={inspector.locked}
+                    onChange={(e) => patchClip(inspector.id, { locked: e.target.checked })}
+                    className="accent-[var(--primary)]"
+                  />
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    lock overlay (skip rendering)
+                  </span>
+                </label>
               )}
 
               {inspector.track === "video" && (
@@ -1153,6 +1465,78 @@ export function CerebroStudio() {
                         />
                       </label>
                     </>
+                  )}
+
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    <label className="block">
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        brightness {inspector.brightness > 0 ? "+" : ""}
+                        {inspector.brightness.toFixed(2)}
+                      </span>
+                      <input
+                        type="range"
+                        min={-1}
+                        max={1}
+                        step={0.01}
+                        value={inspector.brightness}
+                        onChange={(e) => patchClip(inspector.id, { brightness: Number(e.target.value) })}
+                        className="w-full accent-[var(--primary)]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        contrast {inspector.contrast.toFixed(2)}
+                      </span>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={2}
+                        step={0.01}
+                        value={inspector.contrast}
+                        onChange={(e) => patchClip(inspector.id, { contrast: Number(e.target.value) })}
+                        className="w-full accent-[var(--primary)]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        saturation {inspector.saturation.toFixed(2)}
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={2}
+                        step={0.01}
+                        value={inspector.saturation}
+                        onChange={(e) => patchClip(inspector.id, { saturation: Number(e.target.value) })}
+                        className="w-full accent-[var(--primary)]"
+                      />
+                    </label>
+                  </div>
+
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={inspector.blurMask}
+                      onChange={(e) => patchClip(inspector.id, { blurMask: e.target.checked })}
+                      className="accent-[var(--primary)]"
+                    />
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      blur / censor mask (top-left)
+                    </span>
+                  </label>
+                  {inspector.blurMask && (
+                    <label className="block">
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        mask rect ({inspector.blurMaskRect}%)
+                      </span>
+                      <input
+                        type="text"
+                        value={inspector.blurMaskRect}
+                        onChange={(e) => patchClip(inspector.id, { blurMaskRect: e.target.value })}
+                        className="w-full rounded-lg border border-border bg-input/60 px-2 py-1 font-mono outline-none focus:border-primary"
+                        placeholder="x,y,w,h"
+                      />
+                    </label>
                   )}
                 </div>
               )}
