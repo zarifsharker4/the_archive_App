@@ -81,6 +81,15 @@ export function RequireAuth({
             >
               Back to home
             </Button>
+            <Button
+              variant="link"
+              className="w-full"
+              onClick={() => {
+                navigate("/auth?returnTo=%2Fdashboard&mode=signUp");
+              }}
+            >
+              Create account
+            </Button>
           </CardFooter>
         </Card>
       </main>

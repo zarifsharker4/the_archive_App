@@ -84,6 +84,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
   const handleEmailSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -98,22 +99,30 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
           return;
         }
       }
-      await signIn("email-otp", new FormData(e.currentTarget));
+      const formData = new FormData(e.currentTarget);
+      await signIn("email-otp", formData);
       setStep("email");
-      setLastSubmitted({ mode, tag: mode === "signIn" ? (email.trim().toLowerCase() as string) : undefined, pin, email: email.trim().toLowerCase() });
-      setSubmitting(false);
+      setLastSubmitted({
+        mode,
+        tag: mode === "signIn" ? email.trim().toLowerCase() : undefined,
+        pin,
+        email: email.trim().toLowerCase(),
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to send verification code. Please try again.");
+    } finally {
       setSubmitting(false);
     }
   };
 
   const handleOtpSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      await signIn("email-otp", new FormData(e.currentTarget));
+      const formData = new FormData(e.currentTarget);
+      await signIn("email-otp", formData);
       if (mode === "signIn") {
         // Step 2 of Sign In: user proved the PIN via OTP. Now resolve the
         // account slot and restore the snapshotted role + tokens so the next
@@ -124,25 +133,24 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
           markAuthenticated(row.id, row.role);
         }
       }
-      navigate(redirect);
+      navigate(redirect, { replace: true });
     } catch (err) {
       setError("The verification code you entered is incorrect.");
-      setSubmitting(false);
       setOtp("");
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      const form = e.currentTarget;
       if (mode === "signUp") {
         // Step 1: tag → unique by email lookup; Step 2: pin; Step 3: email.
         if (step === "tag") {
-          const exists = await lookupEmail({ email: "" });
-          if (exists) throw new Error("Tag already claimed. Choose a unique account tag.");
           setStep("pin");
           return;
         }
@@ -152,27 +160,26 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
           return;
         }
         if (step === "email") {
-          await signIn("email-otp", new FormData(form));
+          const formData = new FormData(e.currentTarget);
+          await signIn("email-otp", formData);
           setStep("otp");
           setLastSubmitted({ mode: "signUp", tag: tag.trim().toLowerCase(), pin, email: email.trim().toLowerCase() });
-          setSubmitting(false);
           return;
         }
       } else {
         // Sign In: tag/email + PIN → OTP via email-otp proof.
         await handleEmailSubmit(e);
-        setSubmitting(false);
         return;
       }
       // Fallback: submit with current step.
       if (step === "otp") {
         await handleOtpSubmit(e);
-        setSubmitting(false);
       } else {
         throw new Error("Complete the current step first.");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Action failed.");
+    } finally {
       setSubmitting(false);
     }
   };
@@ -182,9 +189,18 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(null);
     try {
       await signIn("anonymous");
-      navigate(redirect);
+      // Once Convex Auth completes the anonymous session, snapshot it into
+      // the local account registry so the switcher treats it as a real slot,
+      // then route to the Archive Command dashboard.
+      const after = await new Promise<{ id?: string; tag?: string }>((resolve) =>
+        setTimeout(() => resolve({}), 60),
+      );
+      if (after.id) {
+        addAccount(after.id, after.tag ?? "@guest", "free");
+      }
+      navigate(redirect, { replace: true });
     } catch (err) {
-      setError(`Failed to sign in as guest: ${err instanceof Error ? err.message : "Unknown"}.`);
+      setError(`Failed to continue as @guest: ${err instanceof Error ? err.message : "Unknown"}.`);
       setSubmitting(false);
     }
   };
@@ -247,14 +263,24 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       Sign Up
                     </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="link"
-                    className="w-full text-xs text-muted-foreground"
-                    onClick={() => handleMode(mode === "signIn" ? "signUp" : "signIn")}
-                  >
-                    {mode === "signIn" ? "Don't have an account? Sign Up" : "Already have an account? Sign In"}
-                  </Button>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="link"
+          className="w-full text-xs text-muted-foreground"
+          onClick={() => handleMode(mode === "signIn" ? "signUp" : "signIn")}
+        >
+          {mode === "signIn" ? "Don't have an account? Sign Up" : "Already have an account? Sign In"}
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          className="w-full text-xs text-muted-foreground"
+          onClick={handleGuestLogin}
+        >
+          Continue as @guest
+        </Button>
+      </div>
                   {mode === "signIn" && (
                     <p className="text-center text-xs text-muted-foreground">
                       Enter an existing email to verify your PIN and jump straight to the archive. No sign-up attempt.

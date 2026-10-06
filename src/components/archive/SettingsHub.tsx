@@ -319,7 +319,8 @@ function ProPanel({ unlocked }: { unlocked: boolean }) {
   const redeem = useMutation(api.referrals.redeemPremium);
   const dailyPinState = useQuery(api.referrals.getDailyPinState);
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<"link" | "pin">("link");
+  const [mode, setMode] = useState<"link" | "pin">("pin");
+  const [pinCode, setPinCode] = useState("");
 
   if (unlocked) {
     return (
@@ -383,13 +384,17 @@ function ProPanel({ unlocked }: { unlocked: boolean }) {
         </div>
       )}
 
-      {/* Input field */}
+      {/* 4-digit daily PIN input — visible on client side (settings + login flow) */}
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <input
-          value={code}
+          value={mode === "pin" ? pinCode : code}
           onChange={(e) => {
             const val = e.target.value.trim();
-            setCode(mode === "pin" ? val.replace(/\D/g, "").slice(0, 4) : val);
+            if (mode === "pin") {
+              setPinCode(val.replace(/\D/g, "").slice(0, 4));
+            } else {
+              setCode(val);
+            }
           }}
           placeholder={mode === "pin" ? "Enter 4-digit PIN" : "Paste referral token"}
           aria-label={mode === "pin" ? "Daily PIN" : "Referral token"}
@@ -399,17 +404,19 @@ function ProPanel({ unlocked }: { unlocked: boolean }) {
         />
         <button
           type="button"
-          disabled={busy || (mode === "pin" ? code.length !== 4 : code.length < 16)}
+          disabled={busy || (mode === "pin" ? pinCode.length !== 4 : code.length < 16)}
           onClick={async () => {
             setBusy(true);
             try {
-              await redeem({ code });
+              const codeToRedeem = mode === "pin" ? pinCode : code;
+              await redeem({ code: codeToRedeem });
               toast.success(
                 mode === "pin"
                   ? "Premium unlocked via daily PIN — set your PIN on the next step"
                   : "Premium unlocked via referral link — set your PIN on the next step",
               );
-              setCode("");
+              if (mode === "pin") setPinCode("");
+              else setCode("");
             } catch (err) {
               toast.error(
                 err instanceof Error ? err.message : "Could not redeem that code",

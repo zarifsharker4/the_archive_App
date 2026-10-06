@@ -13,11 +13,12 @@ import {
   ShieldCheck,
   Users,
   Zap,
+  User,
 } from "lucide-react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/use-auth";
 import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
-
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -102,6 +103,18 @@ const STEPS = [
 ] as const;
 
 export default function Landing() {
+  const { signIn } = useAuth();
+  const navigate = useNavigate();
+
+  const handleGuestClick = async () => {
+    try {
+      await signIn("anonymous");
+      navigate("/dashboard", { replace: true });
+    } catch {
+      // stay on landing if guest sign-in fails
+    }
+  };
+
   return (
     <div className="relative min-h-dvh overflow-x-clip bg-background text-foreground">
       {/* Backdrop */}
@@ -126,11 +139,22 @@ export default function Landing() {
           <a href="#pipeline" className="transition-colors hover:text-primary">PIPELINE</a>
           <a href="#safety" className="transition-colors hover:text-primary">SAFETY</a>
         </nav>
-        <Button asChild className="font-semibold">
-          <Link to="/auth">
-            Launch <ArrowRight className="size-4" />
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleGuestClick}
+            className="font-semibold"
+          >
+            Continue as @guest
+          </Button>
+          <Button asChild className="font-semibold">
+            <Link to="/auth?returnTo=%2Fdashboard&mode=signIn">
+              Launch <ArrowRight className="size-4" />
+            </Link>
+          </Button>
+        </div>
       </header>
 
       {/* Hero */}
@@ -171,15 +195,32 @@ export default function Landing() {
             transition={{ delay: 0.22, duration: 0.6 }}
             className="mt-8 flex flex-wrap items-center justify-center gap-3"
           >
-            <Button asChild size="lg" className="glow-cyan font-bold">
-              <Link to="/auth?returnTo=%2Fdashboard">
-                Start dropping <Zap className="size-4" />
-              </Link>
+            <Button
+              type="button"
+              size="lg"
+              variant="default"
+              className="glow-cyan font-bold"
+              onClick={handleGuestClick}
+            >
+              Continue as @guest
             </Button>
-            <Button asChild size="lg" variant="outline" className="font-semibold">
-              <a href="#pipeline">
-                See the pipeline <ArrowRight className="size-4" />
-              </a>
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="font-semibold"
+              onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signIn")}
+            >
+              Sign In <ArrowRight className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="font-semibold"
+              onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signUp")}
+            >
+              Sign Up <User className="size-4" />
             </Button>
           </motion.div>
           <motion.p
@@ -385,11 +426,35 @@ export default function Landing() {
             Claim a tag, drop something, keep the bytes. It takes about
             twenty seconds.
           </p>
-          <Button asChild size="lg" className="glow-cyan relative mt-7 font-bold">
-            <Link to="/auth?returnTo=%2Fdashboard">
-              Claim your @tag <ArrowRight className="size-4" />
-            </Link>
-          </Button>
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <Button
+              type="button"
+              size="lg"
+              variant="default"
+              className="glow-cyan relative font-bold"
+              onClick={handleGuestClick}
+            >
+              Continue as @guest
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="font-semibold"
+              onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signIn")}
+            >
+              Sign In <ArrowRight className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="font-semibold"
+              onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signUp")}
+            >
+              Sign Up <User className="size-4" />
+            </Button>
+          </div>
         </motion.div>
       </section>
 

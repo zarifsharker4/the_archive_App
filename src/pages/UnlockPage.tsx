@@ -14,6 +14,8 @@ import { toast } from "sonner";
 /**
  * `/unlock?token=…` — redeems one single-use Pro referral token OR the
  * daily rotating 4-digit broadcast PIN. Both grant Lifetime Premium access.
+ * Also renders a 4-digit PIN entry interface when no token is provided so
+ * users can redeem the daily PIN interactively without a full page reload.
  */
 export function UnlockPage() {
   const [params] = useSearchParams();
@@ -28,6 +30,11 @@ export function UnlockPage() {
   const [method, setMethod] = useState<"referral_link" | "daily_pin" | null>(null);
   const setMethodTyped = (m: "referral_link" | "daily_pin" | null) => setMethod(m);
   const fired = useRef(false);
+
+  // Interactive 4-digit PIN entry (client-side input, instant redemption).
+  const [pin, setPin] = useState("");
+  const [pendingPin, setPendingPin] = useState<string | null>(null);
+  const pinInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (fired.current || !token || !me) return;
@@ -50,11 +57,59 @@ export function UnlockPage() {
       });
   }, [token, me, redeem]);
 
+  const handlePinKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && pin.length === 4 && me) {
+      e.preventDefault();
+      setPendingPin(pin);
+    }
+  };
+
+  useEffect(() => {
+    if (!pendingPin || !me) return;
+    setStatus("working");
+    setMessage(null);
+    redeem({ code: pendingPin })
+      .then((result) => {
+        setStatus("done");
+        setMethodTyped(result.method as "referral_link" | "daily_pin");
+        localStorage.setItem("archive.mode", "pro");
+        toast.success(
+          result.method === "daily_pin"
+            ? "Premium unlocked via daily PIN"
+            : "Premium unlocked via referral link",
+        );
+      })
+      .catch((err: unknown) => {
+        setStatus("error");
+        setMessage(err instanceof Error ? err.message : "Redemption failed");
+      });
+  }, [pendingPin, me, redeem]);
+
   const isDailyPin = token && /^\d{4}$/.test(token);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background bg-grid p-6">
       <div className="glass scanlines w-full max-w-md rounded-2xl p-6 text-center">
+        {/* 4-digit PIN input field — visible on both login/guest view and profile settings */}
+        {!token && (
+          <div className="mb-4">
+            <p className="text-sm font-semibold">Enter today's 4-digit daily PIN</p>
+            <input
+              ref={pinInputRef}
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              onKeyDown={handlePinKeyDown}
+              placeholder="4-digit PIN"
+              maxLength={4}
+              inputMode="numeric"
+              className="mt-2 rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-center outline-none focus:border-primary"
+            />
+            <p className="mt-1 text-xs text-muted-foreground">
+              Submit a valid PIN to unlock Lifetime Premium instantly.
+            </p>
+          </div>
+        )}
+
         <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full border border-border bg-card">
           {isDailyPin ? (
             <Shield className="size-5 text-[var(--neon-2)]" />
