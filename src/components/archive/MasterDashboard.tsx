@@ -1,11 +1,14 @@
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Archive,
   Crown,
   RotateCcw,
+  Shield,
   ShieldAlert,
   Trash2,
   UserX,
+  Users,
+  X,
 } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
@@ -16,20 +19,21 @@ import { cn } from "@/lib/utils";
 /**
  * Master Owner Dashboard (Section 3).
  *
- * The Quarantined Trash bin. When a Secondary Owner wipes an account it is
- * *quarantined*, not destroyed: signed out and invisible everywhere, but every
- * row retained. Only the Master (@Zarif_Sarker) can see this list and restore.
- *
- * `listQuarantined` is master-gated server-side, so this component is a view —
- * it renders whatever the server allows and never gates on a client-side flag.
+ * The Quarantined Trash bin + Premium Members panel. When a Secondary Owner
+ * wipes an account it is *quarantined*, not destroyed. Only the Master
+ * (@Zarif_Sarker) can see these lists and take action.
  */
 export function MasterDashboard() {
   const quarantined = useQuery(api.hellfire.listQuarantined);
   const restore = useAction(api.hellfire.restoreAccount);
   const purge = useAction(api.hellfire.hellfireWipe);
+  const premiumMembers = useQuery(api.referrals.listPremiumMembers);
+  const premiumCount = useQuery(api.referrals.premiumMemberCount);
+  const revokePremium = useMutation(api.referrals.revokePremium);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [restored, setRestored] = useState<string | null>(null);
+  const [revoked, setRevoked] = useState<string | null>(null);
 
   const onRestore = async (tag: string) => {
     setBusy(tag);
@@ -41,6 +45,22 @@ export function MasterDashboard() {
       getFxEngine().play("switch");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Restore failed");
+      getFxEngine().play("danger");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onRevoke = async (userId: string, tag: string) => {
+    setBusy(tag);
+    setError(null);
+    setRevoked(null);
+    try {
+      await revokePremium({ userId: userId as any });
+      setRevoked(tag);
+      getFxEngine().play("danger");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Revoke failed");
       getFxEngine().play("danger");
     } finally {
       setBusy(null);
@@ -180,6 +200,127 @@ export function MasterDashboard() {
             ))}
           </ul>
         )}
+      </section>
+
+      {/* ── Premium Members Panel (Section: Lifetime Premium Access) ──────────
+          List all active premium users with revoke control. */}
+      <section className="glass rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
+        <div className="mb-1 flex items-center gap-2">
+          <Users className="size-4 text-[var(--neon-2)]" />
+          <h2 className="text-base font-semibold">
+            Premium Members
+            {premiumCount !== undefined && premiumCount > 0 && (
+              <span className="ml-2 rounded-full bg-[var(--neon-2)]/20 px-2 py-0.5 font-mono text-[10px] text-[var(--neon-2)]">
+                {premiumCount} active
+              </span>
+            )}
+          </h2>
+        </div>
+        <p className="mb-4 text-xs text-muted-foreground">
+          Lifetime Premium members who redeemed either a singular referral link or the
+          daily rotating 4-digit PIN. Use \"Revoke\" to instantly cancel their membership
+          and demote them back to @guest status.
+        </p>
+
+        {error && (
+          <p className="mb-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        {revoked && (
+          <p className="mb-3 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs">
+            Premium revoked from @{revoked.replace(/^@/, "")}. They are now a free @guest.
+          </p>
+        )}
+
+        {premiumMembers === undefined ? (
+          <div className="space-y-2" aria-busy>
+            {[0, 1].map((i) => (
+              <div key={i} className="h-16 animate-pulse rounded-xl bg-muted" />
+            ))}
+          </div>
+        ) : premiumMembers.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border py-10 text-center">
+            <Shield className="size-6 text-muted-foreground" aria-hidden />
+            <p className="text-sm font-medium">No premium members yet</p>
+            <p className="text-xs text-muted-foreground">
+              Generate a referral link or daily PIN to start granting access.
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-2">
+            {premiumMembers.map((m) => (
+              <li
+                key={m._id}
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card/60 p-3"
+              >
+                {m.image ? (
+                  <img
+                    src={m.image}
+                    alt=""
+                    className="size-10 shrink-0 rounded-full border border-border object-cover"
+                  />
+                ) : (
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-muted">
+                    <UserX className="size-4 text-muted-foreground" aria-hidden />
+                  </span>
+                )}
+
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold">
+                    {m.tag ?? "(untagged)"}
+                  </span>
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {m.email ?? "no email on file"}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground/80">
+                    Premium since {m.proUnlockedAt ? timeAgo(m.proUnlockedAt) : "unknown"}
+                    {m.hasProPin ? " · PIN set" : " · no PIN"}
+                  </span>
+                </span>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onRevoke(m._id, m.tag ?? "")}
+                    disabled={busy === m._id}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs font-medium transition-colors",
+                      "hover:bg-destructive/20 disabled:opacity-40",
+                    )}
+                  >
+                    <X className="size-3.5" aria-hidden />
+                    {busy === m._id ? "Revoking…" : "Revoke Premium"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* ── How premium access works ──────────────────────────────────────────── */}
+      <section className="glass rounded-2xl p-4 sm:p-5">
+        <div className="mb-1 flex items-center gap-2">
+          <ShieldAlert className="size-4 text-primary" />
+          <h2 className="text-base font-semibold">Premium Access Methods</h2>
+        </div>
+        <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground">
+          <li>
+            • <strong className="text-foreground">Singular Referral Link</strong> →
+            One-on-one sharing. Single-use token. Each link dies the moment it is redeemed.
+          </li>
+          <li>
+            • <strong className="text-foreground">4-Digit Daily PIN</strong> →
+            Broadcast for mass sharing. Rotates automatically every 24 hours. Easy to
+            remember and enter for fast verification.
+          </li>
+          <li>
+            • <strong className="text-foreground">Lifetime Premium</strong> →
+            Both methods instantly unlock Lifetime Premium Status (isPremium: true).
+            Revoke anytime from this dashboard.
+          </li>
+        </ul>
       </section>
 
       <section className="glass rounded-2xl p-4 sm:p-5">

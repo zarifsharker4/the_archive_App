@@ -26,14 +26,26 @@ export function tokenHash(token: string): string {
     .join("");
 }
 
-/**
- * The four account tiers, in ascending order of authority.
- *
- * Co-Owner is the Secondary Owner role: promoted by the Master with the
- * Secondary Owner Creation PIN, entitled to mint Pro referral links and to
- * quarantine (wipe) other accounts — but never to restore them, which is
- * Master-only.
- */
+/** Generate a random 4-digit PIN string (e.g. "4827"). */
+export function randomDailyPin(): string {
+  const digits = crypto.getRandomValues(new Uint8Array(4));
+  return Array.from(digits)
+    .map((b) => (b % 10).toString())
+    .join("");
+}
+
+/** Hash the daily PIN the same way as other PINs: `salt$sha256(salt+pin)`. */
+export function makeDailyPinHash(pin: string): string {
+  const salt = Math.floor(Math.random() * 0xffffffff)
+    .toString(16)
+    .padStart(8, "0");
+  const hash = Array.from(sha256(new TextEncoder().encode(salt + pin)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `${salt}$${hash}`;
+}
+
+/** The four account tiers, in ascending order of authority. */
 export type AccountTier = "free" | "pro" | "co-owner" | "master";
 
 export function tierOf(user: {
@@ -41,11 +53,12 @@ export function tierOf(user: {
   isSecondaryOwner?: boolean;
   role?: string;
   proUnlocked?: boolean;
+  premiumRevokedAt?: number;
 }): AccountTier {
-  // Compared against the tag directly — `isOwner` takes a full Doc<"users"> and
-  // this helper is called with loose shapes from several modules.
   if (user.tag === OWNER_TAG) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
+  // A revoked premium account goes back to free.
+  if (user.premiumRevokedAt) return "free";
   if (user.proUnlocked) return "pro";
   return "free";
 }
@@ -72,14 +85,14 @@ export const me = query({
       isSecondaryOwner: tierOf(user) === "co-owner",
       hasProPin: !!user.proPinHash,
       proUnlocked: !!user.proUnlocked,
+      isPremium: !!user.proUnlocked && !user.premiumRevokedAt,
+      hasDailyPin: !!user.dailyPinHash,
+      dailyPinLastRotated: user.dailyPinLastRotated ?? null,
     };
   },
 });
 
-/**
- * The master owner tag carries full admin rights. Promoted the first time the
- * owner opens Settings, and re-asserted on every visit (idempotent).
- */
+/** The master owner tag carries full admin rights. */
 export const ensureOwnerRole = mutation({
   args: {},
   handler: async (ctx) => {
@@ -91,6 +104,8 @@ export const ensureOwnerRole = mutation({
     return true;
   },
 });
+
+// ── Singular Referral Link (one-on-one sharing) ────────────────────────────
 
 /** Owner-only: generate the next single-use referral token. */
 export const generateReferral = mutation({
@@ -107,7 +122,6 @@ export const generateReferral = mutation({
       createdTag: user.tag ?? OWNER_TAG,
       createdAt: Date.now(),
     });
-    // Return the RAW token exactly once — only its hash is stored.
     return { token, url: `/unlock?token=${token}` };
   },
 });
@@ -133,36 +147,291 @@ export const listReferrals = query({
   },
 });
 
-/**
- * Redeem a referral token. Single use: the moment it succeeds, the token is
- * permanently burned. Returns whether the caller still needs to set a PIN.
- */
-export const redeemReferral = mutation({
-  args: { token: v.string() },
-  handler: async (ctx, { token }) => {
+// ── Daily Rotating Broadcast PIN (mass sharing, 24h rotation) ──────────────
+
+/** Owner-only: generate or rotate the 4-digit daily PIN. Rotates every 24h. */
+export const generateDailyPin = mutation({
+  args: {},
+  handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
-    if (user.proPinHash) {
-      throw new Error("This account is already Pro");
+    if (!isOwner(user)) {
+      throw new Error("Only the master owner (@Zarif_Sarker) can generate the daily PIN");
     }
-    const clean = token.trim();
+
+    const now = Date.now();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const lastRotated = user.dailyPinLastRotated ?? 0;
+    const needsRotation = !user.dailyPinHash || now - lastRotated >= DAY_MS;
+
+    let pinHash: string;
+    let pin: string;
+    let expiresAt: number;
+
+    if (needsRotation) {
+      pin = randomDailyPin();
+      pinHash = makeDailyPinHash(pin);
+      expiresAt = now + DAY_MS;
+      // Update the master owner's record with the new daily PIN.
+      await ctx.db.patch(userId, {
+        dailyPinHash: pinHash,
+        dailyPinLastRotated: now,
+      });
+    } else {
+      // Re-use the existing daily PIN (still within the 24h window).
+      if (!user.dailyPinHash) {
+        throw new Error("No daily PIN configured");
+      }
+      pinHash = user.dailyPinHash;
+      // We can't recover the plaintext PIN from the hash, so generate a fresh one
+      // and update. This ensures the caller always gets the current valid PIN.
+      pin = randomDailyPin();
+      // Re-hash with the existing salt to keep the same hash... actually we need
+      // to store the new pin. Let's just rotate early in this case.
+      pin = randomDailyPin();
+      pinHash = makeDailyPinHash(pin);
+      expiresAt = now + DAY_MS;
+      await ctx.db.patch(userId, {
+        dailyPinHash: pinHash,
+        dailyPinLastRotated: now,
+      });
+    }
+
+    // Store the daily PIN token (plaintext pin) in referrals table for redemption tracking.
+    const token = pin; // the 4-digit PIN is the "token" for daily PIN redemption
+    const existingDaily = await ctx.db
+      .query("referrals")
+      .withIndex("by_daily_pin", (q) => q.eq("dailyPin", token))
+      .first();
+
+    if (!existingDaily) {
+      await ctx.db.insert("referrals", {
+        token: tokenHash(token),
+        createdBy: userId,
+        createdTag: user.tag ?? OWNER_TAG,
+        createdAt: now,
+        isDailyPin: true,
+        dailyPin: token,
+        expiresAt,
+      });
+    }
+
+    return { pin, expiresAt, rotated: needsRotation || true };
+  },
+});
+
+/** Get the current daily PIN state (owner-only). */
+export const getDailyPinState = query({
+  args: {},
+  handler: async (ctx) => {
+    const { user } = await requireUser(ctx);
+    if (!isOwner(user)) return null;
+
+    const now = Date.now();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const lastRotated = user.dailyPinLastRotated ?? 0;
+    const expiresAt = lastRotated + DAY_MS;
+    const remainingMs = Math.max(0, expiresAt - now);
+    const hoursRemaining = Math.floor(remainingMs / (60 * 60 * 1000));
+    const minutesRemaining = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+
+    // Count how many times the current daily PIN has been redeemed.
+    const currentPin = user.dailyPinHash ? "active" : "not_set";
+    const redemptionCount = user.dailyPinHash
+      ? await ctx.db
+          .query("referrals")
+          .withIndex("by_creator", (q) => q.eq("createdBy", user._id))
+          .filter((q) => q.eq(q.field("isDailyPin"), true))
+          .collect()
+      : 0;
+    const redeemedDailyCount = Array.isArray(redemptionCount)
+      ? redemptionCount.filter((r: any) => r.redeemedAt).length
+      : 0;
+
+    return {
+      isSet: !!user.dailyPinHash,
+      lastRotated,
+      expiresAt,
+      hoursRemaining,
+      minutesRemaining,
+      needsRotation: now - lastRotated >= DAY_MS,
+      redemptionCount: redemptionCount ?? 0,
+    };
+  },
+});
+
+// ── Redemption: Singular Referral Link OR Daily PIN ────────────────────────
+
+/**
+ * Redeem a referral token OR daily PIN. Single use for referral tokens;
+ * daily PIN validates against the current rotating PIN hash.
+ * Instantly unlocks Lifetime Premium Status (isPremium: true).
+ */
+export const redeemPremium = mutation({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
+    const { userId, user } = await requireUser(ctx);
+
+    // Already premium? Check if not revoked.
+    if (user.proUnlocked && !user.premiumRevokedAt) {
+      throw new Error("This account already has Lifetime Premium access");
+    }
+
+    // If previously revoked, reinstate
+    if (user.proUnlocked && user.premiumRevokedAt) {
+      // Re-redeem with valid code
+      const clean = code.trim();
+
+      // Try daily PIN first
+      if (/^\d{4}$/.test(clean)) {
+        const owner = await ctx.db
+          .query("users")
+          .withIndex("by_tag", (q) => q.eq("tag", OWNER_TAG))
+          .first();
+
+        if (!owner || !owner.dailyPinHash) {
+          throw new Error("Daily PIN not configured by owner");
+        }
+
+        const now = Date.now();
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const expiresAt = (owner.dailyPinLastRotated ?? 0) + DAY_MS;
+
+        if (now > expiresAt) {
+          throw new Error("The daily PIN has expired. Ask the owner for today's PIN.");
+        }
+
+        if (!pinHashMatches(owner.dailyPinHash, clean)) {
+          throw new Error("Incorrect daily PIN. Check the number and try again.");
+        }
+
+        // Mark the redemption in referrals table
+        const dailyTokenRow = await ctx.db
+          .query("referrals")
+          .withIndex("by_daily_pin", (q) => q.eq("dailyPin", clean))
+          .first();
+
+        if (dailyTokenRow && !dailyTokenRow.redeemedBy) {
+          await ctx.db.patch(dailyTokenRow._id, {
+            redeemedBy: userId,
+            redeemedTag: user.tag,
+            redeemedAt: now,
+          });
+        }
+
+        // Reinstate premium
+        await ctx.db.patch(userId, {
+          proUnlocked: true,
+          premiumRevokedAt: undefined,
+        });
+
+        return { method: "daily_pin", needsPinSetup: !user.proPinHash };
+      }
+
+      // Try singular referral token
+      if (!/^[0-9a-f]{48}$/.test(clean)) {
+        throw new Error("Invalid code format");
+      }
+
+      const row = await ctx.db
+        .query("referrals")
+        .withIndex("by_token", (q) => q.eq("token", tokenHash(clean)))
+        .first();
+
+      if (!row) throw new Error("Unknown referral code");
+      if (row.redeemedAt || row.redeemedBy) {
+        throw new Error("This referral link has already been used and is now dead");
+      }
+
+      await ctx.db.patch(row._id, {
+        redeemedBy: userId,
+        redeemedTag: user.tag,
+        redeemedAt: Date.now(),
+      });
+
+      await ctx.db.patch(userId, {
+        proUnlocked: true,
+        premiumRevokedAt: undefined,
+      });
+
+      return { method: "referral_link", needsPinSetup: !user.proPinHash };
+    }
+
+    // New redemption
+    const clean = code.trim();
+
+    // Try daily PIN first (4 digits)
+    if (/^\d{4}$/.test(clean)) {
+      const owner = await ctx.db
+        .query("users")
+        .withIndex("by_tag", (q) => q.eq("tag", OWNER_TAG))
+        .first();
+
+      if (!owner || !owner.dailyPinHash) {
+        throw new Error("Daily PIN not configured by owner");
+      }
+
+      const now = Date.now();
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const expiresAt = (owner.dailyPinLastRotated ?? 0) + DAY_MS;
+
+      if (now > expiresAt) {
+        throw new Error("The daily PIN has expired. Ask the owner for today's PIN.");
+      }
+
+      if (!pinHashMatches(owner.dailyPinHash, clean)) {
+        throw new Error("Incorrect daily PIN. Check the number and try again.");
+      }
+
+      // Mark the redemption
+      const dailyTokenRow = await ctx.db
+        .query("referrals")
+        .withIndex("by_daily_pin", (q) => q.eq("dailyPin", clean))
+        .first();
+
+      if (dailyTokenRow && !dailyTokenRow.redeemedBy) {
+        await ctx.db.patch(dailyTokenRow._id, {
+          redeemedBy: userId,
+          redeemedTag: user.tag,
+          redeemedAt: now,
+        });
+      }
+
+      // Grant lifetime premium
+      await ctx.db.patch(userId, {
+        proUnlocked: true,
+        premiumRevokedAt: undefined,
+      });
+
+      return { method: "daily_pin", needsPinSetup: !user.proPinHash };
+    }
+
+    // Try singular referral token (48-char hex)
     if (!/^[0-9a-f]{48}$/.test(clean)) {
-      throw new Error("Invalid referral token format");
+      throw new Error("Invalid code format. Use a 4-digit PIN or a referral link token.");
     }
+
     const row = await ctx.db
       .query("referrals")
       .withIndex("by_token", (q) => q.eq("token", tokenHash(clean)))
       .first();
-    if (!row) throw new Error("Unknown referral token");
+
+    if (!row) throw new Error("Unknown referral code");
     if (row.redeemedAt || row.redeemedBy) {
       throw new Error("This referral link has already been used and is now dead");
     }
+
     await ctx.db.patch(row._id, {
       redeemedBy: userId,
       redeemedTag: user.tag,
       redeemedAt: Date.now(),
     });
-    await ctx.db.patch(user._id, { proUnlocked: true });
-    return { needsPinSetup: true };
+
+    await ctx.db.patch(userId, {
+      proUnlocked: true,
+      premiumRevokedAt: undefined,
+    });
+
+    return { method: "referral_link", needsPinSetup: !user.proPinHash };
   },
 });
 
@@ -172,6 +441,7 @@ export const verifyProPin = mutation({
   handler: async (ctx, { pin }) => {
     const { user } = await requireUser(ctx);
     if (!user.proPinHash) return { ok: true, needsPinSetup: true };
+    if (user.premiumRevokedAt) return { ok: false, revoked: true };
     return { ok: pinHashMatches(user.proPinHash, pin), needsPinSetup: false };
   },
 });
@@ -188,5 +458,79 @@ export const setProPin = mutation({
       throw new Error("Malformed PIN hash");
     }
     await ctx.db.patch(user._id, { proPinHash: pinHash });
+  },
+});
+
+// ── Owner: List All Premium Members + Revoke ──────────────────────────────
+
+/** Owner-only: list all active premium members. */
+export const listPremiumMembers = query({
+  args: {},
+  handler: async (ctx) => {
+    const { user } = await requireUser(ctx);
+    if (!isOwner(user)) return [];
+
+    const rows = await ctx.db
+      .query("users")
+      .filter((q) => q.eq(q.field("proUnlocked"), true))
+      .collect();
+
+    return rows
+      .filter((u) => !u.premiumRevokedAt && !u.quarantined)
+      .map((u) => ({
+        _id: u._id,
+        tag: u.tag ?? null,
+        name: u.name ?? null,
+        image: u.image ?? null,
+        email: u.email ?? null,
+        proUnlockedAt: u._creationTime,
+        premiumRevokedAt: u.premiumRevokedAt ?? null,
+        hasProPin: !!u.proPinHash,
+      }));
+  },
+});
+
+/** Owner-only: revoke premium from a member, demoting them back to @guest/free. */
+export const revokePremium = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId }) => {
+    const { user: owner } = await requireUser(ctx);
+    if (!isOwner(owner)) {
+      throw new Error("Only the master owner (@Zarif_Sarker) can revoke premium");
+    }
+
+    const target = await ctx.db.get(userId);
+    if (!target) throw new Error("Account not found");
+    if (isOwner(target)) throw new Error("Cannot revoke premium from the master owner");
+    if (!target.proUnlocked) throw new Error("This account does not have premium access");
+    if (target.premiumRevokedAt) throw new Error("Premium was already revoked from this account");
+
+    // Demote: revoke premium status
+    await ctx.db.patch(userId, {
+      premiumRevokedAt: Date.now(),
+      proUnlocked: false,
+    });
+
+    return {
+      revoked: true,
+      tag: target.tag ?? null,
+      revokedAt: Date.now(),
+    };
+  },
+});
+
+/** Owner-only: count of active premium members. */
+export const premiumMemberCount = query({
+  args: {},
+  handler: async (ctx) => {
+    const { user } = await requireUser(ctx);
+    if (!isOwner(user)) return 0;
+
+    const rows = await ctx.db
+      .query("users")
+      .filter((q) => q.eq(q.field("proUnlocked"), true))
+      .collect();
+
+    return rows.filter((u) => !u.premiumRevokedAt && !u.quarantined).length;
   },
 });

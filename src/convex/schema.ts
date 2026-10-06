@@ -56,6 +56,13 @@ const schema = defineSchema(
       // Set the moment a single-use referral token is redeemed; the PIN is
       // then required before the Upside Down opens.
       proUnlocked: v.optional(v.boolean()),
+      // ── Daily rotating broadcast PIN (Section: Premium Access) ────────
+      // The 4-digit PIN that rotates every 24h for mass sharing. Stored as
+      // `salt$sha256(salt+pin)` — never plaintext at rest.
+      dailyPinHash: v.optional(v.string()),
+      // Epoch ms when the current daily PIN was last rotated. Drives the
+      // rolling 24-hour expiry window on the owner dashboard.
+      dailyPinLastRotated: v.optional(v.number()),
 
       // ── Master / Secondary Owner key material (Section 5 vault) ──────
       // Master owner (@Zarif_Sarker) is granted these three 4-digit keys.
@@ -83,6 +90,9 @@ const schema = defineSchema(
       quarantinedAt: v.optional(v.number()),
       quarantinedBy: v.optional(v.id("users")),
       quarantineReason: v.optional(v.string()),
+      // When the owner revokes premium, the account is demoted and this timestamp
+      // records when the revocation happened (for audit / UI purposes).
+      premiumRevokedAt: v.optional(v.number()),
     })
       .index("by_quarantined", ["quarantined"])
       .index("email", ["email"])
@@ -204,9 +214,16 @@ const schema = defineSchema(
       redeemedTag: v.optional(v.string()),
       redeemedAt: v.optional(v.number()),
       createdAt: v.number(),
+      // Daily-broadcast PIN variant: the 4-digit PIN string (plaintext, short-lived).
+      // Rotation is driven by `users.dailyPinLastRotated` + the rolling 24h window.
+      isDailyPin: v.optional(v.boolean()),
+      dailyPin: v.optional(v.string()),
+      // Absolute expiry for the daily PIN (rolling 24h from generation).
+      expiresAt: v.optional(v.number()),
     })
       .index("by_token", ["token"])
-      .index("by_creator", ["createdBy", "createdAt"]),
+      .index("by_creator", ["createdBy", "createdAt"])
+      .index("by_daily_pin", ["dailyPin"]),
 
     // ── Web Push VAPID keys (Section 6) ─────────────────────────────────
     // Generated on first use and stored server-side so the deployment is

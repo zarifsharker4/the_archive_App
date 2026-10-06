@@ -316,8 +316,10 @@ function AccountSwitcher({
 
 function ProPanel({ unlocked }: { unlocked: boolean }) {
   const [code, setCode] = useState("");
-  const redeem = useMutation(api.referrals.redeemReferral);
+  const redeem = useMutation(api.referrals.redeemPremium);
+  const dailyPinState = useQuery(api.referrals.getDailyPinState);
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<"link" | "pin">("link");
 
   if (unlocked) {
     return (
@@ -334,30 +336,83 @@ function ProPanel({ unlocked }: { unlocked: boolean }) {
         Pro is locked
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Pro access is granted by a single-use referral link from the master owner. Each
-        link dies the second it is redeemed — ask for a fresh one each time.
+        Pro access is granted by either a single-use referral link OR today's 4-digit
+        broadcast PIN from the master owner.
       </p>
 
+      {/* Redemption mode toggle */}
+      <div className="mt-3 flex gap-2">
+        <button
+          type="button"
+          onClick={() => setMode("link")}
+          className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-colors $ {
+            mode === "link"
+              ? "border-primary/70 bg-primary/10 text-primary"
+              : "border-border bg-card/50 text-muted-foreground hover:border-primary/40"
+          }`}
+        >
+          Referral Link
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode("pin")}
+          className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-colors $ {
+            mode === "pin"
+              ? "border-[var(--neon-2)]/70 bg-[var(--neon-2)]/10 text-[var(--neon-2)]"
+              : "border-border bg-card/50 text-muted-foreground hover:border-[var(--neon-2)]/40"
+          }`}
+        >
+          Daily PIN (4 digits)
+        </button>
+      </div>
+
+      {/* Daily PIN status (when in pin mode) */}
+      {mode === "pin" && dailyPinState && (
+        <div className="mt-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
+          <p className="font-mono text-[10px] text-muted-foreground">
+            {dailyPinState.isSet ? (
+              <span className="text-primary">
+                Daily PIN is active · rotates in {dailyPinState.hoursRemaining}h {dailyPinState.minutesRemaining}m
+              </span>
+            ) : (
+              <span className="text-destructive">
+                No daily PIN configured yet
+              </span>
+            )}
+          </p>
+        </div>
+      )}
+
+      {/* Input field */}
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <input
           value={code}
-          onChange={(e) => setCode(e.target.value.trim())}
-          placeholder="paste referral token"
-          aria-label="Pro referral token"
+          onChange={(e) => {
+            const val = e.target.value.trim();
+            setCode(mode === "pin" ? val.replace(/\D/g, "").slice(0, 4) : val);
+          }}
+          placeholder={mode === "pin" ? "Enter 4-digit PIN" : "Paste referral token"}
+          aria-label={mode === "pin" ? "Daily PIN" : "Referral token"}
           className="flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary"
+          maxLength={mode === "pin" ? 4 : undefined}
+          inputMode={mode === "pin" ? "numeric" : "text"}
         />
         <button
           type="button"
-          disabled={busy || code.length < 16}
+          disabled={busy || (mode === "pin" ? code.length !== 4 : code.length < 16)}
           onClick={async () => {
             setBusy(true);
             try {
-              await redeem({ token: code });
-              toast.success("Pro unlocked — set your PIN on the next step");
+              await redeem({ code });
+              toast.success(
+                mode === "pin"
+                  ? "Premium unlocked via daily PIN — set your PIN on the next step"
+                  : "Premium unlocked via referral link — set your PIN on the next step",
+              );
               setCode("");
             } catch (err) {
               toast.error(
-                err instanceof Error ? err.message : "Could not redeem that link",
+                err instanceof Error ? err.message : "Could not redeem that code",
               );
             } finally {
               setBusy(false);
@@ -365,11 +420,21 @@ function ProPanel({ unlocked }: { unlocked: boolean }) {
           }}
           className="rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
         >
-          {busy ? "Redeeming…" : "Redeem link"}
+          {busy ? "Redeeming…" : mode === "pin" ? "Redeem PIN" : "Redeem link"}
         </button>
       </div>
+
+      {/* Dual method info */}
+      <div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
+        <p className="font-mono text-[10px] text-muted-foreground">
+          <span className="text-primary">●</span> Referral link: one-on-one sharing, single use
+          <br />
+          <span className="text-[var(--neon-2)]">●</span> Daily PIN: broadcast to everyone, rotates every 24h
+        </p>
+      </div>
+
       <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-        Tip: opening <Link className="text-primary underline" to="/unlock">/unlock?token=…</Link>{" "}
+        Tip: opening <Link className="text-primary underline" to="/unlock?token=…">/unlock?token=…</Link>{" "}
         works too — the token is filled in for you.
       </p>
     </section>
