@@ -38,6 +38,8 @@ import { RadarDrop } from "./components/archive/RadarDrop";
 import { StegoShield } from "./components/archive/StegoShield";
 import { ThemesTab } from "./components/archive/ThemesTab";
 import { MasterDashboard } from "./components/archive/MasterDashboard";
+import { ForumsHub } from "./components/archive/ForumsHub";
+
 import { DropDetailPage } from "./pages/DropDetailPage";
 import { UnlockPage } from "./pages/UnlockPage";
 import NotFound from "./pages/NotFound";
@@ -247,6 +249,7 @@ createRoot(document.getElementById("root")!).render(
                         }
                       />
                       <Route path="community" element={<CommunityPage />} />
+                      <Route path="forums" element={<ForumsHub />} />
                       <Route path="themes" element={<ThemesTab />} />
                       <Route path="master" element={<MasterDashboard />} />
                       <Route path="settings" element={<SettingsHub />} />

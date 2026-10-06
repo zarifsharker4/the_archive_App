@@ -5,8 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
-import { useQuery } from "convex/react";
-import {
+import { useQuery } from "convex/react";import {
   FileOutput,
   Fingerprint,
   Ghost,
@@ -20,7 +19,9 @@ import {
   Sparkles,
   User,
   Users,
+  Shield,
 } from "lucide-react";
+
 import { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
@@ -34,6 +35,7 @@ const NAV = [
   { to: "/dashboard", label: "Feed", icon: Grid3X3, end: true },
   { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true },
   { to: "/dashboard/ghost", label: "Ghost", icon: Ghost, end: true },
+  { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true },
   { to: "/dashboard/community", label: "Community", icon: Users, end: true },
   { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
   { to: "/dashboard/tools/cerebro", label: "Cerebro", icon: Sparkles, end: true },
@@ -47,6 +49,7 @@ const NAV = [
 /** Secondary mobile destinations (header icons cover Ghost + Settings). */
 const MOBILE_CHIPS = [
   { to: "/dashboard/themes", label: "Themes" },
+  { to: "/dashboard/forums", label: "Forums" },
   { to: "/dashboard/community", label: "Community" },
   { to: "/dashboard/reserve", label: "Reserve" },
   { to: "/dashboard/tools/cerebro", label: "Cerebro" },

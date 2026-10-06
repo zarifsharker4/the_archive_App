@@ -25,4 +25,14 @@ crons.hourly(
   internal.notes.purgeExpired,
 );
 
+/**
+ * Forums: weekly scrub of stale Thursday overlay state so the table stays
+ * small. Runs once per hour; keeps only the current and recent days.
+ */
+crons.hourly(
+  "purge stale thursday state",
+  { minuteUTC: 42 },
+  internal.forums.purgeThursdayState,
+);
+
 export default crons;

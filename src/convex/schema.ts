@@ -314,6 +314,63 @@ const schema = defineSchema(
       .index("by_created", ["createdAt"])
       .index("by_owner", ["ownerId", "createdAt"])
       .index("by_purge", ["purgeAt"]),
+
+    // Forums: multi-category community board with threaded replies, code
+    // snippets, inline links and file attachments. Built on top of the same
+    // local-first storage used by the community wall.
+    forumCategories: defineTable({
+      slug: v.string(),
+      name: v.string(),
+      description: v.optional(v.string()),
+      order: v.number(),
+      kind: v.union(
+        v.literal("global"),
+        v.literal("hawkins"),
+      ),
+    })
+      .index("by_order", ["order"])
+      .index("by_slug", ["slug"]),
+
+    forumThreads: defineTable({
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      categorySlug: v.string(),
+      title: v.string(),
+      body: v.string(),
+      /** Base64 inline bytes for small attachments (mirrors communityFiles payload). */
+      payload: v.optional(v.string()),
+      attachmentFileName: v.optional(v.string()),
+      attachmentMime: v.optional(v.string()),
+      locked: v.boolean(),
+      createdAt: v.number(),
+    })
+      .index("by_category_created", ["categorySlug", "createdAt"])
+      .index("by_owner", ["ownerId", "createdAt"])
+      .index("by_created", ["createdAt"]),
+
+    forumReplies: defineTable({
+      threadId: v.id("forumThreads"),
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      body: v.string(),
+      /** Optional reply to another reply (nested threads). */
+      parentId: v.optional(v.id("forumReplies")),
+      createdAt: v.number(),
+    })
+      .index("by_thread_created", ["threadId", "createdAt"])
+      .index("by_owner", ["ownerId", "createdAt"]),
+
+    // Thursday exclusives: Thursday-local overlay state persisted so the
+    // limited-edition features survive across page loads during the calendar
+    // day, but reset automatically afterwards (see lib/thursday.ts).
+    thursdayState: defineTable({
+      /** The calendar-date flavor string, e.g. "2026-10-06". */
+      date: v.string(),
+      unlocked: v.boolean(),
+      /** Seconds since epoch the overlay was first activated this day. */
+      activatedAt: v.optional(v.number()),
+    })
+      .index("by_date", ["date"]),
   },
   {
     schemaValidation: false,
