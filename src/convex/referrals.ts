@@ -7,6 +7,95 @@ import { pinHashMatches, requireUser } from "./util";
 /** The one and only master owner tag — full admin rights live here. */
 export const OWNER_TAG = "@Zarif_Sarker";
 
+/**
+ * The master owner's email. A session that verifies this address through the
+ * normal email-OTP flow is promoted to Master Owner automatically, so the owner
+ * can always sign in with plain email authentication.
+ */
+export const OWNER_EMAIL = "zarifsharker3@gmail.com";
+
+/**
+ * EMERGENCY MASTER PIN — a last-resort lockout bypass, verified server-side.
+ *
+ * SECURITY: anyone who knows this PIN *and* the master email can take over the
+ * Master Owner role. It exists so the owner can recover from a lockout without
+ * email delivery. Rotate it (or set it to "" to disable the bypass entirely)
+ * once normal email sign-in is confirmed working.
+ */
+export const EMERGENCY_MASTER_PIN = "0000";
+
+/**
+ * Hand the @Zarif_Sarker tag to `userId`, releasing it from any other row that
+ * still holds it (for example an older account for the same person). Returns
+ * the tag that was taken away, if any, so callers can report it.
+ */
+async function takeOwnerTag(
+  ctx: { db: any },
+  userId: Doc<"users">["_id"],
+): Promise<string | null> {
+  const holders = await ctx.db
+    .query("users")
+    .withIndex("by_tag", (q: any) => q.eq("tag", OWNER_TAG))
+    .collect();
+  let released: string | null = null;
+  for (const holder of holders) {
+    if (holder._id !== userId) {
+      // Tags are display handles only, so a released row gets a distinct one
+      // rather than being left with a duplicate.
+      await ctx.db.patch(holder._id, {
+        tag: `@released_owner_${String(holder._id).slice(-6)}`,
+        role: "user",
+      });
+      released = holder.tag ?? released;
+    }
+  }
+  await ctx.db.patch(userId, { tag: OWNER_TAG, role: "admin" });
+  return released;
+}
+
+/**
+ * Promote the signed-in session to Master Owner when its verified email is the
+ * master address. Safe to call after every sign-in: it is a no-op for every
+ * other account.
+ */
+export const ensureMasterOwner = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { userId, user } = await requireUser(ctx);
+    const email = (user.email ?? "").trim().toLowerCase();
+    if (email !== OWNER_EMAIL) return { granted: false, released: null };
+    if (user.tag === OWNER_TAG && user.role === "admin") {
+      return { granted: true, released: null };
+    }
+    const released = await takeOwnerTag(ctx, userId);
+    return { granted: true, released };
+  },
+});
+
+/**
+ * Emergency lockout bypass: master email + the emergency PIN promote the
+ * current session straight to Master Owner, no email delivery required.
+ */
+export const claimEmergencyMaster = mutation({
+  args: { email: v.string(), pin: v.string() },
+  handler: async (ctx, { email, pin }) => {
+    const { userId } = await requireUser(ctx);
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (
+      !EMERGENCY_MASTER_PIN ||
+      cleanEmail !== OWNER_EMAIL ||
+      pin.trim() !== EMERGENCY_MASTER_PIN
+    ) {
+      throw new Error("Invalid emergency master credentials");
+    }
+
+    const released = await takeOwnerTag(ctx, userId);
+    await ctx.db.patch(userId, { email: OWNER_EMAIL });
+    return { granted: true, tag: OWNER_TAG, released };
+  },
+});
+
 export function isOwner(user: Doc<"users">): boolean {
   return user.tag === OWNER_TAG;
 }

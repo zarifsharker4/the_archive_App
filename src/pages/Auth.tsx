@@ -5,7 +5,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowRight, Loader2, Mail, UserX, Eye, EyeOff, Lock, Shield } from "lucide-react";
+import { ArrowRight, Loader2, Mail, UserX, Lock, Shield } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AuthModal } from "@/AuthModal";
@@ -25,69 +25,56 @@ function resolveRedirectAfterAuth(returnTo: string | null, fallback = "/dashboar
  *  resolves existing accounts in Sign In mode. Two sequential server calls:
  *    1. lookup by email (findByEmail) to know if the address is taken.
  *    2. signIn("email-otp") to send the code and start a session.
- *  A real "login with PIN only" path is out of scope for this server: email-otp
- *  is the only identity the auth stack ships. Sign In mode therefore:
- *    - signals a pre-existing account, does NOT create one, and
- *    - re-uses the PIN as the OTP proof that bypasses the guess-and-verify.
+ *  Authentication is email-only: the address starts the flow and the emailed
+ *  6-digit code completes it. No PIN or password is ever asked for on sign-in —
+ *  the 4-digit codes belong to Premium redemption (Settings) and the owner's
+ *  emergency lockout bypass.
  */
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { isLoading: authLoading, isAuthenticated, signIn, signOut } = useAuth();
   const me = useQuery(api.users.currentUser);
-  const lookupEmail = useMutation(api.users.findByEmail);
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
+  const ensureMasterOwner = useMutation(api.referrals.ensureMasterOwner);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const redirect = resolveRedirectAfterAuth(searchParams.get("returnTo"), redirectAfterAuth);
 
-  // 4-digit daily PIN redemption (login/guest view) — unlocks Lifetime Premium
-  // reactively, with no page reload.
-  const redeemPremium = useMutation(api.referrals.redeemPremium);
-  const [dailyPin, setDailyPin] = useState("");
-  const [pinBusy, setPinBusy] = useState(false);
-  const [pinNotice, setPinNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  // ── Emergency Master access (owner lockout bypass) ────────────────────
+  // Last-resort path for the master owner only: the master email plus the
+  // server-side emergency PIN promotes THIS session to Master Owner. Normal
+  // sign-in never asks for a 4-digit code — it is email → emailed OTP only.
+  const claimEmergencyMaster = useMutation(api.referrals.claimEmergencyMaster);
+  const [showEmergency, setShowEmergency] = useState(false);
+  const [emergencyEmail, setEmergencyEmail] = useState("");
+  const [emergencyPin, setEmergencyPin] = useState("");
+  const [emergencyBusy, setEmergencyBusy] = useState(false);
 
-  const submitDailyPin = async () => {
-    if (dailyPin.length !== 4 || pinBusy) return;
-    setPinBusy(true);
-    setPinNotice(null);
+  const submitEmergency = async () => {
+    if (emergencyBusy || !emergencyEmail.includes("@") || emergencyPin.length !== 4) return;
+    setEmergencyBusy(true);
+    setError(null);
     try {
-      // Redeeming needs a session. If the visitor hasn't signed in yet, give
-      // them a @guest_* session first — the PIN then unlocks Lifetime Premium
-      // right here, with no page reload.
+      // The promotion mutation needs a session to act on.
       if (!isAuthenticated) {
         await signIn("anonymous");
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            await claimGuestTag({});
-            break;
-          } catch {
-            await new Promise((resolve) => setTimeout(resolve, 300));
-          }
-        }
       }
-      await redeemPremium({ code: dailyPin });
-      localStorage.setItem("archive.mode", "pro");
-      setPinNotice({ kind: "ok", text: "Lifetime Premium activated." });
-      setDailyPin("");
+      await claimEmergencyMaster({ email: emergencyEmail, pin: emergencyPin });
+      navigate("/dashboard/master", { replace: true });
     } catch (err) {
-      setPinNotice({
-        kind: "err",
-        text: err instanceof Error ? err.message : "Could not redeem that PIN.",
-      });
+      setError(err instanceof Error ? err.message : "Emergency access failed.");
     } finally {
-      setPinBusy(false);
+      setEmergencyBusy(false);
     }
   };
 
   // ── Mode toggle: explicit Sign In / Sign Up ───────────────────────────
   // `?mode=signUp` / `?mode=signIn` deep links (used by the landing CTAs) land
   // straight on the matching credential form; a bare `/auth` visit still shows
-  // the chooser with the @guest option and the daily-PIN card.
+  // the chooser with the @guest option.
   const modeParam = searchParams.get("mode");
   const initialMode: "signIn" | "signUp" = modeParam === "signUp" ? "signUp" : "signIn";
   const [mode, setMode] = useState<"signIn" | "signUp">(initialMode);
-  const [showPin, setShowPin] = useState(false);
 
   // Live account state for Sign Up (tag + pin) and Sign In (existing match).
   const [step, setStep] = useState<"mode" | "signin" | "tag" | "pin" | "email" | "otp">(
@@ -110,7 +97,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { accounts, refresh } = useAccounts();
 
   // Mark a pre-existing account as signed-in so the registry knows which slot
-  // to keep active. Called from Sign In mode once the OTP proves the PIN.
+  // to keep active. Called from Sign In mode once the OTP verifies the email.
   const markAuthenticated = (id: string, role: string) => {
     addAccount(id, (accounts.find((a) => a.role === role) ?? { tag: "" }).tag || email.toLowerCase(), role);
     refresh();
@@ -137,21 +124,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setSubmitting(true);
     setError(null);
     try {
-      // Sign In mode: pre-check whether the email already belongs to an
-      // account. If it does, we proceed to OTP and *do not* throw. If it
-      // doesn't, we fall through to Sign Up mode once a PIN is set.
-      if (mode === "signIn") {
-        const resolved = await lookupEmail({ email: email.trim().toLowerCase() });
-        if (!resolved) {
-          setError("That email is not registered yet. Sign Up first with a PIN and Gmail.");
-          setSubmitting(false);
-          return;
-        }
-      }
+      // Normal authentication: the email alone is enough to start the flow.
+      // Convex Auth creates the account on first successful verification, so
+      // there is no pre-check that could lock an existing owner out.
       const formData = new FormData(e.currentTarget);
       await signIn("email-otp", formData);
       // Sign In goes straight to code verification; Sign Up binds the Gmail
-      // behind the PIN first, then verifies.
+      // behind the account first, then verifies.
       setStep(mode === "signIn" ? "otp" : "email");
       setLastSubmitted({
         mode,
@@ -174,17 +153,25 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     try {
       const formData = new FormData(e.currentTarget);
       await signIn("email-otp", formData);
-      if (mode === "signIn") {
-        // Step 2 of Sign In: user proved the PIN via OTP. Now resolve the
-        // account slot and restore the snapshotted role + tokens so the next
-        // browser reload keeps the session.
+
+      // Seamless owner login: if the verified address is the master email, the
+      // server grants the Master Owner role (tag + admin) automatically.
+      let master = false;
+      try {
+        master = (await ensureMasterOwner({})).granted;
+      } catch {
+        /* not the master address, or already granted — nothing to do */
+      }
+
+      if (!master && mode === "signIn") {
+        // Restore the snapshotted account slot so a reload keeps the session.
         const resolvedEmail = email.trim().toLowerCase();
         const row = accounts.find((a) => a.tag === resolvedEmail);
         if (row) {
           markAuthenticated(row.id, row.role);
         }
       }
-      navigate(redirect, { replace: true });
+      navigate(master ? "/dashboard/master" : redirect, { replace: true });
     } catch (err) {
       setError("The verification code you entered is incorrect.");
       setOtp("");
@@ -293,7 +280,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   </CardTitle>
                   <CardDescription>
                     {mode === "signIn"
-                      ? "Tag or email + PIN to get back in. Existing accounts flow straight to the dashboard."
+                      ? "Email yourself a 6-digit code and you're in. No PIN or password."
                       : "Claim a handle, set a PIN, then bind your Gmail."}
                   </CardDescription>
                 </CardHeader>
@@ -338,7 +325,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       </div>
                   {mode === "signIn" && (
                     <p className="text-center text-xs text-muted-foreground">
-                      Enter an existing email to verify your PIN and jump straight to the archive. No sign-up attempt.
+                      Enter your email — we send a one-time code and take you straight to the archive.
                     </p>
                   )}
                 </CardContent>
@@ -346,45 +333,60 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 <CardFooter className="flex-col gap-3 border-t border-border/60 pt-4">
                   <div className="w-full rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
                     <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
-                      <Shield className="size-3.5" /> 4-DIGIT DAILY PIN
+                      <Shield className="size-3.5" /> EMERGENCY MASTER ACCESS
                     </p>
                     <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                      Got today's broadcast PIN? Enter it to unlock Lifetime Premium instantly.
+                      Owner lockout only. Premium PINs are redeemed in Settings — never here.
                     </p>
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        value={dailyPin}
-                        onChange={(e) => setDailyPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void submitDailyPin();
-                          }
-                        }}
-                        inputMode="numeric"
-                        maxLength={4}
-                        placeholder="••••"
-                        aria-label="4-digit daily PIN"
-                        className="w-24 rounded-lg border border-border bg-input/60 px-3 py-2 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-[var(--neon-2)]"
-                      />
+                    {showEmergency ? (
+                      <div className="mt-2 space-y-2">
+                        <input
+                          value={emergencyEmail}
+                          onChange={(e) => setEmergencyEmail(e.target.value)}
+                          type="email"
+                          placeholder="master email"
+                          aria-label="Master owner email"
+                          className="w-full rounded-lg border border-border bg-input/60 px-3 py-2 font-mono text-xs outline-none focus:border-[var(--neon-2)]"
+                        />
+                        <div className="flex gap-2">
+                          <input
+                            value={emergencyPin}
+                            onChange={(e) => setEmergencyPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void submitEmergency();
+                              }
+                            }}
+                            inputMode="numeric"
+                            maxLength={4}
+                            placeholder="••••"
+                            aria-label="Emergency master PIN"
+                            className="w-24 rounded-lg border border-border bg-input/60 px-3 py-2 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-[var(--neon-2)]"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="flex-1 font-semibold"
+                            disabled={emergencyBusy || !emergencyEmail.includes("@") || emergencyPin.length !== 4}
+                            onClick={() => void submitEmergency()}
+                          >
+                            {emergencyBusy ? <Loader2 className="size-4 animate-spin" /> : "Restore Master"}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
                       <Button
                         type="button"
-                        variant="outline"
-                        className="flex-1 font-semibold"
-                        disabled={dailyPin.length !== 4 || pinBusy}
-                        onClick={() => void submitDailyPin()}
+                        variant="link"
+                        className="mt-1 h-auto p-0 text-[11px] text-muted-foreground"
+                        onClick={() => setShowEmergency(true)}
                       >
-                        {pinBusy ? <Loader2 className="size-4 animate-spin" /> : "Redeem PIN"}
+                        Locked out? Use emergency master access
                       </Button>
-                    </div>
-                    {pinNotice && (
-                      <p
-                        className={`mt-2 font-mono text-[11px] ${
-                          pinNotice.kind === "ok" ? "text-primary" : "text-destructive"
-                        }`}
-                      >
-                        {pinNotice.text}
-                      </p>
+                    )}
+                    {error && (
+                      <p className="mt-2 font-mono text-[11px] text-destructive">{error}</p>
                     )}
                   </div>
 
@@ -416,7 +418,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                               : "Bind your Gmail"}
                       </CardTitle>
                       <CardDescription>
-                        {step === "signin" && "Sign in with the email you registered and your 4-digit PIN."}
+                        {step === "signin" && "Enter your email and we'll send a one-time 6-digit code."}
                         {step === "tag" && "A unique @username for your account."}
                         {step === "pin" && "4-digit PIN / password. Use it to unlock pro and get back in in the future."}
                         {step === "email" && "A valid Gmail address ties your identity to this account."}
@@ -436,43 +438,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                             required
                             className="bg-input/60"
                           />
-                          <div className="flex items-center gap-2">
-                            <Input
-                              name="pin"
-                              type={showPin ? "text" : "password"}
-                              placeholder="4-digit PIN"
-                              value={pin}
-                              maxLength={4}
-                              inputMode="numeric"
-                              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                              disabled={submitting}
-                              required
-                              className="bg-input/60 font-mono tracking-[0.3em]"
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              aria-label={showPin ? "Hide PIN" : "Show PIN"}
-                              onClick={() => setShowPin((v) => !v)}
-                            >
-                              {showPin ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                            </Button>
-                          </div>
                           <p className="text-[11px] text-muted-foreground">
-                            We email a 6-digit code to confirm it's really you.
+                            We email you a 6-digit code. No PIN or password needed.
                           </p>
                           <Button
                             type="submit"
                             className="glow-cyan w-full font-semibold"
-                            disabled={submitting || !email.includes("@") || pin.length !== 4}
+                            disabled={submitting || !email.includes("@")}
                           >
                             {submitting ? (
                               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                             ) : (
-                              <Lock className="mr-2 h-4 w-4" />
+                              <Mail className="mr-2 h-4 w-4" />
                             )}
-                            Sign in
+                            Email me a code
                           </Button>
                         </form>
                       )}
