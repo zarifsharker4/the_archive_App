@@ -115,6 +115,10 @@ export function SettingsHub() {
         <ProPanel unlocked={!!me?.proUnlocked} />
       )}
 
+      {/* Always-visible Lifetime Premium redemption — the 4-digit daily PIN input
+          lives here regardless of the standard/pro mode toggle. */}
+      <DailyPinRedeem isPremium={!!me?.isPremium} />
+
       {/* Section 5 — Saved Keys & Passwords */}
       <Vault />
 
@@ -314,6 +318,135 @@ function AccountSwitcher({
   );
 }
 
+/**
+ * Always-visible Lifetime Premium redemption card. Exposes the 4-digit daily
+ * PIN input (and the referral-token input) inside Profile Settings, without
+ * depending on the standard/pro mode toggle. Redeeming patches the user in
+ * Convex, so `isPremium` flips reactively — no page reload required.
+ */
+function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
+  const redeem = useMutation(api.referrals.redeemPremium);
+  const [pinCode, setPinCode] = useState("");
+  const [tokenCode, setTokenCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  const submit = async (code: string) => {
+    if (busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await redeem({ code });
+      localStorage.setItem("archive.mode", "pro");
+      setNotice({ kind: "ok", text: "Lifetime Premium activated." });
+      setPinCode("");
+      setTokenCode("");
+    } catch (err) {
+      setNotice({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not redeem that code.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="glass rounded-2xl p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Crown className="size-4 text-[var(--neon-2)]" />
+        Lifetime Premium
+        {isPremium && (
+          <span className="ml-1 rounded-full bg-[var(--neon-2)]/20 px-2 py-0.5 font-mono text-[10px] text-[var(--neon-2)]">
+            active
+          </span>
+        )}
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Redeem today's 4-digit daily PIN or a single-use referral link to unlock
+        Lifetime Premium immediately.
+      </p>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {/* 4-digit daily PIN */}
+        <div className="rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
+          <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
+            <Shield className="size-3.5" /> 4-DIGIT DAILY PIN
+          </p>
+          <div className="mt-2 flex gap-2">
+            <input
+              value={pinCode}
+              onChange={(e) => setPinCode(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && pinCode.length === 4) {
+                  e.preventDefault();
+                  void submit(pinCode);
+                }
+              }}
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="••••"
+              aria-label="4-digit daily PIN"
+              className="w-24 rounded-lg border border-border bg-background px-3 py-2 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-[var(--neon-2)]"
+            />
+            <button
+              type="button"
+              disabled={busy || pinCode.length !== 4}
+              onClick={() => void submit(pinCode)}
+              className="flex-1 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
+            >
+              {busy ? "Redeeming…" : "Redeem PIN"}
+            </button>
+          </div>
+        </div>
+
+        {/* Referral link token */}
+        <div className="rounded-xl border border-border bg-muted/20 p-3">
+          <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary">
+            <Link2 className="size-3.5" /> REFERRAL LINK TOKEN
+          </p>
+          <div className="mt-2 flex gap-2">
+            <input
+              value={tokenCode}
+              onChange={(e) => setTokenCode(e.target.value.trim())}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && tokenCode.length >= 16) {
+                  e.preventDefault();
+                  void submit(tokenCode);
+                }
+              }}
+              placeholder="Paste referral token"
+              aria-label="Referral token"
+              className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary"
+            />
+            <button
+              type="button"
+              disabled={busy || tokenCode.length < 16}
+              onClick={() => void submit(tokenCode)}
+              className="rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+            >
+              {busy ? "Redeeming…" : "Redeem link"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {notice && (
+        <p
+          className={cn(
+            "mt-3 rounded-lg border px-3 py-2 font-mono text-[11px]",
+            notice.kind === "ok"
+              ? "border-primary/40 bg-primary/10 text-primary"
+              : "border-destructive/40 bg-destructive/10 text-destructive",
+          )}
+        >
+          {notice.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function ProPanel({ unlocked }: { unlocked: boolean }) {
   const [code, setCode] = useState("");
   const redeem = useMutation(api.referrals.redeemPremium);
@@ -450,9 +583,13 @@ function ProPanel({ unlocked }: { unlocked: boolean }) {
 
 function OwnerPanel() {
   const generate = useMutation(api.referrals.generateReferral);
+  const generateDailyPin = useMutation(api.referrals.generateDailyPin);
+  const dailyPinState = useQuery(api.referrals.getDailyPinState);
   const createCoOwner = useMutation(api.vault.createSecondaryOwner);
   const history = useQuery(api.referrals.listReferrals);
   const [link, setLink] = useState<string | null>(null);
+  const [dailyPin, setDailyPin] = useState<{ pin: string; expiresAt: number } | null>(null);
+  const [pinBusy, setPinBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [coTag, setCoTag] = useState("");
   const [coPin, setCoPin] = useState("");
@@ -470,6 +607,16 @@ function OwnerPanel() {
         Visible only to @Zarif_Sarker. Each button mints one single-use Pro referral
         link; it expires permanently the moment it is redeemed.
       </p>
+      <Link
+        to="/dashboard/master"
+        className="mt-3 flex items-center justify-between rounded-lg border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-3 py-2 font-mono text-[11px] text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/15"
+      >
+        <span className="flex items-center gap-1.5">
+          <Users className="size-3.5" />
+          Premium members &amp; revoke table
+        </span>
+        <span aria-hidden>→</span>
+      </Link>
 
       <button
         type="button"
@@ -509,6 +656,93 @@ function OwnerPanel() {
           </button>
         </div>
       )}
+
+      {/* ── 4-Digit Daily PIN (broadcast / mass sharing) ───────────────────
+          Rotates automatically every 24h; the plaintext PIN is only ever
+          returned at generation time. */}
+      <div className="mt-5 border-t border-border pt-4">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <Shield className="size-3.5 text-[var(--neon-2)]" />
+          4-Digit Daily PIN
+        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Broadcast for mass sharing. Rotates automatically every 24 hours —
+          anyone who enters it unlocks Lifetime Premium instantly.
+        </p>
+
+        {/* Today's live PIN, straight from the owner-gated query, so it can be
+            broadcast any time — not only at the instant it was minted. */}
+        {dailyPinState?.currentPin && (
+          <div className="mt-3 flex items-center gap-3 rounded-lg border border-[var(--neon-2)]/40 bg-background px-3 py-2">
+            <code className="font-mono text-2xl font-bold tracking-[0.4em] text-[var(--neon-2)]">
+              {dailyPinState.currentPin}
+            </code>
+            <span className="min-w-0 flex-1 font-mono text-[10px] text-muted-foreground">
+              live · rotates in {dailyPinState.hoursRemaining}h {dailyPinState.minutesRemaining}m
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(dailyPinState.currentPin ?? "");
+                toast.success("Copied");
+              }}
+              aria-label="Copy active daily PIN"
+              className="rounded-md border border-border p-1.5 text-muted-foreground hover:text-primary"
+            >
+              <Copy className="size-3.5" />
+            </button>
+          </div>
+        )}
+
+        {dailyPinState && !dailyPinState.currentPin && (
+          <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+            {dailyPinState.isSet ? "previous PIN expired — rotate for a new one" : "no PIN generated yet"}
+          </p>
+        )}
+
+        <button
+          type="button"
+          disabled={pinBusy}
+          onClick={async () => {
+            setPinBusy(true);
+            try {
+              const res = await generateDailyPin({});
+              setDailyPin({ pin: res.pin, expiresAt: res.expiresAt });
+              toast.success("Daily PIN ready to broadcast");
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Failed");
+            } finally {
+              setPinBusy(false);
+            }
+          }}
+          className="mt-2 inline-flex items-center gap-2 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-50"
+        >
+          <Shield className="size-3.5" />
+          {pinBusy ? "Rotating…" : "Generate / rotate daily PIN"}
+        </button>
+
+        {dailyPin && (
+          <div className="mt-3 flex items-center gap-3 rounded-lg border border-[var(--neon-2)]/40 bg-background px-3 py-2">
+            <code className="font-mono text-2xl font-bold tracking-[0.4em] text-[var(--neon-2)]">
+              {dailyPin.pin}
+            </code>
+            <span className="min-w-0 flex-1 font-mono text-[10px] text-muted-foreground">
+              expires in {Math.max(0, Math.floor((dailyPin.expiresAt - Date.now()) / 3_600_000))}h
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(dailyPin.pin);
+                toast.success("Copied");
+              }}
+              aria-label="Copy daily PIN"
+              className="rounded-md border border-border p-1.5 text-muted-foreground hover:text-primary"
+            >
+              <Copy className="size-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
 
       {history && history.length > 0 && (
         <div className="mt-4 space-y-1.5">

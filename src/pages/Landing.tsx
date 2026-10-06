@@ -16,6 +16,8 @@ import {
   User,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
+import { useMutation } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
@@ -105,10 +107,21 @@ const STEPS = [
 export default function Landing() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
+  const claimGuestTag = useMutation(api.profile.claimGuestTag);
 
+  // One tap into the Archive: anonymous session + an allocated @guest_* handle,
+  // then straight to the Archive Command dashboard.
   const handleGuestClick = async () => {
     try {
       await signIn("anonymous");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await claimGuestTag({});
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+      }
       navigate("/dashboard", { replace: true });
     } catch {
       // stay on landing if guest sign-in fails

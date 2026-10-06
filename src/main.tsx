@@ -48,6 +48,11 @@ const MasterDashboardPage = lazy(() =>
     default: m.MasterDashboard,
   })),
 );
+const ForumsHubPage = lazy(() =>
+  import("./components/archive/ForumsHub.tsx").then((m) => ({
+    default: m.ForumsHub,
+  })),
+);
 const DropDetailPage = lazy(() =>
   import("./pages/DropDetailPage.tsx").then((m) => ({ default: m.DropDetailPage })),
 );
@@ -227,6 +232,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="tools/radar" element={<RadarDrop />} />
                 <Route path="tools/shield" element={<StegoShield />} />
                 <Route path="community" element={<CommunityPage />} />
+                <Route path="forums" element={<ForumsHubPage />} />
                 <Route path="themes" element={<ThemesPage />} />
                 <Route path="master" element={<MasterDashboardPage />} />
                 <Route path="settings" element={<SettingsPage />} />

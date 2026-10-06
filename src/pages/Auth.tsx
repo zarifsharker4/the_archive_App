@@ -5,7 +5,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowRight, Loader2, Mail, UserX, Eye, EyeOff, Lock } from "lucide-react";
+import { ArrowRight, Loader2, Mail, UserX, Eye, EyeOff, Lock, Shield } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AuthModal } from "@/AuthModal";
@@ -34,17 +34,65 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { isLoading: authLoading, isAuthenticated, signIn, signOut } = useAuth();
   const me = useQuery(api.users.currentUser);
   const lookupEmail = useMutation(api.users.findByEmail);
+  const claimGuestTag = useMutation(api.profile.claimGuestTag);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const redirect = resolveRedirectAfterAuth(searchParams.get("returnTo"), redirectAfterAuth);
 
+  // 4-digit daily PIN redemption (login/guest view) — unlocks Lifetime Premium
+  // reactively, with no page reload.
+  const redeemPremium = useMutation(api.referrals.redeemPremium);
+  const [dailyPin, setDailyPin] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinNotice, setPinNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  const submitDailyPin = async () => {
+    if (dailyPin.length !== 4 || pinBusy) return;
+    setPinBusy(true);
+    setPinNotice(null);
+    try {
+      // Redeeming needs a session. If the visitor hasn't signed in yet, give
+      // them a @guest_* session first — the PIN then unlocks Lifetime Premium
+      // right here, with no page reload.
+      if (!isAuthenticated) {
+        await signIn("anonymous");
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            await claimGuestTag({});
+            break;
+          } catch {
+            await new Promise((resolve) => setTimeout(resolve, 300));
+          }
+        }
+      }
+      await redeemPremium({ code: dailyPin });
+      localStorage.setItem("archive.mode", "pro");
+      setPinNotice({ kind: "ok", text: "Lifetime Premium activated." });
+      setDailyPin("");
+    } catch (err) {
+      setPinNotice({
+        kind: "err",
+        text: err instanceof Error ? err.message : "Could not redeem that PIN.",
+      });
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
   // ── Mode toggle: explicit Sign In / Sign Up ───────────────────────────
-  const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
+  // `?mode=signUp` / `?mode=signIn` deep links (used by the landing CTAs) land
+  // straight on the matching credential form; a bare `/auth` visit still shows
+  // the chooser with the @guest option and the daily-PIN card.
+  const modeParam = searchParams.get("mode");
+  const initialMode: "signIn" | "signUp" = modeParam === "signUp" ? "signUp" : "signIn";
+  const [mode, setMode] = useState<"signIn" | "signUp">(initialMode);
   const [showPin, setShowPin] = useState(false);
 
   // Live account state for Sign Up (tag + pin) and Sign In (existing match).
-  const [step, setStep] = useState<"mode" | "tag" | "pin" | "email" | "otp">("mode");
+  const [step, setStep] = useState<"mode" | "signin" | "tag" | "pin" | "email" | "otp">(
+    modeParam === "signUp" ? "tag" : modeParam === "signIn" ? "signin" : "mode",
+  );
   const [tag, setTag] = useState("");
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
@@ -68,10 +116,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     refresh();
   };
 
-  // When the user submits a mode, route the UI along.
+  // When the user picks a mode, move straight to that mode's credential form
+  // so the picker never traps the user on itself.
   const handleMode = (next: "signIn" | "signUp") => {
     setMode(next);
-    setStep((s) => (s === "tag" ? "pin" : s === "pin" ? "email" : s === "email" ? "otp" : "mode"));
+    setStep(next === "signUp" ? "tag" : "signin");
     setError(null);
   };
 
@@ -101,7 +150,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       }
       const formData = new FormData(e.currentTarget);
       await signIn("email-otp", formData);
-      setStep("email");
+      // Sign In goes straight to code verification; Sign Up binds the Gmail
+      // behind the PIN first, then verifies.
+      setStep(mode === "signIn" ? "otp" : "email");
       setLastSubmitted({
         mode,
         tag: mode === "signIn" ? email.trim().toLowerCase() : undefined,
@@ -184,19 +235,23 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
+  // Continue as @guest: anonymous Convex Auth session with full read + upload
+  // permissions, straight into the Archive Command dashboard. The session still
+  // needs a unique @tag before the shell opens, so we allocate a `@guest_*`
+  // handle first — with a couple of retries because the freshly minted auth
+  // token can take a moment to become usable.
   const handleGuestLogin = async () => {
     setSubmitting(true);
     setError(null);
     try {
       await signIn("anonymous");
-      // Once Convex Auth completes the anonymous session, snapshot it into
-      // the local account registry so the switcher treats it as a real slot,
-      // then route to the Archive Command dashboard.
-      const after = await new Promise<{ id?: string; tag?: string }>((resolve) =>
-        setTimeout(() => resolve({}), 60),
-      );
-      if (after.id) {
-        addAccount(after.id, after.tag ?? "@guest", "free");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await claimGuestTag({});
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
       }
       navigate(redirect, { replace: true });
     } catch (err) {
@@ -287,24 +342,140 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </p>
                   )}
                 </CardContent>
+
+                <CardFooter className="flex-col gap-3 border-t border-border/60 pt-4">
+                  <div className="w-full rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
+                    <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
+                      <Shield className="size-3.5" /> 4-DIGIT DAILY PIN
+                    </p>
+                    <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                      Got today's broadcast PIN? Enter it to unlock Lifetime Premium instantly.
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        value={dailyPin}
+                        onChange={(e) => setDailyPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void submitDailyPin();
+                          }
+                        }}
+                        inputMode="numeric"
+                        maxLength={4}
+                        placeholder="••••"
+                        aria-label="4-digit daily PIN"
+                        className="w-24 rounded-lg border border-border bg-input/60 px-3 py-2 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-[var(--neon-2)]"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="flex-1 font-semibold"
+                        disabled={dailyPin.length !== 4 || pinBusy}
+                        onClick={() => void submitDailyPin()}
+                      >
+                        {pinBusy ? <Loader2 className="size-4 animate-spin" /> : "Redeem PIN"}
+                      </Button>
+                    </div>
+                    {pinNotice && (
+                      <p
+                        className={`mt-2 font-mono text-[11px] ${
+                          pinNotice.kind === "ok" ? "text-primary" : "text-destructive"
+                        }`}
+                      >
+                        {pinNotice.text}
+                      </p>
+                    )}
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full font-semibold"
+                    disabled={submitting || authLoading}
+                    onClick={() => void handleGuestLogin()}
+                  >
+                    {submitting ? <Loader2 className="size-4 animate-spin" /> : "Continue as @guest"}
+                  </Button>
+                </CardFooter>
               </Card>
             </>
           ) : (
             <>
               <Card className="glass scanlines w-[min(92vw,380px)] rounded-2xl border-border shadow-[0_0_60px_rgba(0,240,255,0.07)]">
-                {step === "tag" || step === "pin" || step === "email" ? (
+                {step === "signin" || step === "tag" || step === "pin" || step === "email" ? (
                   <>
                     <CardHeader className="text-center">
                       <CardTitle className="text-lg font-bold">
-                        {step === "tag" ? "Claim your handle" : step === "pin" ? "Set your PIN" : "Bind your Gmail"}
+                        {step === "signin"
+                          ? "Welcome back"
+                          : step === "tag"
+                            ? "Claim your handle"
+                            : step === "pin"
+                              ? "Set your PIN"
+                              : "Bind your Gmail"}
                       </CardTitle>
                       <CardDescription>
+                        {step === "signin" && "Sign in with the email you registered and your 4-digit PIN."}
                         {step === "tag" && "A unique @username for your account."}
                         {step === "pin" && "4-digit PIN / password. Use it to unlock pro and get back in in the future."}
                         {step === "email" && "A valid Gmail address ties your identity to this account."}
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
+                      {step === "signin" && (
+                        <form onSubmit={handleEmailSubmit} className="space-y-3">
+                          <Input
+                            name="email"
+                            type="email"
+                            placeholder="name@example.com"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            disabled={submitting}
+                            autoFocus
+                            required
+                            className="bg-input/60"
+                          />
+                          <div className="flex items-center gap-2">
+                            <Input
+                              name="pin"
+                              type={showPin ? "text" : "password"}
+                              placeholder="4-digit PIN"
+                              value={pin}
+                              maxLength={4}
+                              inputMode="numeric"
+                              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                              disabled={submitting}
+                              required
+                              className="bg-input/60 font-mono tracking-[0.3em]"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={showPin ? "Hide PIN" : "Show PIN"}
+                              onClick={() => setShowPin((v) => !v)}
+                            >
+                              {showPin ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                            </Button>
+                          </div>
+                          <p className="text-[11px] text-muted-foreground">
+                            We email a 6-digit code to confirm it's really you.
+                          </p>
+                          <Button
+                            type="submit"
+                            className="glow-cyan w-full font-semibold"
+                            disabled={submitting || !email.includes("@") || pin.length !== 4}
+                          >
+                            {submitting ? (
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : (
+                              <Lock className="mr-2 h-4 w-4" />
+                            )}
+                            Sign in
+                          </Button>
+                        </form>
+                      )}
                       {step === "tag" && (
                         <form onSubmit={handleSubmit}>
                           <Input
@@ -390,6 +561,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="pb-4">
+                      <form onSubmit={handleOtpSubmit}>
                       <input type="hidden" name="email" value={email} />
                       <input type="hidden" name="code" value={otp} />
 
@@ -421,6 +593,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       <p className="mt-4 text-center text-sm text-muted-foreground">
                         Didn't receive it?{" "}
                         <Button
+                          type="button"
                           variant="link"
                           className="h-auto p-0 text-primary"
                           onClick={() => setStep("mode")}
@@ -456,6 +629,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       >
                         Use a different email
                       </Button>
+                      </form>
                     </CardContent>
                   </>
                 )}

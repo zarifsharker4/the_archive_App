@@ -84,9 +84,9 @@ export function RequireAuth({
             <Button
               variant="link"
               className="w-full"
-              onClick={() => {
-                navigate("/auth?returnTo=%2Fdashboard&mode=signUp");
-              }}
+              onClick={() =>
+                navigate(`/auth?returnTo=${encodeURIComponent(returnTo)}&mode=signUp`)
+              }
             >
               Create account
             </Button>

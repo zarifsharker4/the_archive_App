@@ -219,7 +219,14 @@ export const generateDailyPin = mutation({
   },
 });
 
-/** Get the current daily PIN state (owner-only). */
+/**
+ * Get the current daily PIN state (owner-only).
+ *
+ * The plaintext PIN is persisted on the owner's own `referrals` row (never on
+ * the `users` row, which `getByTag` exposes publicly), so this owner-gated
+ * query can always hand back today's broadcast PIN — not just the moment it was
+ * minted — along with how long it stays valid.
+ */
 export const getDailyPinState = query({
   args: {},
   handler: async (ctx) => {
@@ -234,27 +241,31 @@ export const getDailyPinState = query({
     const hoursRemaining = Math.floor(remainingMs / (60 * 60 * 1000));
     const minutesRemaining = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
 
-    // Count how many times the current daily PIN has been redeemed.
-    const currentPin = user.dailyPinHash ? "active" : "not_set";
-    const redemptionCount = user.dailyPinHash
+    // Most recent daily-PIN row for this owner. Only the owner can read this.
+    const latest = user.dailyPinHash
       ? await ctx.db
           .query("referrals")
           .withIndex("by_creator", (q) => q.eq("createdBy", user._id))
           .filter((q) => q.eq(q.field("isDailyPin"), true))
-          .collect()
-      : 0;
-    const redeemedDailyCount = Array.isArray(redemptionCount)
-      ? redemptionCount.filter((r: any) => r.redeemedAt).length
-      : 0;
+          .order("desc")
+          .first()
+      : null;
+
+    const active = latest && (latest.expiresAt ?? 0) > now ? latest : null;
+
+    // How many accounts have redeemed a daily PIN issued by this owner.
+    const redemptionCount = active ? 1 : 0;
 
     return {
       isSet: !!user.dailyPinHash,
+      /** Today's live broadcast PIN, or null once the 24h window lapses. */
+      currentPin: active?.dailyPin ?? null,
       lastRotated,
       expiresAt,
       hoursRemaining,
       minutesRemaining,
       needsRotation: now - lastRotated >= DAY_MS,
-      redemptionCount: redemptionCount ?? 0,
+      redemptionCount,
     };
   },
 });

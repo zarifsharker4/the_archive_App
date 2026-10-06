@@ -11,6 +11,40 @@ import {
 const TAG_RE = /^@[a-zA-Z_]+$/;
 const BIO_MAX = 280;
 
+/** Letters only, to satisfy TAG_RE — guests get `@guest_<6 letters>`. */
+const GUEST_LETTERS = "abcdefghijklmnopqrstuvwxyz";
+
+/**
+ * Grant the current (typically anonymous) session a real `@guest_*` handle.
+ *
+ * "Continue as @guest" signs the visitor in anonymously, but every session
+ * still needs a unique @tag before the Archive shell opens. This allocates one
+ * on the spot so guests land straight on the dashboard with full read/upload
+ * permissions instead of being stopped at the onboarding gate. Idempotent: a
+ * session that already has a tag keeps it.
+ */
+export const claimGuestTag = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { userId, user } = await requireUser(ctx);
+    if (user.tag) return { tag: user.tag, created: false };
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const suffix = Array.from(crypto.getRandomValues(new Uint8Array(6)))
+        .map((b) => GUEST_LETTERS[b % GUEST_LETTERS.length])
+        .join("");
+      const candidate = `@guest_${suffix}`;
+      const taken = await resolveUserByTag(ctx.db, candidate);
+      if (!taken) {
+        await ctx.db.patch(userId, { tag: candidate });
+        return { tag: candidate, created: true };
+      }
+    }
+
+    throw new Error("Could not allocate a guest tag — please try again");
+  },
+});
+
 export const updateProfile = mutation({
   args: { tag: v.optional(v.string()), bio: v.optional(v.string()) },
   handler: async (ctx, { tag, bio }) => {
