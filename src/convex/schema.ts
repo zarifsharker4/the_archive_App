@@ -48,7 +48,7 @@ const schema = defineSchema(
       role: v.optional(roleValidator), // role of the user. do not remove
 
       // The Archive identity
-      tag: v.optional(v.string()), // custom handle, /^@[a-zA-Z_]+$/
+      tag: v.optional(v.string()), // custom handle, /^@[a-zA-Z0-9_]+$/
       bio: v.optional(v.string()),
       // Pro mode: 4-digit PIN hash (`salt$sha256(salt+pin)`), set on first
       // Pro unlock via a one-time referral token from the owner.

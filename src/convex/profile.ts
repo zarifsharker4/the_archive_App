@@ -8,7 +8,9 @@ import {
   resolveUserByTag,
 } from "./util";
 
-const TAG_RE = /^@[a-zA-Z_]+$/;
+// Digits are allowed so handles like @Zarif_sarker11 work (guest tags below
+// stay letters-only).
+const TAG_RE = /^@[a-zA-Z0-9_]+$/;
 const BIO_MAX = 280;
 
 /** Letters only, to satisfy TAG_RE — guests get `@guest_<6 letters>`. */

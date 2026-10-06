@@ -82,7 +82,7 @@ export function Vault() {
           <Crown className="size-4 text-[var(--neon-2)]" />
           Master Vault
           <span className="rounded-full bg-[var(--neon-2)]/15 px-2 py-0.5 font-mono text-[10px] uppercase text-[var(--neon-2)]">
-            @Zarif_Sarker
+            @Zarif_sarker11
           </span>
         </h2>
         <p className="mt-1 text-xs text-muted-foreground">

@@ -1,11 +1,11 @@
 import { sha256 } from "@oslojs/crypto/sha2";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { pinHashMatches, requireUser } from "./util";
 
 /** The one and only master owner tag — full admin rights live here. */
-export const OWNER_TAG = "@Zarif_Sarker";
+export const OWNER_TAG = "@Zarif_sarker11";
 
 /**
  * The master owner's email. A session that verifies this address through the
@@ -25,7 +25,7 @@ export const OWNER_EMAIL = "zarifsharker3@gmail.com";
 export const EMERGENCY_MASTER_PIN = "0000";
 
 /**
- * Hand the @Zarif_Sarker tag to `userId`, releasing it from any other row that
+ * Hand the @Zarif_sarker11 tag to `userId`, releasing it from any other row that
  * still holds it (for example an older account for the same person). Returns
  * the tag that was taken away, if any, so callers can report it.
  */
@@ -99,6 +99,59 @@ export const claimEmergencyMaster = mutation({
 export function isOwner(user: Doc<"users">): boolean {
   return user.tag === OWNER_TAG;
 }
+
+/**
+ * Server-only ownership handover: promote the account that owns `tag` to the
+ * Master Owner tag + role. Internal so it can never be called from a client —
+ * it is run from the Convex CLI during account recovery/provisioning.
+ *
+ * - Releases the master tag from any other row that still holds it.
+ * - Demotes any legacy holder of the previous master tag ("@Zarif_Sarker").
+ * - Clears a quarantine on the promoted account (the Master is unrestricied).
+ */
+export const promoteToMasterOwner = internalMutation({
+  args: { tag: v.string() },
+  handler: async (ctx, { tag }) => {
+    const norm = (t: string) => t.trim().replace(/^@+/, "").toLowerCase();
+    const wanted = norm(tag);
+    if (!wanted) throw new Error("A tag is required");
+
+    const users = await ctx.db.query("users").take(5000);
+    const target = users.find(
+      (u) => !u.quarantined && norm(u.tag ?? "") === wanted,
+    );
+    if (!target) throw new Error(`No account found for tag "${tag}"`);
+
+    const released: string[] = [];
+    for (const holder of users) {
+      if (holder._id === target._id) continue;
+      if (holder.tag === OWNER_TAG) {
+        // Another row still holds the master tag: release it like takeOwnerTag.
+        await ctx.db.patch(holder._id, {
+          tag: `@released_owner_${String(holder._id).slice(-6)}`,
+          role: "user",
+        });
+        released.push(holder.tag);
+      } else if (holder.tag === "@Zarif_Sarker" && holder.role === "admin") {
+        // Legacy master tag holder: strip the stale admin role.
+        await ctx.db.patch(holder._id, { role: "user" });
+      }
+    }
+
+    await ctx.db.patch(target._id, {
+      tag: OWNER_TAG,
+      role: "admin",
+      quarantined: false,
+    });
+    return {
+      promoted: target._id,
+      previousTag: target.tag ?? null,
+      email: target.email ?? null,
+      newTag: OWNER_TAG,
+      released,
+    };
+  },
+});
 
 export function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
@@ -202,7 +255,7 @@ export const generateReferral = mutation({
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
     if (!isOwner(user)) {
-      throw new Error("Only the master owner (@Zarif_Sarker) can generate referral tokens");
+      throw new Error(`Only the master owner (${OWNER_TAG}) can generate referral tokens`);
     }
     const token = randomToken();
     await ctx.db.insert("referrals", {
@@ -244,7 +297,7 @@ export const generateDailyPin = mutation({
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
     if (!isOwner(user)) {
-      throw new Error("Only the master owner (@Zarif_Sarker) can generate the daily PIN");
+      throw new Error(`Only the master owner (${OWNER_TAG}) can generate the daily PIN`);
     }
 
     const now = Date.now();
@@ -596,7 +649,7 @@ export const revokePremium = mutation({
   handler: async (ctx, { userId }) => {
     const { user: owner } = await requireUser(ctx);
     if (!isOwner(owner)) {
-      throw new Error("Only the master owner (@Zarif_Sarker) can revoke premium");
+      throw new Error(`Only the master owner (${OWNER_TAG}) can revoke premium`);
     }
 
     const target = await ctx.db.get(userId);
