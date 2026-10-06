@@ -53,6 +53,9 @@ const ForumsHubPage = lazy(() =>
     default: m.ForumsHub,
   })),
 );
+const AIHubPage = lazy(() =>
+  import("./components/archive/AIHub.tsx").then((m) => ({ default: m.AIHub })),
+);
 const DropDetailPage = lazy(() =>
   import("./pages/DropDetailPage.tsx").then((m) => ({ default: m.DropDetailPage })),
 );
@@ -232,6 +235,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="tools/radar" element={<RadarDrop />} />
                 <Route path="tools/shield" element={<StegoShield />} />
                 <Route path="community" element={<CommunityPage />} />
+                <Route path="ai" element={<AIHubPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />
                 <Route path="themes" element={<ThemesPage />} />
                 <Route path="master" element={<MasterDashboardPage />} />

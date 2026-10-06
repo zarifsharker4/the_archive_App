@@ -4,6 +4,7 @@ import { convexAuth } from "@convex-dev/auth/server";
 import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import GoogleCore from "@auth/core/providers/google";
 import { emailOtp } from "./auth/emailOtp";
+import { pinAuth } from "./auth/pinAuth";
 
 // Google OAuth (The Archive spec) activates as soon as GOOGLE_CLIENT_ID and
 // GOOGLE_CLIENT_SECRET exist in the deployment environment (add them via the
@@ -17,11 +18,12 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: googleConfigured
     ? [
         emailOtp,
+        pinAuth,
         Anonymous,
         GoogleCore({
           clientId: googleClientId!,
           clientSecret: googleClientSecret!,
         }),
       ]
-    : [emailOtp, Anonymous],
+    : [emailOtp, pinAuth, Anonymous],
 });

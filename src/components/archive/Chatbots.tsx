@@ -208,7 +208,7 @@ export function Archive_ai() {
   return (
     <ChatPanel
       id="Archive_ai"
-      label="Archive_ai"
+      label="Archive AI"
       role="App support & system moderation AI"
       prompt={[
         "Ask me anything about The Archive — its features, user reports, guidelines and Owner purge rules.",
@@ -300,12 +300,12 @@ export function _008_ai() {
           <Camera className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">008.ai</p>
+          <p className="truncate text-sm font-semibold">008 AI</p>
           <p className="truncate text-[11px] text-muted-foreground">
             Illusion & AI image generator (Kali/008)
           </p>
         </div>
-        <span className="font-mono text-[10px] text-muted-foreground">008.ai</span>
+        <span className="font-mono text-[10px] text-muted-foreground">008 AI</span>
       </div>
 
       <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
@@ -374,7 +374,7 @@ export function Henderson() {
   return (
     <ChatPanel
       id="Henderson"
-      label="Henderson"
+      label="Henderson AI"
       role="All-in-one global assistant & homework solver (Dustin)"
       prompt={[
         "Ask me anything — homework, code, general questions, complex tasks.",

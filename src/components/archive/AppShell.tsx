@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { useQuery } from "convex/react";import {
+  Bot,
   FileOutput,
   Fingerprint,
   Ghost,
@@ -25,15 +26,18 @@ import { useQuery } from "convex/react";import {
 import { useEffect } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
+import { LoginPinGate } from "./LoginPinGate";
 import { PanicLockButton } from "./PanicLock";
 import { AmbientMuteButton } from "./AudioControls";
 import { GhostDashboard } from "./NotesEngine";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 
+// The primary layout section is "The Grid" (formerly "The Feed").
 const NAV = [
-  { to: "/dashboard", label: "Feed", icon: Grid3X3, end: true },
+  { to: "/dashboard", label: "The Grid", icon: Grid3X3, end: true },
   { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true },
+  { to: "/dashboard/ai", label: "AI Modules", icon: Bot, end: true },
   { to: "/dashboard/ghost", label: "Ghost", icon: Ghost, end: true },
   { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true },
   { to: "/dashboard/community", label: "Community", icon: Users, end: true },
@@ -48,6 +52,7 @@ const NAV = [
 
 /** Secondary mobile destinations (header icons cover Ghost + Settings). */
 const MOBILE_CHIPS = [
+  { to: "/dashboard/ai", label: "AI Modules" },
   { to: "/dashboard/themes", label: "Themes" },
   { to: "/dashboard/forums", label: "Forums" },
   { to: "/dashboard/community", label: "Community" },
@@ -282,9 +287,9 @@ function Shell() {
         >
           <BottomItem
             to="/dashboard"
-            label="Feed"
+            label="The Grid"
             icon={<Grid3X3 className="size-5" />}
-            active={location.pathname === "/dashboard" || mobilePrimary?.label === "Feed"}
+            active={location.pathname === "/dashboard" || mobilePrimary?.label === "The Grid"}
           />
           <div className="flex w-16 justify-center">
             <button
@@ -357,6 +362,8 @@ export function AppShell() {
 
   return (
     <ComposerProvider>
+      {/* Dual auth: no account enters the app until it has a 4-digit login PIN. */}
+      <LoginPinGate />
       <Shell />
     </ComposerProvider>
   );

@@ -11,6 +11,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import { AuthModal } from "@/AuthModal";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
+import { makePinHash } from "@/lib/pin";
 
 interface AuthProps {
   redirectAfterAuth?: string;
@@ -35,10 +36,40 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const me = useQuery(api.users.currentUser);
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
   const ensureMasterOwner = useMutation(api.referrals.ensureMasterOwner);
+  const saveLoginPin = useMutation(api.loginPin.setLoginPin);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   const redirect = resolveRedirectAfterAuth(searchParams.get("returnTo"), redirectAfterAuth);
+
+  // ── Dual sign-in: email OTP, or the account's own 4-digit PIN ─────────
+  const [signInMethod, setSignInMethod] = useState<"email" | "pin">("email");
+  const [loginPin, setLoginPin] = useState("");
+  const [pinLoginBusy, setPinLoginBusy] = useState(false);
+
+  const submitPinLogin = async () => {
+    if (loginPin.length !== 4 || pinLoginBusy) return;
+    setPinLoginBusy(true);
+    setError(null);
+    try {
+      // `pin-auth` resolves the PIN to the account that owns it and opens a real
+      // session for that same user row — full access, not a side identity.
+      await signIn("pin-auth", { pin: loginPin });
+      let master = false;
+      try {
+        master = (await ensureMasterOwner({})).granted;
+      } catch {
+        /* not the master address */
+      }
+      setLoginPin("");
+      navigate(master ? "/dashboard/master" : redirect, { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That 4-digit PIN did not work.");
+      setLoginPin("");
+    } finally {
+      setPinLoginBusy(false);
+    }
+  };
 
   // ── Emergency Master access (owner lockout bypass) ────────────────────
   // Last-resort path for the master owner only: the master email plus the
@@ -161,6 +192,16 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         master = (await ensureMasterOwner({})).granted;
       } catch {
         /* not the master address, or already granted — nothing to do */
+      }
+
+      // Sign Up collects a 4-digit PIN alongside the email; persist it now that
+      // the account exists so the full dual-auth pair is in place.
+      if (mode === "signUp" && pin.length === 4) {
+        try {
+          await saveLoginPin({ pinHash: makePinHash(pin) });
+        } catch {
+          /* the mandatory PIN gate will re-ask if this did not stick */
+        }
       }
 
       if (!master && mode === "signIn") {
@@ -418,7 +459,10 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                               : "Bind your Gmail"}
                       </CardTitle>
                       <CardDescription>
-                        {step === "signin" && "Enter your email and we'll send a one-time 6-digit code."}
+                        {step === "signin" &&
+                          (signInMethod === "email"
+                            ? "Enter your email and we'll send a one-time 6-digit code."
+                            : "Enter your 4-digit account PIN for instant access.")}
                         {step === "tag" && "A unique @username for your account."}
                         {step === "pin" && "4-digit PIN / password. Use it to unlock pro and get back in in the future."}
                         {step === "email" && "A valid Gmail address ties your identity to this account."}
@@ -426,34 +470,103 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </CardHeader>
                     <CardContent>
                       {step === "signin" && (
-                        <form onSubmit={handleEmailSubmit} className="space-y-3">
-                          <Input
-                            name="email"
-                            type="email"
-                            placeholder="name@example.com"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            disabled={submitting}
-                            autoFocus
-                            required
-                            className="bg-input/60"
-                          />
-                          <p className="text-[11px] text-muted-foreground">
-                            We email you a 6-digit code. No PIN or password needed.
-                          </p>
-                          <Button
-                            type="submit"
-                            className="glow-cyan w-full font-semibold"
-                            disabled={submitting || !email.includes("@")}
-                          >
-                            {submitting ? (
-                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            ) : (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-2 gap-2">
+                            <Button
+                              type="button"
+                              variant={signInMethod === "email" ? "default" : "outline"}
+                              className="font-semibold"
+                              onClick={() => {
+                                setSignInMethod("email");
+                                setError(null);
+                              }}
+                            >
                               <Mail className="mr-2 h-4 w-4" />
-                            )}
-                            Email me a code
-                          </Button>
-                        </form>
+                              Email
+                            </Button>
+                            <Button
+                              type="button"
+                              variant={signInMethod === "pin" ? "default" : "outline"}
+                              className="font-semibold"
+                              onClick={() => {
+                                setSignInMethod("pin");
+                                setError(null);
+                              }}
+                            >
+                              <Lock className="mr-2 h-4 w-4" />
+                              4-Digit PIN
+                            </Button>
+                          </div>
+
+                          {signInMethod === "email" ? (
+                            <form onSubmit={handleEmailSubmit} className="space-y-3">
+                              <Input
+                                name="email"
+                                type="email"
+                                placeholder="name@example.com"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                disabled={submitting}
+                                autoFocus
+                                required
+                                className="bg-input/60"
+                              />
+                              <p className="text-[11px] text-muted-foreground">
+                                We email you a 6-digit code.
+                              </p>
+                              <Button
+                                type="submit"
+                                className="glow-cyan w-full font-semibold"
+                                disabled={submitting || !email.includes("@")}
+                              >
+                                {submitting ? (
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Mail className="mr-2 h-4 w-4" />
+                                )}
+                                Email me a code
+                              </Button>
+                            </form>
+                          ) : (
+                            <div className="space-y-3">
+                              <input
+                                value={loginPin}
+                                onChange={(e) =>
+                                  setLoginPin(e.target.value.replace(/\D/g, "").slice(0, 4))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    void submitPinLogin();
+                                  }
+                                }}
+                                inputMode="numeric"
+                                maxLength={4}
+                                autoFocus
+                                placeholder="••••"
+                                aria-label="4-digit account PIN"
+                                className="w-full rounded-lg border border-border bg-input/60 px-3 py-3 text-center font-mono text-2xl tracking-[0.6em] outline-none focus:border-primary"
+                              />
+                              <Button
+                                type="button"
+                                className="glow-cyan w-full font-semibold"
+                                disabled={pinLoginBusy || loginPin.length !== 4}
+                                onClick={() => void submitPinLogin()}
+                              >
+                                {pinLoginBusy ? (
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Lock className="mr-2 h-4 w-4" />
+                                )}
+                                Sign in with PIN
+                              </Button>
+                            </div>
+                          )}
+
+                          {error && (
+                            <p className="text-center text-[11px] text-destructive">{error}</p>
+                          )}
+                        </div>
                       )}
                       {step === "tag" && (
                         <form onSubmit={handleSubmit}>
@@ -491,7 +604,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                             className="bg-input/60"
                           />
                           <p className="mt-1 text-[11px] text-muted-foreground">
-                            Your PIN works as the app password. You'll be asked for it to approve a Pro unlock or a future sign-in.
+                            This is your account login PIN. You can sign in with this PIN
+                            or with your email — both grant full access.
                           </p>
                           <Button type="submit" className="w-full glow-cyan" disabled={submitting || pin.length !== 4}>
                             {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Lock className="mr-2 h-4 w-4" />}

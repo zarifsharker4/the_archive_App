@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/archive/AppShell";
 import { DropDialog } from "@/components/archive/DropDialog";
+import { GridHub } from "@/components/archive/GridHub";
 import { DropGrid, type Post } from "@/components/archive/DropGrid";
 import { ChatPanel } from "@/components/archive/ChatPanel";
 import { GhostInbox } from "@/components/archive/GhostInbox";
@@ -17,6 +18,7 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { api } from "@/convex/_generated/api";
+import { useAuth } from "@/hooks/use-auth";
 import { useQuery } from "convex/react";
 import { Loader2, Sparkles } from "lucide-react";
 import { useState } from "react";
@@ -27,18 +29,23 @@ export function AppDashboard() {
   return <AppShell />;
 }
 
-// ── Feed (the global grid) ──────────────────────────────────────────────────
+// ── The Grid (formerly The Feed) ────────────────────────────────────────────
 export function FeedPage() {
   const { openComposer } = useComposer();
+  const { user } = useAuth();
   const feed = useQuery(api.posts.listFeed);
   const [selected, setSelected] = useState<Post | null>(null);
+
+  const profileTo = user?.tag
+    ? `/dashboard/u/${encodeURIComponent(user.tag)}`
+    : "/dashboard/settings";
 
   return (
     <div className="px-4 py-6 sm:px-6">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black tracking-tight sm:text-2xl">
-            Global <span className="neon-cyan text-primary">Grid</span>
+            The <span className="neon-cyan text-primary">Grid</span>
           </h1>
           <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
             {feed === undefined
@@ -51,6 +58,10 @@ export function FeedPage() {
         </Button>
       </header>
 
+      {/* Every top-level action as a responsive grid button, with the square
+          "The Feed" tile opening the upload / sharing hub. */}
+      <GridHub profileTo={profileTo} />
+
       {feed === undefined ? (
         <div className="flex h-64 items-center justify-center text-muted-foreground">
           <Loader2 className="size-5 animate-spin" />
@@ -61,7 +72,7 @@ export function FeedPage() {
             <EmptyMedia variant="icon">
               <Sparkles className="size-6 text-primary" />
             </EmptyMedia>
-            <EmptyTitle>The grid is empty</EmptyTitle>
+            <EmptyTitle>The Grid is empty</EmptyTitle>
             <EmptyDescription>
               Be the first to drop a file. Everything compresses in-browser and
               stays in your device vault.

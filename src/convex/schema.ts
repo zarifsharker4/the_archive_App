@@ -56,6 +56,15 @@ const schema = defineSchema(
       // Set the moment a single-use referral token is redeemed; the PIN is
       // then required before the Upside Down opens.
       proUnlocked: v.optional(v.boolean()),
+
+      // ── Dual authentication: account login PIN ───────────────────────
+      // A 4-digit PIN that is a full sign-in credential for this account
+      // (email OTP OR this PIN, either grants complete access). Stored as
+      // `salt$sha256(salt+pin)` — never plaintext at rest. Distinct from
+      // `proPinHash` (Pro mode gate) and `dailyPinHash` (broadcast premium).
+      loginPinHash: v.optional(v.string()),
+      // Epoch ms the login PIN was last created or rotated.
+      loginPinSetAt: v.optional(v.number()),
       // ── Daily rotating broadcast PIN (Section: Premium Access) ────────
       // The 4-digit PIN that rotates every 24h for mass sharing. Stored as
       // `salt$sha256(salt+pin)` — never plaintext at rest.
