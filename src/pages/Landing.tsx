@@ -14,6 +14,11 @@ import {
   Users,
   Zap,
   User,
+  Play,
+  Info,
+  Headphones,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { useMutation } from "convex/react";
@@ -21,6 +26,8 @@ import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
+import { useTheme } from "@/lib/theme-provider";
+import { useState, useEffect, useRef } from "react";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -74,14 +81,14 @@ const FEATURES = [
   },
   {
     icon: Ghost,
-    title: "Ghost drops",
-    body: "Hand out an anonymous link tied to your @tag. Anyone can send a message or a file without logging in — it lands in your private inbox.",
+    title: "The Nina Project",
+    body: "Ultra-private messaging system. Send secure messages and files directly to any @username. Guest accounts can only send outbound messages.",
     accent: "pink",
   },
   {
     icon: Palette,
-    title: "Seven worlds",
-    body: "Switch the whole app between Cyberpunk Neon, Darkest OLED, The OG white, Dimension X red-mist, Fromville and more — instantly, everywhere.",
+    title: "Auto theme & ambient",
+    body: "System theme syncs with your OS preference automatically. Optional ambient audio for immersive focus.",
     accent: "cyan",
   },
 ] as const;
@@ -108,6 +115,8 @@ export default function Landing() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
+  const { autoTheme, setAutoTheme } = useTheme();
+  const [audioEnabled, setAudioEnabled] = useState(false);
 
   // One tap into the Archive: anonymous session + an allocated @guest_* handle,
   // then straight to the Archive Command dashboard.
@@ -134,6 +143,37 @@ export default function Landing() {
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-70" />
       <div className="pointer-events-none absolute -top-48 left-1/2 h-[30rem] w-[52rem] -translate-x-1/2 rounded-full bg-primary/12 blur-[130px]" />
       <div className="pointer-events-none absolute right-[-10rem] top-[38rem] h-96 w-96 rounded-full bg-[var(--neon-2)]/10 blur-[120px]" />
+
+      {/* Onboarding Banner */}
+      <div className="relative z-20 mx-auto max-w-6xl px-5 py-4">
+        <div className="glass rounded-2xl p-4 sm:p-5">
+          <div className="flex flex-wrap items-start gap-4">
+            <Info className="size-5 text-primary shrink-0" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm font-bold">Welcome to The Archive</h3>
+              <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+                <li>• <strong className="text-foreground">Zero-cloud vault</strong> — your files stay on your device</li>
+                <li>• <strong className="text-foreground">Global neon grid</strong> — share files publicly or privately</li>
+                <li>• <strong className="text-foreground">PIN-locked drops</strong> — 4-digit security for sensitive files</li>
+                <li>• <strong className="text-foreground">The Nina Project</strong> — ultra-private direct messaging</li>
+                <li>• <strong className="text-foreground">Auto theme</strong> — syncs with your OS preference</li>
+                <li>• <strong className="text-foreground">Guest access</strong> — temporary demo without account creation</li>
+              </ul>
+            </div>
+            <div className="shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant={autoTheme ? "default" : "outline"}
+                onClick={() => setAutoTheme(!autoTheme)}
+                className="font-semibold"
+              >
+                {autoTheme ? "Auto Theme: ON" : "Auto Theme: OFF"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* Nav */}
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
@@ -217,24 +257,48 @@ export default function Landing() {
             >
               Continue as @guest
             </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                className="font-semibold"
+                onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signIn")}
+              >
+                Sign In <ArrowRight className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                className="font-semibold"
+                onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signUp")}
+              >
+                Sign Up <User className="size-4" />
+              </Button>
+            </div>
+
+          {/* Launch Application Button */}
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.6, duration: 0.5 }}
+            className="mt-8"
+          >
             <Button
               type="button"
               size="lg"
-              variant="outline"
-              className="font-semibold"
-              onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signIn")}
+              variant="default"
+              className="glow-cyan font-bold text-base px-8"
+              onClick={() => navigate("/dashboard")}
             >
-              Sign In <ArrowRight className="size-4" />
+              <Play className="size-5 mr-2" />
+              Launch Application
             </Button>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              className="font-semibold"
-              onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signUp")}
-            >
-              Sign Up <User className="size-4" />
-            </Button>
+            <p className="mt-3 text-center font-mono text-[11px] text-muted-foreground">
+              Enter The Grid UI · All features unlocked
+            </p>
+          </motion.div>
           </motion.div>
           <motion.p
             initial={{ opacity: 0 }}
@@ -244,6 +308,19 @@ export default function Landing() {
           >
             free forever · installs as an app · converts to APK via PWABuilder
           </motion.p>
+
+          {/* Guest PIN Notice */}
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.5, duration: 0.5 }}
+            className="mt-6 flex max-w-lg items-center justify-center gap-3 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-4 py-3"
+          >
+            <Lock className="size-4 shrink-0 text-[var(--neon-2)]" />
+            <p className="text-sm font-medium text-[var(--neon-2)]">
+              <span className="font-bold">Guest accounts are temporary and session-based.</span> Default Guest PIN: <span className="font-mono font-bold">5555</span>
+            </p>
+          </motion.div>
         </div>
 
         {/* Guest drop: upload to any tag without an account (directive #1) */}
@@ -478,6 +555,21 @@ export default function Landing() {
           </p>
           <p className="font-mono text-[11px] text-muted-foreground">
             IndexedDB · JSZip · Convex relay · PWA
+          </p>
+        </div>
+        {/* Footer Credits */}
+        <div className="mt-6 border-t border-border/40 px-5 pb-6">
+          <p className="mx-auto max-w-2xl text-center text-[11px] leading-relaxed">
+            <span className="block font-semibold text-foreground">All rights reserved by</span>
+            <span className="block mt-2 text-muted-foreground">
+              Main owner and creator: Zarif Sarker
+            </span>
+            <span className="block mt-1 text-muted-foreground">
+              Advisor 1: Tawhid Ahmed Doha
+            </span>
+            <span className="block mt-1 text-muted-foreground">
+              Advisor 2: Ozayer ibne abedin
+            </span>
           </p>
         </div>
       </footer>
