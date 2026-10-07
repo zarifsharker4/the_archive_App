@@ -1,6 +1,5 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { Radio, Volume2, VolumeX, Zap, Link, Copy, Check, Archive, Camera, User } from "lucide-react";
@@ -41,12 +40,6 @@ export function Settings() {
     }
   };
 
-  const refreshTrack = () => {
-    const t = readTrack();
-    setTrack(t);
-    setDraft(t);
-  };
-
   const saveTrack = () => {
     const result = isValidTrackUrl(draft);
     if (!result.ok) return;
@@ -76,6 +69,12 @@ export function Settings() {
 
   const buildQr = (payload: string) => {
     setQrData(payload);
+  };
+
+  const refreshTrack = () => {
+    const t = readTrack();
+    setTrack(t);
+    setDraft(t);
   };
 
   return (
@@ -377,8 +376,8 @@ export function Settings() {
 }
 
 function AmbientMuteButton({
-  color,
-  size,
+  color = "ghost",
+  size = "icon",
 }: {
   color?: "ghost" | "default" | "secondary";
   size?: "sm" | "icon" | "default";

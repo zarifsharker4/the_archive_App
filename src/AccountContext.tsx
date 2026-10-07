@@ -8,7 +8,6 @@ import {
   updateAccountMeta,
   setAccountRole,
   createAccountSlot,
-  getAccountRole,
   type SwitchAccount,
 } from "@/lib/accounts";
 

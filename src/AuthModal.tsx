@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ArrowRight, Loader2, Mail, UserX, Eye, EyeOff, Lock } from "lucide-react";
-import { Suspense, useState, type FormEvent } from "react";
+import { ArrowRight, Loader2, Mail, UserX, Lock } from "lucide-react";
+import { useState, type FormEvent } from "react";
 
 /**
  * AuthModal — the explicit Sign In / Sign Up mode toggle.
@@ -32,7 +32,7 @@ export function AuthModal({
   /** Called with { mode, tag, pin, email } once the user submits. */
   onSubmitted: (input: { mode: "signIn" | "signUp"; tag?: string; pin: string; email?: string }) => Promise<void>;
   /** Where a successful sign-in should navigate to. */
-  returnTo?: string;
+  returnTo: string;
 }) {
   const [step, setStep] = useState<"mode" | "tag" | "pin" | "email">("mode");
   const [tag, setTag] = useState("");
@@ -40,13 +40,6 @@ export function AuthModal({
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const reset = () => {
-    setTag("");
-    setPin("");
-    setEmail("");
-    setError(null);
-  };
 
   const canProceed = () =>
     (step === "tag" && tag.trim().length >= 2) ||

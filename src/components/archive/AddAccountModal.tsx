@@ -32,13 +32,17 @@ export function AddAccountModal() {
 
   useEffect(() => {
     if (!addOpen) {
-      setTag("");
-      setLabel("Alt");
-      setAvatar(PRESET_AVATARS[0].id);
-      setCustomUrl("");
-      setUseCustom(false);
+      // Reset form state when modal closes
+      const timer = setTimeout(() => {
+        setTag("");
+        setLabel("Alt");
+        setAvatar(PRESET_AVATARS[0].id);
+        setCustomUrl("");
+        setUseCustom(false);
+      }, 0);
+      return () => clearTimeout(timer);
     }
-  }, [addOpen]);
+  }, [addOpen, setTag, setLabel, setAvatar, setCustomUrl, setUseCustom]);
 
   if (!addOpen) return null;
 

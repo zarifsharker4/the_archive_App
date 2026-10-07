@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { useQuery } from "convex/react";
 import { ConvexReactClient } from "convex/react";
 import { api } from "./convex/_generated/api";
@@ -25,7 +25,6 @@ import Landing from "./pages/Landing";
 import AuthPage from "./pages/Auth";
 import { AppDashboard } from "./pages/ArchivePages";
 import { FeedPage } from "./pages/ArchivePages";
-import { MessagesPage } from "./pages/ArchivePages";
 import { ProfilePage } from "./pages/ArchivePages";
 import { ReservePage } from "./pages/ArchivePages";
 import { GhostInboxPage } from "./pages/ArchivePages";
@@ -43,7 +42,6 @@ import { ForumsHub } from "./components/archive/ForumsHub";
 import { DropDetailPage } from "./pages/DropDetailPage";
 import { UnlockPage } from "./pages/UnlockPage";
 import NotFound from "./pages/NotFound";
-import { AuthRouter } from "./AuthRouter";
 import { DirectMessages } from "./DirectMessages";
 
 // PWA: register the offline-capable service worker (network-first).
