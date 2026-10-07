@@ -3,7 +3,7 @@ import { DropDialog } from "@/components/archive/DropDialog";
 import { GridHub } from "@/components/archive/GridHub";
 import { DropGrid, type Post } from "@/components/archive/DropGrid";
 import { ChatPanel } from "@/components/archive/ChatPanel";
-import { GhostInbox } from "@/components/archive/GhostInbox";
+import { NinaProject } from "@/components/archive/GhostInbox";
 import { ProfileView } from "@/components/archive/ProfileView";
 import { ReserveView } from "@/components/archive/ReserveView";
 import { SlideToPdf } from "@/components/archive/SlideToPdf";
@@ -116,9 +116,9 @@ export function ReservePage() {
   return <ReserveView />;
 }
 
-// ── Ghost Inbox (anonymous drops) ───────────────────────────────────────────
+// ── The Nina Project (ultra-private messaging) ─────────────────────────────
 export function GhostInboxPage() {
-  return <GhostInbox />;
+  return <NinaProject />;
 }
 
 // ── Slide → PDF studio ──────────────────────────────────────────────────────

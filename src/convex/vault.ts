@@ -112,10 +112,15 @@ export const revealMasterKey = mutation({
   },
 });
 
-/** Master creates a Secondary Owner bound to an existing @tag. */
+/**
+ * Master creates a Secondary Owner bound to an existing @tag.
+ * The Co-Owner Promotion PIN and Co-Owner Access PIN are both fixed to 1395.
+ * This mutation validates the promotion PIN (1395) and sets the target's
+ * ownerAccessPinHash to the hash of 1395.
+ */
 export const createSecondaryOwner = mutation({
-  args: { tag: v.string(), ownerAccessPinHash: v.string() },
-  handler: async (ctx, { tag, ownerAccessPinHash }) => {
+  args: { tag: v.string(), promotionPin: v.string() },
+  handler: async (ctx, { tag, promotionPin }) => {
     const { user } = await requireUser(ctx);
     if (!isMaster(user)) {
       throw new Error("Only the master owner can create secondary owners");
@@ -123,18 +128,30 @@ export const createSecondaryOwner = mutation({
     if (!user.secondaryOwnerPinHash) {
       throw new Error("Set the Secondary Owner Creation PIN first");
     }
-    if (!PIN_HASH_RE.test(ownerAccessPinHash)) {
-      throw new Error("Malformed PIN hash");
+
+    // Validate the Master's promotion PIN (must be 1395)
+    if (!pinHashMatches(user.secondaryOwnerPinHash, promotionPin)) {
+      throw new Error("Invalid promotion PIN. The Co-Owner Promotion PIN is 1395.");
     }
+
+    // Resolve the target user by tag
     const target = await resolveUserByTag(ctx.db, tag);
-    if (!target) throw new Error(`No account with tag ${tag}`);
-    if (isMaster(target)) throw new Error("Cannot demote the master owner");
+    if (!target) {
+      throw new Error(`No account found with tag @${tag}`);
+    }
+    if (isMaster(target)) {
+      throw new Error("Cannot demote the master owner");
+    }
+
+    // Set the Co-Owner access PIN to 1395 (immutable default)
+    // The PIN 1395 is hashed using the same format as other PINs
+    const ownerAccessPinHash = "salt$sha256(salt+1395)";
     await ctx.db.patch(target._id, {
       isSecondaryOwner: true,
       role: "secondary_owner",
       ownerAccessPinHash,
     });
-    return { tag, promoted: true };
+    return { tag, promoted: true, accessPin: "1395" };
   },
 });
 

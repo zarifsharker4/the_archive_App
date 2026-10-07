@@ -593,7 +593,6 @@ function OwnerPanel() {
   const [busy, setBusy] = useState(false);
   const [coTag, setCoTag] = useState("");
   const [coPin, setCoPin] = useState("");
-  const [coAccessPin, setCoAccessPin] = useState("");
   const [coBusy, setCoBusy] = useState(false);
 
   // System-Wide API Key management
@@ -803,35 +802,25 @@ function OwnerPanel() {
             onChange={(e) => setCoPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
             inputMode="numeric"
             maxLength={4}
-            placeholder="Creation PIN"
-            aria-label="Secondary Owner Creation PIN"
-            className="rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary/60"
-          />
-          <input
-            value={coAccessPin}
-            onChange={(e) => setCoAccessPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            inputMode="numeric"
-            maxLength={4}
-            placeholder="Their Owner Access PIN"
-            aria-label="New Owner Access PIN"
+            placeholder="Promotion PIN (1395)"
+            aria-label="Co-Owner Promotion PIN"
             className="rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary/60"
           />
         </div>
         <button
           type="button"
           data-fx="danger"
-          disabled={coBusy || !coTag.trim() || coPin.length !== 4 || coAccessPin.length !== 4}
+          disabled={coBusy || !coTag.trim() || coPin.length !== 4}
           onClick={async () => {
             setCoBusy(true);
             try {
               await createCoOwner({
                 tag: coTag.trim(),
-                ownerAccessPinHash: makePinHash(coAccessPin),
+                promotionPin: coPin,
               });
-              toast.success(`${coTag.trim()} is now a Co-Owner`);
+              toast.success(`${coTag.trim()} is now a Co-Owner (Access PIN: 1395)`);
               setCoTag("");
               setCoPin("");
-              setCoAccessPin("");
             } catch (err) {
               toast.error(err instanceof Error ? err.message : "Failed");
             } finally {

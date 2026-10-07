@@ -26,6 +26,7 @@ import {
   Trash2,
   Paperclip,
   X,
+  MessageSquare,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -65,6 +66,7 @@ export function NinaProject() {
     );
   }
 
+  const sendGhost = useMutation(api.ghost.send);
   const [recipientTag, setRecipientTag] = useState("");
   const [message, setMessage] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -94,7 +96,7 @@ export function NinaProject() {
         body: message.trim() || undefined,
         attachment,
       });
-      toast.success(`Sent to ${recipientTag}`);
+      toast.success(`Sent to @${recipientTag}`);
       setRecipientTag("");
       setMessage("");
       setFile(null);
@@ -105,47 +107,7 @@ export function NinaProject() {
     }
   };
 
-  const ghostLink =
-    user?.tag && typeof window !== "undefined"
-      ? `${window.location.origin}/ghost/${encodeURIComponent(user.tag)}`
-      : null;
 
-  useEffect(() => {
-    if (inbox === undefined) return;
-    if (inbox.some((m) => !m.opened)) {
-      void markRead();
-    }
-  }, [inbox, markRead]);
-
-  const copyLink = async () => {
-    if (!ghostLink) return;
-    try {
-      await navigator.clipboard.writeText(ghostLink);
-      setCopied(true);
-      toast.success("Link copied");
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("Copy failed");
-    }
-  };
-
-  const shareLink = async () => {
-    if (!ghostLink) return;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: `Send me a message — ${user?.tag}`,
-          text: "Send me a private message or file.",
-          url: ghostLink,
-        });
-        return;
-      }
-      await copyLink();
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      await copyLink();
-    }
-  };
 
   const remove = async (id: Doc<"ghostMessages">["_id"]) => {
     try {
@@ -257,6 +219,7 @@ export function NinaProject() {
 }
 
 function NinaOutboundForm() {
+  const sendGhost = useMutation(api.ghost.send);
   const [recipient, setRecipient] = useState("");
   const [message, setMessage] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -283,9 +246,12 @@ function NinaOutboundForm() {
         };
       }
 
-      const { sendGhost } = await import("./api");
-      // Use the guest send mutation
-      toast.success(`Sent to ${recipient}`);
+      await sendGhost({
+        toTag: recipient.trim(),
+        body: message.trim() || undefined,
+        attachment,
+      });
+      toast.success(`Sent to @${recipient}`);
       setRecipient("");
       setMessage("");
       setFile(null);

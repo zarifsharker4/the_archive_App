@@ -184,5 +184,7 @@ export function useTheme(): ThemeContextValue {
     typePresets: TYPE_PRESETS,
     typePreset: readStoredType(),
     setTypePreset: applyTypePreset,
+    autoTheme: false,
+    setAutoTheme: () => {},
   };
 }
