@@ -6,6 +6,7 @@ import {
   MAX_PAYLOAD_B64,
   MAX_THUMB_B64,
 } from "./posts.constants";
+import { isOwner } from "./referrals";
 import {
   PIN_HASH_RE,
   pinHashMatches,
@@ -242,5 +243,53 @@ export const setReserved = mutation({
     if (!post) throw new Error("Drop not found");
     if (post.ownerId !== userId) throw new Error("Not your drop");
     await ctx.db.patch(postId, { reserved });
+  },
+});
+
+// ── Master Owner feed governance ──────────────────────────────────────────
+// The Master can govern ANY drop in The Feed: delete it, lock or unlock it
+// with a 4-digit PIN, or re-assign its privacy (public grid ↔ private
+// reserve). `isOwner` is re-checked server-side in every entry point, so the
+// client can never grant itself these rights.
+
+/** Master-only: delete any drop, whoever dropped it. */
+export const ownerDeleteDrop = mutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const { user } = await requireUser(ctx);
+    if (!isOwner(user)) throw new Error("Master owner privileges required");
+    const post = await ctx.db.get(postId);
+    if (!post) return { deleted: false, ownerTag: null as string | null };
+    await ctx.db.delete(postId);
+    return { deleted: true, ownerTag: post.ownerTag };
+  },
+});
+
+/** Master-only: lock any drop behind a new 4-digit PIN, or clear its PIN. */
+export const ownerSetDropPin = mutation({
+  args: { postId: v.id("posts"), pinHash: v.optional(v.string()) },
+  handler: async (ctx, { postId, pinHash }) => {
+    const { user } = await requireUser(ctx);
+    if (!isOwner(user)) throw new Error("Master owner privileges required");
+    const post = await ctx.db.get(postId);
+    if (!post) throw new Error("Drop not found");
+    if (pinHash !== undefined && !PIN_HASH_RE.test(pinHash)) {
+      throw new Error("Malformed PIN hash");
+    }
+    await ctx.db.patch(postId, { pinHash });
+    return { locked: !!pinHash };
+  },
+});
+
+/** Master-only: re-assign privacy (private reserve ↔ public feed). */
+export const ownerSetDropPrivacy = mutation({
+  args: { postId: v.id("posts"), reserved: v.boolean() },
+  handler: async (ctx, { postId, reserved }) => {
+    const { user } = await requireUser(ctx);
+    if (!isOwner(user)) throw new Error("Master owner privileges required");
+    const post = await ctx.db.get(postId);
+    if (!post) throw new Error("Drop not found");
+    await ctx.db.patch(postId, { reserved });
+    return { reserved };
   },
 });

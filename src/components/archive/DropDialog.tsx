@@ -24,18 +24,20 @@ import {
   savingsPercent,
   timeAgo,
 } from "@/lib/format";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   Download,
   HardDrive,
   Loader2,
   Lock,
+  LockKeyhole,
   LockOpen,
   Share2,
   ShieldCheck,
   ShieldOff,
   Trash2,
 } from "lucide-react";
+import { makePinHash } from "@/lib/pin";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -51,6 +53,13 @@ export function DropDialog({
   const verifyPin = useMutation(api.posts.verifyPin);
   const deleteDrop = useMutation(api.posts.deleteDrop);
   const setReserved = useMutation(api.posts.setReserved);
+  // Master Owner governance: these mutations are owner-gated on the server.
+  const me = useQuery(api.users.currentUser);
+  const ownerDelete = useMutation(api.posts.ownerDeleteDrop);
+  const ownerSetPin = useMutation(api.posts.ownerSetDropPin);
+  const ownerSetPrivacy = useMutation(api.posts.ownerSetDropPrivacy);
+  const [ownerPin, setOwnerPin] = useState("");
+  const isMaster = me?.tag === "@Zarif_Sarker";
 
   const key = post?._id ?? null;
   const [unlocked, setUnlocked] = useState(true);
@@ -143,6 +152,45 @@ export function DropDialog({
     try {
       await deleteDrop({ postId: post._id });
       toast.success("Drop deleted");
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    }
+  };
+
+  // ── Master governance handlers (any drop, not just mine) ──────────────
+  const masterLock = async () => {
+    try {
+      await ownerSetPin({ postId: post._id, pinHash: makePinHash(ownerPin) });
+      setOwnerPin("");
+      toast.success("Master: drop PIN-locked");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    }
+  };
+
+  const masterUnlock = async () => {
+    try {
+      await ownerSetPin({ postId: post._id });
+      toast.success("Master: PIN cleared");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    }
+  };
+
+  const masterPrivacy = async () => {
+    try {
+      await ownerSetPrivacy({ postId: post._id, reserved: !post.reserved });
+      toast.success(post.reserved ? "Master: published to The Feed" : "Master: moved to Reserve");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed");
+    }
+  };
+
+  const masterRemove = async () => {
+    try {
+      await ownerDelete({ postId: post._id });
+      toast.success("Master: drop purged");
       onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed");
@@ -311,6 +359,51 @@ export function DropDialog({
               <LockOpen className="size-3 text-primary" />
               PIN verified — this drop stays unlocked on this device.
             </p>
+          )}
+
+          {/* Master Owner governance — moderate ANY drop in The Feed. */}
+          {isMaster && (
+            <div className="mt-3 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-2.5">
+              <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--neon-2)]">
+                Master governance
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={ownerPin}
+                  onChange={(e) =>
+                    setOwnerPin(e.target.value.replace(/\D/g, "").slice(0, 4))
+                  }
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="PIN"
+                  aria-label="Master PIN to apply"
+                  className="h-8 w-16 rounded-lg border border-border bg-input/60 px-2 text-center font-mono text-xs outline-none focus:border-primary"
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={ownerPin.length !== 4}
+                  onClick={() => void masterLock()}
+                >
+                  <LockKeyhole className="size-3.5" /> PIN-lock
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => void masterUnlock()}>
+                  <LockOpen className="size-3.5" /> Unlock
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => void masterPrivacy()}>
+                  {post.reserved ? <ShieldOff className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
+                  {post.reserved ? "Publish" : "Reserve"}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:bg-destructive/10"
+                  onClick={() => void masterRemove()}
+                >
+                  <Trash2 className="size-3.5" /> Purge
+                </Button>
+              </div>
+            </div>
           )}
         </div>
       </DialogContent>

@@ -1,129 +1,157 @@
 import { useComposer } from "@/components/archive/composer-context";
 import { cn } from "@/lib/utils";
 import {
+  Activity,
+  Archive,
   Bot,
-  FileOutput,
-  Fingerprint,
-  Ghost,
-  MessageSquare,
-  Palette,
-  Radar,
-  Settings,
-  Shield,
-  ShieldCheck,
+  Clapperboard,
+  Crown,
+  ImageIcon,
+  KeyRound,
+  LockKeyhole,
+  Plug,
+  ScrollText,
   Sparkles,
+  Trash2,
   Upload,
-  User,
   Users,
+  Volume2,
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router";
 
 /**
- * The Grid — every top-level action option as a clean, responsive grid button.
+ * The Grid — the master's full control surface.
  *
- * The first cell is the prominent square "The Feed" button: it opens the
- * primary file upload / sharing hub (the drop composer), so uploading lives
- * inside The Grid instead of only in the top bar.
+ * Fifteen round tiles, in the order the Master Control spec names them. The
+ * Feed is the primary tile: it opens the file upload / sharing hub (which is
+ * also where a drop is tagged, PIN-locked or sent to a DM).
+ *
+ * Server-side privileges are unchanged by this list: every owner-only surface
+ * (trash, quarantine, logs, wipe, referrals, vault keys, feed governance)
+ * still re-checks `isOwner` on Convex, so a tile can never leak master powers.
  */
 interface GridTile {
-  to: string;
+  key: string;
   label: string;
   hint: string;
   icon: LucideIcon;
+  to?: string;
   accent?: "cyan" | "pink";
 }
 
+/** The Feed is rendered separately: a button, not a route. */
 const TILES: GridTile[] = [
   {
-    to: "/dashboard/ai",
-    label: "AI Modules",
-    hint: "Henderson · 008 · Archive",
+    key: "henderson",
+    label: "Henderson AI",
+    hint: "General reasoning",
     icon: Bot,
+    to: "/dashboard/ai",
     accent: "cyan",
   },
   {
-    to: "/dashboard/tools/cerebro",
+    key: "008",
+    label: "008 AI",
+    hint: "Image generation",
+    icon: ImageIcon,
+    to: "/dashboard/ai",
+    accent: "pink",
+  },
+  {
+    key: "archive-ai",
+    label: "Archive AI",
+    hint: "Platform support",
+    icon: Archive,
+    to: "/dashboard/ai",
+    accent: "cyan",
+  },
+  {
+    key: "cerebro",
     label: "Cerebro Studio",
-    hint: "VFX, chroma key, edits",
+    hint: "Edits & cuts",
     icon: Sparkles,
+    to: "/dashboard/tools/cerebro",
+  },
+  {
+    key: "vfx",
+    label: "VFX Studio",
+    hint: "Upside-Down pack",
+    icon: Clapperboard,
+    to: "/dashboard/tools/cerebro",
     accent: "pink",
   },
   {
-    to: "/dashboard/tools/pdf",
-    label: "Studio",
-    hint: "Slides → PDF",
-    icon: FileOutput,
-  },
-  {
-    to: "/dashboard/tools/radar",
-    label: "Radar",
-    hint: "Nearby drops",
-    icon: Radar,
-  },
-  {
-    to: "/dashboard/tools/shield",
-    label: "Shield",
-    hint: "Stego protection",
-    icon: Fingerprint,
-  },
-  {
-    to: "/dashboard/messages",
-    label: "DMs",
-    hint: "Direct messages",
-    icon: MessageSquare,
-    accent: "pink",
-  },
-  {
-    to: "/dashboard/ghost",
-    label: "Ghost",
-    hint: "Anonymous inbox",
-    icon: Ghost,
-  },
-  {
-    to: "/dashboard/forums",
-    label: "Forums",
-    hint: "Threads & replies",
-    icon: Shield,
-  },
-  {
-    to: "/dashboard/community",
-    label: "Community",
-    hint: "The directory",
-    icon: Users,
-  },
-  {
-    to: "/dashboard/reserve",
-    label: "Reserve",
+    key: "vault-drop",
+    label: "Vault Drop",
     hint: "PIN-locked space",
-    icon: ShieldCheck,
+    icon: LockKeyhole,
+    to: "/dashboard/reserve",
   },
   {
-    to: "/dashboard/themes",
-    label: "Themes",
-    hint: "Skins & palettes",
-    icon: Palette,
-  },
-  {
+    key: "audio",
+    label: "Audio Command",
+    hint: "Ambience & FX",
+    icon: Volume2,
     to: "/dashboard/settings",
-    label: "Settings",
-    hint: "Account & vault",
-    icon: Settings,
+  },
+  {
+    key: "logs",
+    label: "System Logs",
+    hint: "Audit trail",
+    icon: ScrollText,
+    to: "/dashboard/master",
+  },
+  {
+    key: "pin-hub",
+    label: "Security PIN Hub",
+    hint: "Master keys",
+    icon: KeyRound,
+    to: "/dashboard/settings",
+    accent: "pink",
+  },
+  {
+    key: "directory",
+    label: "User Directory",
+    hint: "Every account",
+    icon: Users,
+    to: "/dashboard/community",
+  },
+  {
+    key: "analytics",
+    label: "Analytics & Performance",
+    hint: "Usage & counts",
+    icon: Activity,
+    to: "/dashboard/master",
+    accent: "cyan",
+  },
+  {
+    key: "api",
+    label: "API Integrations",
+    hint: "Keys & services",
+    icon: Plug,
+    to: "/dashboard/settings",
+  },
+  {
+    key: "trash",
+    label: "Trash & Quarantine",
+    hint: "Restore or purge",
+    icon: Trash2,
+    to: "/dashboard/master",
+    accent: "pink",
+  },
+  {
+    key: "settings",
+    label: "Settings & Master Controls",
+    hint: "Roles, theme, env",
+    icon: Crown,
+    to: "/dashboard/settings",
   },
 ];
 
-const PROFILE_TILE: GridTile = {
-  to: "/dashboard/settings",
-  label: "Profile",
-  hint: "Your @tag",
-  icon: User,
-};
-
 export function GridHub({ profileTo }: { profileTo?: string }) {
   const { openComposer } = useComposer();
-  const tiles: GridTile[] = profileTo
-    ? [...TILES, { ...PROFILE_TILE, to: profileTo }]
-    : [...TILES, PROFILE_TILE];
+  void profileTo;
 
   return (
     <section aria-label="The Grid actions" className="mb-6">
@@ -131,42 +159,45 @@ export function GridHub({ profileTo }: { profileTo?: string }) {
         <h2 className="font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
           Modules
         </h2>
-        <span className="font-mono text-[10px] text-muted-foreground/70">
-          {tiles.length + 1} tiles
-        </span>
+        <span className="font-mono text-[10px] text-muted-foreground/70">15 tiles</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
-        {/* The Feed — square, prominent, opens the upload / sharing hub. */}
+      <div className="grid grid-cols-3 justify-items-center gap-3 sm:grid-cols-4 lg:grid-cols-5">
+        {/* The Feed — opens the upload / sharing hub. */}
         <button
           type="button"
           onClick={() => openComposer()}
           aria-label="The Feed — open the upload hub"
-          className="group relative flex aspect-square flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl border border-primary/60 bg-primary/10 p-3 text-center transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+          className="glow-cyan group flex aspect-square w-full max-w-[132px] flex-col items-center justify-center gap-1 rounded-full border border-primary/60 bg-primary/10 p-2 text-center transition-all hover:-translate-y-0.5 hover:border-primary hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
         >
-          <span className="glow-cyan flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground transition-transform group-hover:scale-105">
-            <Upload className="size-6" strokeWidth={2.4} />
+          <span className="flex size-9 items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform group-hover:scale-105">
+            <Upload className="size-5" strokeWidth={2.4} />
           </span>
-          <span className="text-sm font-black tracking-tight">The Feed</span>
-          <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-primary/80">
-            Drop a file
+          <span className="text-[11px] font-black leading-tight tracking-tight">
+            The Feed
+          </span>
+          <span className="font-mono text-[9px] uppercase tracking-wider text-primary/80">
+            drop a file
           </span>
         </button>
 
-        {tiles.map(({ to, label, hint, icon: Icon, accent }) => (
+        {TILES.map(({ key, label, hint, icon: Icon, to, accent }) => (
           <Link
-            key={`${to}-${label}`}
-            to={to}
+            key={key}
+            to={to ?? "/dashboard"}
+            title={hint}
             className={cn(
-              "group flex aspect-square flex-col items-center justify-center gap-2 rounded-2xl border p-3 text-center transition-all hover:-translate-y-0.5",
+              "group flex aspect-square w-full max-w-[132px] flex-col items-center justify-center gap-1 rounded-full border p-2 text-center transition-all hover:-translate-y-0.5",
               accent === "pink"
                 ? "border-[var(--neon-2)]/30 bg-card/50 hover:border-[var(--neon-2)]/70 hover:bg-[var(--neon-2)]/10"
-                : "border-border bg-card/50 hover:border-primary/50 hover:bg-primary/5",
+                : accent === "cyan"
+                  ? "border-primary/35 bg-card/50 hover:border-primary/70 hover:bg-primary/5"
+                  : "border-border bg-card/50 hover:border-primary/50 hover:bg-primary/5",
             )}
           >
             <span
               className={cn(
-                "flex size-10 items-center justify-center rounded-xl border transition-colors",
+                "flex size-9 items-center justify-center rounded-full border transition-colors",
                 accent === "pink"
                   ? "border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]"
                   : accent === "cyan"
@@ -174,12 +205,9 @@ export function GridHub({ profileTo }: { profileTo?: string }) {
                     : "border-border bg-muted/40 text-muted-foreground group-hover:text-foreground",
               )}
             >
-              <Icon className="size-5" />
+              <Icon className="size-4" />
             </span>
-            <span className="text-[13px] font-semibold leading-4">{label}</span>
-            <span className="line-clamp-2 text-[10px] leading-tight text-muted-foreground">
-              {hint}
-            </span>
+            <span className="text-[10px] font-semibold leading-tight">{label}</span>
           </Link>
         ))}
       </div>

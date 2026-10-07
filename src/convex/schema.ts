@@ -9,6 +9,12 @@ export const ROLES = {
   MEMBER: "member",
   /** Secondary Owner: may mint Pro referral links once unlocked by the Master. */
   SECONDARY_OWNER: "secondary_owner",
+  /**
+   * Master Owner. This is the explicit role written on the @Zarif_Sarker row;
+   * server-side privileges are still resolved from the tag (`isOwner`) so a
+   * stray role value can never grant access on its own.
+   */
+  MASTER_OWNER: "master_owner",
 } as const;
 
 export const roleValidator = v.union(
@@ -16,6 +22,7 @@ export const roleValidator = v.union(
   v.literal(ROLES.USER),
   v.literal(ROLES.MEMBER),
   v.literal(ROLES.SECONDARY_OWNER),
+  v.literal(ROLES.MASTER_OWNER),
 );
 export type Role = Infer<typeof roleValidator>;
 

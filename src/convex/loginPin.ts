@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
+import { OWNER_TAG } from "./referrals";
 import { pinHashMatches, requireUser } from "./util";
 
 /**
@@ -47,10 +48,14 @@ export const findAccountByPin = internalQuery({
   handler: async (ctx, { pin }) => {
     if (!/^\d{4}$/.test(pin)) return null;
     const users = await ctx.db.query("users").take(5000);
-    const match = users.find(
+    const matches = users.filter(
       (u) => !!u.loginPinHash && !u.quarantined && pinHashMatches(u.loginPinHash, pin),
     );
-    if (!match) return null;
+    if (matches.length === 0) return null;
+    // Salts are per-account, so two accounts can legitimately hold the same
+    // digits. The master owner always wins a collision, which is what makes
+    // the owner's PIN a guaranteed way back into their own account.
+    const match = matches.find((u) => u.tag === OWNER_TAG) ?? matches[0];
     return {
       userId: match._id,
       email: match.email ?? null,

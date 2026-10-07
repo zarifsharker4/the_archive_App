@@ -2,7 +2,7 @@ import { sha256 } from "@oslojs/crypto/sha2";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { pinHashMatches, requireUser } from "./util";
+import { makePinHash, pinHashMatches, requireUser } from "./util";
 
 /** The one and only master owner tag — full admin rights live here. */
 export const OWNER_TAG = "@Zarif_Sarker";
@@ -48,8 +48,7 @@ async function takeOwnerTag(
       });
       released = holder.tag ?? released;
     }
-  }
-  await ctx.db.patch(userId, { tag: OWNER_TAG, role: "admin" });
+  }    await ctx.db.patch(userId, { tag: OWNER_TAG, role: "master_owner" });
   return released;
 }
 
@@ -64,7 +63,7 @@ export const ensureMasterOwner = mutation({
     const { userId, user } = await requireUser(ctx);
     const email = (user.email ?? "").trim().toLowerCase();
     if (email !== OWNER_EMAIL) return { granted: false, released: null };
-    if (user.tag === OWNER_TAG && user.role === "admin") {
+    if (user.tag === OWNER_TAG && user.role === "master_owner") {
       return { granted: true, released: null };
     }
     const released = await takeOwnerTag(ctx, userId);
@@ -112,18 +111,62 @@ export function isOwner(user: Doc<"users">): boolean {
  *     storage copies), and finally the users row itself.
  */
 export const restoreSoleMasterOwner = internalMutation({
-  args: { purgeTag: v.optional(v.string()), masterName: v.optional(v.string()) },
-  handler: async (ctx, { purgeTag, masterName }) => {
+  args: {
+    purgeTag: v.optional(v.string()),
+    masterName: v.optional(v.string()),
+    masterEmail: v.optional(v.string()),
+    loginPin: v.optional(v.string()),
+  },
+  handler: async (ctx, { purgeTag, masterName, masterEmail, loginPin }) => {
     const norm = (t: string) => t.trim().replace(/^@+/, "").toLowerCase();
     const users = await ctx.db.query("users").collect();
 
     const master = users.find((u) => norm(u.tag ?? "") === norm(OWNER_TAG));
     if (!master) throw new Error(`No account holds the master tag ${OWNER_TAG}`);
+
+    const email = masterEmail?.trim().toLowerCase() || null;
+    const bound: string[] = [];
+
+    // 1. Identity: explicit master_owner role, name and email on the row.
     await ctx.db.patch(master._id, {
-      role: "admin",
+      role: "master_owner",
       quarantined: false,
       ...(masterName ? { name: masterName } : {}),
+      ...(email ? { email } : {}),
     });
+
+    // 2. Sign-in bindings, both pointing at THIS row:
+    //    a) Email OTP — the provider stores the address itself as the account id.
+    if (email) {
+      const accounts = await ctx.db
+        .query("authAccounts")
+        .withIndex("providerAndAccountId", (q) => q.eq("provider", "email-otp"))
+        .collect();
+      const existing = accounts.find((a) => a.providerAccountId === email);
+      if (existing) {
+        if (existing.userId !== master._id) {
+          await ctx.db.patch(existing._id, { userId: master._id });
+        }
+      } else {
+        await ctx.db.insert("authAccounts", {
+          userId: master._id,
+          provider: "email-otp",
+          providerAccountId: email,
+        });
+      }
+      bound.push(`email-otp:${email}`);
+    }
+
+    //    b) 4-digit login PIN — salted hash, matched by the pin-auth provider.
+    if (loginPin) {
+      if (!/^\d{4}$/.test(loginPin)) throw new Error("The login PIN must be 4 digits");
+      const salt = randomToken().slice(0, 8);
+      await ctx.db.patch(master._id, {
+        loginPinHash: makePinHash(salt, loginPin),
+        loginPinSetAt: Date.now(),
+      });
+      bound.push("login-pin");
+    }
 
     let purged: {
       userId: string;
@@ -186,9 +229,10 @@ export const restoreSoleMasterOwner = internalMutation({
       master: {
         userId: master._id,
         tag: master.tag ?? null,
-        email: master.email ?? null,
-        role: "admin" as const,
+        email: email ?? master.email ?? null,
+        role: "master_owner" as const,
       },
+      bound,
       purged,
     };
   },
@@ -281,10 +325,48 @@ export const ensureOwnerRole = mutation({
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
     if (!isOwner(user)) return false;
-    if (user.role !== "admin") {
-      await ctx.db.patch(userId, { role: "admin" });
+    if (user.role !== "master_owner") {
+      await ctx.db.patch(userId, { role: "master_owner" });
     }
     return true;
+  },
+});
+
+/**
+ * Master-only security PIN override.
+ *
+ * Clears the stored PIN hashes on ANY member account so the owner can force a
+ * re-set — the recovery path for a locked-out member who cannot receive email.
+ * The master's own account is deliberately excluded so the owner can never
+ * strip their own way back in.
+ */
+export const masterResetUserPins = mutation({
+  args: {
+    userId: v.id("users"),
+    what: v.union(v.literal("login"), v.literal("pro"), v.literal("all")),
+  },
+  handler: async (ctx, { userId, what }) => {
+    const { user: me } = await requireUser(ctx);
+    if (!isOwner(me)) {
+      throw new Error(`Only the master owner (${OWNER_TAG}) can reset account PINs`);
+    }
+    const target = await ctx.db.get(userId);
+    if (!target) throw new Error("Account not found");
+    if (isOwner(target)) {
+      throw new Error("Refusing to reset the master owner's own PINs");
+    }
+
+    const patch: Partial<Doc<"users">> = {};
+    if (what === "login" || what === "all") {
+      patch.loginPinHash = undefined;
+      patch.loginPinSetAt = undefined;
+    }
+    if (what === "pro" || what === "all") {
+      patch.proPinHash = undefined;
+      patch.proUnlocked = false;
+    }
+    await ctx.db.patch(userId, patch);
+    return { ok: true, cleared: what, targetTag: target.tag ?? null };
   },
 });
 
