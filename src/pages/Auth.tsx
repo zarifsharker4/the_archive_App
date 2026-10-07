@@ -22,15 +22,6 @@ function resolveRedirectAfterAuth(returnTo: string | null, fallback = "/dashboar
   return fallback;
 }
 
-/** The auth screen now owns an explicit Sign In / Sign Up mode toggle and
- *  resolves existing accounts in Sign In mode. Two sequential server calls:
- *    1. lookup by email (findByEmail) to know if the address is taken.
- *    2. signIn("email-otp") to send the code and start a session.
- *  Authentication is email-only: the address starts the flow and the emailed
- *  6-digit code completes it. No PIN or password is ever asked for on sign-in —
- *  the 4-digit codes belong to Premium redemption (Settings) and the owner's
- *  emergency lockout bypass.
- */
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { isLoading: authLoading, isAuthenticated, signIn, signOut } = useAuth();
   const me = useQuery(api.users.currentUser);
@@ -42,7 +33,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
   const redirect = resolveRedirectAfterAuth(searchParams.get("returnTo"), redirectAfterAuth);
 
-  // ── Dual sign-in: email OTP, or the account's own 4-digit PIN ─────────
   const [signInMethod, setSignInMethod] = useState<"email" | "pin">("email");
   const [loginPin, setLoginPin] = useState("");
   const [pinLoginBusy, setPinLoginBusy] = useState(false);
@@ -52,8 +42,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setPinLoginBusy(true);
     setError(null);
     try {
-      // `pin-auth` resolves the PIN to the account that owns it and opens a real
-      // session for that same user row — full access, not a side identity.
       await signIn("pin-auth", { pin: loginPin });
       let master = false;
       try {
@@ -71,43 +59,10 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  // ── Emergency Master access (owner lockout bypass) ────────────────────
-  // Last-resort path for the master owner only: the master email plus the
-  // server-side emergency PIN promotes THIS session to Master Owner. Normal
-  // sign-in never asks for a 4-digit code — it is email → emailed OTP only.
-  const claimEmergencyMaster = useMutation(api.referrals.claimEmergencyMaster);
-  const [showEmergency, setShowEmergency] = useState(false);
-  const [emergencyEmail, setEmergencyEmail] = useState("");
-  const [emergencyPin, setEmergencyPin] = useState("");
-  const [emergencyBusy, setEmergencyBusy] = useState(false);
-
-  const submitEmergency = async () => {
-    if (emergencyBusy || !emergencyEmail.includes("@") || emergencyPin.length !== 4) return;
-    setEmergencyBusy(true);
-    setError(null);
-    try {
-      // The promotion mutation needs a session to act on.
-      if (!isAuthenticated) {
-        await signIn("anonymous");
-      }
-      await claimEmergencyMaster({ email: emergencyEmail, pin: emergencyPin });
-      navigate("/dashboard/master", { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Emergency access failed.");
-    } finally {
-      setEmergencyBusy(false);
-    }
-  };
-
-  // ── Mode toggle: explicit Sign In / Sign Up ───────────────────────────
-  // `?mode=signUp` / `?mode=signIn` deep links (used by the landing CTAs) land
-  // straight on the matching credential form; a bare `/auth` visit still shows
-  // the chooser with the @guest option.
   const modeParam = searchParams.get("mode");
   const initialMode: "signIn" | "signUp" = modeParam === "signUp" ? "signUp" : "signIn";
   const [mode, setMode] = useState<"signIn" | "signUp">(initialMode);
 
-  // Live account state for Sign Up (tag + pin) and Sign In (existing match).
   const [step, setStep] = useState<"mode" | "signin" | "tag" | "pin" | "email" | "otp">(
     modeParam === "signUp" ? "tag" : modeParam === "signIn" ? "signin" : "mode",
   );
@@ -124,27 +79,19 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     email?: string;
   } | null>(null);
 
-  // Account registry (live, re-read on every render).
   const { accounts, refresh } = useAccounts();
 
-  // Mark a pre-existing account as signed-in so the registry knows which slot
-  // to keep active. Called from Sign In mode once the OTP verifies the email.
   const markAuthenticated = (id: string, role: string) => {
     addAccount(id, (accounts.find((a) => a.role === role) ?? { tag: "" }).tag || email.toLowerCase(), role);
     refresh();
   };
 
-  // When the user picks a mode, move straight to that mode's credential form
-  // so the picker never traps the user on itself.
   const handleMode = (next: "signIn" | "signUp") => {
     setMode(next);
     setStep(next === "signUp" ? "tag" : "signin");
     setError(null);
   };
 
-  // Resolved account: the name of the email or tag that matches the current
-  // account registry (or the one we are creating). Used to skip the "already
-  // exists" throw in Sign In mode.
   const resolvedAccount = mode === "signIn"
     ? email.trim().toLowerCase()
     : tag.trim().toLowerCase();
@@ -155,13 +102,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setSubmitting(true);
     setError(null);
     try {
-      // Normal authentication: the email alone is enough to start the flow.
-      // Convex Auth creates the account on first successful verification, so
-      // there is no pre-check that could lock an existing owner out.
       const formData = new FormData(e.currentTarget);
       await signIn("email-otp", formData);
-      // Sign In goes straight to code verification; Sign Up binds the Gmail
-      // behind the account first, then verifies.
       setStep(mode === "signIn" ? "otp" : "email");
       setLastSubmitted({
         mode,
@@ -185,8 +127,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       const formData = new FormData(e.currentTarget);
       await signIn("email-otp", formData);
 
-      // Seamless owner login: if the verified address is the master email, the
-      // server grants the Master Owner role (tag + admin) automatically.
       let master = false;
       try {
         master = (await ensureMasterOwner({})).granted;
@@ -194,8 +134,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         /* not the master address, or already granted — nothing to do */
       }
 
-      // Sign Up collects a 4-digit PIN alongside the email; persist it now that
-      // the account exists so the full dual-auth pair is in place.
       if (mode === "signUp" && pin.length === 4) {
         try {
           await saveLoginPin({ pinHash: makePinHash(pin) });
@@ -205,7 +143,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       }
 
       if (!master && mode === "signIn") {
-        // Restore the snapshotted account slot so a reload keeps the session.
         const resolvedEmail = email.trim().toLowerCase();
         const row = accounts.find((a) => a.tag === resolvedEmail);
         if (row) {
@@ -228,13 +165,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(null);
     try {
       if (mode === "signUp") {
-        // Step 1: tag → unique by email lookup; Step 2: pin; Step 3: email.
         if (step === "tag") {
           setStep("pin");
           return;
         }
         if (step === "pin") {
-          // PIN is now the account password. Continue to email bind.
           setStep("email");
           return;
         }
@@ -246,11 +181,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
           return;
         }
       } else {
-        // Sign In: tag/email + PIN → OTP via email-otp proof.
         await handleEmailSubmit(e);
         return;
       }
-      // Fallback: submit with current step.
       if (step === "otp") {
         await handleOtpSubmit(e);
       } else {
@@ -263,11 +196,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  // Continue as @guest: anonymous Convex Auth session with full read + upload
-  // permissions, straight into the Archive Command dashboard. The session still
-  // needs a unique @tag before the shell opens, so we allocate a `@guest_*`
-  // handle first — with a couple of retries because the freshly minted auth
-  // token can take a moment to become usable.
   const handleGuestLogin = async () => {
     setSubmitting(true);
     setError(null);
@@ -288,7 +216,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  // Owner badge for the currently resolved account.
   const resolvedUser = mode === "signIn" ? me : null;
 
   return (
@@ -346,24 +273,24 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       Sign Up
                     </Button>
                   </div>
-      <div className="flex gap-2">
-        <Button
-          type="button"
-          variant="link"
-          className="w-full text-xs text-muted-foreground"
-          onClick={() => handleMode(mode === "signIn" ? "signUp" : "signIn")}
-        >
-          {mode === "signIn" ? "Don't have an account? Sign Up" : "Already have an account? Sign In"}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="w-full text-xs text-muted-foreground"
-          onClick={handleGuestLogin}
-        >
-          Continue as @guest
-        </Button>
-      </div>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="w-full text-xs text-muted-foreground"
+                      onClick={() => handleMode(mode === "signIn" ? "signUp" : "signIn")}
+                    >
+                      {mode === "signIn" ? "Don't have an account? Sign Up" : "Already have an account? Sign In"}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="w-full text-xs text-muted-foreground"
+                      onClick={handleGuestLogin}
+                    >
+                      Continue as @guest
+                    </Button>
+                  </div>
                   {mode === "signIn" && (
                     <p className="text-center text-xs text-muted-foreground">
                       Enter your email — we send a one-time code and take you straight to the archive.
@@ -372,65 +299,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </CardContent>
 
                 <CardFooter className="flex-col gap-3 border-t border-border/60 pt-4">
-                  <div className="w-full rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
-                    <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
-                      <Shield className="size-3.5" /> EMERGENCY MASTER ACCESS
-                    </p>
-                    <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                      Owner lockout only. Premium PINs are redeemed in Settings — never here.
-                    </p>
-                    {showEmergency ? (
-                      <div className="mt-2 space-y-2">
-                        <input
-                          value={emergencyEmail}
-                          onChange={(e) => setEmergencyEmail(e.target.value)}
-                          type="email"
-                          placeholder="master email"
-                          aria-label="Master owner email"
-                          className="w-full rounded-lg border border-border bg-input/60 px-3 py-2 font-mono text-xs outline-none focus:border-[var(--neon-2)]"
-                        />
-                        <div className="flex gap-2">
-                          <input
-                            value={emergencyPin}
-                            onChange={(e) => setEmergencyPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                void submitEmergency();
-                              }
-                            }}
-                            inputMode="numeric"
-                            maxLength={4}
-                            placeholder="••••"
-                            aria-label="Emergency master PIN"
-                            className="w-24 rounded-lg border border-border bg-input/60 px-3 py-2 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-[var(--neon-2)]"
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="flex-1 font-semibold"
-                            disabled={emergencyBusy || !emergencyEmail.includes("@") || emergencyPin.length !== 4}
-                            onClick={() => void submitEmergency()}
-                          >
-                            {emergencyBusy ? <Loader2 className="size-4 animate-spin" /> : "Restore Master"}
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="link"
-                        className="mt-1 h-auto p-0 text-[11px] text-muted-foreground"
-                        onClick={() => setShowEmergency(true)}
-                      >
-                        Locked out? Use emergency master access
-                      </Button>
-                    )}
-                    {error && (
-                      <p className="mt-2 font-mono text-[11px] text-destructive">{error}</p>
-                    )}
-                  </div>
-
                   <Button
                     type="button"
                     variant="secondary"
@@ -655,73 +523,73 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </CardHeader>
                     <CardContent className="pb-4">
                       <form onSubmit={handleOtpSubmit}>
-                      <input type="hidden" name="email" value={email} />
-                      <input type="hidden" name="code" value={otp} />
+                        <input type="hidden" name="email" value={email} />
+                        <input type="hidden" name="code" value={otp} />
 
-                      <div className="flex justify-center">
-                        <InputOTP
-                          value={otp}
-                          onChange={setOtp}
-                          maxLength={6}
-                          disabled={submitting}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && otp.length === 6 && !submitting) {
-                              const form = (e.target as HTMLElement).closest("form");
-                              if (form) form.requestSubmit();
-                            }
-                          }}
+                        <div className="flex justify-center">
+                          <InputOTP
+                            value={otp}
+                            onChange={setOtp}
+                            maxLength={6}
+                            disabled={submitting}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && otp.length === 6 && !submitting) {
+                                const form = (e.target as HTMLElement).closest("form");
+                                if (form) form.requestSubmit();
+                              }
+                            }}
+                          >
+                            <InputOTPGroup>
+                              {Array.from({ length: 6 }).map((_, index) => (
+                                <InputOTPSlot key={index} index={index} />
+                              ))}
+                            </InputOTPGroup>
+                          </InputOTP>
+                        </div>
+
+                        {error && (
+                          <p className="mt-2 text-center text-sm text-destructive">{error}</p>
+                        )}
+
+                        <p className="mt-4 text-center text-sm text-muted-foreground">
+                          Didn't receive it?{" "}
+                          <Button
+                            type="button"
+                            variant="link"
+                            className="h-auto p-0 text-primary"
+                            onClick={() => setStep("mode")}
+                          >
+                            Resend
+                          </Button>
+                        </p>
+
+                        <Button
+                          type="submit"
+                          className="glow-cyan w-full font-semibold"
+                          disabled={submitting || otp.length !== 6}
                         >
-                          <InputOTPGroup>
-                            {Array.from({ length: 6 }).map((_, index) => (
-                              <InputOTPSlot key={index} index={index} />
-                            ))}
-                          </InputOTPGroup>
-                        </InputOTP>
-                      </div>
+                          {submitting ? (
+                            <>
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              Verifying...
+                            </>
+                          ) : (
+                            <>
+                              Verify code
+                              <ArrowRight className="ml-2 h-4 w-4" />
+                            </>
+                          )}
+                        </Button>
 
-                      {error && (
-                        <p className="mt-2 text-center text-sm text-destructive">{error}</p>
-                      )}
-
-                      <p className="mt-4 text-center text-sm text-muted-foreground">
-                        Didn't receive it?{" "}
                         <Button
                           type="button"
-                          variant="link"
-                          className="h-auto p-0 text-primary"
+                          variant="ghost"
                           onClick={() => setStep("mode")}
+                          disabled={submitting}
+                          className="w-full"
                         >
-                          Resend
+                          Use a different email
                         </Button>
-                      </p>
-
-                      <Button
-                        type="submit"
-                        className="glow-cyan w-full font-semibold"
-                        disabled={submitting || otp.length !== 6}
-                      >
-                        {submitting ? (
-                          <>
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                            Verifying...
-                          </>
-                        ) : (
-                          <>
-                            Verify code
-                            <ArrowRight className="ml-2 h-4 w-4" />
-                          </>
-                        )}
-                      </Button>
-
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => setStep("mode")}
-                        disabled={submitting}
-                        className="w-full"
-                      >
-                        Use a different email
-                      </Button>
                       </form>
                     </CardContent>
                   </>

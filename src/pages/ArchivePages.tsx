@@ -60,7 +60,7 @@ export function FeedPage() {
 
       {/* Every top-level action as a responsive grid button, with the square
           "The Feed" tile opening the upload / sharing hub. */}
-      <GridHub profileTo={profileTo} />
+      <GridHub />
 
       {feed === undefined ? (
         <div className="flex h-64 items-center justify-center text-muted-foreground">

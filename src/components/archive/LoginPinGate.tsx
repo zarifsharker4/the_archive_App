@@ -5,8 +5,7 @@ import { KeyRound, Loader2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-/**
- * Mandatory 4-digit login PIN setup.
+/** Mandatory 4-digit login PIN setup.
  *
  * Dual authentication lets an account be reached by email (OTP) OR by its own
  * 4-digit PIN, so every account needs a PIN. Accounts that predate this feature
@@ -29,9 +28,7 @@ export function LoginPinGate() {
   const [skipped, setSkipped] = useState(false);
 
   if (status === undefined || status.hasPin) return null;
-  // A @guest session cannot own a login PIN, so it is never interrupted.
   if (status.isAnonymous) return null;
-  // An email-less account cannot be linked by PIN sign-in, so it is not gated.
   if (!status.canUsePin && skipped) return null;
 
   const mismatch = confirm.length === 4 && confirm !== pin;

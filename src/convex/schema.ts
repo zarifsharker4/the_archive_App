@@ -15,6 +15,12 @@ export const ROLES = {
    * stray role value can never grant access on its own.
    */
   MASTER_OWNER: "master_owner",
+  /**
+   * Demo guest role for presentation only. It does not grant privileged
+   * server actions — it is used for UI badges and demo onboarding, not for
+   * access control.
+   */
+  DEMO_GUEST: "standard_guest",
 } as const;
 
 export const roleValidator = v.union(
@@ -23,6 +29,7 @@ export const roleValidator = v.union(
   v.literal(ROLES.MEMBER),
   v.literal(ROLES.SECONDARY_OWNER),
   v.literal(ROLES.MASTER_OWNER),
+  v.literal(ROLES.DEMO_GUEST),
 );
 export type Role = Infer<typeof roleValidator>;
 

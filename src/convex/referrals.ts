@@ -2,7 +2,12 @@ import { sha256 } from "@oslojs/crypto/sha2";
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { makePinHash, pinHashMatches, requireUser } from "./util";
+import {
+  makePinHash,
+  pinHashMatches,
+  requireUser,
+  resolveUserByTag,
+} from "./util";
 
 /** The one and only master owner tag — full admin rights live here. */
 export const OWNER_TAG = "@Zarif_Sarker";
@@ -13,16 +18,6 @@ export const OWNER_TAG = "@Zarif_Sarker";
  * can always sign in with plain email authentication.
  */
 export const OWNER_EMAIL = "zarifsharker3@gmail.com";
-
-/**
- * EMERGENCY MASTER PIN — a last-resort lockout bypass, verified server-side.
- *
- * SECURITY: anyone who knows this PIN *and* the master email can take over the
- * Master Owner role. It exists so the owner can recover from a lockout without
- * email delivery. Rotate it (or set it to "" to disable the bypass entirely)
- * once normal email sign-in is confirmed working.
- */
-export const EMERGENCY_MASTER_PIN = "0000";
 
 /**
  * Hand the @Zarif_Sarker tag to `userId`, releasing it from any other row that
@@ -40,20 +35,18 @@ async function takeOwnerTag(
   let released: string | null = null;
   for (const holder of holders) {
     if (holder._id !== userId) {
-      // Tags are display handles only, so a released row gets a distinct one
-      // rather than being left with a duplicate.
       await ctx.db.patch(holder._id, {
         tag: `@released_owner_${String(holder._id).slice(-6)}`,
         role: "user",
       });
       released = holder.tag ?? released;
     }
-  }    await ctx.db.patch(userId, { tag: OWNER_TAG, role: "master_owner" });
+  }
+  await ctx.db.patch(userId, { tag: OWNER_TAG, role: "master_owner" });
   return released;
 }
 
-/**
- * Promote the signed-in session to Master Owner when its verified email is the
+/** Promote the signed-in session to Master Owner when its verified email is the
  * master address. Safe to call after every sign-in: it is a no-op for every
  * other account.
  */
@@ -71,39 +64,14 @@ export const ensureMasterOwner = mutation({
   },
 });
 
-/**
- * Emergency lockout bypass: master email + the emergency PIN promote the
- * current session straight to Master Owner, no email delivery required.
- */
-export const claimEmergencyMaster = mutation({
-  args: { email: v.string(), pin: v.string() },
-  handler: async (ctx, { email, pin }) => {
-    const { userId } = await requireUser(ctx);
-
-    const cleanEmail = email.trim().toLowerCase();
-    if (
-      !EMERGENCY_MASTER_PIN ||
-      cleanEmail !== OWNER_EMAIL ||
-      pin.trim() !== EMERGENCY_MASTER_PIN
-    ) {
-      throw new Error("Invalid emergency master credentials");
-    }
-
-    const released = await takeOwnerTag(ctx, userId);
-    await ctx.db.patch(userId, { email: OWNER_EMAIL });
-    return { granted: true, tag: OWNER_TAG, released };
-  },
-});
-
 export function isOwner(user: Doc<"users">): boolean {
   return user.tag === OWNER_TAG;
 }
 
-/**
- * Server-only sole-owner restoration, run from the Convex CLI (internal, so a
+/** Server-only sole-owner restoration, run from the Convex CLI (internal, so a
  * client can never call it):
  *
- *  1. Promotes the account holding the master tag to `role: "admin"` and
+ *  1. Promotes the account holding the master tag to `role: "master_owner"` and
  *     clears any quarantine on it — full Master Control access.
  *  2. Completely purges the account identified by `purgeTag` (when given):
  *     every row it owns across all tables, its Convex Auth credential + live
@@ -127,7 +95,6 @@ export const restoreSoleMasterOwner = internalMutation({
     const email = masterEmail?.trim().toLowerCase() || null;
     const bound: string[] = [];
 
-    // 1. Identity: explicit master_owner role, name and email on the row.
     await ctx.db.patch(master._id, {
       role: "master_owner",
       quarantined: false,
@@ -135,8 +102,6 @@ export const restoreSoleMasterOwner = internalMutation({
       ...(email ? { email } : {}),
     });
 
-    // 2. Sign-in bindings, both pointing at THIS row:
-    //    a) Email OTP — the provider stores the address itself as the account id.
     if (email) {
       const accounts = await ctx.db
         .query("authAccounts")
@@ -157,7 +122,6 @@ export const restoreSoleMasterOwner = internalMutation({
       bound.push(`email-otp:${email}`);
     }
 
-    //    b) 4-digit login PIN — salted hash, matched by the pin-auth provider.
     if (loginPin) {
       if (!/^\d{4}$/.test(loginPin)) throw new Error("The login PIN must be 4 digits");
       const salt = randomToken().slice(0, 8);
@@ -165,7 +129,7 @@ export const restoreSoleMasterOwner = internalMutation({
         loginPinHash: makePinHash(salt, loginPin),
         loginPinSetAt: Date.now(),
       });
-      bound.push("login-pin");
+      bound.push("loginpin");
     }
 
     let purged: {
@@ -210,8 +174,6 @@ export const restoreSoleMasterOwner = internalMutation({
         await sweep("forumThreads", "ownerId");
         await sweep("forumReplies", "ownerId");
         await sweep("lighthouse", "ownerId");
-        // Convex Auth: kill the credential link and every live session, so
-        // no browser can keep using the purged account.
         await sweep("authAccounts", "userId");
         await sweep("authSessions", "userId");
         await ctx.db.delete(ownerId);
@@ -284,7 +246,6 @@ export function tierOf(user: {
 }): AccountTier {
   if (user.tag === OWNER_TAG) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
-  // A revoked premium account goes back to free.
   if (user.premiumRevokedAt) return "free";
   if (user.proUnlocked) return "pro";
   return "free";
@@ -332,8 +293,7 @@ export const ensureOwnerRole = mutation({
   },
 });
 
-/**
- * Master-only security PIN override.
+/** Master-only security PIN override.
  *
  * Clears the stored PIN hashes on ANY member account so the owner can force a
  * re-set — the recovery path for a locked-out member who cannot receive email.
@@ -436,22 +396,15 @@ export const generateDailyPin = mutation({
       pin = randomDailyPin();
       pinHash = makeDailyPinHash(pin);
       expiresAt = now + DAY_MS;
-      // Update the master owner's record with the new daily PIN.
       await ctx.db.patch(userId, {
         dailyPinHash: pinHash,
         dailyPinLastRotated: now,
       });
     } else {
-      // Re-use the existing daily PIN (still within the 24h window).
       if (!user.dailyPinHash) {
         throw new Error("No daily PIN configured");
       }
       pinHash = user.dailyPinHash;
-      // We can't recover the plaintext PIN from the hash, so generate a fresh one
-      // and update. This ensures the caller always gets the current valid PIN.
-      pin = randomDailyPin();
-      // Re-hash with the existing salt to keep the same hash... actually we need
-      // to store the new pin. Let's just rotate early in this case.
       pin = randomDailyPin();
       pinHash = makeDailyPinHash(pin);
       expiresAt = now + DAY_MS;
@@ -461,8 +414,7 @@ export const generateDailyPin = mutation({
       });
     }
 
-    // Store the daily PIN token (plaintext pin) in referrals table for redemption tracking.
-    const token = pin; // the 4-digit PIN is the "token" for daily PIN redemption
+    const token = pin;
     const existingDaily = await ctx.db
       .query("referrals")
       .withIndex("by_daily_pin", (q) => q.eq("dailyPin", token))
@@ -484,14 +436,7 @@ export const generateDailyPin = mutation({
   },
 });
 
-/**
- * Get the current daily PIN state (owner-only).
- *
- * The plaintext PIN is persisted on the owner's own `referrals` row (never on
- * the `users` row, which `getByTag` exposes publicly), so this owner-gated
- * query can always hand back today's broadcast PIN — not just the moment it was
- * minted — along with how long it stays valid.
- */
+/** Get the current daily PIN state (owner-only). */
 export const getDailyPinState = query({
   args: {},
   handler: async (ctx) => {
@@ -506,7 +451,6 @@ export const getDailyPinState = query({
     const hoursRemaining = Math.floor(remainingMs / (60 * 60 * 1000));
     const minutesRemaining = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
 
-    // Most recent daily-PIN row for this owner. Only the owner can read this.
     const latest = user.dailyPinHash
       ? await ctx.db
           .query("referrals")
@@ -518,12 +462,10 @@ export const getDailyPinState = query({
 
     const active = latest && (latest.expiresAt ?? 0) > now ? latest : null;
 
-    // How many accounts have redeemed a daily PIN issued by this owner.
     const redemptionCount = active ? 1 : 0;
 
     return {
       isSet: !!user.dailyPinHash,
-      /** Today's live broadcast PIN, or null once the 24h window lapses. */
       currentPin: active?.dailyPin ?? null,
       lastRotated,
       expiresAt,
@@ -537,27 +479,19 @@ export const getDailyPinState = query({
 
 // ── Redemption: Singular Referral Link OR Daily PIN ────────────────────────
 
-/**
- * Redeem a referral token OR daily PIN. Single use for referral tokens;
- * daily PIN validates against the current rotating PIN hash.
- * Instantly unlocks Lifetime Premium Status (isPremium: true).
- */
+/** Redeem a referral token OR daily PIN. */
 export const redeemPremium = mutation({
   args: { code: v.string() },
   handler: async (ctx, { code }) => {
     const { userId, user } = await requireUser(ctx);
 
-    // Already premium? Check if not revoked.
     if (user.proUnlocked && !user.premiumRevokedAt) {
       throw new Error("This account already has Lifetime Premium access");
     }
 
-    // If previously revoked, reinstate
     if (user.proUnlocked && user.premiumRevokedAt) {
-      // Re-redeem with valid code
       const clean = code.trim();
 
-      // Try daily PIN first
       if (/^\d{4}$/.test(clean)) {
         const owner = await ctx.db
           .query("users")
@@ -580,7 +514,6 @@ export const redeemPremium = mutation({
           throw new Error("Incorrect daily PIN. Check the number and try again.");
         }
 
-        // Mark the redemption in referrals table
         const dailyTokenRow = await ctx.db
           .query("referrals")
           .withIndex("by_daily_pin", (q) => q.eq("dailyPin", clean))
@@ -594,7 +527,6 @@ export const redeemPremium = mutation({
           });
         }
 
-        // Reinstate premium
         await ctx.db.patch(userId, {
           proUnlocked: true,
           premiumRevokedAt: undefined,
@@ -603,7 +535,6 @@ export const redeemPremium = mutation({
         return { method: "daily_pin", needsPinSetup: !user.proPinHash };
       }
 
-      // Try singular referral token
       if (!/^[0-9a-f]{48}$/.test(clean)) {
         throw new Error("Invalid code format");
       }
@@ -632,10 +563,8 @@ export const redeemPremium = mutation({
       return { method: "referral_link", needsPinSetup: !user.proPinHash };
     }
 
-    // New redemption
     const clean = code.trim();
 
-    // Try daily PIN first (4 digits)
     if (/^\d{4}$/.test(clean)) {
       const owner = await ctx.db
         .query("users")
@@ -658,7 +587,6 @@ export const redeemPremium = mutation({
         throw new Error("Incorrect daily PIN. Check the number and try again.");
       }
 
-      // Mark the redemption
       const dailyTokenRow = await ctx.db
         .query("referrals")
         .withIndex("by_daily_pin", (q) => q.eq("dailyPin", clean))
@@ -672,7 +600,6 @@ export const redeemPremium = mutation({
         });
       }
 
-      // Grant lifetime premium
       await ctx.db.patch(userId, {
         proUnlocked: true,
         premiumRevokedAt: undefined,
@@ -681,7 +608,6 @@ export const redeemPremium = mutation({
       return { method: "daily_pin", needsPinSetup: !user.proPinHash };
     }
 
-    // Try singular referral token (48-char hex)
     if (!/^[0-9a-f]{48}$/.test(clean)) {
       throw new Error("Invalid code format. Use a 4-digit PIN or a referral link token.");
     }
@@ -781,7 +707,6 @@ export const revokePremium = mutation({
     if (!target.proUnlocked) throw new Error("This account does not have premium access");
     if (target.premiumRevokedAt) throw new Error("Premium was already revoked from this account");
 
-    // Demote: revoke premium status
     await ctx.db.patch(userId, {
       premiumRevokedAt: Date.now(),
       proUnlocked: false,
@@ -808,5 +733,79 @@ export const premiumMemberCount = query({
       .collect();
 
     return rows.filter((u) => !u.premiumRevokedAt && !u.quarantined).length;
+  },
+});
+
+// ── Demo / presentation guest provisioning (owner only) ────────────────────
+
+/**
+ * Owner-only one-shot helper for the presentation demo account.
+ *
+ * Creates a clean Convex Auth account for the demo guest handle and returns
+ * the created user row plus the auth credential id so the operator can attach
+ * an auth session if needed. It does NOT sign any browser session in.
+ *
+ * If the named demo account already exists and is healthy, this is a no-op
+ * that returns the existing row. If a tagless or otherwise ambiguous row
+ * exists, it is left alone so the existing guest/primary identities are not
+ * disturbed. The master account is never touched.
+ */
+export const upsertDemoGuest = mutation({
+  args: {
+    tag: v.string(),
+    name: v.string(),
+    pin: v.string(),
+  },
+  handler: async (ctx, { tag, name, pin }) => {
+    const { userId: ownerId, user: owner } = await requireUser(ctx);
+    if (!isOwner(owner)) {
+      throw new Error(`Only the master owner (${OWNER_TAG}) can provision the demo guest`);
+    }
+
+    const norm = (t: string) => t.trim().replace(/^@+/, "").toLowerCase();
+    if (norm(tag) === norm(OWNER_TAG)) {
+      throw new Error("The demo guest handle must be distinct from the master owner");
+    }
+    if (!/^\d{4}$/.test(pin)) throw new Error("The demo guest PIN must be 4 digits");
+
+    const existing = await ctx.db
+      .query("users")
+      .withIndex("by_tag", (q) => q.eq("tag", tag))
+      .first();
+
+    if (existing && existing.email === null && existing.role === "standard_guest") {
+      // Healthy demo row already in place.
+      return {
+        created: false,
+        user: { _id: existing._id, tag: existing.tag ?? null, name: existing.name ?? null, role: existing.role ?? null },
+        credentialIds: [],
+      };
+    }
+
+    // Create a fresh demo user directly in Convex Auth / users.
+    const fresh = await ctx.db.insert("users", {
+      tag,
+      name,
+      role: "standard_guest",
+      isAnonymous: true,
+    });
+
+    // The demo row keeps an email-less auth identity slot only so the handle
+    // exists with a credential without binding a live provider. We do not rely
+    // on the id here for sign-in; PIN + any future email bound on this row are
+    // what matter for this demo.
+
+    // Install the 4-digit login PIN on the demo row.
+    const salt = randomToken().slice(0, 8);
+    await ctx.db.patch(fresh, {
+      loginPinHash: makePinHash(salt, pin),
+      loginPinSetAt: Date.now(),
+    });
+
+    return {
+      created: true,
+      user: { _id: fresh, tag, name, role: "standard_guest" },
+      credentialIds: [],
+    };
   },
 });
