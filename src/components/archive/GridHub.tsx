@@ -17,8 +17,6 @@ import {
 const TILES = [
   { label: "The Feed", tag: "drop", to: "/dashboard/feed", accent: "cyan", icon: Droplets },
   { label: "Henderson AI", tag: "henderson", to: "/dashboard/cas", accent: "cyan", icon: Pentagon },
-  { label: "008 AI", tag: "008", to: "/dashboard/cas?bot=008", accent: "pink", icon: Pentagon },
-  { label: "Archive AI", tag: "archive", to: "/dashboard/cas?bot=archive", accent: "cyan", icon: Scan },
   { label: "Cerebro Studio", tag: "studio", to: "/dashboard/studio", accent: "neutral", icon: Cog },
   { label: "VFX Studio", tag: "vfx", to: "/dashboard/vfx", accent: "pink", icon: Disc },
   { label: "Vault Drop", tag: "vault", to: "/dashboard/upsidedown", accent: "emerald", icon: Briefcase },

@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { BadgeCheck, Copy, Crown, KeyRound, Link2, Palette, Plus, Repeat, Shield, Trash2, UserCog, Users } from "lucide-react";
+import { BadgeCheck, Copy, Crown, KeyRound, Link2, Palette, Plus, Repeat, Shield, Trash2, UserCog, Users, Lock, Unlock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -596,6 +596,13 @@ function OwnerPanel() {
   const [coAccessPin, setCoAccessPin] = useState("");
   const [coBusy, setCoBusy] = useState(false);
 
+  // System-Wide API Key management
+  const systemOpenRouterKey = useQuery(api.masterApiKey.getSystemOpenRouterKey);
+  const setSystemOpenRouterKey = useMutation(api.masterApiKey.setOpenRouterKey);
+  const removeSystemOpenRouterKey = useMutation(api.masterApiKey.removeOpenRouterKey);
+  const [apiSaving, setApiSaving] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState("");
+
   return (
     <section className="glass rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
       <h2 className="flex items-center gap-2 text-sm font-semibold">
@@ -837,6 +844,156 @@ function OwnerPanel() {
           {coBusy ? "Promoting…" : "Grant Co-Owner"}
         </button>
       </div>
+
+      {/* ── System-Wide API Key (Master Owner only) ──────────────────────
+          The Master Owner can configure a global OpenAI/Gemini/Claude API key
+          that all standard users and @Guest sessions use automatically.
+          Keys are stored server-side in Convex — never exposed to regular users. */}
+      <div className="mt-5 border-t border-border pt-4">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <Lock className="size-3.5 text-primary" />
+          System-Wide API Key
+          <span className="font-mono text-[10px] text-muted-foreground">(Master Owner only)</span>
+        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Configure a global API key that all users and guest sessions route through.
+          Currently supports OpenRouter (OpenAI/Gemini/Claude compatible).
+        </p>
+
+        <SystemApiKeyManager
+          currentKey={systemOpenRouterKey}
+          setKey={setSystemOpenRouterKey}
+          removeKey={removeSystemOpenRouterKey}
+          saving={apiSaving}
+        />
+      </div>
     </section>
   );
 }
+
+/**
+ * System-Wide API Key Manager — visible only to the Master Owner.
+ * Provides UI for setting, viewing, and removing the global OpenRouter API key.
+ */
+function SystemApiKeyManager({
+  currentKey,
+  setKey,
+  removeKey,
+  saving,
+}: {
+  currentKey: string | null | undefined;
+  setKey: (args: { key: string }) => Promise<{ success: boolean }>;
+  removeKey: (args: {}) => Promise<{ success: boolean }>;
+  saving: boolean;
+}) {
+  const [keyValue, setKeyValue] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  // Sync input when key loads from Convex
+  useEffect(() => {
+    if (currentKey) {
+      setKeyValue(currentKey);
+    }
+  }, [currentKey]);
+
+  const handleSave = async () => {
+    if (!keyValue.trim() || busy || saving) return;
+    setBusy(true);
+    try {
+      await setKey({ key: keyValue.trim() });
+      toast.success("System-wide API key saved. All users will now route through it.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save API key.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemove = async () => {
+    if (busy || saving) return;
+    setBusy(true);
+    try {
+      await removeKey({});
+      setKeyValue("");
+      toast.success("System-wide API key removed.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to remove API key.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-3">
+      {/* Key status indicator */}
+      <div className="flex items-center gap-2">
+        {currentKey ? (
+          <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] text-emerald-400">
+            <Unlock className="size-3" />
+            Key configured
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
+            <Lock className="size-3" />
+            No key set
+          </span>
+        )}
+        <span className="font-mono text-[10px] text-muted-foreground">
+          All chatbots use this key automatically
+        </span>
+      </div>
+
+      {/* Key input (masked) */}
+      <div className="rounded-xl border border-border bg-background p-3">
+        <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+          <KeyRound className="size-3.5" />
+          OpenRouter API Key
+          <span className="ml-1 font-mono text-[10px] text-muted-foreground">(sk-or-... or eyJ...)</span>
+        </label>
+        <div className="mt-2 flex gap-2">
+          <input
+            value={keyValue}
+            onChange={(e) => setKeyValue(e.target.value)}
+            placeholder="Paste your OpenRouter API key here..."
+            type="password"
+            aria-label="OpenRouter API Key"
+            className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary"
+          />
+          <button
+            type="button"
+            disabled={busy || saving}
+            onClick={handleSave}
+            className="shrink-0 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+          >
+            {busy || saving ? "Saving…" : "Save Key"}
+          </button>
+        </div>
+        {keyValue && !currentKey && (
+          <p className="mt-1.5 text-[10px] text-muted-foreground">
+            Key will be stored server-side. Only the Master Owner can view or remove it.
+          </p>
+        )}
+      </div>
+
+      {/* Remove button (only when key is set) */}
+      {currentKey && (
+        <button
+          type="button"
+          disabled={busy || saving}
+          onClick={handleRemove}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-1.5 font-mono text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40"
+        >
+          <Trash2 className="size-3.5" />
+          {busy || saving ? "Removing…" : "Remove System-Wide Key"}
+        </button>
+      )}
+
+      {/* Info note */}
+      <p className="text-[10px] text-muted-foreground">
+        This key is used by Henderson AI and Archive AI chatbots. Standard users and
+        @Guest sessions route through this key automatically — no per-user setup required.
+      </p>
+    </div>
+  );
+}
+

@@ -100,6 +100,11 @@ const schema = defineSchema(
       ownerAccessPinHash: v.optional(v.string()),
       // hash of the 4-digit "Master Pro Key" (grants the owner Pro tools)
       masterProKeyHash: v.optional(v.string()),
+      // ── Master Owner system-wide API keys (Section: Global API Key Override) ──
+      // The Master Owner (@Zarif_Sarker) can store system-wide API keys here.
+      // All standard users and @Guest sessions route through these keys.
+      // Stored as plaintext (encrypted at rest by Convex) — only the owner can read/write.
+      openrouterApiKey: v.optional(v.string()),
       // Reference to the panic-lock state row (see `panicLocks`)
       panicLockId: v.optional(v.id("panicLocks")),
 

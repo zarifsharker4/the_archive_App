@@ -1,20 +1,19 @@
-import { Archive, ImageIcon, Sparkles } from "lucide-react";
+import { Archive, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { Archive_ai, Henderson, _008_ai } from "./Chatbots";
+import { Archive_ai, Henderson } from "./Chatbots";
 import { cn } from "@/lib/utils";
 
 /**
- * The three core AI modules, mounted in one place.
+ * The core AI modules, mounted in one place.
  *
  *  - Henderson AI — General conversational & reasoning assistant (dialogue,
  *    coding, homework, general queries).
- *  - 008 AI       — Image generation from a text prompt (Pollinations).
  *  - Archive AI   — Platform knowledge & support for The Archive itself.
  *
  * The panels themselves live in `Chatbots.tsx`; this module only chooses
  * between them, so the definitions stay single-sourced.
  */
-export type AiBotId = "henderson" | "008" | "archive";
+export type AiBotId = "henderson" | "archive";
 
 const BOTS: {
   id: AiBotId;
@@ -29,13 +28,6 @@ const BOTS: {
     blurb: "General conversation, reasoning, code and homework help.",
     icon: Sparkles,
     accent: "cyan",
-  },
-  {
-    id: "008",
-    label: "008 AI",
-    blurb: "Image generation — describe a picture and it renders one.",
-    icon: ImageIcon,
-    accent: "pink",
   },
   {
     id: "archive",
@@ -54,12 +46,12 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
       <header>
         <h1 className="text-2xl font-bold tracking-tight">AI Modules</h1>
         <p className="font-mono text-xs text-muted-foreground">
-          Henderson · 008 · Archive — three assistants, one console
+          Henderson · Archive — two assistants, one console
         </p>
       </header>
 
       {/* Module picker — same responsive grid language as The Grid. */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2">
         {BOTS.map((bot) => {
           const Icon = bot.icon;
           const isActive = bot.id === active;
@@ -100,7 +92,6 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
       {/* The active assistant. `key` remounts so each bot keeps its own thread. */}
       <div className="h-[62vh] min-h-80">
         {active === "henderson" && <Henderson key="henderson" />}
-        {active === "008" && <_008_ai key="008" />}
         {active === "archive" && <Archive_ai key="archive" />}
       </div>
     </div>

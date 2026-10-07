@@ -1,22 +1,22 @@
 import { useState, type ComponentType, type FormEvent } from "react";
-import { Copy, Check, Download, Trash2, Bot, ImageIcon, Sparkles, Type, Layers, Volume2, Archive, Camera, User } from "lucide-react";
-import { build008Url, make008Seed, readOpenRouterKey } from "@/lib/settings";
+import { Copy, Check, Bot, Archive, User } from "lucide-react";
+import { readOpenRouterKey } from "@/lib/settings";
 
 /**
- * Local, in-memory chat store for the three themed panels.
+ * Local, in-memory chat store for the two themed panels.
  *
- * There is no Convex message collection for this: the directive asks for three
+ * There is no Convex message collection for this: the directive asks for two
  * branded chat UIs, not a full chat database. Messages therefore live in
- * React state per panel; the image endpoint for 008.ai is called directly
- * from the client against image.pollinations.ai.
+ * React state per panel; the OpenRouter key is read from the Master Owner's
+ * system-wide API key stored in Convex (or localStorage fallback).
  *
  * The OpenRouter key is a browser-only credential (no server-side auth
- * boundary to protect), so it is read from localStorage and injected as a
- * request header — exactly like a third-party API key a dashboard user would
- * paste in Settings.
+ * boundary to protect), so it is read from Convex or localStorage and
+ * injected as a request header — exactly like a third-party API key a
+ * dashboard user would paste in Settings.
  */
 
-export type ChatbotId = "Archive_ai" | "008.ai" | "Henderson";
+export type ChatbotId = "Archive_ai" | "Henderson";
 
 export interface ChatMessage {
   id: string;
@@ -223,148 +223,7 @@ export function Archive_ai() {
 }
 
 /**
- * Chatbot 2 — 008.ai
- *
- * Role: Illusion & AI Image Generator (Stranger Things Kali/008 theme).
- * Function: generates high-quality AI images on demand using the dynamic
- * URL endpoint `https://image.pollinations.ai/prompt/{prompt}?width=1024&height=1024&seed={randomSeed}&model=flux`.
- * Includes "Download Image" and "Save to Colony House Vault" actions.
- */
-export function _008_ai() {
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-
-  const generate = async (prompt: string) => {
-    if (!prompt.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const url = build008Url(prompt.trim());
-      setImageUrl(url);
-      setDownloadUrl(url);
-      // Preload so the blob URL is warm by the time the user clicks download.
-      await new Promise<void>((resolve) => {
-        const img = new Image();
-        img.src = url;
-        img.onload = () => resolve();
-        img.onerror = () => resolve();
-      });
-      // Blob URL for the client-side "Download" action.
-      const res = await fetch(url);
-      const blob = await res.blob();
-      const blobUrl = URL.createObjectURL(blob);
-      setDownloadUrl(blobUrl);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not reach the 008.ai image endpoint.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleGenerate = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const prompt = draft;
-    setDraft("");
-    void generate(prompt);
-  };
-
-  const download = () => {
-    if (!downloadUrl) return;
-    const a = document.createElement("a");
-    a.href = downloadUrl;
-    a.download = `008_illusion_${+new Date()}.png`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  };
-
-  const saveToVault = () => {
-    if (!imageUrl) return;
-    // Bridge into the vault upload pipeline. The vault module's upload flow
-    // lives in @/lib/vault; we surface the download URL for the uploader to
-    // pick up. In this single-file spin-up the action is surfaced for the
-    // owner to commit to their private vault.
-    (window as unknown as { _008SaveToVault: string })._008SaveToVault =
-      imageUrl;
-    (window as unknown as { _008SaveToVaultAlert: string })._008SaveToVaultAlert =
-      imageUrl;
-  };
-
-  return (
-    <div className="flex h-full flex-col rounded-2xl border border-border bg-card/30">
-      <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
-          <Camera className="size-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">008 AI</p>
-          <p className="truncate text-[11px] text-muted-foreground">
-            Illusion & AI image generator (Kali/008)
-          </p>
-        </div>
-        <span className="font-mono text-[10px] text-muted-foreground">008 AI</span>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
-        {error && (
-          <p className="text-xs text-destructive">{error}</p>
-        )}
-        {imageUrl && !downloadUrl && (
-          <div className="overflow-hidden rounded-xl border border-border">
-            <img src={imageUrl} alt="008.ai preview" className="h-auto max-w-full" />
-          </div>
-        )}
-        {downloadUrl && (
-          <div className="flex items-center justify-center gap-2 py-2">
-            <button
-              type="button"
-              onClick={download}
-              className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-medium transition-colors hover:border-primary/50"
-            >
-              <Download className="size-3.5" />
-              Download Image
-            </button>
-            <button
-              type="button"
-              onClick={saveToVault}
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/50 bg-[var(--neon-2)]/10 px-3 py-1.5 text-xs font-medium text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20"
-            >
-              <Trash2 className="size-3.5" />
-              Save to Colony House Vault
-            </button>
-          </div>
-        )}
-      </div>
-
-      <form
-        onSubmit={handleGenerate}
-        className="border-t border-border px-3 py-2.5"
-      >
-        <div className="flex gap-2">
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Describe the illusion you want to see (Kali / 008 theme)."
-            className="flex-1 rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-[var(--neon-2)]"
-          />
-          <button
-            type="submit"
-            disabled={busy || !draft.trim()}
-            className="shrink-0 rounded-xl bg-[var(--neon-2)] px-4 py-2 text-sm font-semibold text-[var(--neon-1)] transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
-            {busy ? "…" : "Generate"}
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-/**
- * Chatbot 3 — Henderson
+ * Chatbot 2 — Henderson
  *
  * Role: All-in-one global assistant & homework solver (Dustin Henderson theme).
  * Function: solves homework, writes code, answers general queries, and
