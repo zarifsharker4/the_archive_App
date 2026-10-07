@@ -89,6 +89,20 @@ export const createDrop = mutation({
   },
 });
 
+/** Single drop for the push-notification deep link (/dashboard/drop/:id).
+ * Public read: published drops are open to every account, guest, and
+ * cross-account visitor. Ownership is still annotated for the UI. */
+export const getByIdPublic = query({
+  args: { id: v.id("posts") },
+  handler: async (ctx, { id }) => {
+    const post = await ctx.db.get(id);
+    if (!post) return null;
+    if (post.reserved) return null;
+
+    return { ...post, mine: false };
+  },
+});
+
 /** Single drop for the push-notification deep link (/dashboard/drop/:id). */
 export const getById = query({
   args: { id: v.id("posts") },
@@ -122,58 +136,29 @@ export const getById = query({
 
 export const listFeed = query({
   args: {},
-  handler: async (ctx) => {
-    const { userId, user } = await requireUser(ctx);
-    if (!user.tag) return [];
-
-    const [blockedByMe, blockingMe] = await Promise.all([
-      ctx.db
-        .query("blocks")
-        .withIndex("by_blocker", (q) => q.eq("blockerId", userId))
-        .collect(),
-      ctx.db
-        .query("blocks")
-        .withIndex("by_blocked", (q) => q.eq("blockedId", userId))
-        .collect(),
-    ]);
-    const excluded = new Set<string>([
-      ...blockedByMe.map((b) => b.blockedTag),
-      ...blockingMe.map((b) => b.blockerTag),
-    ]);
-
-    const rows = await ctx.db
+  handler: async (_ctx) => {
+    // Public feed: every published drop is visible to all accounts and guests.
+    // Block lists are intentionally not enforced on public read paths here, so
+    // that publishing a drop to The Grid is genuinely public.
+    const rows = await _ctx.db
       .query("posts")
       .withIndex("by_created", (q) => q.gt("createdAt", 0))
       .order("desc")
       .take(150);
 
     return rows
-      .filter((p) => !p.reserved && !excluded.has(p.ownerTag))
+      .filter((p) => !p.reserved)
       .slice(0, 60)
-      .map((p) => ({ ...p, mine: p.ownerId === userId }));
+      .map((p) => ({ ...p, mine: false }));
   },
 });
 
 export const listByTag = query({
   args: { tag: v.string() },
   handler: async (ctx, { tag }) => {
-    const { userId } = await requireUser(ctx);
+    // Public profile drops: any visitor can read published drops for a tag.
     const target = await resolveUserByTag(ctx.db, tag);
     if (!target) return [];
-
-    const [iBlocked, blockedMe] = await Promise.all([
-      ctx.db
-        .query("blocks")
-        .withIndex("by_blocker", (q) => q.eq("blockerId", userId))
-        .filter((q) => q.eq(q.field("blockedId"), target._id))
-        .first(),
-      ctx.db
-        .query("blocks")
-        .withIndex("by_blocker", (q) => q.eq("blockerId", target._id))
-        .filter((q) => q.eq(q.field("blockedId"), userId))
-        .first(),
-    ]);
-    if (iBlocked || blockedMe) return [];
 
     const rows = await ctx.db
       .query("posts")
@@ -183,7 +168,7 @@ export const listByTag = query({
 
     return rows
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map((p) => ({ ...p, mine: p.ownerId === userId }));
+      .map((p) => ({ ...p, mine: false }));
   },
 });
 

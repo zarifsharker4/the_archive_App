@@ -18,7 +18,7 @@ export function DropDetailPage() {
   const { postId } = useParams<{ postId: string }>();
   const valid = !!postId && /^[a-zA-Z0-9_]+$/.test(postId);
   const post = useQuery(
-    api.posts.getById,
+    api.posts.getByIdPublic,
     valid ? { id: postId as Id<"posts"> } : "skip",
   );
 

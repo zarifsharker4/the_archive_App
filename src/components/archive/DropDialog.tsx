@@ -68,6 +68,8 @@ export function DropDialog({
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isOwner = post?.mine ?? false;
+
   useEffect(() => {
     let alive = true;
     setError(null);
@@ -300,7 +302,7 @@ export function DropDialog({
             {unlocked && (
               <Button
                 className="flex-1 font-semibold"
-                disabled={downloading || (!post.payload && !post.mine)}
+                disabled={downloading || (!post.payload && !isOwner)}
                 onClick={() => void download()}
               >
                 {downloading ? (
