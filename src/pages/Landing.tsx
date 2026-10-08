@@ -150,7 +150,7 @@ export default function Landing() {
           <div className="flex flex-wrap items-start gap-4">
             <Info className="size-5 text-primary shrink-0" />
             <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-bold">Welcome to The Archive</h3>
+              <h3 className="text-sm font-bold">Welcome to The Archive PWA</h3>
               <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
                 <li>• <strong className="text-foreground">Universal cloud storage</strong> — drops retrieve from any device</li>
                 <li>• <strong className="text-foreground">Global neon grid</strong> — share files publicly or privately</li>
@@ -182,9 +182,8 @@ export default function Landing() {
             src="/the-archive-badge.svg"
             alt="The Archive"
             className="size-9 rounded-xl"
-          />
-          <span className="text-lg font-black tracking-tight">
-            The <span className="neon-cyan text-primary">Archive</span>
+          />            <span className="text-lg font-black tracking-tight">
+            The <span className="neon-cyan text-primary">Archive PWA</span>
           </span>
         </Link>
         <nav className="hidden items-center gap-6 font-mono text-xs text-muted-foreground sm:flex">

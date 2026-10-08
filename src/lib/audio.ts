@@ -1,14 +1,17 @@
-/**
+/** 
  * Background Audio Engine.
  *
- * Continuous looping ambient sound for The Archive, with two sources:
+ * Single source of truth for the ambient background audio player. Two sources:
  *
- *   1. **Custom track** — a user-supplied URL (radio stream or audio file) set
+ *   1. **Local bundled tracks** — shipped inside `public/audio/` (for example
+ *      `ambient-drone.mp3` / `stranger-kids.mp3`). These start without any
+ *      external request or CORS dependency, so "Apply" or the ambient toggle
+ *      works offline and on coaster-like restrictive networks.
+ *   2. **Custom track URL** — a user-supplied http(s) stream or media file set
  *      in Settings, played through an `<audio loop>` element.
- *   2. **Synthesized drone** — the default. Generated with the Web Audio API
- *      (three detuned oscillators through a low-pass with a slow LFO), so the
- *      app ships no audio asset and the loop is genuinely seamless rather than
- *      an <audio> file that clicks at the seam.
+ *   3. **Synthesized drone** — the default when the track input is empty. Built
+ *      with the Web Audio API (three detuned oscillators + slow filter LFO) so
+ *      the loop is genuinely seamless.
  *
  * Browsers block audio until a user gesture, so nothing is created until
  * `unlock()` is called from a real interaction. Mute state persists per device.
@@ -43,7 +46,9 @@ export function readTrack(): string {
   }
 }
 
-export function isValidTrackUrl(raw: string): { ok: true; url: string } | { ok: false; error: string } {
+export function isValidTrackUrl(
+  raw: string,
+): { ok: true; url: string } | { ok: false; error: string } {
   const url = raw.trim();
   if (!url) return { ok: true, url: "" };
   if (url === "/audio/ambient-drone.mp3" || url === "/audio/stranger-kids.mp3") {
@@ -73,27 +78,14 @@ export function writeTrack(url: string): void {
   }
 }
 
-/** Local-encoded fallback track that ships inside the repo as
- * `public/audio/ambient-drone.mp3` (no external CORS dependency). The input may
- * be either of the two local paths; the returned value is always the real
- * asset path the player will load.
+/**
+ * Local-encoded fallback track that ships inside the repo as
+ * `public/audio/` assets (no external CORS dependency). The input may be
+ * either of the two local paths, a nick like `stranger`/`drone`, or empty; the
+ * returned value is always the real asset path the player will load, or
+ * `undefined` for a non-local (custom) URL.
  */
-function resolveLocalTrack(raw?: string): string | undefined {
-  const v = (raw ?? "").trim();
-  if (v === "/audio/ambient-drone.mp3" || v === "/audio/stranger-kids.mp3") {
-    return v;
-  }
-  if (v === "stranger") return LOCAL_TRACK_ALT;
-  if (v === "drone" || v === "") return LOCAL_TRACK;
-  return undefined;
-}
-
-/** Local-encoded fallback track that ships inside the repo as
- * `public/audio/ambient-drone.mp3` (no external CORS dependency). The input may
- * be either of the two local paths; the returned value is always the real
- * asset path the player will load.
- */
-function resolveLocalTrack(raw?: string): string | undefined {
+export function resolveLocalTrack(raw?: string): string | undefined {
   const v = (raw ?? "").trim();
   if (v === "/audio/ambient-drone.mp3" || v === "/audio/stranger-kids.mp3") {
     return v;
@@ -147,7 +139,10 @@ export class AmbientEngine {
   }
 
   get currentTrack(): string {
-    return this.track;
+    const local = resolveLocalTrack(this.track);
+    if (local === LOCAL_TRACK_ALT) return "/audio/stranger-kids.mp3";
+    if (local === LOCAL_TRACK) return "/audio/ambient-drone.mp3";
+    return this.track || "built-in ambient drone";
   }
 
   /** True once audio is actually running (post-gesture). */
@@ -157,10 +152,6 @@ export class AmbientEngine {
 
   get isUsingCustomTrack(): boolean {
     return Boolean(this.track && resolveLocalTrack(this.track) === undefined);
-  }
-
-  get currentTrack(): string {
-    return this.track || "built-in ambient drone";
   }
 
   setMuted(muted: boolean) {

@@ -138,7 +138,7 @@ function Shell() {
               aria-hidden
               className="size-9 rounded-xl"
             />              <span className="text-lg font-black tracking-tight">
-              {APP_TITLE}
+              The Archive PWA
             </span>
           </Link>
 
@@ -225,7 +225,7 @@ function Shell() {
               className="size-8 rounded-lg"
             />
             <span className="text-base font-black tracking-tight">
-              {APP_TITLE}
+              The Archive PWA
             </span>
           </Link>
           <div className="flex items-center gap-1">

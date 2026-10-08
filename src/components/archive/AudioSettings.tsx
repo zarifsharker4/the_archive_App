@@ -1,6 +1,6 @@
 import { Music4, Radio, Volume2, VolumeX, Zap } from "lucide-react";
 import { useState } from "react";
-import { resolveLocalTrack, isValidTrackUrl, readTrack, type AmbientEngine } from "@/lib/audio";
+import { resolveLocalTrack, isValidTrackUrl, type AmbientEngine } from "@/lib/audio";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { useAmbientAudio } from "@/hooks/use-ambient";
@@ -11,9 +11,8 @@ import { cn } from "@/lib/utils";
  * the engine's real source after restore from storage.
  */
 function displayedTrack(track: string): string {
-  if (!track) return "built-in ambient drone";
-  if (track === "/audio/ambient-drone.mp3" || track === "/audio/stranger-kids.mp3") {
-    return track === "/audio/stranger-kids.mp3" ? "Stranger Kids theme (local)" : "Stranger Things ambient (local)";
+  if (!track) return "built-in ambient drone";    if (track === "/audio/ambient-drone.mp3" || track === "/audio/stranger-kids.mp3") {
+    return track === "/audio/stranger-kids.mp3" ? "Stranger Kids theme (local)" : "Ambee ambient drone (local)";
   }
   return track;
 }
@@ -102,7 +101,7 @@ export function AudioSettings() {
           id="archive-track"
           type="text"
           inputMode="url"
-          placeholder="https://… or /audio/ambient-drone.mp3"
+          placeholder="https://… or /audio/stranger-kids.mp3"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
