@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npx convex codegen || echo 'convex codegen skipped (no deployment config)' && vite build",
+    "build": "npx convex codegen && vite build",
     "lint": "eslint .",
     "format": "prettier --write .",
     "preview": "vite preview",
