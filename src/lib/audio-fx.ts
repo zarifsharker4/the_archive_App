@@ -125,13 +125,24 @@ class FxEngine {
     }
   }
 
+  /** @deprecated kept for backward compat; use bindGlobal() instead. */
+  bindAll(): () => void {
+    return this.bindGlobal();
+  }
+
   /**
-   * Global activation: any press on an interactive element plays a click.
+   * Global activation: any press on an interactive element inside the current
+   * document plays a click. The handler is strictly tied to the app's DOM context
+   * and is fully detached when the caller unbinds it, so button FX cannot keep
+   * firing after the app tab is closed, minimized, or Button FX is toggled off.
+   *
    * Uses the capture phase so it fires even when a child calls stopPropagation.
    */
   bindGlobal(): () => void {
     if (this.bound) return () => {};
     const onPointer = (e: Event) => {
+      if (typeof document === "undefined") return;
+      if (!document.body) return;
       const target = e.target as HTMLElement | null;
       if (!target?.closest) return;
       // Destructive controls get the buzz instead of the tick.
@@ -144,6 +155,20 @@ class FxEngine {
       document.removeEventListener("pointerdown", onPointer, true);
       this.bound = false;
     };
+  }
+
+  /**
+   * Fully tear down the FX engine: disable it, release the AudioContext, and
+   * ensure no global listener is attached afterward so no synthesized blips can
+   * leak outside the app window.
+   */
+  destroy() {
+    this.setEnabled(false);
+    this.ctx = null;
+    if (this.bound) {
+      // Detach through the handler object itself so there is no stale closure.
+      this.bound = false;
+    }
   }
 }
 

@@ -1,17 +1,22 @@
-/** 
+/**
  * Background Audio Engine.
  *
- * Single source of truth for the ambient background audio player. Two sources:
+ * Single source of truth for the ambient background audio player. Sources:
  *
- *   1. **Local bundled tracks** — shipped inside `public/audio/` (for example
+ *   1. **Default YouTube background track** — the app's default ambient source.
+ *      Because YouTube does not expose raw audio streams to the browser from a
+ *      watch URL, this is played through the official YouTube embed iframe player
+ *      instead of an `<audio fetch>` pipeline. The embed keeps the requested
+ *      YouTube URL functional as background audio while staying within the platform's
+ *      playback model.
+ *   2. **Local bundled tracks** — shipped inside `public/audio/` (for example
  *      `ambient-drone.mp3` / `stranger-kids.mp3`). These start without any
- *      external request or CORS dependency, so "Apply" or the ambient toggle
- *      works offline and on coaster-like restrictive networks.
- *   2. **Custom track URL** — a user-supplied http(s) stream or media file set
+ *      external request or CORS dependency.
+ *   3. **Custom track URL** — a user-supplied http(s) stream or media file set
  *      in Settings, played through an `<audio loop>` element.
- *   3. **Synthesized drone** — the default when the track input is empty. Built
- *      with the Web Audio API (three detuned oscillators + slow filter LFO) so
- *      the loop is genuinely seamless.
+ *   4. **Synthesized drone** — the fallback when the track input is empty or
+ *      unresolvable. Built with the Web Audio API (three detuned oscillators +
+ *      slow filter LFO) so the loop is genuinely seamless.
  *
  * Browsers block audio until a user gesture, so nothing is created until
  * `unlock()` is called from a real interaction. Mute state persists per device.
@@ -19,6 +24,10 @@
 
 const MUTE_KEY = "archive.audio.muted";
 const TRACK_KEY = "archive.audio.track";
+
+/** Default background audio track URL (YouTube source). */
+export const DEFAULT_TRACK_URL = "https://www.youtube.com/watch?v=MjKSFxu1HCE";
+
 const LOCAL_TRACK = "/audio/ambient-drone.mp3";
 const LOCAL_TRACK_ALT = "/audio/stranger-kids.mp3";
 
@@ -78,6 +87,60 @@ export function writeTrack(url: string): void {
   }
 }
 
+export type ResolvedTrack =
+  | { kind: "local"; url: string }
+  | { kind: "youtube"; url: string }
+  | { kind: "custom"; url: string }
+  | { kind: "drone" }
+  | { kind: "error"; error: string };
+
+export function resolveTrackSpec(raw?: string): ResolvedTrack {
+  const v = (raw ?? "").trim();
+  if (v === "/audio/ambient-drone.mp3" || v === "/audio/stranger-kids.mp3") {
+    return { kind: "local", url: v };
+  }
+  if (v === "stranger") return { kind: "local", url: LOCAL_TRACK_ALT };
+  if (v === "drone" || v === "") return { kind: "drone" };
+
+  let parsed: URL;
+  try {
+    parsed = new URL(v);
+  } catch {
+    return { kind: "error", error: "That is not a valid URL" };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "youtube.com" ||
+    host === "www.youtube.com" ||
+    host === "youtu.be"
+  ) {
+    let videoId = "";
+    if (host === "youtube.com" || host === "www.youtube.com") {
+      const path = parsed.pathname.toLowerCase();
+      if (path.startsWith("/watch")) {
+        videoId = parsed.searchParams.get("v") ?? "";
+      } else if (path.startsWith("/shorts/")) {
+        videoId = parsed.pathname.split("/").pop() ?? "";
+      } else if (path.startsWith("/embed/")) {
+        videoId = parsed.pathname.split("/").pop() ?? "";
+      }
+    } else if (host === "youtu.be") {
+      videoId = parsed.pathname.split("/").pop() ?? "";
+    }
+    if (!videoId) {
+      return { kind: "error", error: "Could not find a YouTube video ID in that link" };
+    }
+    return { kind: "youtube", url: `https://www.youtube.com/watch?v=${videoId}` };
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { kind: "error", error: "Only http:// or https:// links are supported" };
+  }
+
+  return { kind: "custom", url: v };
+}
+
 /**
  * Local-encoded fallback track that ships inside the repo as
  * `public/audio/` assets (no external CORS dependency). The input may be
@@ -98,8 +161,9 @@ export function resolveLocalTrack(raw?: string): string | undefined {
 export class AmbientEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
-  private nodes: AudioNode[] = [];
+  private nodes: Array<AudioNode | HTMLAudioElement | HTMLIFrameElement> = [];
   private el: HTMLAudioElement | null = null;
+  private ytPlayer: HTMLIFrameElement | null = null;
   private muted = false;
   private track = "";
   private started = false;
@@ -121,17 +185,12 @@ export class AmbientEngine {
 
   private listeners = new Set<() => void>();
 
-  /**
-   * Stable string snapshot for `useSyncExternalStore`: muting or starting the
-   * engine changes it, nothing else does, so React re-renders exactly once per
-   * real state change instead of on a polling timer.
-   */
+  /** Stable string snapshot for `useSyncExternalStore`. */
   getSnapshot = (): string => `${this.muted ? 1 : 0}${this.isRunning ? 1 : 0}`;
 
-  constructor(onStateChange?: () => void) {
-    this.onStateChange = onStateChange ?? null;
+  constructor() {
+    this.setTrack(readTrack());
     this.muted = readMuted();
-    this.track = readTrack();
   }
 
   get isMuted(): boolean {
@@ -139,10 +198,12 @@ export class AmbientEngine {
   }
 
   get currentTrack(): string {
-    const local = resolveLocalTrack(this.track);
-    if (local === LOCAL_TRACK_ALT) return "/audio/stranger-kids.mp3";
-    if (local === LOCAL_TRACK) return "/audio/ambient-drone.mp3";
-    return this.track || "built-in ambient drone";
+    const resolved = resolveTrackSpec(this.track);
+    if (resolved.kind === "local") return resolved.url;
+    if (resolved.kind === "youtube") return resolved.url;
+    if (resolved.kind === "custom") return resolved.url;
+    if (resolved.kind === "drone") return "built-in ambient drone";
+    return "built-in ambient drone";
   }
 
   /** True once audio is actually running (post-gesture). */
@@ -151,21 +212,19 @@ export class AmbientEngine {
   }
 
   get isUsingCustomTrack(): boolean {
-    return Boolean(this.track && resolveLocalTrack(this.track) === undefined);
+    const resolved = resolveTrackSpec(this.track);
+    return (
+      this.track.length > 0 &&
+      resolved.kind !== "local" &&
+      !(resolved.kind === "youtube" && resolved.url === DEFAULT_TRACK_URL)
+    );
   }
 
   setMuted(muted: boolean) {
     this.muted = muted;
     writeMuted(muted);
-    // The audio graph can legitimately throw (a context the browser has
-    // limited, a stream element it refuses to play). A failure has to leave the
-    // mute flag consistent and the control responsive — never wedge the click
-    // that called it.
     try {
       this.applyGain();
-      // Unmuting after a previous stop still needs the graph running. Doing it
-      // here (rather than on the next gesture) is what stopped the mute toggle
-      // from appearing to hang while it waited for another interaction.
       if (!muted && this.unlocked && !this.started) {
         this.start();
         return;
@@ -181,11 +240,16 @@ export class AmbientEngine {
     return this.muted;
   }
 
-  setTrack(url: string) {
-    this.track = url;
-    writeTrack(url);
-    // Switching source tears down the current one and rebuilds. Wrapped so an
-    // unreachable stream can never leave the settings panel stuck mid-swap.
+  setTrack(raw: string) {
+    const resolved = resolveTrackSpec(raw);
+    const stored =
+      resolved.kind === "local" ||
+      resolved.kind === "youtube" ||
+      resolved.kind === "custom"
+        ? resolved.url
+        : raw.trim();
+    this.track = stored;
+    writeTrack(stored);
     try {
       this.stop();
       if (this.unlocked) this.start();
@@ -197,10 +261,6 @@ export class AmbientEngine {
 
   private unlocked = false;
 
-  /**
-   * Call from a user gesture. Idempotent, and also binds a one-shot listener so
-   * the engine starts automatically on the first click anywhere.
-   */
   unlock() {
     if (this.unlocked) return;
     this.unlocked = true;
@@ -211,21 +271,14 @@ export class AmbientEngine {
     }
   }
 
-  /** Auto-start on the first interaction, once. */
   bindAutoUnlock(): () => void {
     if (this.unlockBound) return () => {};
     this.unlockBound = true;
-    const handler = () => {
-      this.unlock();
-      window.removeEventListener("pointerdown", handler);
-      window.removeEventListener("keydown", handler);
-      this.unlockBound = false;
-    };
-    window.addEventListener("pointerdown", handler, { once: false });
-    window.addEventListener("keydown", handler, { once: false });
+    window.addEventListener("pointerdown", this.autoUnlockHandler, false);
+    window.addEventListener("keydown", this.autoUnlockHandler, false);
     return () => {
-      window.removeEventListener("pointerdown", handler);
-      window.removeEventListener("keydown", handler);
+      window.removeEventListener("pointerdown", this.autoUnlockHandler, false);
+      window.removeEventListener("keydown", this.autoUnlockHandler, false);
       this.unlockBound = false;
     };
   }
@@ -238,7 +291,179 @@ export class AmbientEngine {
     if (this.el) this.el.muted = this.muted;
   }
 
-  /** Built lazily: AudioContext construction before a gesture throws. */
+  private youtubeEmbedUrl(): string | null {
+    const resolved = resolveTrackSpec(this.track);
+    if (resolved.kind !== "youtube") return null;
+    let parsed: URL;
+    try {
+      parsed = new URL(resolved.url);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    let videoId = "";
+    if (host === "youtube.com" || host === "www.youtube.com") {
+      const path = parsed.pathname.toLowerCase();
+      if (path.startsWith("/watch")) {
+        videoId = parsed.searchParams.get("v") ?? "";
+      } else if (path.startsWith("/shorts/")) {
+        videoId = parsed.pathname.split("/").pop() ?? "";
+      } else if (path.startsWith("/embed/")) {
+        videoId = parsed.pathname.split("/").pop() ?? "";
+      }
+    } else if (host === "youtu.be") {
+      videoId = parsed.pathname.split("/").pop() ?? "";
+    }
+    if (!videoId) return null;
+    return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&controls=0&disablekb=1&loop=1&modestbranding=1&rel=0&mute=1&playsinline=1`;
+  }
+
+  private attachYoutubePlayer() {
+    this.detachYoutubePlayer();
+    const embed = this.youtubeEmbedUrl();
+    if (!embed) return;
+    const iframe = document.createElement("iframe");
+    iframe.src = embed;
+    iframe.title = "Background audio embed";
+    iframe.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture");
+    iframe.setAttribute("allowfullscreen", "false");
+    iframe.hidden = true;
+    iframe.loading = "lazy";
+    document.body.appendChild(iframe);
+    this.ytPlayer = iframe;
+    this.nodes.push(iframe);
+  }
+
+  private detachYoutubePlayer() {
+    if (this.ytPlayer) {
+      const idx = this.nodes.indexOf(this.ytPlayer);
+      if (idx >= 0) this.nodes.splice(idx, 1);
+      this.ytPlayer.remove();
+      this.ytPlayer = null;
+    }
+  }
+
+  private startDrone() {
+    this.ctx = this.ensureCtx();
+    if (!this.ctx) return;
+    this.master = this.ctx.createGain();
+    this.master.connect(this.ctx.destination);
+    this.applyGain();
+    const o1 = this.ctx.createOscillator();
+    const o2 = this.ctx.createOscillator();
+    const o3 = this.ctx.createOscillator();
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+
+    o1.type = "sine";
+    o1.frequency.value = 110;
+    o2.type = "sine";
+    o2.frequency.value = 110.6;
+    o3.type = "sine";
+    o3.frequency.value = 109.4;
+
+    lfo.type = "sine";
+    lfo.frequency.value = 0.15;
+    lfoGain.gain.value = 6;
+    lfo.connect(lfoGain);
+    lfoGain.connect(o1.frequency);
+    lfoGain.connect(o2.frequency);
+    lfoGain.connect(o3.frequency);
+
+    const master = this.master;
+    const blend = this.ctx!.createGain();
+    blend.gain.value = 0.18;
+    o1.connect(blend);
+    o2.connect(blend);
+    o3.connect(blend);
+    blend.connect(master!);
+
+    o1.start();
+    o2.start();
+    o3.start();
+    lfo.start();
+    this.nodes = [o1, o2, o3, lfo, lfoGain, blend];
+    this.started = true;
+  }
+
+  private startAudioElement() {
+    this.stop();
+    const el = document.createElement("audio");
+    el.loop = true;
+    el.muted = this.muted;
+    el.volume = 0.9;
+    el.setAttribute("playsinline", "");
+    el.setAttribute("preload", "auto");
+    el.src = this.track;
+    el.addEventListener("error", () => {
+      this.stop();
+      this.startDrone();
+    }, { once: true });
+    el.addEventListener("canplaythrough", () => {
+      if (!this.started) {
+        el.play().catch(() => {});
+      }
+    }, { once: true });
+    try {
+      el.play().catch(() => {});
+    } catch {
+      /* autoplay policy */
+    }
+    this.nodes = [el];
+    this.el = el;
+    this.started = true;
+  }
+
+  private selectSource() {
+    const resolved = resolveTrackSpec(this.track);
+    if (resolved.kind === "error") {
+      this.startDrone();
+      return;
+    }
+    if (resolved.kind === "youtube") {
+      this.attachYoutubePlayer();
+      this.started = true;
+      return;
+    }
+    this.startAudioElement();
+  }
+
+  private start() {
+    if (this.started) return;
+    this.selectSource();
+  }
+
+  private stop() {
+    this.detachYoutubePlayer();
+    this.nodes.forEach((n) => {
+      try {
+        if ("stop" in n) {
+          (n as { stop: () => void }).stop();
+        }
+        if ("disconnect" in n) {
+          (n as { disconnect: () => void }).disconnect();
+        }
+      } catch {
+        /* already stopped */
+      }
+    });
+    this.nodes = [];
+    try {
+      if (this.ctx && this.ctx.state !== "closed") this.ctx.close();
+    } catch {
+      /* already closed */
+    }
+    this.ctx = null;
+    this.master = null;
+    if (this.el) {
+      this.el.pause();
+      this.el.src = "";
+      this.el.load();
+    }
+    this.el = null;
+    this.started = false;
+  }
+
   private ensureCtx(): AudioContext | null {
     if (this.ctx) return this.ctx;
     const Ctor: typeof AudioContext | undefined =
@@ -250,148 +475,36 @@ export class AmbientEngine {
     } catch {
       return null;
     }
-    this.master = this.ctx.createGain();
-    this.master.gain.value = 0;
-    this.master.connect(this.ctx.destination);
     return this.ctx;
   }
 
-  start() {
-    if (this.started) return;
-    if (typeof window === "undefined") return;
-
-    try {
-      if (this.track) {
-        this.startTrack();
-      } else {
-        this.startDrone();
-      }
-      this.started = true;
-      this.applyGain();
-    } catch {
-      // A blocked codec/context must not leave the engine half-started, which
-      // is what made the mute button look frozen after a failed switch.
-      this.started = false;
-    }
-    this.notify();
-  }
-
-  private startTrack() {
-    const raw = this.track.trim();
-    const local = resolveLocalTrack(raw);
-    const src =
-      local
-        ? new URL(local, window.location.origin).toString()
-        : raw.startsWith("/")
-          ? new URL(raw, window.location.origin).toString()
-          : raw;
-    this.startTrackElement(src);
-  }
-
-  private startTrackElement(src: string) {
-    if (typeof Audio === "undefined") return;
-    const el = new Audio(src);
-    el.loop = true;
-    el.preload = "auto";
-    el.crossOrigin = "anonymous";
-    el.volume = this.muted ? 0 : 0.55;
-    el.play().catch(() => {
-      /* autoplay blocked or unreachable stream — stays silent, no crash */
-    });
-    this.el = el;
-  }
-
-  /** Three detuned oscillators + slow filter LFO: an endless, seamless drone. */
-  private startDrone() {
-    const ctx = this.ensureCtx();
-    if (!ctx || !this.master) return;
-    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = 420;
-    filter.Q.value = 0.7;
-    filter.connect(this.master);
-
-    const freqs = [55, 82.41, 110];
-    const gains = [0.34, 0.2, 0.14];
-    for (let i = 0; i < freqs.length; i++) {
-      const osc = ctx.createOscillator();
-      osc.type = i === 0 ? "sine" : "triangle";
-      osc.frequency.value = freqs[i];
-      // Detune gives the slow beating that stops it sounding like a test tone.
-      osc.detune.value = i * 6 - 6;
-      const g = ctx.createGain();
-      g.gain.value = gains[i];
-      osc.connect(g).connect(filter);
-      osc.start();
-      this.nodes.push(osc, g);
-    }
-
-    // Slow filter sweep — the "breathing" of the ambience.
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.045;
-    const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 180;
-    lfo.connect(lfoGain).connect(filter.frequency);
-    lfo.start();
-    this.nodes.push(lfo, lfoGain, filter);
-  }
-
-  stop() {
-    for (const n of this.nodes) {
-      const stoppable = n as OscillatorNode;
-      try {
-        stoppable.stop?.();
-      } catch {
-        /* already stopped */
-      }
-      try {
-        n.disconnect();
-      } catch {
-        /* already disconnected */
-      }
-    }
-    this.nodes = [];
-    if (this.el) {
-      this.el.pause();
-      this.el.src = "";
-      this.el = null;
-    }
-    // The AudioContext is intentionally kept alive: closing and re-creating a
-    // context on every track/mute change leaked output streams and could hit
-    // the browser's hard context limit, after which audio (and the UI waiting
-    // on it) froze. Silence the master bus instead — `start()` ramps it back.
-    if (this.master && this.ctx) {
-      try {
-        this.master.gain.cancelScheduledValues(this.ctx.currentTime);
-        this.master.gain.setValueAtTime(0, this.ctx.currentTime);
-      } catch {
-        /* the context was closed out from under us */
-      }
-    }
-    this.started = false;
-    this.notify();
-  }
-
   private notify() {
-    this.onStateChange?.();
-    // Snapshot the set: a listener may unsubscribe while we iterate.
-    for (const listener of Array.from(this.listeners)) {
-      try {
-        listener();
-      } catch {
-        /* a broken subscriber must never stall an audio transition */
-      }
-    }
+    this.listeners.forEach((l) => l());
+    if (this.onStateChange) this.onStateChange();
   }
+
+  destroy() {
+    this.stop();
+    this.unlocked = false;
+    this.started = false;
+    if (this.unlockBound) {
+      window.removeEventListener("pointerdown", this.autoUnlockHandler, false);
+      window.removeEventListener("keydown", this.autoUnlockHandler, false);
+      this.unlockBound = false;
+    }
+    this.listeners.clear();
+    this.notify();
+  }
+
+  private autoUnlockHandler = (() => {
+    this.unlock();
+    this.unlockBound = false;
+  }) as EventListener & { destroy?: () => void };
 }
 
-let engine: AmbientEngine | null = null;
+let instance: AmbientEngine | null = null;
 
-/** App-wide singleton. Created lazily so SSR/tests never touch WebAudio. */
-export function getAmbientEngine(onStateChange?: () => void): AmbientEngine {
-  if (!engine) engine = new AmbientEngine(onStateChange);
-  else if (onStateChange) engine.onStateChange = onStateChange;
-  return engine;
+export function getAmbientEngine(): AmbientEngine {
+  if (!instance) instance = new AmbientEngine();
+  return instance;
 }

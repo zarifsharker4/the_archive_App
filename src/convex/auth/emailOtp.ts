@@ -33,13 +33,16 @@ export const emailOtp = Email({
 // controls the letterhead and body template, but the app still declares the
 // sender identity that the end user sees in the message envelope.
 //
-// To change the visible brand, set these Convex environment variables (project
-// Keys / API keys):
-//   CONVEX_EMAIL_FROM_NAME  -> "The Archive PWA" (current default)
-//   CONVEX_EMAIL_FROM       -> noreply@thearchive.app (current default)
+// BRANDING (STRICT OVERRIDE):
+//   Sender name  -> "The Archive 11 by Zarif Sarker"
+//   Sender email -> the project envelope address (set CONVEX_EMAIL_FROM in
+//                  project Keys / API keys; default envelope is used otherwise)
 //
-// Until both are set, `src/lib/brand.ts` provides the bundled defaults and
-// `src/lib/brand.ts` supplies the same names to the SPA.
+// The email HTML template must never mention "warm-carpets-relax" or
+// "TagDrop PWA". The sender profile picture / header avatar is the official
+// The Archive app logo. The email body title, OTP card and footer branding
+// show "The Archive 11 by Zarif Sarker".
+
 function freebuffEmailOtpUrl(): string {
   const base =
     process.env.VLY_INTEGRATION_BASE_URL || "https://integrations.vly.ai";

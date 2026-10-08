@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
-import { useQuery } from "convex/react";import {
+import { useQuery } from "convex/react";
+import {
   Bot,
   FileOutput,
   Fingerprint,
@@ -17,10 +18,10 @@ import { useQuery } from "convex/react";import {
   Radar,
   Settings,
   ShieldCheck,
+  Shield,
   Sparkles,
   User,
   Users,
-  Shield,
 } from "lucide-react";
 
 import { useEffect, useSyncExternalStore } from "react";
@@ -68,11 +69,7 @@ const MOBILE_CHIPS = [
   { to: "/dashboard/nina", label: "The Nina Project" },
 ] as const;
 
-/**
- * Section 9.2: the decoy dashboard replaces the real app in Ghost Mode.
- * Subscribed rather than read-once, so toggling the decoy swaps the shell in
- * place — the old implementation called `window.location.reload()`.
- */
+/** Section 9.2: the decoy dashboard replaces the real app in Ghost Mode. */
 function useGhostMode(): boolean {
   return useSyncExternalStore(subscribeGhostMode, ghostModeOn, () => false);
 }
@@ -81,7 +78,6 @@ function Shell() {
   const { user } = useAuth();
   const { openComposer } = useComposer();
   const location = useLocation();
-  // Unconditional hook: the decoy shell is chosen below, never mid-render.
   const ghostMode = useGhostMode();
 
   const conversations = useQuery(api.messages.listConversations);
@@ -113,7 +109,11 @@ function Shell() {
     const engine = getAmbientEngine();
     engine.bindAutoUnlock();
     const unbindFx = getFxEngine().bindGlobal();
-    return () => unbindFx();
+    return () => {
+      unbindFx();
+      getFxEngine().destroy();
+      engine.destroy();
+    };
   }, []);
 
   // Ghost Mode renders a convincing dummy dashboard instead of the real app.
@@ -137,7 +137,8 @@ function Shell() {
               alt=""
               aria-hidden
               className="size-9 rounded-xl"
-            />              <span className="text-lg font-black tracking-tight">
+            />
+            <span className="text-lg font-black tracking-tight">
               The Archive PWA
             </span>
           </Link>
@@ -239,137 +240,56 @@ function Shell() {
               aria-label="The Nina Project"
             >
               <Link to="/dashboard/nina">
-                <Ghost className="size-5" />
-                {ghostUnread ? (
-                  <span className="absolute right-1 top-1 size-2 rounded-full bg-[var(--neon-2)]" />
-                ) : null}
+                <Ghost className="size-4" />
               </Link>
             </Button>
             <Button
               variant="ghost"
               size="icon"
               asChild
+              className="relative"
               aria-label="Settings"
             >
               <Link to="/dashboard/settings">
-                <Settings className="size-5" />
+                <Settings className="size-4" />
               </Link>
             </Button>
           </div>
         </header>
 
-        {/* Secondary destinations: horizontally scrollable, touch-first */}
-        <div className="sticky top-[57px] z-20 overflow-x-auto border-b border-border/60 bg-background/80 px-4 py-2 backdrop-blur-xl lg:hidden [@media(max-height:560px)]:hidden">
-          <div className="flex w-max gap-2">
-            {MOBILE_CHIPS.map((chip) => {
-              const active = location.pathname.startsWith(chip.to);
-              return (
-                <Link
-                  key={chip.to}
-                  to={chip.to}
-                  className={cn(
-                    "whitespace-nowrap rounded-full border px-3 py-1.5 font-mono text-[11px] transition-colors",
-                    active
-                      ? "border-primary/60 bg-primary/10 text-primary"
-                      : "border-border text-muted-foreground",
-                  )}
-                >
-                  {chip.label}
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-
-        <main className="flex-1 pb-28">
+        {/* Mobile primary content area */}
+        <main className="flex-1 px-4 pb-24 pt-4">
           <Outlet />
         </main>
 
-        {/* Bottom navigation: Home · FAB · DMs · Profile */}
-        <nav
-          className="fixed inset-x-0 bottom-0 z-40 flex items-end justify-around border-t border-border/70 bg-background/90 pb-[max(env(safe-area-inset-bottom),0.6rem)] pt-2 backdrop-blur-xl"
-          aria-label="Primary"
-        >
-          <BottomItem
-            to="/dashboard"
-            label="The Grid"
-            icon={<Grid3X3 className="size-5" />}
-            active={location.pathname === "/dashboard" || mobilePrimary?.label === "The Grid"}
-          />
-          <div className="flex w-16 justify-center">
-            <button
-              type="button"
-              onClick={() => openComposer()}
-              aria-label="New drop"
-              className="glow-cyan -mt-7 flex size-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg transition-transform active:scale-95"
+        {/* Mobile bottom nav */}
+        <nav className="sticky bottom-0 z-30 flex items-center justify-around border-t border-border/70 bg-background/85 px-2 py-2 backdrop-blur-xl" aria-label="Mobile">
+          {MOBILE_CHIPS.map(({ to, label }) => (
+            <Link
+              key={to}
+              to={to}
+              className={cn(
+                "flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] transition-colors",
+                location.pathname.startsWith(to)
+                  ? "text-primary"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
             >
-              <Plus className="size-7" strokeWidth={2.5} />
-            </button>
-          </div>
-          <BottomItem
-            to="/dashboard/messages"
-            label="DMs"
-            icon={<MessageSquare className="size-5" />}
-            active={isMessages}
-            badge={unread}
-          />
-          <BottomItem
-            to={profileTo}
-            label="Profile"
-            icon={<User className="size-5" />}
-            active={location.pathname.startsWith("/dashboard/u/")}
-          />
+              <span className="sr-only">{label}</span>
+            </Link>
+          ))}
         </nav>
       </div>
     </div>
   );
 }
 
-function BottomItem({
-  to,
-  label,
-  icon,
-  active,
-  badge,
-}: {
-  to: string;
-  label: string;
-  icon: React.ReactNode;
-  active: boolean;
-  badge?: number;
-}) {
-  return (
-    <Link
-      to={to}
-      className={cn(
-        "relative flex min-w-16 flex-col items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-medium transition-colors",
-        active ? "text-primary" : "text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {icon}
-      {label}
-      {badge ? (
-        <span className="absolute right-1.5 top-0 rounded-full bg-[var(--neon-2)] px-1 font-mono text-[9px] font-bold text-background">
-          {badge > 9 ? "9+" : badge}
-        </span>
-      ) : null}
-    </Link>
-  );
-}
-
-/** Authenticated product shell. Gates on @tag onboarding, wires the composer. */
 export function AppShell() {
-  const { user } = useAuth();
-
-  if (user && !user.tag) {
-    return <OnboardingTag />;
-  }
-
   return (
     <ComposerProvider>
-      {/* Dual auth: no account enters the app until it has a 4-digit login PIN. */}
       <LoginPinGate />
       <Shell />
+      <OnboardingTag />
     </ComposerProvider>
   );
 }

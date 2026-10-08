@@ -5,22 +5,14 @@ import { getFxEngine } from "@/lib/audio-fx";
 import { useAmbientAudio } from "@/hooks/use-ambient";
 import { cn } from "@/lib/utils";
 
-/**
- * Stealth mute toggle for the ambient background audio.
- *
- * Renders as a small speaker glyph for the top app header. The icon is driven by
- * a polled snapshot rather than the engine instance so the whole app shares one
- * engine and this component stays a pure view.
- */
+/** Stealth mute toggle for the ambient background audio. */
 export function MaxBoomboxButton({ className }: { className?: string }) {
-  // Push-based: no polling timer re-rendering the header while audio switches.
   const { muted, running } = useAmbientAudio();
 
   const toggle = useCallback(() => {
     const engine = getAmbientEngine();
     engine.unlock();
     const next = engine.toggleMute();
-    // An unmute that lands before any gesture still needs one click to start.
     if (!next) engine.unlock();
     getFxEngine().play("switch");
   }, []);

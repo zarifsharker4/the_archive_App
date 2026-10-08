@@ -1,62 +1,51 @@
 import { Music4, Radio, Volume2, VolumeX, Zap } from "lucide-react";
 import { useState } from "react";
-import { resolveLocalTrack, isValidTrackUrl, type AmbientEngine } from "@/lib/audio";
+import { resolveTrackSpec, DEFAULT_TRACK_URL, type ResolvedTrack, type AmbientEngine } from "@/lib/audio";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { useAmbientAudio } from "@/hooks/use-ambient";
 import { cn } from "@/lib/utils";
 
-/** Small inline helper that turns an empty/local input into the current local
- * track the player is actually using, so the "currently playing" line mirrors
- * the engine's real source after restore from storage.
+/** Small inline helper that turns the engine's resolved source into a human
+ * label, so the "currently playing" line mirrors the engine's real source after
+ * restore from storage.
  */
 function displayedTrack(track: string): string {
-  if (!track) return "built-in ambient drone";    if (track === "/audio/ambient-drone.mp3" || track === "/audio/stranger-kids.mp3") {
-    return track === "/audio/stranger-kids.mp3" ? "Stranger Kids theme (local)" : "Ambee ambient drone (local)";
+  if (!track || track === DEFAULT_TRACK_URL) return "YouTube background track (default)";
+  const resolved = resolveTrackSpec(track);
+  if (resolved.kind === "local") {
+    if (track === "/audio/stranger-kids.mp3") return "Stranger Kids theme (local)";
+    if (track === "/audio/ambient-drone.mp3") return "Ambee ambient drone (local)";
+    return track;
   }
+  if (resolved.kind === "youtube") return "YouTube background track";
+  if (resolved.kind === "custom") return track;
   return track;
 }
 
-/** Background Audio settings (Section 2).
- *
- * Custom track link + a global mute control. The ambient source is a Web Audio
- * synthesized drone by default; pasting a URL switches it to that stream, which
- * loops for as long as the tab is open. Local bundled tracks live in
- * `public/audio/` — they start without any external request or CORS.
- */
+/** Background Audio settings (Section 2). */
 export function AudioSettings() {
   const engine = getAmbientEngine();
   const currentTrack = engine.currentTrack;
   const displayed = currentTrack || "built-in ambient drone";
-  const [track, setTrack] = useState(() => displayed);
-  const [draft, setDraft] = useState(() => displayed);
+  const [track, setTrack] = useState(() => currentTrack);
+  const [draft, setDraft] = useState(() => currentTrack);
   const { muted } = useAmbientAudio();
   const [fxOn, setFxOn] = useState(() => getFxEngine().isEnabled);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   const saveTrack = () => {
-    // Try the local quick-picks first; those are shipped inside the app and
-    // need no network or CORS. Online URLs are accepted second.
-    const local = resolveLocalTrack(draft);
-    if (local !== undefined) {
-      engine.setTrack(local);
-      setTrack(local);
-      setDraft(local);
-      setSaved(true);
-      getFxEngine().play("switch");
-      window.setTimeout(() => setSaved(false), 2500);
-      return;
-    }
-    const result = isValidTrackUrl(draft);
-    if (!result.ok) {
+    const result = resolveTrackSpec(draft);
+    if (result.kind === "error") {
       setError(result.error);
       setSaved(false);
       return;
     }
-    engine.setTrack(result.url);
-    setTrack(result.url);
-    setDraft(result.url);
+    const url = result.kind === "drone" ? "" : result.url;
+    engine.setTrack(url);
+    setTrack(url);
+    setDraft(url);
     setSaved(true);
     getFxEngine().play("switch");
     window.setTimeout(() => setSaved(false), 2500);
@@ -89,7 +78,7 @@ export function AudioSettings() {
       </div>
       <p className="mb-4 text-xs text-muted-foreground">
         A continuous ambient loop plays while the app is open. Leave the link
-        blank for the built-in synthesized drone, or paste a radio/audio URL. Local
+        blank for the built-in synthesized drone, or paste a radio/audio URL — including YouTube. Local
         tracks in /audio/ start without any external request.
       </p>
 
@@ -101,7 +90,7 @@ export function AudioSettings() {
           id="archive-track"
           type="text"
           inputMode="url"
-          placeholder="https://… or /audio/stranger-kids.mp3"
+          placeholder="https://… (YouTube / audio URL)"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
