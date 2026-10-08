@@ -11,28 +11,54 @@ export interface ChatbotOption {
   icon: ComponentType<{ className?: string }>;
 }
 
-/** Persisted OpenRouter API key (per-browser, localStorage so no server state). */
-export const OPENROUTER_KEY_KEY = "archive.openrouter.key";
+/** Persisted OpenRouter API keys (per-browser, localStorage so no server state). */
 
-export function readOpenRouterKey(): string | null {
+export const ARCHIVE_AI_KEY_KEY = "archive.ai.keys.archive";
+export const HENDERSON_AI_KEY_KEY = "archive.ai.keys.henderson";
+
+export function readArchiveAiKey(): string | null {
   try {
-    return localStorage.getItem(OPENROUTER_KEY_KEY);
+    return localStorage.getItem(ARCHIVE_AI_KEY_KEY);
   } catch {
     return null;
   }
 }
 
-export function writeOpenRouterKey(key: string): void {
+export function writeArchiveAiKey(key: string): void {
   try {
-    localStorage.setItem(OPENROUTER_KEY_KEY, key);
+    localStorage.setItem(ARCHIVE_AI_KEY_KEY, key);
   } catch {
     // ignore quota/privacy errors in private mode
   }
 }
 
-export function clearOpenRouterKey(): void {
+export function clearArchiveAiKey(): void {
   try {
-    localStorage.removeItem(OPENROUTER_KEY_KEY);
+    localStorage.removeItem(ARCHIVE_AI_KEY_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function readHendersonAiKey(): string | null {
+  try {
+    return localStorage.getItem(HENDERSON_AI_KEY_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function writeHendersonAiKey(key: string): void {
+  try {
+    localStorage.setItem(HENDERSON_AI_KEY_KEY, key);
+  } catch {
+    // ignore quota/privacy errors in private mode
+  }
+}
+
+export function clearHendersonAiKey(): void {
+  try {
+    localStorage.removeItem(HENDERSON_AI_KEY_KEY);
   } catch {
     // ignore
   }
