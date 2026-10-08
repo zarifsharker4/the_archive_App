@@ -1,55 +1,72 @@
 import { Music4, Radio, Volume2, VolumeX, Zap } from "lucide-react";
 import { useState } from "react";
-import {
-  getAmbientEngine,
-  isValidTrackUrl,
-  readTrack,
-  type AmbientEngine,
-} from "@/lib/audio";
+import { resolveLocalTrack, isValidTrackUrl, readTrack, type AmbientEngine } from "@/lib/audio";
+import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { useAmbientAudio } from "@/hooks/use-ambient";
 import { cn } from "@/lib/utils";
 
-/**
- * Background Audio settings (Section 2).
+/** Small inline helper that turns an empty/local input into the current local
+ * track the player is actually using, so the "currently playing" line mirrors
+ * the engine's real source after restore from storage.
+ */
+function displayedTrack(track: string): string {
+  if (!track) return "built-in ambient drone";
+  if (track === "/audio/ambient-drone.mp3" || track === "/audio/stranger-kids.mp3") {
+    return track === "/audio/stranger-kids.mp3" ? "Stranger Kids theme (local)" : "Stranger Things ambient (local)";
+  }
+  return track;
+}
+
+/** Background Audio settings (Section 2).
  *
  * Custom track link + a global mute control. The ambient source is a Web Audio
- * drone by default; pasting a URL switches it to that stream, which loops for as
- * long as the tab is open.
+ * synthesized drone by default; pasting a URL switches it to that stream, which
+ * loops for as long as the tab is open. Local bundled tracks live in
+ * `public/audio/` — they start without any external request or CORS.
  */
 export function AudioSettings() {
   const engine = getAmbientEngine();
-  const [track, setTrack] = useState(() => readTrack());
-  const [draft, setDraft] = useState(() => readTrack());
-  // Subscribed, not polled: the toggle mirrors the header icon instantly.
+  const currentTrack = engine.currentTrack;
+  const displayed = currentTrack || "built-in ambient drone";
+  const [track, setTrack] = useState(() => displayed);
+  const [draft, setDraft] = useState(() => displayed);
   const { muted } = useAmbientAudio();
   const [fxOn, setFxOn] = useState(() => getFxEngine().isEnabled);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   const saveTrack = () => {
+    // Try the local quick-picks first; those are shipped inside the app and
+    // need no network or CORS. Online URLs are accepted second.
+    const local = resolveLocalTrack(draft);
+    if (local !== undefined) {
+      engine.setTrack(local);
+      setTrack(local);
+      setDraft(local);
+      setSaved(true);
+      getFxEngine().play("switch");
+      window.setTimeout(() => setSaved(false), 2500);
+      return;
+    }
     const result = isValidTrackUrl(draft);
     if (!result.ok) {
       setError(result.error);
       setSaved(false);
       return;
     }
-    setError(null);
     engine.setTrack(result.url);
     setTrack(result.url);
     setDraft(result.url);
     setSaved(true);
-    // Starting playback needs a gesture, and this click is one.
-    engine.unlock();
     getFxEngine().play("switch");
     window.setTimeout(() => setSaved(false), 2500);
   };
 
   const clearTrack = () => {
     engine.setTrack("");
-    setTrack("");
+    setTrack("built-in ambient drone");
     setDraft("");
-    setError(null);
     setSaved(false);
   };
 
@@ -62,7 +79,6 @@ export function AudioSettings() {
     const fx = getFxEngine();
     fx.setEnabled(!fx.isEnabled);
     setFxOn(fx.isEnabled);
-    // Play immediately so the user hears the effect they just enabled.
     if (fx.isEnabled) fx.play("switch");
   };
 
@@ -74,7 +90,8 @@ export function AudioSettings() {
       </div>
       <p className="mb-4 text-xs text-muted-foreground">
         A continuous ambient loop plays while the app is open. Leave the link
-        blank for the built-in synthesized drone, or paste a radio/audio URL.
+        blank for the built-in synthesized drone, or paste a radio/audio URL. Local
+        tracks in /audio/ start without any external request.
       </p>
 
       <label className="mb-1.5 block text-xs font-medium" htmlFor="archive-track">
@@ -83,9 +100,9 @@ export function AudioSettings() {
       <div className="flex flex-col gap-2 sm:flex-row">
         <input
           id="archive-track"
-          type="url"
+          type="text"
           inputMode="url"
-          placeholder="https://… (audio or stream URL)"
+          placeholder="https://… or /audio/ambient-drone.mp3"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -102,7 +119,7 @@ export function AudioSettings() {
             <Radio className="size-3.5" aria-hidden />
             Apply
           </button>
-          {track && (
+          {draft && (
             <button
               type="button"
               onClick={clearTrack}
@@ -120,7 +137,7 @@ export function AudioSettings() {
       )}
       <p className="mt-2 text-[11px] text-muted-foreground/80">
         Currently playing:{" "}
-        <span className="font-mono">{track || "built-in ambient drone"}</span>
+        <span className="font-mono">{displayed}</span>
       </p>
 
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">

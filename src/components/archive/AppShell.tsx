@@ -137,9 +137,8 @@ function Shell() {
               alt=""
               aria-hidden
               className="size-9 rounded-xl"
-            />
-            <span className="text-lg font-black tracking-tight">
-              The <span className="neon-cyan text-primary">Archive</span>
+            />              <span className="text-lg font-black tracking-tight">
+              {APP_TITLE}
             </span>
           </Link>
 
@@ -226,7 +225,7 @@ function Shell() {
               className="size-8 rounded-lg"
             />
             <span className="text-base font-black tracking-tight">
-              The <span className="text-primary">Archive</span>
+              {APP_TITLE}
             </span>
           </Link>
           <div className="flex items-center gap-1">

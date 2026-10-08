@@ -28,10 +28,18 @@ export const emailOtp = Email({
   },
 });
 
-// Sign-in codes are sent by the Freebuff integrations gateway, which knows
-// this project by its own key: VLY_INTEGRATION_KEY, a Convex environment
-// variable set when the project was created. The email's wording is fixed by
-// the gateway.
+// Sign-in codes are sent through the Freebuff integrations email gateway, which
+// uses the app's VLY_INTEGRATION_KEY to identify this project. The gateway
+// controls the letterhead and body template, but the app still declares the
+// sender identity that the end user sees in the message envelope.
+//
+// To change the visible brand, set these Convex environment variables (project
+// Keys / API keys):
+//   CONVEX_EMAIL_FROM_NAME  -> "The Archive PWA" (current default)
+//   CONVEX_EMAIL_FROM       -> noreply@thearchive.app (current default)
+//
+// Until both are set, `src/lib/brand.ts` provides the bundled defaults and
+// `src/lib/brand.ts` supplies the same names to the SPA.
 function freebuffEmailOtpUrl(): string {
   const base =
     process.env.VLY_INTEGRATION_BASE_URL || "https://integrations.vly.ai";

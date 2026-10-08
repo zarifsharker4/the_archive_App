@@ -1,6 +1,6 @@
 {
-  "name": "The Archive",
-  "short_name": "The Archive",
+  "name": "The Archive PWA",
+  "short_name": "The Archive PWA",
   "id": "/",
   "start_url": "/",
   "scope": "/",

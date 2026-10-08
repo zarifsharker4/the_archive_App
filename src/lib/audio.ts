@@ -16,6 +16,8 @@
 
 const MUTE_KEY = "archive.audio.muted";
 const TRACK_KEY = "archive.audio.track";
+const LOCAL_TRACK = "/audio/ambient-drone.mp3";
+const LOCAL_TRACK_ALT = "/audio/stranger-kids.mp3";
 
 export function readMuted(): boolean {
   try {
@@ -41,11 +43,15 @@ export function readTrack(): string {
   }
 }
 
-/** Only http(s) and same-origin relative paths are accepted. */
 export function isValidTrackUrl(raw: string): { ok: true; url: string } | { ok: false; error: string } {
   const url = raw.trim();
   if (!url) return { ok: true, url: "" };
-  if (url.startsWith("/")) return { ok: true, url };
+  if (url === "/audio/ambient-drone.mp3" || url === "/audio/stranger-kids.mp3") {
+    return { ok: true, url };
+  }
+  if (url.startsWith("/")) {
+    return { ok: true, url };
+  }
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -65,6 +71,36 @@ export function writeTrack(url: string): void {
   } catch {
     /* private mode */
   }
+}
+
+/** Local-encoded fallback track that ships inside the repo as
+ * `public/audio/ambient-drone.mp3` (no external CORS dependency). The input may
+ * be either of the two local paths; the returned value is always the real
+ * asset path the player will load.
+ */
+function resolveLocalTrack(raw?: string): string | undefined {
+  const v = (raw ?? "").trim();
+  if (v === "/audio/ambient-drone.mp3" || v === "/audio/stranger-kids.mp3") {
+    return v;
+  }
+  if (v === "stranger") return LOCAL_TRACK_ALT;
+  if (v === "drone" || v === "") return LOCAL_TRACK;
+  return undefined;
+}
+
+/** Local-encoded fallback track that ships inside the repo as
+ * `public/audio/ambient-drone.mp3` (no external CORS dependency). The input may
+ * be either of the two local paths; the returned value is always the real
+ * asset path the player will load.
+ */
+function resolveLocalTrack(raw?: string): string | undefined {
+  const v = (raw ?? "").trim();
+  if (v === "/audio/ambient-drone.mp3" || v === "/audio/stranger-kids.mp3") {
+    return v;
+  }
+  if (v === "stranger") return LOCAL_TRACK_ALT;
+  if (v === "drone" || v === "") return LOCAL_TRACK;
+  return undefined;
 }
 
 export class AmbientEngine {
@@ -120,7 +156,11 @@ export class AmbientEngine {
   }
 
   get isUsingCustomTrack(): boolean {
-    return this.track.length > 0;
+    return Boolean(this.track && resolveLocalTrack(this.track) === undefined);
+  }
+
+  get currentTrack(): string {
+    return this.track || "built-in ambient drone";
   }
 
   setMuted(muted: boolean) {
@@ -246,20 +286,22 @@ export class AmbientEngine {
   }
 
   private startTrack() {
-    if (this.track.startsWith("/")) {
-      this.startTrackElement(new URL(this.track, window.location.origin).toString());
-      return;
-    }
-    // A cross-origin stream cannot be routed through WebAudio without CORS
-    // headers, so it plays straight through an <audio> element instead.
-    this.startTrackElement(this.track);
+    const raw = this.track.trim();
+    const local = resolveLocalTrack(raw);
+    const src =
+      local
+        ? new URL(local, window.location.origin).toString()
+        : raw.startsWith("/")
+          ? new URL(raw, window.location.origin).toString()
+          : raw;
+    this.startTrackElement(src);
   }
 
   private startTrackElement(src: string) {
     if (typeof Audio === "undefined") return;
     const el = new Audio(src);
     el.loop = true;
-    el.preload = "none";
+    el.preload = "auto";
     el.crossOrigin = "anonymous";
     el.volume = this.muted ? 0 : 0.55;
     el.play().catch(() => {
