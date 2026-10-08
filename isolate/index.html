@@ -24,7 +24,7 @@
       // returning user sees their exact saved appearance.
       try {
         // value = isDark. Mirrors the `dark` flag on every entry in
-        // src/lib/themes.ts — all 20 themes are unlocked, so this map is a
+        // src/lib/themes.ts — all 21 themes are unlocked, so this map is a
         // lookup, never a gate.
         var THEMES = {
           og: false,
@@ -47,6 +47,7 @@
           volcano: true,
           "nordic-light": false,
           paper: false,
+          "starcourt-neon-85": true,
         };
         var t = localStorage.getItem("archive.theme");
         if (!THEMES.hasOwnProperty(t)) t = "og"; // ultimate fallback: The OG
@@ -69,12 +70,12 @@
         s.setProperty("--app-font-weight", v[2]);
       } catch (e) {}
     </script>
-    <script type="module" crossorigin src="/assets/index-Ci0TPukF.js"></script>
+    <script type="module" crossorigin src="/assets/index-BMzEuecQ.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/react-vendor-CjmkWkTi.js">
     <link rel="modulepreload" crossorigin href="/assets/framer-motion-DBuW53ny.js">
-    <link rel="modulepreload" crossorigin href="/assets/radix-ui-G-mc8cpF.js">
-    <link rel="modulepreload" crossorigin href="/assets/charts-C66qKVub.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-PI1PS6Q3.css">
+    <link rel="modulepreload" crossorigin href="/assets/radix-ui-C-im6GSc.js">
+    <link rel="modulepreload" crossorigin href="/assets/charts-XImcAxd9.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-DV-i_DLI.css">
   </head>
   <body>
     <div id="root"></div>

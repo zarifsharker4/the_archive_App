@@ -96,9 +96,10 @@ export default defineConfig({
     // Bind to all interfaces so the browser runtime's server-ready event fires.
     host: true,
     port: 5173,
-    // Keep HMR on, but disable full-screen error overlay
-    hmr: {
-      overlay: false,
-    },
+    // Freebuff's browser runtime requires HMR to stay off: the preview pane is
+    // driven by the platform, and a live HMR socket makes the served HTML and
+    // the compiled bundle drift apart mid-capture. This is dev-only and has no
+    // effect on `vite build`, so the Vercel output is unaffected.
+    hmr: false,
   },
 });

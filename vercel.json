@@ -1,10 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "installCommand": "bun install --frozen-lockfile",
+  "installCommand": "bun install --frozen-lockfile || bun install",
   "buildCommand": "bun run build",
   "outputDirectory": "dist",
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }],
+  "rewrites": [
+    { "source": "/dashboard/:path*", "destination": "/index.html" },
+    { "source": "/ghost/:tag", "destination": "/index.html" },
+    { "source": "/public/:tag", "destination": "/index.html" },
+    { "source": "/unlock", "destination": "/index.html" },
+    { "source": "/auth", "destination": "/index.html" },
+    { "source": "/", "destination": "/index.html" },
+    { "source": "/((?!.*\\.).*)", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/assets/(.*)",
