@@ -38,7 +38,10 @@ const attachment = v.object({
   mime: v.string(),
   originalSize: v.number(),
   compressedSize: v.number(),
-  // base64 JSZip payload — only embedded when it fits the relay cap
+  // Convex Storage id of the compressed bytes. When present, ANY device can
+  // download the file cross-device (see `files.ts`) — no ownership check.
+  storageId: v.optional(v.id("_storage")),
+  // base64 JSZip payload — legacy fallback for tiny payloads
   payload: v.optional(v.string()),
   thumb: v.optional(v.string()),
   // `${salt}$${sha256(salt + pin)}` when the drop is PIN-locked
@@ -147,6 +150,8 @@ const schema = defineSchema(
       originalSize: v.number(),
       compressedSize: v.number(),
       thumb: v.optional(v.string()),
+      // Universal cross-device bytes: Convex Storage id of the compressed file.
+      storageId: v.optional(v.id("_storage")),
       payload: v.optional(v.string()),
       pinHash: v.optional(v.string()),
       // Personal Reserve (#pin): isolated to the owner's private vault,

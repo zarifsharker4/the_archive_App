@@ -37,6 +37,9 @@ export const createDrop = mutation({
     compressedSize: v.number(),
     thumb: v.optional(v.string()),
     payload: v.optional(v.string()),
+    // Convex Storage id — when present the file is downloadable from any
+    // device (universal cross-device access); see `files.ts`.
+    storageId: v.optional(v.id("_storage")),
     pinHash: v.optional(v.string()),
     reserved: v.boolean(),
     onDeviceOnly: v.boolean(),
@@ -65,6 +68,7 @@ export const createDrop = mutation({
       compressedSize: args.compressedSize,
       thumb: args.thumb,
       payload: args.payload,
+      storageId: args.storageId,
       pinHash: args.pinHash,
       reserved: args.reserved,
       onDeviceOnly: args.onDeviceOnly,

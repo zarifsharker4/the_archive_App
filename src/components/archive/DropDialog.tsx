@@ -12,6 +12,7 @@ import { api } from "@/convex/_generated/api";
 import {
   checkUnlocked,
   downloadFromVault,
+  downloadFromStorage,
   downloadRelayed,
   rememberUnlock,
   shareDrop,
@@ -24,7 +25,7 @@ import {
   savingsPercent,
   timeAgo,
 } from "@/lib/format";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import {
   Download,
   HardDrive,
@@ -50,6 +51,7 @@ export function DropDialog({
   post: Post | null;
   onClose: () => void;
 }) {
+  const convex = useConvex();
   const verifyPin = useMutation(api.posts.verifyPin);
   const deleteDrop = useMutation(api.posts.deleteDrop);
   const setReserved = useMutation(api.posts.setReserved);
@@ -114,8 +116,18 @@ export function DropDialog({
   const download = async () => {
     setDownloading(true);
     try {
-      // Own drops come straight out of this device's vault (original bytes);
-      // fall back to the relayed payload when the vault entry is missing.
+      // Universal cross-device: the Convex Storage copy works for ANY device
+      // (owner, other account, or signed-out guest). No ownership check.
+      if (post.storageId) {
+        const url = await convex.query(api.files.getUrl, {
+          storageId: post.storageId,
+        });
+        if (url) {
+          await downloadFromStorage(url, post.fileName);
+          return;
+        }
+      }
+      // Fallback: own drops come out of this device's vault (original bytes).
       if (post.mine) {
         const local = await getVaultFileByPostId(post._id);
         if (local) {
@@ -302,7 +314,10 @@ export function DropDialog({
             {unlocked && (
               <Button
                 className="flex-1 font-semibold"
-                disabled={downloading || (!post.payload && !post.mine)}
+                disabled={
+                  downloading ||
+                  (!post.payload && !post.storageId && !post.mine)
+                }
                 onClick={() => void download()}
               >
                 {downloading ? (
@@ -310,7 +325,9 @@ export function DropDialog({
                 ) : (
                   <Download className="size-4" />
                 )}
-                {post.payload || post.mine ? "Download" : "On-device only"}
+                {post.payload || post.storageId || post.mine
+                  ? "Download"
+                  : "On-device only"}
               </Button>
             )}
             {unlocked && (

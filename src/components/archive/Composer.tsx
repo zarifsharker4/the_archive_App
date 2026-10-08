@@ -14,6 +14,7 @@ import { bufToBase64 } from "@/lib/codec";
 import { formatBytes, kindIconOf, savingsPercent } from "@/lib/format";
 import { isValidPin, makePinHash } from "@/lib/pin";
 import { makeThumb } from "@/lib/thumb";
+import { uploadToConvexStorage } from "@/lib/storage";
 import { saveVaultFile } from "@/lib/vault";
 import { compressFile } from "@/lib/zip";
 import { useMutation } from "convex/react";
@@ -63,6 +64,7 @@ export default function Composer({
   const dmMode = Boolean(dmTag);
   const createDrop = useMutation(api.posts.createDrop);
   const sendMessage = useMutation(api.messages.sendMessage);
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
   const [queue, setQueue] = useState<Prepared[]>([]);
   const [caption, setCaption] = useState("");
@@ -152,15 +154,24 @@ export default function Composer({
       for (const f of ready) {
         const zipData = f.zipData!;
         const relayable = zipData.byteLength <= RELAY_BYTE_CAP;
+        // Universal cross-device access: mirror the compressed bytes to
+        // Convex Storage so ANY device can download the file. Falls back to
+        // the inline relay payload / local vault only if the upload fails.
+        const storageId = await uploadToConvexStorage(zipData, () =>
+          generateUploadUrl({}),
+        );
         const attachment = {
           fileName: f.file.name,
           mime: f.file.type || "application/octet-stream",
           originalSize: f.originalSize,
           compressedSize: zipData.byteLength,
-          payload: relayable ? bufToBase64(zipData) : undefined,
+          storageId,
+          payload:
+            storageId || !relayable ? undefined : bufToBase64(zipData),
           thumb: f.thumb,
           pinHash: pinOn ? makePinHash(pin) : undefined,
-          onDeviceOnly: !relayable,
+          // Not on-device-only anymore once the bytes live in Convex Storage.
+          onDeviceOnly: !storageId && !relayable,
         };
 
         if (dmMode) {
@@ -178,6 +189,7 @@ export default function Composer({
             compressedSize: attachment.compressedSize,
             thumb: attachment.thumb,
             payload: attachment.payload,
+            storageId: attachment.storageId,
             pinHash: attachment.pinHash,
             reserved: reserve,
             onDeviceOnly: attachment.onDeviceOnly,

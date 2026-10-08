@@ -26,6 +26,7 @@ function asPost(d: GuestDrop): Post {
     originalSize: a?.originalSize ?? 0,
     compressedSize: a?.compressedSize ?? 0,
     thumb: a?.thumb,
+    storageId: a?.storageId as Id<"_storage"> | undefined,
     payload: a?.payload,
     pinHash: a?.pinHash,
     onDeviceOnly: a?.onDeviceOnly ?? true,

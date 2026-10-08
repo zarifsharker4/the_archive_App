@@ -13,6 +13,7 @@ import type * as auth_emailOtp from "../auth/emailOtp.js";
 import type * as auth_pinAuth from "../auth/pinAuth.js";
 import type * as community from "../community.js";
 import type * as crons from "../crons.js";
+import type * as files from "../files.js";
 import type * as forums from "../forums.js";
 import type * as ghost from "../ghost.js";
 import type * as guestDrops from "../guestDrops.js";
@@ -46,6 +47,7 @@ declare const fullApi: ApiFromModules<{
   "auth/pinAuth": typeof auth_pinAuth;
   community: typeof community;
   crons: typeof crons;
+  files: typeof files;
   forums: typeof forums;
   ghost: typeof ghost;
   guestDrops: typeof guestDrops;

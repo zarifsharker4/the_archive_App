@@ -12,6 +12,8 @@ export interface Attachable {
   mime?: string;
   originalSize?: number;
   compressedSize?: number;
+  /** Convex Storage id — universal cross-device download (see storage.ts). */
+  storageId?: string;
   payload?: string;
   thumb?: string;
   pinHash?: string;
@@ -59,11 +61,31 @@ async function saveZipOrRaw(
   }
 }
 
+/**
+ * Public URL for a Convex Storage file. Convex file URLs are unauthenticated
+ * (anyone with the URL can fetch the file), so this works cross-device and for
+ * signed-out guests without a session.
+ */
+const CONVEX_URL: string | undefined = import.meta.env.VITE_CONVEX_URL;
+
+export function storageUrlOf(storageId: string): string | null {
+  if (!CONVEX_URL) return null;
+  return `${CONVEX_URL.replace(/\/+$/, "")}/api/storage/${storageId}`;
+}
+
 /** Download a drop whose compressed payload traveled through the relay. */
 export async function downloadRelayed(
   attach: Attachable,
   fallbackName?: string,
 ): Promise<void> {
+  // Universal cross-device: prefer the Convex Storage copy when present.
+  if (attach.storageId) {
+    const url = storageUrlOf(attach.storageId);
+    if (url) {
+      await downloadFromStorage(url, fallbackName ?? attach.fileName);
+      return;
+    }
+  }
   if (!attach.payload) {
     toast.error("This drop is on-device only", {
       description: `${attach.fileName} never left the uploader's vault.`,
@@ -75,6 +97,27 @@ export async function downloadRelayed(
     await saveZipOrRaw(bytes, fallbackName ?? attach.fileName);
   } catch {
     toast.error("Download failed", { description: "Corrupted payload." });
+  }
+}
+
+/**
+ * Download bytes mirrored to Convex Storage — the universal cross-device
+ * path. Works for any device, including signed-out guests: no owner session
+ * or ownership check is involved, only the public storage URL.
+ */
+export async function downloadFromStorage(
+  url: string,
+  fallbackName?: string,
+): Promise<void> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const buf = await res.arrayBuffer();
+    await saveZipOrRaw(new Uint8Array(buf), fallbackName ?? "drop");
+  } catch {
+    toast.error("Download failed", {
+      description: "Could not fetch the stored file.",
+    });
   }
 }
 

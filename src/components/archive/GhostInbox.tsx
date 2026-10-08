@@ -338,6 +338,7 @@ function GhostCardDialog({
           mime: string;
           originalSize: number;
           compressedSize: number;
+          storageId?: string;
           payload?: string;
           onDeviceOnly: boolean;
         };
@@ -392,11 +393,14 @@ function GhostCardDialog({
           {message.attachment && (
             <Button
               variant="outline"
-              disabled={!message.attachment.payload}
+              disabled={
+                !message.attachment.payload && !message.attachment.storageId
+              }
               onClick={() =>
                 void downloadRelayed(
                   {
                     fileName: message.attachment!.fileName,
+                    storageId: message.attachment!.storageId,
                     payload: message.attachment!.payload,
                     onDeviceOnly: message.attachment!.onDeviceOnly,
                   },
@@ -405,7 +409,9 @@ function GhostCardDialog({
               }
             >
               <Download className="size-4" />
-              {message.attachment.payload ? "Get file" : "On-device only"}
+              {message.attachment.payload || message.attachment.storageId
+                ? "Get file"
+                : "On-device only"}
             </Button>
           )}
           <Button

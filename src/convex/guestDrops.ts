@@ -22,6 +22,8 @@ const guestAttachment = v.object({
   mime: v.string(),
   originalSize: v.number(),
   compressedSize: v.number(),
+  // Convex Storage id — universal cross-device download (see `files.ts`).
+  storageId: v.optional(v.id("_storage")),
   payload: v.optional(v.string()),
   thumb: v.optional(v.string()),
   // When set, this drop is PIN-locked and the payload is not publicly

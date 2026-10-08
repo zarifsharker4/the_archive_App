@@ -502,11 +502,12 @@ function Bubble({ message: m, mine }: { message: Message; mine: boolean }) {
                 size="sm"
                 variant="outline"
                 className="mt-2 h-7 w-full gap-1 text-[11px]"
-                disabled={!a.payload}
+                disabled={!a.payload && !a.storageId}
                 onClick={() =>
                   void downloadRelayed(
                     {
                       fileName: a.fileName,
+                      storageId: a.storageId,
                       payload: a.payload,
                       pinHash: a.pinHash,
                       onDeviceOnly: a.onDeviceOnly,
@@ -516,7 +517,7 @@ function Bubble({ message: m, mine }: { message: Message; mine: boolean }) {
                 }
               >
                 <Download className="size-3" />
-                {a.payload ? "Download" : "On-device only"}
+                {a.payload || a.storageId ? "Download" : "On-device only"}
               </Button>
             )}
           </div>

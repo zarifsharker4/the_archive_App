@@ -1,6 +1,7 @@
 import { api } from "@/convex/_generated/api";
 import { bufToBase64 } from "@/lib/codec";
 import { formatBytes, savingsPercent } from "@/lib/format";
+import { uploadToConvexStorage } from "@/lib/storage";
 import { compressFile } from "@/lib/zip";
 import { stripImageMetadata } from "@/lib/thumb";
 import { useMutation, useQuery } from "convex/react";
@@ -44,6 +45,7 @@ export function GuestTagDrop() {
     normalized.length >= 3 ? { tag: normalized } : "skip",
   );
   const sendGhost = useMutation(api.ghost.send);
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
   const addFile = async (file: File) => {
     setPrepared({ file, status: "compressing", originalSize: file.size });
@@ -98,15 +100,23 @@ export function GuestTagDrop() {
           }))
         : null;
 
+      // Universal cross-device: push the guest's bytes to Convex Storage so
+      // any device can download them (guests cannot rely on a local vault).
+      const storageId = compressed
+        ? await uploadToConvexStorage(compressed.data, () => generateUploadUrl({}))
+        : undefined;
+      const relayable =
+        compressed !== null && compressed.compressedSize <= RELAY_BYTE_CAP;
       const attachment =
-        compressed && compressed.compressedSize <= RELAY_BYTE_CAP
+        compressed && (storageId || relayable)
           ? {
               fileName: prepared?.file?.name ?? "drop",
               mime: compressed.ratio > 0 ? "application/zip" : (baseFile?.type ?? "application/octet-stream"),
               // If we stripped metadata, the original size reflects the stripped blob.
               originalSize: compressed.originalSize,
               compressedSize: compressed.compressedSize,
-              payload: bufToBase64(compressed.data),
+              storageId,
+              payload: storageId ? undefined : bufToBase64(compressed.data),
               thumb: undefined,
               onDeviceOnly: false,
             }
