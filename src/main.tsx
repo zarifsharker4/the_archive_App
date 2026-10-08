@@ -24,6 +24,7 @@ import {
   type SessionBootstrapPayload,
 } from "@/lib/cross-domain-session";
 import { importSessionSnapshot } from "@/lib/accounts";
+import type { PortableSessionSnapshot } from "@/lib/accounts";
 
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));

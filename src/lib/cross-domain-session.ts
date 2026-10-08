@@ -48,10 +48,7 @@
  *     retained after migration.
  */
 
-import {
-  activeKeys,
-  readRegistry,
-} from "@/lib/accounts";
+import { activeKeys, readRegistry } from "@/lib/accounts";
 
 /** The legacy/current host is allowed to push its live session to this target. */
 const TARGET_ORIGINS = [
