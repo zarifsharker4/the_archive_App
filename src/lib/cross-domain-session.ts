@@ -59,7 +59,7 @@ const TARGET_ORIGINS = [
 /** LocalStorage key used to remember a freshly relayed session for one load. */
 const BOOTSTRAP_KEY = "archive.session.bootstrap.v1";
 
-interface SessionBootstrapPayload {
+export interface SessionBootstrapPayload {
   kind: "archive-session-bootstrap";
   version: 1;
   /** Timestamp of when the session was captured on the source origin. */
@@ -75,13 +75,6 @@ interface SessionBootstrapPayload {
   jwt: string;
   /** The matching refresh token, if present. */
   refresh?: string;
-}
-
-interface SessionBootstrapAck {
-  kind: "archive-session-bootstrap-ack";
-  version: 1;
-  accepted: boolean;
-  reason?: string;
 }
 
 /**
