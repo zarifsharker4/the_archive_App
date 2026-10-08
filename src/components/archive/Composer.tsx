@@ -11,9 +11,11 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import { bufToBase64 } from "@/lib/codec";
+import { convexErrorMessage } from "@/lib/convex-wire";
 import { formatBytes, kindIconOf, savingsPercent } from "@/lib/format";
 import { isValidPin, makePinHash } from "@/lib/pin";
-import { makeThumb } from "@/lib/thumb";import { uploadToConvexStorage } from "@/lib/storage";
+import { makeThumb } from "@/lib/thumb";
+import { uploadToConvexStorage } from "@/lib/storage";
 import { compressFile } from "@/lib/zip";
 import { useMutation } from "convex/react";
 import {
@@ -214,7 +216,7 @@ export default function Composer({
       onClose();
     } catch (err) {
       toast.error("Drop failed", {
-        description: err instanceof Error ? err.message : "Try again",
+        description: convexErrorMessage(err, "Try again"),
       });
     } finally {
       setPublishing(false);

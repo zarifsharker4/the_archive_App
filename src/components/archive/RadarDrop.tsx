@@ -1,5 +1,5 @@
 import { formatBytes } from "@/lib/format";
-import { saveVaultFile } from "@/lib/vault";
+import { saveBlob } from "@/lib/zip";
 import { Download, Loader2, Radar, Send, Unplug } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -98,19 +98,15 @@ export function RadarDrop() {
         setReceived({ name: meta.name, url, size: blob.size });
         setIncoming(null);
         rxRef.current = { meta: null, chunks: [], received: 0 };
+        // Peer-to-peer bytes never touch a server: the file lands on this
+        // device directly (and can then be dropped to cloud storage through
+        // the composer if the receiver wants it anywhere else).
         void (async () => {
           try {
-            await saveVaultFile({
-              name: meta.name,
-              mime: "application/octet-stream",
-              originalSize: meta.size,
-              compressedSize: blob.size,
-              data: await blob.arrayBuffer(),
-              reserved: false,
-            });
-            toast.success(`${meta.name} received — saved to vault`);
+            saveBlob(blob, meta.name);
+            toast.success(`${meta.name} received — saved to your device`);
           } catch {
-            toast.error("Received file could not enter the vault");
+            toast.error("Received file could not be saved");
           }
         })();
       }

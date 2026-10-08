@@ -1,5 +1,5 @@
 /**
- * Verifies the 20-theme registry is consistent across the three places that
+ * Verifies the 21-theme registry is consistent across the three places that
  * must agree, and that no theme is gated.
  *
  *   1. src/lib/themes.ts   — the registry (source of truth)
@@ -68,6 +68,7 @@ const SPEC: [string, string][] = [
   ["volcano", "Volcano Magma"],
   ["nordic-light", "Nordic Light"],
   ["paper", "Paper Ink"],
+  ["starcourt-neon-85", "Starcourt Neon '85"],
 ];
 
 let pass = 0;
@@ -87,9 +88,9 @@ const cssSrc = readFileSync("src/index.css", "utf8");
 const htmlSrc = readFileSync("index.html", "utf8");
 
 console.log("\n[1] Registry");
-const ids = [...registrySrc.matchAll(/^ {4}id: "([a-z-]+)",$/gm)].map((m) => m[1]);
+const ids = [...registrySrc.matchAll(/^ {4}id: "([a-z0-9-]+)",$/gm)].map((m) => m[1]);
 const labels = [...registrySrc.matchAll(/^ {4}label: "(.+)",$/gm)].map((m) => m[1]);
-ok("registry has exactly 20 entries", ids.length === 20, `got ${ids.length}`);
+ok("registry has exactly 21 entries", ids.length === 21, `got ${ids.length}`);
 ok("no duplicate ids", new Set(ids).size === ids.length);
 ok(
   "ids match the specification exactly, in order",
@@ -109,7 +110,7 @@ ok(
 
 console.log("\n[2] CSS token blocks");
 // Split on each `[data-theme="x"] { ... }` block at top level.
-const blocks = [...cssSrc.matchAll(/\[data-theme="([a-z-]+)"\]\s*\{([^}]*)\}/g)];
+const blocks = [...cssSrc.matchAll(/\[data-theme="([a-z0-9-]+)"\]\s*\{([^}]*)\}/g)];
 const byId = new Map(blocks.map(([, id, body]) => [id, body]));
 for (const [id] of SPEC) {
   const body = byId.get(id);
@@ -126,11 +127,11 @@ ok("no CSS theme blocks outside the registry", stray.length === 0, stray.join(",
 
 console.log("\n[3] index.html pre-paint map");
 const mapBody = htmlSrc.match(/var THEMES = \{([\s\S]*?)\n        \};/)?.[1] ?? "";
-const mapIds = [...mapBody.matchAll(/^\s*"?([a-z-]+)"?: (true|false),?$/gm)].map((m) => m[1]);
+const mapIds = [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?: (true|false),?$/gm)].map((m) => m[1]);
 const mapDark = Object.fromEntries(
-  [...mapBody.matchAll(/^\s*"?([a-z-]+)"?: (true|false),?$/gm)].map((m) => [m[1], m[2] === "true"]),
+  [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?: (true|false),?$/gm)].map((m) => [m[1], m[2] === "true"]),
 );
-ok("pre-paint map has all 20 ids", mapIds.length === 20, `got ${mapIds.length}`);
+ok("pre-paint map has all 21 ids", mapIds.length === 21, `got ${mapIds.length}`);
 ok(
   "pre-paint ids match the registry exactly",
   JSON.stringify([...mapIds].sort()) === JSON.stringify([...ids].sort()),
@@ -142,7 +143,7 @@ ok(
 // The .dark class must agree with the registry's `dark` flag, or dark-mode
 // utilities silently break on that theme.
 const registryDark = Object.fromEntries(
-  [...registrySrc.matchAll(/id: "([a-z-]+)",[\s\S]*?dark: (true|false),/g)].map((m) => [m[1], m[2] === "true"]),
+  [...registrySrc.matchAll(/id: "([a-z0-9-]+)",[\s\S]*?dark: (true|false),/g)].map((m) => [m[1], m[2] === "true"]),
 );
 const darkMismatch = ids.filter((id) => registryDark[id] !== mapDark[id]);
 ok("dark flags agree between registry and pre-paint map", darkMismatch.length === 0, darkMismatch.join(", "));

@@ -1,14 +1,14 @@
+import { useComposer } from "@/components/archive/composer-context";
 import { formatBytes } from "@/lib/format";
 import { embedPayload, extractPayload } from "@/lib/steganography";
-import { saveVaultFile } from "@/lib/vault";
 import {
+  CloudUpload,
   Download,
   Eye,
   Image as ImageIcon,
   Loader2,
   ShieldCheck,
   Upload,
-  Vault as VaultIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
@@ -26,6 +26,7 @@ function ShieldPanel({
 }: {
   mode: "hide" | "reveal";
 }) {
+  const { openComposer } = useComposer();
   const carrierRef = useRef<HTMLInputElement>(null);
   const payloadRef = useRef<HTMLInputElement>(null);
   const [carrier, setCarrier] = useState<File | null>(null);
@@ -81,34 +82,29 @@ function ShieldPanel({
     a.remove();
   };
 
-  const saveToVault = async () => {
+  /**
+   * Hand the shielded artifact to the universal drop pipeline.
+   *
+   * The bytes go straight to Convex Cloud Storage, so the file is retrievable
+   * from any browser, device or guest session — there is no device-local vault
+   * for them to be stranded in.
+   */
+  const pushToCloud = async () => {
     if (!result) return;
     try {
-      if (result.kind === "hidden") {
-        const buf = await result.blob.arrayBuffer();
-        await saveVaultFile({
-          name: carrierNameOut(result.name),
-          mime: "image/png",
-          originalSize: result.blob.size,
-          compressedSize: result.blob.size,
-          data: buf,
-          reserved: true,
-        });
-      } else {
-        const res = await fetch(result.url);
-        const buf = await res.arrayBuffer();
-        await saveVaultFile({
-          name: result.name,
-          mime: "application/octet-stream",
-          originalSize: result.size,
-          compressedSize: result.size,
-          data: buf,
-          reserved: true,
-        });
-      }
-      toast.success("Saved to the local vault");
+      const name =
+        result.kind === "hidden" ? carrierNameOut(result.name) : result.name;
+      const blob =
+        result.kind === "hidden"
+          ? result.blob
+          : await (await fetch(result.url)).blob();
+      openComposer({
+        file: new File([blob], name, {
+          type: blob.type || "application/octet-stream",
+        }),
+      });
     } catch {
-      toast.error("Could not save to the vault");
+      toast.error("Could not prepare that file");
     }
   };
 
@@ -209,10 +205,10 @@ function ShieldPanel({
             </button>
             <button
               type="button"
-              onClick={() => void saveToVault()}
+              onClick={() => void pushToCloud()}
               className="flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-[11px] font-medium text-primary"
             >
-              <VaultIcon className="size-3" /> Save to vault
+              <CloudUpload className="size-3" /> Send to cloud
             </button>
           </div>
         </div>
@@ -234,7 +230,7 @@ export function StegoShield() {
           <ShieldCheck className="size-5 text-primary" /> Image Shield
         </h1>
         <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-          zero-knowledge steganography · files never leave this browser
+          zero-knowledge steganography · shielded in-browser, then sent to cloud storage
         </p>
       </header>
       <div className="grid gap-4 sm:grid-cols-2">

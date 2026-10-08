@@ -126,13 +126,21 @@ export class AmbientEngine {
   setMuted(muted: boolean) {
     this.muted = muted;
     writeMuted(muted);
-    this.applyGain();
-    // Unmuting after a previous stop still needs the graph running. Doing it
-    // here (rather than on the next gesture) is what stopped the mute toggle
-    // from appearing to hang while it waited for another interaction.
-    if (!muted && this.unlocked && !this.started) {
-      this.start();
-      return;
+    // The audio graph can legitimately throw (a context the browser has
+    // limited, a stream element it refuses to play). A failure has to leave the
+    // mute flag consistent and the control responsive — never wedge the click
+    // that called it.
+    try {
+      this.applyGain();
+      // Unmuting after a previous stop still needs the graph running. Doing it
+      // here (rather than on the next gesture) is what stopped the mute toggle
+      // from appearing to hang while it waited for another interaction.
+      if (!muted && this.unlocked && !this.started) {
+        this.start();
+        return;
+      }
+    } catch {
+      /* silent audio is acceptable; a frozen toggle is not */
     }
     this.notify();
   }
@@ -145,9 +153,14 @@ export class AmbientEngine {
   setTrack(url: string) {
     this.track = url;
     writeTrack(url);
-    // Switching source tears down the current one and rebuilds.
-    this.stop();
-    if (this.unlocked) this.start();
+    // Switching source tears down the current one and rebuilds. Wrapped so an
+    // unreachable stream can never leave the settings panel stuck mid-swap.
+    try {
+      this.stop();
+      if (this.unlocked) this.start();
+    } catch {
+      this.started = false;
+    }
     this.notify();
   }
 
@@ -160,7 +173,11 @@ export class AmbientEngine {
   unlock() {
     if (this.unlocked) return;
     this.unlocked = true;
-    if (!this.started && !this.muted) this.start();
+    try {
+      if (!this.started && !this.muted) this.start();
+    } catch {
+      /* autoplay policy or a blocked context: stay silent */
+    }
   }
 
   /** Auto-start on the first interaction, once. */
@@ -212,13 +229,19 @@ export class AmbientEngine {
     if (this.started) return;
     if (typeof window === "undefined") return;
 
-    if (this.track) {
-      this.startTrack();
-    } else {
-      this.startDrone();
+    try {
+      if (this.track) {
+        this.startTrack();
+      } else {
+        this.startDrone();
+      }
+      this.started = true;
+      this.applyGain();
+    } catch {
+      // A blocked codec/context must not leave the engine half-started, which
+      // is what made the mute button look frozen after a failed switch.
+      this.started = false;
     }
-    this.started = true;
-    this.applyGain();
     this.notify();
   }
 
@@ -307,8 +330,12 @@ export class AmbientEngine {
     // the browser's hard context limit, after which audio (and the UI waiting
     // on it) froze. Silence the master bus instead — `start()` ramps it back.
     if (this.master && this.ctx) {
-      this.master.gain.cancelScheduledValues(this.ctx.currentTime);
-      this.master.gain.setValueAtTime(0, this.ctx.currentTime);
+      try {
+        this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.master.gain.setValueAtTime(0, this.ctx.currentTime);
+      } catch {
+        /* the context was closed out from under us */
+      }
     }
     this.started = false;
     this.notify();

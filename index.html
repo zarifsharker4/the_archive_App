@@ -24,7 +24,7 @@
       // returning user sees their exact saved appearance.
       try {
         // value = isDark. Mirrors the `dark` flag on every entry in
-        // src/lib/themes.ts — all 20 themes are unlocked, so this map is a
+        // src/lib/themes.ts — all 21 themes are unlocked, so this map is a
         // lookup, never a gate.
         var THEMES = {
           og: false,
@@ -47,6 +47,7 @@
           volcano: true,
           "nordic-light": false,
           paper: false,
+          "starcourt-neon-85": true,
         };
         var t = localStorage.getItem("archive.theme");
         if (!THEMES.hasOwnProperty(t)) t = "og"; // ultimate fallback: The OG

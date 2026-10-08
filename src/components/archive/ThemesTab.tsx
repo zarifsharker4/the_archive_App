@@ -15,7 +15,7 @@ const FILTERS: { id: ThemeGroup | "all"; label: string }[] = [
 /**
  * Themes (Specification Sections 1 & 2).
  *
- * A top-level tab, deliberately outside Settings: all 20 theme preview cards
+ * A top-level tab, deliberately outside Settings: all 21 theme preview cards
  * with live swatches, plus the "Font Size & Scaling" controller bar.
  *
  * Every theme is free and unlocked for every tier. There is intentionally no

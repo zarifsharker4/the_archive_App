@@ -31,8 +31,8 @@ function palette(seed: number) {
 }
 
 /**
- * Cyberpunk share card for an anonymous Ghost Drop. Rendered with inline
- * styles (solid colors + gradients) so a snapdom rasterization reproduces it
+ * Share card for a The Nina Project message. Rendered with inline styles
+ * (solid colors + gradients) so a snapdom rasterization reproduces it
  * pixel-perfectly in the exported PNG.
  */
 export const GhostCard = forwardRef<HTMLDivElement, GhostCardContent>(

@@ -34,6 +34,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { compressFile } from "@/lib/zip";
 import { bufToBase64 } from "@/lib/codec";
+import { convexErrorMessage, toWireAttachment } from "@/lib/convex-wire";
 
 /** Cap for the inline fallback when the storage upload fails. */
 const RELAY_BYTE_CAP = 630_000;
@@ -42,6 +43,10 @@ const RELAY_BYTE_CAP = 630_000;
  * Compress a file and mirror the bytes to Convex Storage so the receiver can
  * download it from any device. Falls back to the inline base64 payload when the
  * upload fails and the file is small enough for the relay.
+ *
+ * The result is normalised through `toWireAttachment` so the mutation receives
+ * exactly the fields its validator declares — a stray key or a malformed
+ * storage id would otherwise abort `ghost:send` before it ever ran.
  */
 async function buildGhostAttachment(
   file: File,
@@ -55,7 +60,7 @@ async function buildGhostAttachment(
       "Upload failed — this file is too large for the fallback relay. Try again.",
     );
   }
-  return {
+  return toWireAttachment({
     fileName: file.name,
     mime: compressed.ratio > 0 ? "application/zip" : file.type,
     originalSize: compressed.originalSize,
@@ -63,7 +68,7 @@ async function buildGhostAttachment(
     storageId,
     payload: storageId || !relayable ? undefined : bufToBase64(compressed.data),
     onDeviceOnly: !storageId && !relayable,
-  };
+  });
 }
 
 /**
@@ -151,7 +156,7 @@ function GhostInboxBody({
       setMessage("");
       setFile(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Send failed");
+      toast.error(convexErrorMessage(err, "Send failed"));
     } finally {
       setSending(false);
     }
@@ -161,9 +166,9 @@ function GhostInboxBody({
     try {
       await removeGhost({ id });
       setSelected(null);
-      toast.success("Ghost dissipated");
+      toast.success("Message deleted");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed");
+      toast.error(convexErrorMessage(err, "Failed to delete"));
     }
   };
 
@@ -359,28 +364,51 @@ function GhostOutboundForm() {
       setMessage("");
       setFile(null);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Send failed");
+      toast.error(convexErrorMessage(err, "Send failed"));
     } finally {
       setSending(false);
     }
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex gap-2">
+    <div className="space-y-3 text-left">
+      {/* Same two-field contract as the signed-in composer: a target @tag
+          first, then the message body, so nobody has to guess where the
+          text goes. */}
+      <div>
+        <label
+          htmlFor="nina-guest-tag"
+          className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+        >
+          Target username / tag
+        </label>
         <input
+          id="nina-guest-tag"
           value={recipient}
           onChange={(e) => setRecipient(e.target.value)}
           placeholder="@username"
-          className="min-w-0 flex-1 rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary"
+          className="mt-1.5 w-full rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary"
         />
       </div>
-      <textarea
-        value={message}
-        onChange={(e) => setMessage(e.target.value)}
-        placeholder="Your message..."
-        className="min-h-20 w-full rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm outline-none focus:border-primary"
-      />
+      <div>
+        <label
+          htmlFor="nina-guest-body"
+          className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+        >
+          Message body
+        </label>
+        <Textarea
+          id="nina-guest-body"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="Write your message…"
+          maxLength={1000}
+          className="mt-1.5 min-h-24 resize-none bg-muted/40 text-sm"
+        />
+        <p className="mt-1 text-right font-mono text-[10px] text-muted-foreground">
+          {message.length}/1000
+        </p>
+      </div>
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -480,7 +508,7 @@ function GhostCardDialog({
     <Dialog open={!!message} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="glass max-h-[92dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl">
         <DialogHeader className="sr-only">
-          <DialogTitle>Ghost drop card</DialogTitle>
+          <DialogTitle>The Nina Project — message card</DialogTitle>
         </DialogHeader>
         <div className="flex justify-center">
           <GhostCard ref={cardRef} {...card} />
@@ -535,7 +563,7 @@ function GhostCardDialog({
             size="icon"
             className="text-destructive hover:bg-destructive/10"
             onClick={onDelete}
-            aria-label="Delete ghost drop"
+            aria-label="Delete message"
           >
             <Trash2 className="size-4" />
           </Button>

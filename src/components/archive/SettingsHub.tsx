@@ -15,6 +15,7 @@ import { CoOwnerWipePanel, SelfDeleteCard } from "@/components/archive/AccountPu
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
+import { THEMES } from "@/lib/themes";
 import { makePinHash } from "@/lib/pin";
 import { RoleBadge, SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
@@ -71,7 +72,7 @@ export function SettingsHub() {
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">Themes &amp; Font Size</span>
           <span className="block text-xs text-muted-foreground">
-            5 themes and 4 scaling presets
+            {THEMES.length} themes and 4 scaling presets
           </span>
         </span>
       </Link>

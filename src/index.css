@@ -786,8 +786,11 @@
   --sidebar-ring: #8fb0c7;
 }
 
-/* Theme 20b · STARCOURT NEON '85 — pink + gold skyline, 1985 prom night glow */
+/* Theme 21 · STARCOURT NEON '85 — pink + gold skyline, 1985 prom night glow */
 [data-theme="starcourt-neon-85"] {
+  color-scheme: dark;
+  --neon: #ff2d63;
+  --neon-2: #ffd700;
   --background: #12040a;
   --foreground: #ffd700;
   --card: #1a0710;
@@ -809,10 +812,20 @@
   --chart-1: #ff2d63;
   --chart-2: #ffd700;
   --chart-3: #ff6b9d;
+  --chart-4: #ffb347;
+  --chart-5: #7de0c8;
+  --sidebar: #16040b;
+  --sidebar-foreground: #ffd700;
+  --sidebar-primary: #ff2d63;
+  --sidebar-primary-foreground: #12040a;
+  --sidebar-accent: #ffb347;
+  --sidebar-accent-foreground: #12040a;
+  --sidebar-border: #ff2d63;
+  --sidebar-ring: #ffd700;
   --radius: 10px;
 }
 
-/* Theme 20b overlays: neon city haze drifting over the skyline. */
+/* Theme 21 overlays: neon city haze drifting over the skyline. */
 [data-theme="starcourt-neon-85"] body {
   --archive-atmosphere: radial-gradient(
       70% 50% at 50% 90%,

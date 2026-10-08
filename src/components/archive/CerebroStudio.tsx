@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { formatBytes } from "@/lib/format";
-import { saveVaultFile } from "@/lib/vault";
 import {
   Download,
   Film,
@@ -1073,15 +1072,7 @@ export function CerebroStudio() {
       document.body.appendChild(a);
       a.click();
       a.remove();
-      await saveVaultFile({
-        name: "cerebro-export.webm",
-        mime: "video/webm",
-        originalSize: blob.size,
-        compressedSize: blob.size,
-        data: await blob.arrayBuffer(),
-        reserved: false,
-      });
-      toast.success(`Exported ${formatBytes(blob.size)} — saved to vault + downloads`);
+      toast.success(`Exported ${formatBytes(blob.size)} — downloading now`);
     } catch {
       toast.error("Export failed — try again");
     } finally {

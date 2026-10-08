@@ -1,5 +1,6 @@
 import { api } from "@/convex/_generated/api";
 import { bufToBase64 } from "@/lib/codec";
+import { convexErrorMessage, toWireAttachment } from "@/lib/convex-wire";
 import { formatBytes, savingsPercent } from "@/lib/format";
 import { uploadToConvexStorage } from "@/lib/storage";
 import { compressFile } from "@/lib/zip";
@@ -110,7 +111,7 @@ export function GuestTagDrop() {
         compressed !== null && compressed.compressedSize <= RELAY_BYTE_CAP;
       const attachment =
         compressed && (storageId || relayable)
-          ? {
+          ? toWireAttachment({
               fileName: prepared?.file?.name ?? "drop",
               mime: compressed.ratio > 0 ? "application/zip" : (baseFile?.type ?? "application/octet-stream"),
               // If we stripped metadata, the original size reflects the stripped blob.
@@ -118,21 +119,26 @@ export function GuestTagDrop() {
               compressedSize: compressed.compressedSize,
               storageId,
               payload: storageId ? undefined : bufToBase64(compressed.data),
-              thumb: undefined,
               onDeviceOnly: false,
-            }
+            })
           : undefined;
 
       // Always mirror to the public cross-device guest store so Device B can
       // retrieve it without the receiver being signed in.
       await sendPublic({ toTag: normalized, body: body.trim() || undefined, attachment });
 
-      // Also deliver to the private ghost inbox (owner-only UX).
-      await sendGhost({ toTag: normalized, body: body.trim() || undefined, attachment });
+      // Then deliver to the private Nina inbox (owner-only UX). The public copy
+      // has already landed, so a failure here must not be reported as a failed
+      // send — the guest would re-send and duplicate the drop.
+      try {
+        await sendGhost({ toTag: normalized, body: body.trim() || undefined, attachment });
+      } catch {
+        /* the drop is delivered; only the inbox copy was skipped */
+      }
 
       setSentTag(normalized);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Send failed");
+      toast.error(convexErrorMessage(err, "Send failed"));
     } finally {
       setSending(false);
     }
@@ -197,8 +203,8 @@ export function GuestTagDrop() {
           {receiver === undefined
             ? "checking the registry…"
             : receiver
-              ? `${normalized} exists — files land in their private vault inbox.`
-              : `${normalized} has no ghost box yet — they must claim the tag first.`}
+              ? `${normalized} exists — files land in their private Nina inbox.`
+              : `${normalized} has no Nina inbox yet — they must claim the tag first.`}
         </p>
       )}
 

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npx convex codegen || echo '[build] convex codegen unavailable - using committed src/convex/_generated' && vite build",
+    "build": "bunx convex codegen || echo '[build] convex codegen unavailable - using committed src/convex/_generated' && vite build",
     "lint": "eslint .",
     "format": "prettier --write .",
     "preview": "vite preview",

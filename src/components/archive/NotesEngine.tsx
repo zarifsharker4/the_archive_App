@@ -271,21 +271,39 @@ export function NotesEngine() {
 const GHOST_KEY = "archive.ghost";
 const GHOST_EVENT = "archive:ghost-mode";
 
+/**
+ * In-memory mirror of the flag.
+ *
+ * localStorage is unavailable in private windows and in some sandboxed
+ * iframes. When that write failed, the toggle used to dispatch its event and
+ * then read back `false` — the button appeared to do nothing, which is what
+ * "the decoy dashboard freezes" looked like. The decoy now flips from memory
+ * whether or not storage is writable.
+ */
+let ghostMemory = false;
+
 export function ghostModeOn(): boolean {
   try {
-    return localStorage.getItem(GHOST_KEY) === "1";
+    const raw = localStorage.getItem(GHOST_KEY);
+    if (raw !== null) ghostMemory = raw === "1";
   } catch {
-    return false;
+    /* storage unavailable — fall back to memory */
   }
+  return ghostMemory;
 }
 
 export function setGhostMode(on: boolean): void {
+  ghostMemory = on;
   try {
     localStorage.setItem(GHOST_KEY, on ? "1" : "0");
   } catch {
     /* private mode */
   }
-  window.dispatchEvent(new Event(GHOST_EVENT));
+  try {
+    window.dispatchEvent(new Event(GHOST_EVENT));
+  } catch {
+    /* a listener crashed: the flag is already flipped */
+  }
 }
 
 export function subscribeGhostMode(listener: () => void): () => void {

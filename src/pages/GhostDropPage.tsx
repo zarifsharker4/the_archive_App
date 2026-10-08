@@ -7,6 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import { bufToBase64 } from "@/lib/codec";
+import {
+  convexErrorMessage,
+  toWireAttachment,
+  type WireAttachment,
+} from "@/lib/convex-wire";
 import { formatBytes, kindIconOf, savingsPercent } from "@/lib/format";
 import { makeThumb } from "@/lib/thumb";
 import { compressFile } from "@/lib/zip";
@@ -97,7 +102,7 @@ export default function GhostDropPage() {
     }
     setSending(true);
     try {
-      let attachment = undefined;
+      let attachment: WireAttachment | undefined;
       if (prepared?.status === "ready" && prepared.zipData) {
         // Cloud storage is the canonical copy so the receiver can fetch it from
         // any device; the inline relay is only the fallback.
@@ -110,7 +115,7 @@ export default function GhostDropPage() {
             "Upload failed — this file is too large for the fallback relay. Try again.",
           );
         }
-        attachment = {
+        attachment = toWireAttachment({
           fileName: prepared.file.name,
           mime: prepared.file.type || "application/octet-stream",
           originalSize: prepared.originalSize,
@@ -120,7 +125,7 @@ export default function GhostDropPage() {
             storageId || !relayable ? undefined : bufToBase64(prepared.zipData),
           thumb: prepared.thumb,
           onDeviceOnly: !storageId && !relayable,
-        };
+        });
       }
 
       const { id } = await sendGhost({
@@ -145,7 +150,7 @@ export default function GhostDropPage() {
         createdAt: Date.now(),
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Send failed");
+      toast.error(convexErrorMessage(err, "Send failed"));
     } finally {
       setSending(false);
     }
@@ -158,7 +163,7 @@ export default function GhostDropPage() {
         <div className="glass scanlines rounded-2xl p-10 text-center">
           <Ghost className="mx-auto mb-4 size-10 text-muted-foreground" />
           <h1 className="font-mono text-lg text-muted-foreground">
-            {normalized} has no ghost box
+            {normalized} has no Nina inbox
           </h1>
           <p className="mt-2 text-sm text-muted-foreground/70">
             The link may be mistyped or the tag no longer exists.

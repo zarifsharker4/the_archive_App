@@ -153,8 +153,8 @@ export default function PublicTagPage() {
             <CircleHelp className="size-8 text-muted-foreground/60" />
             <p className="text-sm font-medium">No public guest drops yet</p>
             <p className="max-w-xs text-xs text-muted-foreground">
-              This tag hasn't received any public guest drops, or the tag
-              doesn't have a ghost box yet. Try the{" "}
+              This tag hasn't received any public drops, or it doesn't have a
+              Nina inbox yet. Try the{" "}
               <Link
                 to="/"
                 className="text-primary hover:underline"
