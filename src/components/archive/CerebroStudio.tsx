@@ -36,7 +36,8 @@ import { toast } from "sonner";
  * Vision:      real-time chroma key / subject isolation + the Stranger
  *              Things & FROM VFX pack (spores, Mind Flayer glitches, 1985
  *              Hawkins scanlines, Talisman runes).
- * Export:      canvas + master audio → WebM, saved into the 10 GB vault.
+ * Export:      canvas + master audio → WebM, saved locally (and uploadable
+ *              to universal cloud storage from the composer).
  */
 
 const FPS = 30;

@@ -81,7 +81,7 @@ const FEATURES = [
   },
   {
     icon: Ghost,
-    title: "Ghost Inbox & Direct Messaging",
+    title: "The Nina Project",
     body: "Send messages and files straight to any @tag. Anonymous ghost drops land in a private inbox — guest accounts can only send outbound.",
     accent: "pink",
   },
@@ -155,7 +155,7 @@ export default function Landing() {
                 <li>• <strong className="text-foreground">Universal cloud storage</strong> — drops retrieve from any device</li>
                 <li>• <strong className="text-foreground">Global neon grid</strong> — share files publicly or privately</li>
                 <li>• <strong className="text-foreground">PIN-locked drops</strong> — 4-digit security for sensitive files</li>
-                <li>• <strong className="text-foreground">Ghost Inbox</strong> — direct messaging &amp; anonymous drops</li>
+                <li>• <strong className="text-foreground">The Nina Project</strong> — direct messaging &amp; anonymous drops</li>
                 <li>• <strong className="text-foreground">Auto theme</strong> — syncs with your OS preference</li>
                 <li>• <strong className="text-foreground">Guest access</strong> — temporary demo without account creation</li>
               </ul>

@@ -10,7 +10,7 @@ import {
   Timer,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -265,6 +265,38 @@ export function NotesEngine() {
 
 // ── Ghost / Decoy Mode ─────────────────────────────────────────────────────
 
+// ── Ghost / Decoy mode state ───────────────────────────────────────────────
+// A push-based store (no full-page reload): toggling the decoy swaps the shell
+// in place, so the app never appears to hang while the page reloads.
+const GHOST_KEY = "archive.ghost";
+const GHOST_EVENT = "archive:ghost-mode";
+
+export function ghostModeOn(): boolean {
+  try {
+    return localStorage.getItem(GHOST_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setGhostMode(on: boolean): void {
+  try {
+    localStorage.setItem(GHOST_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode */
+  }
+  window.dispatchEvent(new Event(GHOST_EVENT));
+}
+
+export function subscribeGhostMode(listener: () => void): () => void {
+  window.addEventListener(GHOST_EVENT, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(GHOST_EVENT, listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
 const DECOY_NOTES = [
   { title: "Grocery list", body: "Milk, eggs, coffee beans, oat milk.", tag: "shopping" },
   { title: "Standup notes", body: "Shipped the login fix. Next: pagination pass.", tag: "work" },
@@ -283,7 +315,7 @@ const DECOY_DROPS = [
 ];
 
 export function GhostMode() {
-  const on = localStorage.getItem("archive.ghost") === "1";
+  const on = useSyncExternalStore(subscribeGhostMode, ghostModeOn, () => false);
 
   return (
     <section
@@ -322,11 +354,7 @@ export function GhostMode() {
           type="button"
           role="switch"
           aria-checked={on}
-          onClick={() => {
-            const next = !on;
-            localStorage.setItem("archive.ghost", next ? "1" : "0");
-            window.location.reload();
-          }}
+          onClick={() => setGhostMode(!on)}
           className={cn(
             "shrink-0 rounded-xl px-4 py-2.5 text-sm font-bold transition-opacity hover:opacity-90",
             on
@@ -392,6 +420,19 @@ export function GhostDashboard() {
           ))}
         </div>
       </section>
+
+      {/* Discreet owner escape hatch: without it, entering the decoy stranded
+          the session in the dummy shell until localStorage was cleared. */}
+      <footer className="flex items-center justify-between border-t border-border/60 pt-3 font-mono text-[10px] text-muted-foreground/60">
+        <span>local session · sync paused</span>
+        <button
+          type="button"
+          onClick={() => setGhostMode(false)}
+          className="transition-colors hover:text-foreground"
+        >
+          exit decoy
+        </button>
+      </footer>
     </div>
   );
 }

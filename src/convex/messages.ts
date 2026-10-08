@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
@@ -44,12 +44,12 @@ export const sendMessage = mutation({
   },
   handler: async (ctx, { toTag, body, attachment }) => {
     const { userId, user } = await requireUser(ctx);
-    if (!user.tag) throw new Error("Claim your @tag first");
-    if (!body && !attachment) throw new Error("Nothing to send");
+    if (!user.tag) throw new ConvexError("Claim your @tag first");
+    if (!body?.trim() && !attachment) throw new ConvexError("Nothing to send");
 
     const to = await resolveUserByTag(ctx.db, toTag);
-    if (!to || !to.tag) throw new Error("User not found");
-    if (to._id === userId) throw new Error("You can't message yourself");
+    if (!to || !to.tag) throw new ConvexError(`No inbox found for ${toTag.trim()} — check the tag and try again.`);
+    if (to._id === userId) throw new ConvexError("You can't message yourself");
 
     const blocked = await Promise.all([
       ctx.db
@@ -64,18 +64,18 @@ export const sendMessage = mutation({
         .first(),
     ]);
     if (blocked[0] || blocked[1]) {
-      throw new Error("Messaging unavailable between these accounts");
+      throw new ConvexError("Messaging unavailable between these accounts");
     }
 
     if (attachment) {
       if (attachment.payload && attachment.payload.length > MAX_PAYLOAD_B64) {
-        throw new Error("Attachment exceeds relay cap");
+        throw new ConvexError("Attachment exceeds relay cap");
       }
       if (attachment.thumb && attachment.thumb.length > MAX_THUMB_B64) {
-        throw new Error("Thumbnail too large");
+        throw new ConvexError("Thumbnail too large");
       }
       if (attachment.pinHash && !PIN_HASH_RE.test(attachment.pinHash)) {
-        throw new Error("Invalid PIN hash");
+        throw new ConvexError("Invalid PIN hash");
       }
     }
 

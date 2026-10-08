@@ -32,9 +32,9 @@
       "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
     },
     {
-      "name": "Ghost Inbox",
-      "short_name": "Ghosts",
-      "url": "/dashboard/ghost",
+      "name": "The Nina Project",
+      "short_name": "Nina",
+      "url": "/dashboard/nina",
       "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
     },
     {

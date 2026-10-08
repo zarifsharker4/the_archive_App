@@ -80,13 +80,25 @@ export async function resolveUserByTag(
     .withIndex("by_tag", (q) => q.eq("tag", normalized))
     .first();
 
+  // Legacy rows may have been written without the leading "@".
   if (!found) {
-    const lower = normalized.toLowerCase();
-    const candidates = await db
+    found = await db
       .query("users")
-      .filter((q) => q.neq(q.field("tag"), undefined))
-      .take(500);
-    found = candidates.find((u) => (u.tag ?? "").toLowerCase() === lower) ?? null;
+      .withIndex("by_tag", (q) => q.eq("tag", normalized.slice(1)))
+      .first();
+  }
+
+  if (!found) {
+    // Bounded, unfiltered scan: comparing a field against `undefined` inside a
+    // `.filter()` is the kind of expression that can throw at runtime, and a
+    // thrown error in a mutation surfaces to the client as the opaque
+    // "Server Error / Called by client". A plain scan cannot fail.
+    const lower = normalized.toLowerCase();
+    const candidates = await db.query("users").take(500);
+    found =
+      candidates.find(
+        (u) => normalizeTag(u.tag ?? "").toLowerCase() === lower,
+      ) ?? null;
   }
 
   if (!found) return null;

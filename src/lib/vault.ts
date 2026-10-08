@@ -84,14 +84,13 @@ export async function markPostUnlocked(postId: string): Promise<void> {
   await vault.unlocked.put({ postId, at: Date.now() });
 }
 
-// ── 10 GB per-device capacity — NO auto-delete, manual control only ────────
-export const VAULT_CAPACITY_BYTES = 10 * 1024 * 1024 * 1024;
-
+// ── Local IndexedDB cache (optional, uncapped) ─────────────────────────────
+// The canonical copy of every drop lives in Convex Cloud Storage. IndexedDB is
+// only ever a leftover/offline cache from earlier builds — there is no
+// per-device capacity, no 10 GB ceiling and no auto-delete here.
 export interface VaultUsage {
-  /** Bytes of vault payload stored in IndexedDB on this device. */
+  /** Bytes of cached payload stored in IndexedDB on this device. */
   usedBytes: number;
-  /** Fixed per-device Archive capacity: 10 GB. */
-  capacityBytes: number;
   /** Browser-reported total origin usage (all sources). */
   systemUsage: number;
   /** Browser-reported total origin quota. */
@@ -104,7 +103,6 @@ export async function vaultUsage(): Promise<VaultUsage> {
   const est = await storageEstimate();
   return {
     usedBytes,
-    capacityBytes: VAULT_CAPACITY_BYTES,
     systemUsage: est.usage,
     systemQuota: est.quota,
   };

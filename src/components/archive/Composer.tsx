@@ -13,9 +13,7 @@ import { api } from "@/convex/_generated/api";
 import { bufToBase64 } from "@/lib/codec";
 import { formatBytes, kindIconOf, savingsPercent } from "@/lib/format";
 import { isValidPin, makePinHash } from "@/lib/pin";
-import { makeThumb } from "@/lib/thumb";
-import { uploadToConvexStorage } from "@/lib/storage";
-import { saveVaultFile } from "@/lib/vault";
+import { makeThumb } from "@/lib/thumb";import { uploadToConvexStorage } from "@/lib/storage";
 import { compressFile } from "@/lib/zip";
 import { useMutation } from "convex/react";
 import {
@@ -181,7 +179,7 @@ export default function Composer({
             attachment,
           });
         } else {
-          const postId = await createDrop({
+          await createDrop({
             fileName: attachment.fileName,
             mime: attachment.mime,
             caption: caption.trim() || undefined,
@@ -194,16 +192,8 @@ export default function Composer({
             reserved: reserve,
             onDeviceOnly: attachment.onDeviceOnly,
           });
-          // Primary storage: bytes stay in this device's IndexedDB vault.
-          await saveVaultFile({
-            postId,
-            name: f.file.name,
-            mime: attachment.mime,
-            originalSize: f.originalSize,
-            compressedSize: zipData.byteLength,
-            data: zipData,
-            reserved: reserve,
-          });
+          // Bytes are already in Convex Cloud Storage — nothing is pinned to
+          // this device, so there is no per-device vault copy to keep.
         }
       }
 
@@ -248,8 +238,9 @@ export default function Composer({
             )}
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            Files compress in-browser (JSZip · DEFLATE L9) and are stored in
-            this device's vault — the relay only carries metadata.
+            Files compress in-browser (JSZip · DEFLATE L9) and are uploaded to
+            universal cloud storage, so any device can download them. No
+            per-device vault, no device capacity limit.
           </DialogDescription>
         </DialogHeader>
 
@@ -353,7 +344,7 @@ export default function Composer({
                         {!relayable && (
                           <span className="flex items-center gap-1 rounded-full bg-accent px-1.5 py-px font-mono text-[10px] text-accent-foreground">
                             <HardDriveDownload className="size-3" />
-                            vault-held
+                            cloud upload
                           </span>
                         )}
                       </div>

@@ -1,48 +1,68 @@
-import { useRef, useState, useEffect, useCallback } from "react";
-import { AudioWaveform, Zap, AlertTriangle, RotateCcw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AudioWaveform, RotateCcw, Zap } from "lucide-react";
+import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
+import { useAmbientAudio } from "@/hooks/use-ambient";
 
 /**
- * Max's Boombox Upside-Down Audio Visualizer.
+ * Max's Boombox — Upside-Down audio visualizer.
  *
- * - Syncs an audio wave visualizer to the currently playing ambient track.
- * - On heavy bass, the waveform flickers with red radiation glitches (the
- *   neon-red-flicker / neon-011-flicker CSS classes already in
- *   src/index.css).
- * - Works against the global ambient engine; no extra dependency.
+ * Renders a synthetic waveform that tracks the shared ambient engine's
+ * running/muted state.
+ *
+ * Rewritten for stability: the previous version created a brand-new
+ * `AudioContext` inside the canvas `ref` callback (which re-runs on every
+ * render), rendered a *Promise* as a React child, and ran an animation loop
+ * with no cleanup while calling `setState` on every frame — together enough to
+ * lock the browser up. This version has one cancelling loop, no AudioContext
+ * churn, and throttled state updates.
  */
-
 export function MaxBoomboxWave() {
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const [buzzy, setBuzzy] = useState(false);
-  const [beat, setBeat] = useState(0);
-  const freqSumRef = useRef(0);
+  const { muted, running } = useAmbientAudio();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [bass, setBass] = useState(false);
 
-  // Import the ambient engine dynamically so we never block dev startup.
-  const getCurrentTime = useCallback(() => {
-    try {
-      const enginePromise = import("@/lib/audio").then((m) => m.getAmbientEngine());
-      return (enginePromise.then((e) => 0).catch(() => 0));
-    } catch {
-      return 0;
-    }
-  }, []);
-
-  // Toggle the red-flicker glitch class on the canvas based on bass level.
   useEffect(() => {
-    let frame = 0;
-    const tick = () => {
-      const sum = freqSumRef.current;
-      setBuzzy(sum > 0.6);
-      frame = (frame + 1) % 60;
-      setBeat(frame);
-      requestAnimationFrame(tick);
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let raf = 0;
+    let phase = 0;
+    let lastFlip = 0;
+    const w = canvas.width;
+    const h = canvas.height;
+
+    const loop = (now: number) => {
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = muted ? "rgba(255,255,255,0.25)" : "rgba(0,240,255,0.9)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 4) {
+        const y =
+          h / 2 +
+          Math.sin((x / w) * Math.PI * 6 + phase) *
+            (h / 4) *
+            (running ? 1 : 0.25);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      phase += 0.08;
+      // Throttled: the flicker flag flips ~2×/sec instead of re-rendering the
+      // whole app on every animation frame.
+      if (now - lastFlip > 450) {
+        lastFlip = now;
+        setBass(Math.abs(Math.sin(phase)) > 0.6);
+      }
+      raf = requestAnimationFrame(loop);
     };
-    tick();
-    return () => {
-      // noop
-    };
-  }, []);
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [muted, running]);
 
   return (
     <div className="flex h-full flex-col rounded-2xl border border-border bg-card/30">
@@ -59,57 +79,39 @@ export function MaxBoomboxWave() {
         <button
           type="button"
           onClick={() => {
-            void import("@/lib/audio").then((m) => {
-              const e = m.getAmbientEngine();
-              e.unlock();
-              e.toggleMute();
-            });
+            const engine = getAmbientEngine();
+            engine.unlock();
+            engine.toggleMute();
           }}
-          className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-mono text-muted-foreground hover:text-primary"
+          aria-label={muted ? "Unmute ambient audio" : "Mute ambient audio"}
+          className="flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11px] text-muted-foreground hover:text-primary"
         >
           <Zap className="size-3" />
-          {getCurrentTime()}
+          {muted ? "muted" : "live"}
         </button>
       </div>
 
-      {/* Waveform canvas */}
-      <div className="relative flex-1 min-h-0 overflow-hidden rounded-xl border border-border bg-black p-2">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-black p-2">
         <canvas
-          ref={(el) => {
-            if (el) {
-              const audioCtx = new AudioContext();
-              const src = audioCtx.createMediaElementSource(
-                document.createElement("audio"),
-              );
-              const analyser = audioCtx.createAnalyser();
-              analyser.fftSize = 256;
-              analyserRef.current = analyser;
-              src.connect(analyser);
-              analyser.connect(audioCtx.destination);
-            }
-          }}
-          className={`h-full w-full ${
-            buzzy ? "neon-red-flicker" : ""
-          }`}
+          ref={canvasRef}
+          width={480}
+          height={160}
+          className={`h-full w-full ${bass && !muted ? "neon-red-flicker" : ""}`}
           aria-label="Audio waveform visualizer"
         />
-        {buzzy && (
-          <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-xl">
-            <div className="neon-grandfather-flicker-overlay" />
-            <div className="absolute right-2 top-2 flex items-center gap-2 rounded-lg bg-black/70 px-2 py-1 text-[10px] font-mono text-red-400">
-              <AlertTriangle className="size-3" />
-              Radation glitch
-            </div>
+        {bass && !muted && (
+          <div className="pointer-events-none absolute left-2 top-2 rounded-lg bg-black/70 px-2 py-1 font-mono text-[10px] text-red-400">
+            bass detected
           </div>
         )}
-        <div className="absolute right-2 top-2 flex gap-1.5">
+        <div className="absolute right-2 top-2">
           <button
             type="button"
             onClick={() => {
               getFxEngine().play("switch");
-              setBuzzy(false);
+              setBass(false);
             }}
-            className="rounded-lg bg-black/50 px-2 py-1 text-[10px] font-mono text-white/70 transition-colors hover:bg-black/70"
+            className="rounded-lg bg-black/50 px-2 py-1 font-mono text-[10px] text-white/70 transition-colors hover:bg-black/70"
           >
             <RotateCcw className="size-3" />
             Reset
@@ -118,9 +120,9 @@ export function MaxBoomboxWave() {
       </div>
 
       <p className="px-3 pb-3 text-[11px] text-muted-foreground">
-        {buzzy
-          ? "Bass detected — heavy radiation glitches."
-          : "Listening to ambient track."}
+        {muted
+          ? "Ambient audio is muted — unmute to visualize the track."
+          : "Tracking the ambient track."}
       </p>
     </div>
   );

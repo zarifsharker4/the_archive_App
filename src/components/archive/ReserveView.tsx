@@ -3,54 +3,40 @@ import { DropRow, type Post } from "@/components/archive/DropGrid";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
-import { downloadFromVault } from "@/lib/drops";
-import { formatBytes, timeAgo } from "@/lib/format";
-import {
-  deleteVaultFile,
-  getVaultFileByPostId,
-  listVaultFiles,
-  vaultUsage,
-  VAULT_CAPACITY_BYTES,
-  type VaultFile,
-  type VaultUsage,
-} from "@/lib/vault";
+import { formatBytes } from "@/lib/format";
+import { deleteVaultFile, getVaultFileByPostId } from "@/lib/vault";
 import { useMutation, useQuery } from "convex/react";
-import {
-  CloudOff,
-  HardDrive,
-  Loader2,
-  ShieldCheck,
-  Trash2,
-} from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Cloud, Loader2, ShieldCheck, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
+/**
+ * Personal Reserve (#pin).
+ *
+ * Reserved drops are ordinary drops flagged `reserved` — their compressed
+ * bytes live in Convex Cloud Storage, so they are retrievable from any
+ * browser, device or guest session. The old "local vault (this device)" copy
+ * and its 10 GB per-device ceiling are gone: nothing is capped here and
+ * nothing is tied to the uploader's browser.
+ */
 export function ReserveView() {
   const { user } = useAuth();
   const myDrops = useQuery(api.posts.listMyDrops);
   const setReserved = useMutation(api.posts.setReserved);
   const deleteDrop = useMutation(api.posts.deleteDrop);
 
-  const [vaultFiles, setVaultFiles] = useState<VaultFile[] | null>(null);
-  const [usage, setUsage] = useState<VaultUsage | null>(null);
   const [selected, setSelected] = useState<Post | null>(null);
 
-  const refreshVault = useCallback(async () => {
-    setVaultFiles(await listVaultFiles());
-    setUsage(await vaultUsage());
-  }, []);
-
-  useEffect(() => {
-    void refreshVault();
-  }, [refreshVault, myDrops]);
-
   const reservedPosts = (myDrops ?? []).filter((p) => p.reserved);
+  const reservedBytes = reservedPosts.reduce(
+    (s, p) => s + (p.compressedSize ?? 0),
+    0,
+  );
 
   const release = async (post: Post) => {
     try {
       await setReserved({ postId: post._id, reserved: false });
       toast.success("Released to the global grid");
-      void refreshVault();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed");
     }
@@ -59,9 +45,9 @@ export function ReserveView() {
   const remove = async (post: Post) => {
     try {
       await deleteDrop({ postId: post._id });
+      // Purge any legacy on-device copy left over from before cloud storage.
       await deleteVaultFileSafe(post._id);
       toast.success("Drop deleted everywhere it lives");
-      void refreshVault();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed");
     }
@@ -79,12 +65,13 @@ export function ReserveView() {
       </header>
 
       <div className="mb-6 flex items-start gap-3 rounded-xl border border-primary/25 bg-primary/5 p-3.5">
-        <CloudOff className="mt-0.5 size-4 shrink-0 text-primary" />
+        <Cloud className="mt-0.5 size-4 shrink-0 text-primary" />
         <p className="text-xs leading-5 text-muted-foreground">
-          Reserve drops stay isolated to your account and this device's vault.
-          Nothing here auto-deletes — every file is kept until you remove it,
-          inside a strict <b className="text-foreground">10 GB per-device</b>{" "}
-          capacity with itemized manual deletion when it fills up.
+          Reserved drops are kept in{" "}
+          <b className="text-foreground">universal cloud storage</b> — every
+          file syncs to Convex Storage and downloads from any browser, device
+          or guest session. There is no per-device vault and no device
+          capacity limit; nothing here auto-deletes.
         </p>
       </div>
 
@@ -131,56 +118,24 @@ export function ReserveView() {
         </div>
       )}
 
-      {/* Local vault */}
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-bold tracking-tight">
-          Local vault <span className="text-muted-foreground">(this device)</span>
-        </h2>
-        {user?.tag && (
-          <span className="font-mono text-[10px] text-muted-foreground">{user.tag}</span>
-        )}
-      </div>
-      {vaultFiles === null ? (
-        <div className="flex h-24 items-center justify-center text-muted-foreground">
-          <Loader2 className="size-5 animate-spin" />
+      {/* Cloud storage status — no per-device cap */}
+      <div className="mt-6 rounded-xl border border-border bg-muted/20 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <Cloud className="size-3.5 text-primary" /> universal cloud storage
+          </span>
+          <span>
+            {reservedPosts.length} reserved · {formatBytes(reservedBytes)} stored
+          </span>
         </div>
-      ) : vaultFiles.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
-          Vault is empty. Files you drop land here (IndexedDB) — bytes never
-          leave this browser.
+        <p className="mt-1.5 text-[11px] leading-5 text-muted-foreground">
+          Cross-device by design: sign in anywhere (or open a shared link as a
+          guest) and the same bytes download.{" "}
+          {user?.tag ? (
+            <span className="font-mono text-primary">{user.tag}</span>
+          ) : null}
         </p>
-      ) : (
-        <div className="space-y-2">
-          {vaultFiles.map((f) => (
-            <VaultRow key={f.id} file={f} onChanged={refreshVault} />
-          ))}
-        </div>
-      )}
-
-      {/* 10 GB vault storage meter */}
-      {usage && (
-        <div className="mt-6 rounded-xl border border-border bg-muted/20 p-3.5">
-          <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              <HardDrive className="size-3.5" /> vault capacity (this device)
-            </span>
-            <span>
-              Used: {formatBytes(usage.usedBytes)} / {formatBytes(usage.capacityBytes)}
-            </span>
-          </div>
-          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary"
-              style={{ width: `${Math.min(100, (usage.usedBytes / usage.capacityBytes) * 100)}%` }}
-            />
-          </div>
-          {usage.systemQuota > 0 && (
-            <p className="mt-1.5 text-right font-mono text-[10px] text-muted-foreground">
-              browser quota: {formatBytes(usage.systemUsage)} / {formatBytes(usage.systemQuota)} · delete any file above to free space
-            </p>
-          )}
-        </div>
-      )}
+      </div>
 
       <DropDialog post={selected} onClose={() => setSelected(null)} />
     </div>
@@ -190,56 +145,4 @@ export function ReserveView() {
 async function deleteVaultFileSafe(postId: string) {
   const f = await getVaultFileByPostId(postId);
   if (f) await deleteVaultFile(f.id);
-}
-
-function VaultRow({ file, onChanged }: { file: VaultFile; onChanged: () => Promise<void> }) {
-  const shielded = file.reserved;
-
-  return (
-    <div className="glass flex items-center gap-3 rounded-xl p-3">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-        {shielded ? (
-          <ShieldCheck className="size-4 text-primary" />
-        ) : (
-          <HardDrive className="size-4 text-muted-foreground" />
-        )}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-mono text-xs font-medium">{file.name}</p>
-        <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-          {formatBytes(file.originalSize)} → {formatBytes(file.compressedSize)} ·{" "}
-          {timeAgo(file.createdAt)} ·{" "}
-          {shielded ? (
-            <span className="text-primary">shielded</span>
-          ) : (
-            "kept until you delete it"
-          )}
-        </p>
-      </div>
-      <Button
-        size="icon"
-        variant="outline"
-        className="size-8"
-        onClick={async () => {
-          await downloadFromVault(file.postId ?? file.id);
-        }}
-        aria-label={`Download ${file.name}`}
-      >
-        <HardDrive className="size-3.5" />
-      </Button>
-      <Button
-        size="icon"
-        variant="outline"
-        className="size-8 text-destructive"
-        onClick={async () => {
-          await deleteVaultFile(file.id);
-          toast.success("Removed from local vault");
-          await onChanged();
-        }}
-        aria-label={`Delete ${file.name}`}
-      >
-        <Trash2 className="size-3.5" />
-      </Button>
-    </div>
-  );
 }

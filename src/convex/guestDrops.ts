@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
@@ -42,20 +42,20 @@ export const sendGuestDrop = mutation({
   handler: async (ctx, { toTag, body, attachment }) => {
     const target = await resolveUserByTag(ctx.db, toTag);
     if (!target || !target.tag) {
-      throw new Error("Ghost box not found for this tag");
+      throw new ConvexError("Ghost box not found for this tag");
     }
     if (!body?.trim() && !attachment) {
-      throw new Error("Write something or attach a file");
+      throw new ConvexError("Write something or attach a file");
     }
     if (body && body.length > 1000) {
-      throw new Error("Message too long (max 1000 chars)");
+      throw new ConvexError("Message too long (max 1000 chars)");
     }
     if (attachment) {
       if (attachment.payload && attachment.payload.length > MAX_PAYLOAD_B64) {
-        throw new Error("File too large for the anonymous relay");
+        throw new ConvexError("File too large for the anonymous relay");
       }
       if (attachment.thumb && attachment.thumb.length > MAX_THUMB_B64) {
-        throw new Error("Preview too large");
+        throw new ConvexError("Preview too large");
       }
     }
 

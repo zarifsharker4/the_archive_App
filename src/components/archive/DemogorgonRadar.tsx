@@ -35,7 +35,6 @@ export function DemogorgonRadar() {
   const radarRef = useRef<HTMLCanvasElement | null>(null);
   const [sectors, setSectors] = useState<Sector[]>(makeSectors());
   const [alert, setAlert] = useState(false);
-  const [scanPhase, setScanPhase] = useState(0);
   const [reported, setReported] = useState(false);
 
   const markActivity = useCallback(() => {
@@ -60,12 +59,24 @@ export function DemogorgonRadar() {
     return () => window.clearInterval(id);
   }, [reported, markActivity]);
 
-  // Rotating radar draw.
+  // Live mirrors for the animation loop. The loop must not depend on React
+  // state: it used to list `sectors`/`alert` in its deps AND call
+  // `setScanPhase` every frame, so every frame tore down the effect (whose
+  // cleanup was a no-op) and started another animation loop — an exponential
+  // runaway that locked the browser up within a second.
+  const sectorsRef = useRef(sectors);
+  sectorsRef.current = sectors;
+  const alertRef = useRef(alert);
+  alertRef.current = alert;
+
+  // Rotating radar draw — one loop for the lifetime of the widget.
   useEffect(() => {
     const canvas = radarRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    let raf = 0;
+    let scanPhase = 0;
 
     const size = Math.min(canvas.width, canvas.height);
     const cx = size / 2;
@@ -92,7 +103,8 @@ export function DemogorgonRadar() {
 
     const loop = () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      setScanPhase((p) => (p + 1) % 360);
+      // Beam angle is a local variable, not React state.
+      scanPhase = (scanPhase + 1) % 360;
 
       // Concentric rings.
       ctx.strokeStyle = "rgba(255,255,255,0.08)";
@@ -113,23 +125,23 @@ export function DemogorgonRadar() {
       ctx.stroke();
 
       // Sectors.
+      const current = sectorsRef.current;
       for (let i = 0; i < SECTORS; i++) {
-        drawSector(i, sectors[i].active, sectors[i].heat);
+        const sec = current[i];
+        drawSector(i, sec?.active ?? false, sec?.heat ?? 0);
       }
 
       // Center dot.
       ctx.beginPath();
       ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-      ctx.fillStyle = alert ? "#ff1e2d" : "#ff9aa1";
+      ctx.fillStyle = alertRef.current ? "#ff1e2d" : "#ff9aa1";
       ctx.fill();
 
-      requestAnimationFrame(loop);
+      raf = requestAnimationFrame(loop);
     };
-    loop();
-    return () => {
-      // noop
-    };
-  }, [sectors, scanPhase, alert]);
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   const report = () => {
     setReported(true);

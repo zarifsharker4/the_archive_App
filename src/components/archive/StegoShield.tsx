@@ -18,7 +18,7 @@ import { toast } from "sonner";
  *
  * Hide any secret file inside a standard PNG image (LSB, zero-knowledge,
  * fully in-browser) and reveal shielded files again. Shielded images can be
- * saved straight into the per-device vault.
+ * handed to the universal cloud-storage pipeline so any device can retrieve it.
  */
 
 function ShieldPanel({

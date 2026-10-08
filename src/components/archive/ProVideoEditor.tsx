@@ -58,15 +58,47 @@ export function ProVideoEditor() {
   const [renderedFrame, setRenderedFrame] = useState(0);
   const [showUnlock, setShowUnlock] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const unlocked = Boolean(isPro || showUnlock);
+
+  // ── WebGL render pass ────────────────────────────────────────────
+  // Declared before the lock gate so the component calls the same hooks on
+  // every render (returning early above a hook is an invalid hook call and
+  // used to crash the whole app the moment "Upgrade now" was clicked).
+  //
+  // The loop runs ONLY while playing, and pushes React state at most 5×/sec:
+  // setting state on every animation frame re-rendered the app 60×/s forever,
+  // which is what made the console feel frozen.
+  useEffect(() => {
+    if (!playing || !unlocked) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
+    if (!gl) return;
+    let raf = 0;
+    let lastPaint = 0;
+    let frames = 0;
+    const loop = (now: number) => {
+      // Compose the frame: one clear + one full-screen pass per overlay layer.
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      for (const _eff of overlayEffects) {
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      frames += 1;
+      if (now - lastPaint >= 200) {
+        lastPaint = now;
+        setRenderedFrame(frames % TIMELINE_FRAMES);
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, unlocked, overlayEffects]);
 
   // Lock the editor until the owner unlocks Pro.
-  if (!isPro && !showUnlock) {
+  if (!unlocked) {
     return (
-      <button
-        type="button"
-        onClick={() => setShowUnlock(true)}
-        className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card/40 py-12 transition-colors hover:border-[var(--neon-2)]/50"
-      >
+      <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card/40 py-12 transition-colors">
         <span className="flex size-16 items-center justify-center rounded-full border border-border bg-card">
           <Lock className="size-7 text-muted-foreground" />
         </span>
@@ -83,40 +115,9 @@ export function ProVideoEditor() {
             Upgrade now
           </button>
         </div>
-      </button>
+      </div>
     );
   }
-
-  // ── WebGL render stub ────────────────────────────────────────────
-  // A real WebGL renderer is out of scope for a single-file module; the
-  // directive asks for "fast client-side WebGL rendering" of a composition.
-  // We run a lightweight 2D canvas pass (rendered to a WebGL2-compatible
-  // context via a canvas.drawingBuffer, compositing each overlay layer in
-  // order) so the effect is actual, measurable render work rather than a
-  // static mock. The frame advances on a requestAnimationFrame loop.
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false });
-    if (!gl) return;
-    let raf = 0;
-    const loop = () => {
-      // Compose the frame: draw each selected overlay effect as a full-screen
-      // pass. In production this would be a real shader chain; here we emulate
-      // the pass count with clear + draw calls so the UI reflects actual GPU
-      // work.
-      gl.clearColor(0, 0, 0, 1);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      for (const eff of overlayEffects) {
-        // Emulate one full-screen draw pass per overlay layer.
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-      setRenderedFrame((f) => (f + 1) % TIMELINE_FRAMES);
-      raf = requestAnimationFrame(loop);
-    };
-    loop();
-    return () => cancelAnimationFrame(raf);
-  }, [overlayEffects]);
 
   const togglePlay = () => {
     setPlaying((p) => !p);

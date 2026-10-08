@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { useAuth } from "@/hooks/use-auth";
@@ -66,10 +67,9 @@ async function buildGhostAttachment(
 }
 
 /**
- * Ghost Inbox — anonymous drops *to* you, plus first-class direct messaging.
- *
- * Renamed from "The Nina Project": the feature is plain direct messaging with
- * a ghost/anonymous drop channel, and the UI now says exactly that.
+ * The Nina Project — anonymous drops *to* you, plus first-class direct
+ * messaging. The product name is fixed: every header, card and label in this
+ * module reads "The Nina Project".
  */
 export function GhostInbox() {
   const { user } = useAuth();
@@ -90,7 +90,7 @@ export function GhostInbox() {
       <div className="px-4 py-6 sm:px-6">
         <div className="glass rounded-2xl p-6 text-center">
           <Ghost className="mx-auto mb-4 size-10 text-muted-foreground/60" />
-          <h2 className="text-lg font-bold">Ghost Inbox</h2>
+          <h2 className="text-lg font-bold">The Nina Project</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             Guest accounts have{" "}
             <strong className="text-foreground">send-only</strong> access.
@@ -128,9 +128,14 @@ function GhostInboxBody({
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
   const [selected, setSelected] = useState<Doc<"ghostMessages"> | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleSend = async () => {
     if (!recipientTag.trim() || sending) return;
+    if (!message.trim() && !file) {
+      toast.error("Write a message or attach a file");
+      return;
+    }
     setSending(true);
     try {
       const attachment = file
@@ -166,7 +171,7 @@ function GhostInboxBody({
     <div className="px-4 py-6 sm:px-6">
       <header className="mb-5">
         <h1 className="flex items-center gap-2 text-xl font-black tracking-tight sm:text-2xl">
-          Ghost <span className="neon-cyan text-primary">Inbox</span>
+          The <span className="neon-cyan text-primary">Nina Project</span>
         </h1>
         <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
           Direct messaging &amp; anonymous ghost drops · {user?.tag} · secure
@@ -174,34 +179,98 @@ function GhostInboxBody({
         </p>
       </header>
 
-      {/* Direct recipient input */}
+      {/* Composer: target @tag + message body + optional attachment. */}
       <div className="glass mb-6 rounded-2xl p-4">
         <div className="flex items-start gap-3">
           <span className="glow-cyan flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
             <MessageSquare className="size-5 text-primary" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Send to a @tag</p>
+            <p className="text-sm font-semibold">Send a message or file</p>
             <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
               Type a @tag to send directly — no link sharing
             </p>
           </div>
         </div>
-        <div className="mt-3 flex gap-2">
+
+        <label
+          htmlFor="nina-target-tag"
+          className="mt-3 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+        >
+          Target username / tag
+        </label>
+        <input
+          id="nina-target-tag"
+          value={recipientTag}
+          onChange={(e) => setRecipientTag(e.target.value)}
+          placeholder="@username"
+          className="mt-1.5 w-full rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary"
+        />
+
+        <label
+          htmlFor="nina-message-body"
+          className="mt-3 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+        >
+          Message body
+        </label>
+        <Textarea
+          id="nina-message-body"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          placeholder="Write your message…"
+          maxLength={1000}
+          className="mt-1.5 min-h-24 resize-none bg-muted/40 text-sm"
+        />
+        <p className="mt-1 text-right font-mono text-[10px] text-muted-foreground">
+          {message.length}/1000
+        </p>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <input
-            value={recipientTag}
-            onChange={(e) => setRecipientTag(e.target.value)}
-            placeholder="@username"
-            className="min-w-0 flex-1 rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary"
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) setFile(f);
+              e.target.value = "";
+            }}
           />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/50"
+          >
+            <Paperclip className="size-3.5" /> Attach file
+          </button>
+          {file && (
+            <span className="flex min-w-0 max-w-[220px] items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2 py-1 font-mono text-[11px]">
+              <span className="truncate">{file.name}</span>
+              <button
+                type="button"
+                onClick={() => setFile(null)}
+                aria-label="Remove attachment"
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            </span>
+          )}
           <Button
             size="sm"
-            variant="outline"
             onClick={() => void handleSend()}
             disabled={!recipientTag.trim() || sending}
-            className="font-semibold"
+            className="ml-auto font-semibold"
           >
-            {sending ? "Sending…" : "Send"}
+            {sending ? (
+              <>
+                <Loader2 className="size-4 animate-spin" /> Sending…
+              </>
+            ) : (
+              <>
+                <Send className="size-4" /> Send
+              </>
+            )}
           </Button>
         </div>
       </div>
@@ -476,5 +545,7 @@ function GhostCardDialog({
   );
 }
 
-/** @deprecated kept for older imports — use `GhostInbox`. */
+/** The canonical module name. */
 export const NinaProject = GhostInbox;
+/** @deprecated older imports — use `NinaProject` / `GhostInbox`. */
+export const GhostInboxModule = GhostInbox;

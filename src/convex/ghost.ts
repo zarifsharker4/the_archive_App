@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
@@ -6,6 +6,11 @@ import { normalizeTag, requireUser, resolveUserByTag } from "./util";
 
 const BODY_MAX = 1000;
 
+/**
+ * Attachment shape. Kept in lockstep with the `attachment` validator in
+ * `schema.ts` so a client payload can never be rejected (or accepted) for a
+ * different reason than the frontend expects.
+ */
 const ghostAttachment = {
   fileName: v.string(),
   mime: v.string(),
@@ -15,8 +20,33 @@ const ghostAttachment = {
   storageId: v.optional(v.id("_storage")),
   payload: v.optional(v.string()),
   thumb: v.optional(v.string()),
+  pinHash: v.optional(v.string()),
   onDeviceOnly: v.boolean(),
 };
+
+/** The exact shape `schema.ts` stores on a ghost message. */
+type StoredAttachment = NonNullable<Doc<"ghostMessages">["attachment"]>;
+
+/**
+ * Normalise a client attachment: optional members are only copied when they
+ * actually carry a value. Sending explicit `undefined` for optional fields is
+ * legal, but normalising here guarantees the stored document is identical no
+ * matter which client (guest page, inbox form, composer) produced it.
+ */
+function cleanAttachment(attachment: StoredAttachment): StoredAttachment {
+  const clean: StoredAttachment = {
+    fileName: attachment.fileName,
+    mime: attachment.mime,
+    originalSize: attachment.originalSize,
+    compressedSize: attachment.compressedSize,
+    onDeviceOnly: attachment.onDeviceOnly,
+  };
+  if (attachment.storageId) clean.storageId = attachment.storageId;
+  if (attachment.payload) clean.payload = attachment.payload;
+  if (attachment.thumb) clean.thumb = attachment.thumb;
+  if (attachment.pinHash) clean.pinHash = attachment.pinHash;
+  return clean;
+}
 
 // ── Public (no sign-in) ─────────────────────────────────────────────────────
 
@@ -28,40 +58,50 @@ export const send = mutation({
     attachment: v.optional(v.object(ghostAttachment)),
   },
   handler: async (ctx, { toTag, body, attachment }) => {
-    if (!normalizeTag(toTag)) {
-      throw new Error("Enter a recipient @tag");
+    // ── Validation ────────────────────────────────────────────────────────
+    // Every rejection below is a `ConvexError`, so the client receives the
+    // human-readable text instead of the opaque
+    // "[CONVEX M(ghost:send)] Server Error / Called by client" wrapper.
+    const normalized = normalizeTag(toTag);
+    if (!normalized) {
+      throw new ConvexError("Enter a recipient @tag");
     }
-    const to = await resolveUserByTag(ctx.db, toTag);
-    if (!to || !to.tag) {
-      throw new Error(
-        `No inbox found for ${normalizeTag(toTag)} — check the tag and try again.`,
-      );
+    const trimmedBody = body?.trim() ?? "";
+    if (!trimmedBody && !attachment) {
+      throw new ConvexError("Write something or attach a file");
     }
-    if (!body?.trim() && !attachment) {
-      throw new Error("Write something or attach a file");
+    if (trimmedBody.length > BODY_MAX) {
+      throw new ConvexError("Message too long (max 1000 chars)");
     }
-    if (body && body.length > BODY_MAX) {
-      throw new Error("Message too long (max 1000 chars)");
-    }
-    if (attachment) {
-      if (!attachment.fileName?.trim()) {
-        throw new Error("Attachment needs a file name");
+
+    const clean = attachment ? cleanAttachment(attachment) : undefined;
+    if (clean) {
+      if (!clean.fileName?.trim()) {
+        throw new ConvexError("Attachment needs a file name");
       }
-      if (attachment.payload && attachment.payload.length > MAX_PAYLOAD_B64) {
-        throw new Error(
+      if (clean.payload && clean.payload.length > MAX_PAYLOAD_B64) {
+        throw new ConvexError(
           "File too large for the anonymous relay — attach it through the composer instead.",
         );
       }
-      if (attachment.thumb && attachment.thumb.length > MAX_THUMB_B64) {
-        throw new Error("Preview too large");
+      if (clean.thumb && clean.thumb.length > MAX_THUMB_B64) {
+        throw new ConvexError("Preview too large");
       }
+    }
+
+    // ── Resolve the recipient ─────────────────────────────────────────────
+    const to = await resolveUserByTag(ctx.db, normalized);
+    if (!to || !to.tag) {
+      throw new ConvexError(
+        `No inbox found for ${normalized} — check the tag and try again.`,
+      );
     }
 
     const id = await ctx.db.insert("ghostMessages", {
       toId: to._id,
       toTag: to.tag,
-      body: body?.trim() || undefined,
-      attachment,
+      body: trimmedBody || undefined,
+      attachment: clean,
       colorSeed: Math.floor(Math.random() * 360),
       opened: false,
       createdAt: Date.now(),

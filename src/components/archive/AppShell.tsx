@@ -23,13 +23,17 @@ import { useQuery } from "convex/react";import {
   Shield,
 } from "lucide-react";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
 import { LoginPinGate } from "./LoginPinGate";
 import { PanicLockButton } from "./PanicLock";
 import { AmbientMuteButton } from "./AudioControls";
-import { GhostDashboard } from "./NotesEngine";
+import {
+  GhostDashboard,
+  ghostModeOn,
+  subscribeGhostMode,
+} from "./NotesEngine";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 
@@ -38,7 +42,7 @@ const NAV = [
   { to: "/dashboard", label: "The Grid", icon: Grid3X3, end: true },
   { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true },
   { to: "/dashboard/ai", label: "AI Modules", icon: Bot, end: true },
-  { to: "/dashboard/ghost", label: "Ghost", icon: Ghost, end: true },
+  { to: "/dashboard/nina", label: "The Nina Project", icon: Ghost, end: true },
   { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true },
   { to: "/dashboard/community", label: "Community", icon: Users, end: true },
   { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
@@ -61,22 +65,24 @@ const MOBILE_CHIPS = [
   { to: "/dashboard/tools/pdf", label: "Studio" },
   { to: "/dashboard/tools/radar", label: "Radar" },
   { to: "/dashboard/tools/shield", label: "Shield" },
-  { to: "/dashboard/ghost", label: "Ghost inbox" },
+  { to: "/dashboard/nina", label: "The Nina Project" },
 ] as const;
 
-/** Section 9.2: the decoy dashboard replaces the real app in Ghost Mode. */
-function ghostModeOn(): boolean {
-  try {
-    return localStorage.getItem("archive.ghost") === "1";
-  } catch {
-    return false;
-  }
+/**
+ * Section 9.2: the decoy dashboard replaces the real app in Ghost Mode.
+ * Subscribed rather than read-once, so toggling the decoy swaps the shell in
+ * place — the old implementation called `window.location.reload()`.
+ */
+function useGhostMode(): boolean {
+  return useSyncExternalStore(subscribeGhostMode, ghostModeOn, () => false);
 }
 
 function Shell() {
   const { user } = useAuth();
   const { openComposer } = useComposer();
   const location = useLocation();
+  // Unconditional hook: the decoy shell is chosen below, never mid-render.
+  const ghostMode = useGhostMode();
 
   const conversations = useQuery(api.messages.listConversations);
   const unread = (conversations ?? []).reduce((s, c) => s + c.unread, 0);
@@ -111,7 +117,7 @@ function Shell() {
   }, []);
 
   // Ghost Mode renders a convincing dummy dashboard instead of the real app.
-  if (ghostModeOn()) {
+  if (ghostMode) {
     return (
       <div className="min-h-dvh bg-background text-foreground">
         <GhostDashboard />
@@ -231,9 +237,9 @@ function Shell() {
               size="icon"
               asChild
               className="relative"
-              aria-label="Ghost Inbox"
+              aria-label="The Nina Project"
             >
-              <Link to="/dashboard/ghost">
+              <Link to="/dashboard/nina">
                 <Ghost className="size-5" />
                 {ghostUnread ? (
                   <span className="absolute right-1 top-1 size-2 rounded-full bg-[var(--neon-2)]" />

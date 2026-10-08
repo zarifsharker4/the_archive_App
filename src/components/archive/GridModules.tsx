@@ -1,4 +1,5 @@
 import { AudioSettings } from "@/components/archive/AudioSettings";
+import { GridHub } from "@/components/archive/GridHub";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { ProVideoEditor } from "@/components/archive/ProVideoEditor";
@@ -61,16 +62,26 @@ export function GridModulePage() {
   const key = (module ?? "").toLowerCase();
   const meta = MODULE_TITLES[key];
 
+  // Any unknown module renders the Grid instead of a dead end, so a stale
+  // bookmark or mistyped console path can never strand the user.
   if (!meta) {
     return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-10 text-center">
-        <h1 className="text-xl font-bold">Unknown module</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          “{module}” is not part of The Grid.
-        </p>
-        <Button className="mt-5 font-semibold" onClick={() => navigate("/dashboard")}>
-          Back to The Grid
-        </Button>
+      <div className="mx-auto w-full max-w-5xl px-3 pb-10 pt-4">
+        <div className="mb-4 rounded-2xl border border-border bg-card/50 p-4 text-center">
+          <h1 className="text-base font-bold">
+            “{module}” isn't a console module
+          </h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Pick a module below — every tile opens a real, mounted view.
+          </p>
+          <Button
+            className="mt-3 font-semibold"
+            onClick={() => navigate("/dashboard")}
+          >
+            Back to The Grid
+          </Button>
+        </div>
+        <GridHub />
       </div>
     );
   }

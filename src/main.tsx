@@ -8,6 +8,7 @@ import { PanicLockGate } from "@/components/archive/PanicLock";
 import { WipedGuard } from "@/components/archive/WipedGuard";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { CONVEX_URL } from "@/lib/convex-url";
 import { useQuery } from "convex/react";
 import { ConvexReactClient } from "convex/react";
 import { api } from "./convex/_generated/api";
@@ -62,9 +63,18 @@ const DropDetailPage = lazy(() =>
 const UnlockPage = lazy(() =>
   import("./pages/UnlockPage.tsx").then((m) => ({ default: m.UnlockPage })),
 );
-const NotFound = lazy(() => import("./pages/NotFound.tsx"));
 const PublicTagPage = lazy(
   () => import("./pages/PublicTagPage.tsx").then((m) => ({ default: m.default })),
+);
+const GridModulePage = lazy(() =>
+  import("./components/archive/GridModules.tsx").then((m) => ({
+    default: m.GridModulePage,
+  })),
+);
+const UserDirectoryPage = lazy(() =>
+  import("./pages/UserDirectoryPage.tsx").then((m) => ({
+    default: m.UserDirectoryPage,
+  })),
 );
 
 
@@ -154,7 +164,9 @@ function AutoHome() {
   return <Landing />;
 }
 
-const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
+// Fallback-aware: a Vercel deploy without VITE_CONVEX_URL still boots instead
+// of throwing on a `undefined` client URL (which blanks the whole preview).
+const convex = new ConvexReactClient(CONVEX_URL);
 
 
 
@@ -229,7 +241,23 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="messages/:tag" element={<MessagesPage />} />
                 <Route path="reserve" element={<ReservePage />} />
-                <Route path="ghost" element={<GhostInboxPage />} />
+                {/* The Nina Project — the module's permanent home. */}
+                <Route path="nina" element={<GhostInboxPage />} />
+                {/* Every Grid tile resolves to a mounted view. */}
+                <Route path="modules/:module" element={<GridModulePage />} />
+                <Route path="users" element={<UserDirectoryPage />} />
+                {/* Legacy/deep-link aliases — a stale bookmark never 404s. */}
+                <Route path="ghost" element={<Navigate to="/dashboard/nina" replace />} />
+                <Route path="ghost-inbox" element={<Navigate to="/dashboard/nina" replace />} />
+                <Route path="cerebro" element={<Navigate to="/dashboard/tools/cerebro" replace />} />
+                <Route path="vfx" element={<Navigate to="/dashboard/modules/vfx" replace />} />
+                <Route path="audio" element={<Navigate to="/dashboard/modules/audio" replace />} />
+                <Route path="logs" element={<Navigate to="/dashboard/modules/logs" replace />} />
+                <Route path="pin" element={<Navigate to="/dashboard/modules/pin" replace />} />
+                <Route path="analytics" element={<Navigate to="/dashboard/modules/analytics" replace />} />
+                <Route path="stats" element={<Navigate to="/dashboard/modules/analytics" replace />} />
+                <Route path="api" element={<Navigate to="/dashboard/modules/api" replace />} />
+                <Route path="trash" element={<Navigate to="/dashboard/master" replace />} />
                 <Route path="tools/pdf" element={<PdfToolPage />} />
                 <Route path="tools/cerebro" element={<CerebroStudio />} />
                 <Route path="tools/radar" element={<RadarDrop />} />
@@ -242,8 +270,12 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="drop/:postId" element={<DropDetailPage />} />
                 <Route path="u/:tag" element={<ProfilePage />} />
+                {/* Unknown dashboard URL → back to The Grid, never a 404. */}
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Route>
-              <Route path="*" element={<NotFound />} />
+              {/* Unknown public URL → home. A signed-in user is sent on to the
+                  dashboard by `AutoHome`, so this never strands anyone. */}
+              <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>
         </BrowserRouter>

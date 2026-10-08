@@ -127,6 +127,13 @@ export class AmbientEngine {
     this.muted = muted;
     writeMuted(muted);
     this.applyGain();
+    // Unmuting after a previous stop still needs the graph running. Doing it
+    // here (rather than on the next gesture) is what stopped the mute toggle
+    // from appearing to hang while it waited for another interaction.
+    if (!muted && this.unlocked && !this.started) {
+      this.start();
+      return;
+    }
     this.notify();
   }
 
@@ -295,10 +302,13 @@ export class AmbientEngine {
       this.el.src = "";
       this.el = null;
     }
-    if (this.ctx) {
-      void this.ctx.close().catch(() => {});
-      this.ctx = null;
-      this.master = null;
+    // The AudioContext is intentionally kept alive: closing and re-creating a
+    // context on every track/mute change leaked output streams and could hit
+    // the browser's hard context limit, after which audio (and the UI waiting
+    // on it) froze. Silence the master bus instead — `start()` ramps it back.
+    if (this.master && this.ctx) {
+      this.master.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.master.gain.setValueAtTime(0, this.ctx.currentTime);
     }
     this.started = false;
     this.notify();
