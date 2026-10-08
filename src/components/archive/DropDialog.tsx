@@ -302,7 +302,7 @@ export function DropDialog({
             {unlocked && (
               <Button
                 className="flex-1 font-semibold"
-                disabled={downloading || !post.payload}
+                disabled={downloading || (!post.payload && !post.mine)}
                 onClick={() => void download()}
               >
                 {downloading ? (
