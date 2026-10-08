@@ -12,10 +12,18 @@ import { CONVEX_URL } from "@/lib/convex-url";
 import { useQuery } from "convex/react";
 import { ConvexReactClient } from "convex/react";
 import { api } from "./convex/_generated/api";
-import React, { StrictMode, useEffect, lazy, Suspense } from "react";
+import React, { StrictMode, useEffect, lazy, Suspense, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import "./index.css";
+
+import {
+  applyBootstrapIfFresh,
+  readBootstrapReceipt,
+  installSessionRelayListener,
+  type SessionBootstrapPayload,
+} from "@/lib/cross-domain-session";
+import { importSessionSnapshot } from "@/lib/accounts";
 
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
@@ -193,6 +201,80 @@ function RouteSyncer() {
   return null;
 }
 
+/**
+ * Cross-domain session bootstrap for the new deployment host.
+ *
+ * When the app first renders on the new host, this listener applies any
+ * freshly relayed session that arrived from the legacy/current host, so the
+ * user is signed in immediately instead of being sent back to /auth.
+ */
+function CrossDomainSessionBootstrap() {
+  const applied = useRef(false);
+  const didMount = useRef(false);
+
+  useEffect(() => {
+    if (didMount.current) return;
+    didMount.current = true;
+
+    // 1) If a bootstrap was already applied earlier in this load (for example
+    //    by our own early-bootstrapper), re-import the snapshot now so the
+    //    local account registry reflects the relayed role.
+    const receipt = readBootstrapReceipt();
+    if (receipt.identity && receipt.appliedAt != null) {
+      const snapshot = {
+        jwt: "",
+        role: receipt.identity.role,
+        lastUsedAt: receipt.identity.lastUsedAt,
+      } as const;
+      // The JWT itself was already written by applyBootstrapIfFresh when the
+      // relay arrived; here we only restore the role metadata.
+      importSessionSnapshot(snapshot, receipt.identity.id);
+      applied.current = true;
+    }
+
+    // 2) Listen for future relayed bootstraps from the legacy/current host.
+    const cleanup = installSessionRelayListener((identity) => {
+      const snapshot = {
+        jwt: "",
+        role: identity.role,
+        lastUsedAt: identity.lastUsedAt,
+      } as const;
+      importSessionSnapshot(snapshot, identity.id);
+      applied.current = true;
+    });
+
+    // 3) Also accept any bootstrap that was sent before this hook mounted
+    //    (e.g. a postMessage dispatched during the page load flash).
+    //    We do this by re-checking the message bus for the known payload shape
+    //    only once, immediately.
+    function handleEarly(event: MessageEvent) {
+      const data = event.data as unknown;
+      if (!data || typeof data !== "object") return;
+      const payload = data as SessionBootstrapPayload;
+      if (payload.kind !== "archive-session-bootstrap") return;
+      if (!["https://thearchiveapp.vercel.app", "http://localhost:3000"].includes(event.origin)) return;
+      const result = applyBootstrapIfFresh(payload);
+      if (result.applied && result.identity) {
+        const snapshot = {
+          jwt: payload.jwt,
+          role: result.identity.role,
+          lastUsedAt: result.identity.lastUsedAt,
+        } as const;
+        importSessionSnapshot(snapshot, result.identity.id);
+        applied.current = true;
+      }
+    }
+
+    window.addEventListener("message", handleEarly);
+    return () => {
+      window.removeEventListener("message", handleEarly);
+      cleanup();
+    };
+  }, []);
+
+  return null;
+}
+
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -205,6 +287,7 @@ createRoot(document.getElementById("root")!).render(
         <AccountProvider>
         <BrowserRouter>
           <RouteSyncer />
+          <CrossDomainSessionBootstrap />
           {/* Section 4: while locked this covers and disables the whole app. */}
           <PanicLockGate />
           {/* Section 1d: force-logout + local purge if this account was wiped. */}

@@ -5,6 +5,24 @@
  * `__convexAuthJWT_<namespace>` / `__convexAuthRefreshToken_<namespace>`.
  * We snapshot those two values per account plus the account's role so
  * switching is instant and offline-safe — no re-authentication round trip.
+ *
+ * Cross-domain migration note
+ * --------------------------
+ * Convex Auth sessions are origin-scoped. The current deployment and a new
+ * deployment host (`https://thearchiveapp.vercel.app`) each keep their own
+ * JWT in their own localStorage, but both point at the same Convex backend.
+ * That means the server-side identity and role already exist for both hosts;
+ * the only missing piece is the local token on the new host.
+ *
+ * This module therefore exposes helpers to:
+ *   1. Export the currently active session + role snapshot in a portable shape
+ *      that a relay (see `src/lib/cross-domain-session.ts`) can send to another
+ *      origin over postMessage.
+ *   2. Import that portable shape back into localStorage on the receiving host
+ *      so Convex Auth recognizes the existing server session immediately.
+ *
+ * This preserves Master Owner rights because the role travels with the export
+ * and is re-applied to the local registry on the receiving host.
  */
 
 const REGISTRY_KEY = "archive.accounts";
@@ -48,7 +66,7 @@ interface StoredAccount extends SwitchAccount {
   refresh?: string;
 }
 
-function readRegistry(): StoredAccount[] {
+export function readRegistry(): StoredAccount[] {
   try {
     const raw = localStorage.getItem(REGISTRY_KEY);
     if (!raw) return [];
@@ -68,7 +86,7 @@ function writeRegistry(rows: StoredAccount[]): void {
 }
 
 /** Locate the currently active Convex Auth token keys. */
-function activeKeys(): { jwtKey: string; refreshKey: string } | null {
+export function activeKeys(): { jwtKey: string; refreshKey: string } | null {
   const jwtKey = Object.keys(localStorage).find((k) => k.startsWith(JWT_PREFIX));
   if (!jwtKey) return null;
   const suffix = jwtKey.slice(JWT_PREFIX.length);
@@ -203,5 +221,88 @@ export function purgeLocalAccount(id: string): void {
   if (localStorage.getItem(keys.jwtKey) === row.jwt) {
     localStorage.removeItem(keys.jwtKey);
     localStorage.removeItem(keys.refreshKey);
+  }
+}
+
+// ── Cross-domain session portability helpers ─────────────────────────────
+
+/** Portable snapshot that can travel across deployment origins. */
+export interface PortableSessionSnapshot {
+  /** Convex Auth JWT from the current origin. */
+  jwt: string;
+  /** Matching refresh token, if present. */
+  refresh?: string;
+  /** Local role snapshot so the receiving host restores admin rights. */
+  role: string;
+  /** Last-used timestamp for the receiving host's registry. */
+  lastUsedAt: number;
+}
+
+/**
+ * Export the currently active account's session into a portable snapshot.
+ *
+ * This is what the cross-domain relay uses when a signed-in user reaches the
+ * new deployment host. The server-side identity lives in Convex, so the only
+ * thing that needs to move is the local token + role summary.
+ */
+export function exportActiveSessionSnapshot(): PortableSessionSnapshot | null {
+  const keys = activeKeys();
+  if (!keys) return null;
+
+  const jwt = localStorage.getItem(keys.jwtKey);
+  if (!jwt) return null;
+
+  const refresh = localStorage.getItem(keys.refreshKey) ?? undefined;
+  const registry = readRegistry();
+  const active = registry[0] ?? null;
+
+  return {
+    jwt,
+    refresh,
+    role: active?.role ?? "free",
+    lastUsedAt: active?.lastUsedAt ?? Date.now(),
+  };
+}
+
+/**
+ * Import a portable snapshot into the receiving host's localStorage.
+ *
+ * This is called on the target deployment after a relayed session arrives, so
+ * Convex Auth can recognize the existing server session without another login.
+ *
+ * The role is also restored into the local account registry so Master Owner
+ * and other elevated rights survive the domain transfer.
+ */
+export function importSessionSnapshot(
+  snapshot: PortableSessionSnapshot,
+  targetId?: string,
+): boolean {
+  const keys = activeKeys();
+  if (!keys) return false;
+
+  try {
+    localStorage.setItem(keys.jwtKey, snapshot.jwt);
+    if (snapshot.refresh) {
+      localStorage.setItem(keys.refreshKey, snapshot.refresh);
+    } else {
+      localStorage.removeItem(keys.refreshKey);
+    }
+
+    // Re-seat the role in the local registry so the receiving host inherits
+    // the same account tier as the source host.
+    const registry = readRegistry();
+    const writeTarget = targetId ?? registry[0]?.id;
+    if (writeTarget) {
+      const updated = registry.map((r) =>
+        r.id === writeTarget
+          ? { ...r, role: snapshot.role, lastUsedAt: snapshot.lastUsedAt }
+          : r,
+      );
+      writeRegistry(updated);
+    }
+
+    return true;
+  } catch {
+    return false;
   }
 }

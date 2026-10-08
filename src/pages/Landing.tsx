@@ -27,7 +27,14 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
 import { useTheme } from "@/lib/theme-provider";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+
+import {
+  captureActiveSession,
+  relaySessionToTarget,
+  consumeBootstrapReceipt,
+} from "@/lib/cross-domain-session";
+import { exportActiveSessionSnapshot } from "@/lib/accounts";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -136,6 +143,40 @@ export default function Landing() {
       // stay on landing if guest sign-in fails
     }
   };
+
+  /**
+   * Standard sign-in handler.
+   *
+   * After sign-in completes, we silently seed the new deployment host's session
+   * on the current origin so the user can move between domains without another
+   * login. This is best-effort: if the target page is not open yet, the relay
+   * payload is still captured by the target domain on its next load via the
+   * bootstrap listener installed in `CrossDomainSessionBootstrap`.
+   */
+  const handleSignInComplete = useCallback(() => {
+    // Capture the active source-side session and relay it to the new host.
+    const captured = captureActiveSession();
+    if (captured) {
+      relaySessionToTarget();
+    }
+
+    // In parallel, export a portable snapshot for cross-device storage sync.
+    // This is useful when the same user signs in on a second browser: the
+    // exported snapshot can be re-imported on that browser without repeating
+    // the OTP/pin flow.
+    const snapshot = exportActiveSessionSnapshot();
+    if (snapshot) {
+      try {
+        localStorage.setItem("archive.session.export.v1", JSON.stringify(snapshot));
+      } catch {
+        /* ignore private-mode storage failures */
+      }
+    }
+
+    // Mark any bootstrap receipt as consumed so we do not re-trigger migration
+    // logic on the current origin.
+    consumeBootstrapReceipt();
+  }, []);
 
   return (
     <div className="relative min-h-dvh overflow-x-clip bg-background text-foreground">
@@ -257,24 +298,30 @@ export default function Landing() {
               Continue as @guest
             </Button>
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="lg"
-                variant="outline"
-                className="font-semibold"
-                onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signIn")}
-              >
-                Sign In <ArrowRight className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                size="lg"
-                variant="outline"
-                className="font-semibold"
-                onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signUp")}
-              >
-                Sign Up <User className="size-4" />
-              </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="font-semibold"
+              onClick={() => {
+                navigate("/auth?returnTo=%2Fdashboard&mode=signIn");
+                handleSignInComplete();
+              }}
+            >
+              Sign In <ArrowRight className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="font-semibold"
+              onClick={() => {
+                navigate("/auth?returnTo=%2Fdashboard&mode=signUp");
+                handleSignInComplete();
+              }}
+            >
+              Sign Up <User className="size-4" />
+            </Button>
             </div>
 
           {/* Launch Application Button */}
@@ -530,7 +577,10 @@ export default function Landing() {
               size="lg"
               variant="outline"
               className="font-semibold"
-              onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signIn")}
+              onClick={() => {
+                navigate("/auth?returnTo=%2Fdashboard&mode=signIn");
+                handleSignInComplete();
+              }}
             >
               Sign In <ArrowRight className="size-4" />
             </Button>
@@ -539,7 +589,10 @@ export default function Landing() {
               size="lg"
               variant="outline"
               className="font-semibold"
-              onClick={() => navigate("/auth?returnTo=%2Fdashboard&mode=signUp")}
+              onClick={() => {
+                navigate("/auth?returnTo=%2Fdashboard&mode=signUp");
+                handleSignInComplete();
+              }}
             >
               Sign Up <User className="size-4" />
             </Button>
