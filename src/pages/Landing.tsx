@@ -39,8 +39,8 @@ const fadeUp = {
 const FEATURES = [
   {
     icon: CloudOff,
-    title: "Zero-cloud vault",
-    body: "Your file bytes live in this device's IndexedDB vault — never on a server. The relay carries metadata only.",
+    title: "Universal cloud storage",
+    body: "Every drop is mirrored to Convex cloud storage, so the file opens on any device — a second browser, another account, or a signed-out guest with the PIN.",
     accent: "cyan",
   },
   {
@@ -76,13 +76,13 @@ const FEATURES = [
   {
     icon: Users,
     title: "Requests, APKs & files",
-    body: "A community board for open requests and universal file shares, backed by a strict 10 GB per-device vault — nothing auto-deletes, you control every byte.",
+    body: "A community board for open requests and universal file shares — uploads land in cloud storage and download from any device, with a hard 24-hour TTL.",
     accent: "cyan",
   },
   {
     icon: Ghost,
-    title: "The Nina Project",
-    body: "Ultra-private messaging system. Send secure messages and files directly to any @username. Guest accounts can only send outbound messages.",
+    title: "Ghost Inbox & Direct Messaging",
+    body: "Send messages and files straight to any @tag. Anonymous ghost drops land in a private inbox — guest accounts can only send outbound.",
     accent: "pink",
   },
   {
@@ -102,7 +102,7 @@ const STEPS = [
   {
     n: "02",
     title: "Drop any file",
-    body: "PDFs, docs, slides, media, archives. JSZip compresses on-device before anything else happens.",
+    body: "PDFs, docs, slides, media, archives. JSZip compresses in-browser, then the bytes go straight to cloud storage.",
   },
   {
     n: "03",
@@ -152,10 +152,10 @@ export default function Landing() {
             <div className="min-w-0 flex-1">
               <h3 className="text-sm font-bold">Welcome to The Archive</h3>
               <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-                <li>• <strong className="text-foreground">Zero-cloud vault</strong> — your files stay on your device</li>
+                <li>• <strong className="text-foreground">Universal cloud storage</strong> — drops retrieve from any device</li>
                 <li>• <strong className="text-foreground">Global neon grid</strong> — share files publicly or privately</li>
                 <li>• <strong className="text-foreground">PIN-locked drops</strong> — 4-digit security for sensitive files</li>
-                <li>• <strong className="text-foreground">The Nina Project</strong> — ultra-private direct messaging</li>
+                <li>• <strong className="text-foreground">Ghost Inbox</strong> — direct messaging &amp; anonymous drops</li>
                 <li>• <strong className="text-foreground">Auto theme</strong> — syncs with your OS preference</li>
                 <li>• <strong className="text-foreground">Guest access</strong> — temporary demo without account creation</li>
               </ul>

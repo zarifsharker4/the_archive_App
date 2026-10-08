@@ -33,6 +33,8 @@ import {
 import { saveBlob } from "@/lib/zip";
 import { formatBytes, kindIconOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { uploadToConvexStorage } from "@/lib/storage";
+import { downloadFromStorage, storageUrlOf } from "@/lib/drops";
 
 interface CommunityEntry {
   _id: Id<"communityFiles">;
@@ -44,6 +46,7 @@ interface CommunityEntry {
   mime: string | null;
   size: number | null;
   storageKey: string | null;
+  storageId: string | null;
   payload: string | null;
   downloadable: boolean;
   purgeAt: number;
@@ -58,6 +61,7 @@ export function CommunityPage() {
   const recordDownload = useMutation(api.community.recordDownload);
   const removePost = useMutation(api.community.remove);
   const purgeExpired = useMutation(api.community.purgeExpired);
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
   const me = useQuery(api.profile.getMe);
 
   const [tab, setTab] = useState<"all" | "request" | "file">("all");
@@ -124,10 +128,19 @@ export function CommunityPage() {
           return;
         }
 
-        // 1. Bytes → local storage (chunked, with progress).
+        // 1. Bytes → Convex Storage first: that is the universal copy any
+        //    device (and guest) can download. The local write below is now
+        //    only a cache for fast re-download on this device.
+        setProgress(55);
+        const storageId = await uploadToConvexStorage(file, () =>
+          generateUploadUrl({}),
+        );
+        setProgress(80);
+
+        // 2. Local cache (chunked, with progress).
         const stored = await saveCommunityFile(file, setProgress);
 
-        // 2. Small files get inlined so other devices can fetch them too.
+        // 3. Small files also get inlined as a legacy fallback.
         let payload: string | undefined;
         if (file.size <= MAX_INLINE_B64) {
           const buf = await file.arrayBuffer();
@@ -135,7 +148,7 @@ export function CommunityPage() {
           if (b64.length <= MAX_INLINE_B64) payload = b64;
         }
 
-        // 3. Metadata → Convex.
+        // 4. Metadata → Convex.
         await registerFile({
           title,
           description: description || undefined,
@@ -143,19 +156,15 @@ export function CommunityPage() {
           mime: stored.mime,
           size: stored.size,
           storageKey: stored.key,
+          storageId,
           payload,
         });
 
-        toast.success(
-          payload
-            ? "Shared — other devices can download it"
-            : "Stored on this device — purged automatically in 24h",
-          {
-            description: payload
-              ? undefined
-              : "Files over ~600 KB stay local, so the bytes never leave this device.",
-          },
-        );
+        toast.success("Shared — every device can download it now", {
+          description: storageId
+            ? "The bytes are in cloud storage. Purged automatically in 24h."
+            : "Served from the inline relay copy. Purged automatically in 24h.",
+        });
         setQuota(await storageQuota());
         setLocalBytes(await localCommunityUsage());
       }
@@ -173,7 +182,17 @@ export function CommunityPage() {
 
   const download = useCallback(
     async (row: CommunityEntry) => {
-      // Path 1: the bytes were inlined for cross-device retrieval.
+      // Path 1: cloud storage — the canonical, universally downloadable copy.
+      if (row.storageId) {
+        await downloadFromStorage(
+          storageUrlOf(row.storageId),
+          row.fileName ?? undefined,
+        );
+        await recordDownload({ id: row._id });
+        return;
+      }
+
+      // Path 2: the bytes were inlined for cross-device retrieval.
       if (row.payload) {
         try {
           const bytes = base64ToBytes(row.payload);
@@ -188,7 +207,7 @@ export function CommunityPage() {
         }
       }
 
-      // Path 2: the uploader's own device still has the IndexedDB copy.
+      // Path 3: the uploader's own device still has the IndexedDB cache.
       try {
         const blob = await readCommunityBlob(row.storageKey ?? "");
         if (blob) {
@@ -200,9 +219,9 @@ export function CommunityPage() {
         /* fall through */
       }
 
-      toast.error("This file's bytes never left the uploader's device", {
+      toast.error("File unavailable", {
         description:
-          "Only the device that dropped it holds the copy. Ask the owner for a smaller version.",
+          "The bytes are no longer available anywhere. Ask the owner to re-upload it.",
       });
     },
     [recordDownload],
@@ -215,8 +234,8 @@ export function CommunityPage() {
           Requests, APKs &amp; Files
         </h1>
         <p className="font-mono text-xs text-muted-foreground">
-          Local-first · no cloud keys needed · up to 200 MB per file · purged
-          automatically in 24h
+          Cloud storage · download from any device · up to 200 MB per file ·
+          purged automatically in 24h
         </p>
       </header>
 
@@ -429,8 +448,9 @@ function CommunityRow({
 
   const hours = Math.max(0, Math.floor(left / 3_600_000));
   const mins = Math.max(0, Math.floor((left % 3_600_000) / 60_000));
-  // Downloadable if relayed inline, or if the bytes are on this device.
-  const canFetch = row.kind === "file" && (!!row.payload || local === true);
+  // Downloadable from cloud storage, the inline relay, or this device's cache.
+  const canFetch =
+    row.kind === "file" && (!!row.storageId || !!row.payload || local === true);
 
   return (
     <article className="glass flex gap-3 rounded-xl p-3">
@@ -460,13 +480,21 @@ function CommunityRow({
                 <AlarmClock className="size-3" />
                 {left > 0 ? `purge in ${hours}h ${mins}m` : "purging…"}
               </span>
-              {!row.payload && (
+              {row.storageId || row.payload ? (
+                <span
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-primary"
+                  title="Stored in the cloud — downloadable from any device"
+                >
+                  <CloudUpload className="size-3" />
+                  cloud storage
+                </span>
+              ) : (
                 <span
                   className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5"
-                  title="Too large to relay — the bytes never left the uploader's device"
+                  title="Uploaded before cloud storage existed — the bytes may only exist on the uploader's device"
                 >
                   <HardDrive className="size-3" />
-                  on uploader&apos;s device only
+                  legacy local copy
                 </span>
               )}
             </>

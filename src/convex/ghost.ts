@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
-import { requireUser, resolveUserByTag } from "./util";
+import { normalizeTag, requireUser, resolveUserByTag } from "./util";
 
 const BODY_MAX = 1000;
 
@@ -28,8 +28,15 @@ export const send = mutation({
     attachment: v.optional(v.object(ghostAttachment)),
   },
   handler: async (ctx, { toTag, body, attachment }) => {
+    if (!normalizeTag(toTag)) {
+      throw new Error("Enter a recipient @tag");
+    }
     const to = await resolveUserByTag(ctx.db, toTag);
-    if (!to || !to.tag) throw new Error("Ghost box not found for this tag");
+    if (!to || !to.tag) {
+      throw new Error(
+        `No inbox found for ${normalizeTag(toTag)} — check the tag and try again.`,
+      );
+    }
     if (!body?.trim() && !attachment) {
       throw new Error("Write something or attach a file");
     }
@@ -37,8 +44,13 @@ export const send = mutation({
       throw new Error("Message too long (max 1000 chars)");
     }
     if (attachment) {
+      if (!attachment.fileName?.trim()) {
+        throw new Error("Attachment needs a file name");
+      }
       if (attachment.payload && attachment.payload.length > MAX_PAYLOAD_B64) {
-        throw new Error("File too large for the anonymous relay");
+        throw new Error(
+          "File too large for the anonymous relay — attach it through the composer instead.",
+        );
       }
       if (attachment.thumb && attachment.thumb.length > MAX_THUMB_B64) {
         throw new Error("Preview too large");

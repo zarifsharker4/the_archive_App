@@ -1,76 +1,103 @@
 import { Link } from "react-router";
 import { cn } from "@/lib/utils";
 import {
-  Droplets,
-  Pentagon,
-  Scan,
+  BarChart3,
+  Briefcase,
   Cog,
   Disc,
-  Briefcase,
-  BarChart3,
-  HardDrive,
+  Droplets,
   Flame,
-  Shield,
+  Ghost,
+  HardDrive,
+  KeyRound,
+  Lock,
+  Pentagon,
+  Radio,
+  Settings,
   Users,
+  MessageSquare,
 } from "lucide-react";
 
+/**
+ * The Grid — fifteen modules, one console.
+ *
+ * Every tile points at a route that actually exists: page routes render full
+ * pages, and the tool modules resolve through the single
+ * `/dashboard/modules/:module` console. Nothing here can fall through to the
+ * 404 sector page.
+ */
 const TILES = [
-  { label: "The Feed", tag: "drop", to: "/dashboard/feed", accent: "cyan", icon: Droplets },
-  { label: "Henderson AI", tag: "henderson", to: "/dashboard/cas", accent: "cyan", icon: Pentagon },
-  { label: "Cerebro Studio", tag: "studio", to: "/dashboard/studio", accent: "neutral", icon: Cog },
-  { label: "VFX Studio", tag: "vfx", to: "/dashboard/vfx", accent: "pink", icon: Disc },
-  { label: "Vault Drop", tag: "vault", to: "/dashboard/upsidedown", accent: "emerald", icon: Briefcase },
-  { label: "Audio Command", tag: "audio", to: "/dashboard", accent: "pink", icon: BarChart3 },
-  { label: "System Logs", tag: "logs", to: "/dashboard", accent: "amber", icon: HardDrive },
-  { label: "Security PIN Hub", tag: "pin", to: "/dashboard", accent: "emerald", icon: Shield },
+  { label: "The Feed", tag: "drop", to: "/dashboard", accent: "cyan", icon: Droplets },
+  { label: "Henderson AI", tag: "henderson", to: "/dashboard/ai", accent: "cyan", icon: Pentagon },
+  { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "neutral", icon: Cog },
+  { label: "VFX Studio", tag: "vfx", to: "/dashboard/modules/vfx", accent: "pink", icon: Disc },
+  { label: "Vault Drop", tag: "vault", to: "/dashboard/reserve", accent: "emerald", icon: Briefcase },
+  { label: "Audio Command", tag: "audio", to: "/dashboard/modules/audio", accent: "pink", icon: Radio },
+  { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
+  { label: "Security PIN Hub", tag: "pin", to: "/dashboard/modules/pin", accent: "emerald", icon: Lock },
   { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users },
-  { label: "Analytics & Performance", tag: "stats", to: "/dashboard", accent: "amber", icon: BarChart3 },
-  { label: "API Integrations", tag: "api", to: "/dashboard", accent: "cyan", icon: HardDrive },
-  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard", accent: "pink", icon: Flame },
-  { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Cog },
+  { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3 },
+  { label: "API Integrations", tag: "api", to: "/dashboard/modules/api", accent: "cyan", icon: KeyRound },
+  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame },
+  { label: "Ghost Inbox & DMs", tag: "ghost", to: "/dashboard/ghost", accent: "cyan", icon: Ghost },
+  { label: "Community & Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
+  { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Settings },
 ] as const;
+
+const ACCENTS = {
+  cyan: "border-primary/20 hover:bg-primary/5",
+  pink: "border-[var(--neon-2)]/20 hover:bg-[var(--neon-2)]/5",
+  emerald: "border-emerald-500/20 hover:bg-emerald-500/5",
+  amber: "border-amber-500/20 hover:bg-amber-500/5",
+  neutral: "border-border hover:bg-muted/40",
+} as const;
+
+const ICON_ACCENTS = {
+  cyan: "border-primary/40 bg-primary/10 text-primary",
+  pink: "border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]",
+  emerald: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
+  amber: "border-amber-500/40 bg-amber-500/10 text-amber-400",
+  neutral: "border-border/60 bg-muted/40 text-muted-foreground",
+} as const;
 
 export function GridHub() {
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pb-20 pt-6">
-      <header className="mb-8 text-center">
-        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">The Grid</h1>
-        <p className="mt-2 font-mono text-sm text-muted-foreground">
-          Fifteen modules. One console. Pick any tile to unlock it.
+    <div className="mx-auto w-full max-w-5xl px-0 pb-12 pt-2">
+      <header className="mb-6 text-center">
+        <h2 className="text-2xl font-black tracking-tight sm:text-3xl">
+          The <span className="neon-cyan text-primary">Grid</span>
+        </h2>
+        <p className="mt-2 font-mono text-[11px] text-muted-foreground">
+          Every module. One console. Pick any tile to open it.
         </p>
       </header>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        {TILES.map((tile, i) => {
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {TILES.map((tile) => {
           const Icon = tile.icon;
           return (
             <Link
               key={tile.tag}
               to={tile.to}
               className={cn(
-                "group relative flex flex-col items-center gap-2 rounded-2xl border p-4 transition-all hover:border-primary/60",
-                tile.accent === "cyan" && "border-primary/20 hover:bg-primary/5",
-                tile.accent === "pink" && "border-[var(--neon-2)]/20 hover:bg-[var(--neon-2)]/5",
-                tile.accent === "emerald" && "border-emerald-500/20 hover:bg-emerald-500/5",
-                tile.accent === "amber" && "border-amber-500/20 hover:bg-amber-500/5",
-                tile.accent === "neutral" && "border-border hover:bg-muted/40",
+                "group relative flex flex-col items-center gap-2 rounded-2xl border p-4 text-center transition-all hover:border-primary/60",
+                ACCENTS[tile.accent],
               )}
-              style={{ animationDelay: `${i * 40}ms` }}
             >
               <span
                 className={cn(
                   "flex size-10 items-center justify-center rounded-xl border",
-                  tile.accent === "cyan" && "border-primary/40 bg-primary/10 text-primary",
-                  tile.accent === "pink" && "border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]",
-                  tile.accent === "emerald" && "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
-                  tile.accent === "amber" && "border-amber-500/40 bg-amber-500/10 text-amber-400",
-                  tile.accent === "neutral" && "border-border/60 bg-muted/40 text-muted-foreground",
+                  ICON_ACCENTS[tile.accent],
                 )}
               >
                 <Icon className="size-4" />
               </span>
-              <span className="text-sm font-semibold text-foreground">{tile.label}</span>
-              <span className="font-mono text-[10px] text-muted-foreground">{tile.tag}</span>
+              <span className="text-[13px] font-semibold leading-tight text-foreground">
+                {tile.label}
+              </span>
+              <span className="font-mono text-[10px] text-muted-foreground">
+                {tile.tag}
+              </span>
             </Link>
           );
         })}

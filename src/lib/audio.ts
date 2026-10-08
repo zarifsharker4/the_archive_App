@@ -79,6 +79,27 @@ export class AmbientEngine {
   /** Public so the singleton can be re-wired after first construction. */
   onStateChange: (() => void) | null = null;
 
+  /**
+   * React subscribers. Declared as an arrow property so the reference is
+   * stable for `useSyncExternalStore`, which resubscribes on every render
+   * otherwise.
+   */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private listeners = new Set<() => void>();
+
+  /**
+   * Stable string snapshot for `useSyncExternalStore`: muting or starting the
+   * engine changes it, nothing else does, so React re-renders exactly once per
+   * real state change instead of on a polling timer.
+   */
+  getSnapshot = (): string => `${this.muted ? 1 : 0}${this.isRunning ? 1 : 0}`;
+
   constructor(onStateChange?: () => void) {
     this.onStateChange = onStateChange ?? null;
     this.muted = readMuted();
@@ -285,6 +306,14 @@ export class AmbientEngine {
 
   private notify() {
     this.onStateChange?.();
+    // Snapshot the set: a listener may unsubscribe while we iterate.
+    for (const listener of Array.from(this.listeners)) {
+      try {
+        listener();
+      } catch {
+        /* a broken subscriber must never stall an audio transition */
+      }
+    }
   }
 }
 

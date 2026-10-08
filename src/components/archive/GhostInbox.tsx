@@ -15,6 +15,7 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import { useAuth } from "@/hooks/use-auth";
 import { downloadRelayed } from "@/lib/drops";
 import { formatBytes, timeAgo } from "@/lib/format";
+import { uploadToConvexStorage } from "@/lib/storage";
 import { useMutation, useQuery } from "convex/react";
 import {
   Check,
@@ -28,75 +29,119 @@ import {
   X,
   MessageSquare,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { compressFile } from "@/lib/zip";
 import { bufToBase64 } from "@/lib/codec";
-import { cn } from "@/lib/utils";
 
-export function NinaProject() {
+/** Cap for the inline fallback when the storage upload fails. */
+const RELAY_BYTE_CAP = 630_000;
+
+/**
+ * Compress a file and mirror the bytes to Convex Storage so the receiver can
+ * download it from any device. Falls back to the inline base64 payload when the
+ * upload fails and the file is small enough for the relay.
+ */
+async function buildGhostAttachment(
+  file: File,
+  generateUploadUrl: () => Promise<string>,
+) {
+  const compressed = await compressFile(file);
+  const storageId = await uploadToConvexStorage(compressed.data, generateUploadUrl);
+  const relayable = compressed.compressedSize <= RELAY_BYTE_CAP;
+  if (!storageId && !relayable) {
+    throw new Error(
+      "Upload failed — this file is too large for the fallback relay. Try again.",
+    );
+  }
+  return {
+    fileName: file.name,
+    mime: compressed.ratio > 0 ? "application/zip" : file.type,
+    originalSize: compressed.originalSize,
+    compressedSize: compressed.compressedSize,
+    storageId,
+    payload: storageId || !relayable ? undefined : bufToBase64(compressed.data),
+    onDeviceOnly: !storageId && !relayable,
+  };
+}
+
+/**
+ * Ghost Inbox — anonymous drops *to* you, plus first-class direct messaging.
+ *
+ * Renamed from "The Nina Project": the feature is plain direct messaging with
+ * a ghost/anonymous drop channel, and the UI now says exactly that.
+ */
+export function GhostInbox() {
   const { user } = useAuth();
   const isGuest = user?.tag?.startsWith("@guest_");
   const inbox = useQuery(api.ghost.listInbox);
   const markRead = useMutation(api.ghost.markRead);
   const removeGhost = useMutation(api.ghost.remove);
+  // Hooks run unconditionally, including the guest (send-only) path below.
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
   const [selected, setSelected] = useState<Doc<"ghostMessages"> | null>(null);
-  const [copied, setCopied] = useState(false);
 
-  // Guest accounts cannot view inbox - they can only send outbound
+  void markRead;
+
+  // Guest accounts cannot view an inbox - they can only send outbound drops.
   if (isGuest) {
     return (
       <div className="px-4 py-6 sm:px-6">
         <div className="glass rounded-2xl p-6 text-center">
           <Ghost className="mx-auto mb-4 size-10 text-muted-foreground/60" />
-          <h2 className="text-lg font-bold">The Nina Project</h2>
+          <h2 className="text-lg font-bold">Ghost Inbox</h2>
           <p className="mt-2 text-sm text-muted-foreground">
-            Guest accounts have <strong className="text-foreground">send-only</strong> access.
+            Guest accounts have{" "}
+            <strong className="text-foreground">send-only</strong> access.
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            You can send messages and files to other users, but cannot view inbox history.
+            You can send messages and files to other users, but cannot view
+            inbox history.
           </p>
           <div className="mt-4 rounded-xl border border-dashed border-border p-4">
-            <p className="text-xs font-semibold text-muted-foreground">Send a message or file</p>
-            <NinaOutboundForm />
+            <p className="text-xs font-semibold text-muted-foreground">
+              Send a message or file
+            </p>
+            <GhostOutboundForm />
           </div>
         </div>
       </div>
     );
   }
 
+  return <GhostInboxBody generateUploadUrl={generateUploadUrl} />;
+}
+
+function GhostInboxBody({
+  generateUploadUrl,
+}: {
+  generateUploadUrl: (args: Record<string, never>) => Promise<string>;
+}) {
+  const { user } = useAuth();
+  const inbox = useQuery(api.ghost.listInbox);
+  const removeGhost = useMutation(api.ghost.remove);
   const sendGhost = useMutation(api.ghost.send);
+
   const [recipientTag, setRecipientTag] = useState("");
   const [message, setMessage] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [sending, setSending] = useState(false);
+  const [selected, setSelected] = useState<Doc<"ghostMessages"> | null>(null);
 
   const handleSend = async () => {
     if (!recipientTag.trim() || sending) return;
     setSending(true);
     try {
-      let attachment = undefined;
-      if (file) {
-        const compressed = await compressFile(file);
-        if (compressed.compressedSize > 630_000) {
-          throw new Error("File too large for direct send (max ~630KB)");
-        }
-        attachment = {
-          fileName: file.name,
-          mime: compressed.ratio > 0 ? "application/zip" : file.type,
-          originalSize: compressed.originalSize,
-          compressedSize: compressed.compressedSize,
-          payload: bufToBase64(compressed.data),
-          onDeviceOnly: false,
-        };
-      }
+      const attachment = file
+        ? await buildGhostAttachment(file, () => generateUploadUrl({}))
+        : undefined;
       await sendGhost({
         toTag: recipientTag.trim(),
         body: message.trim() || undefined,
         attachment,
       });
-      toast.success(`Sent to @${recipientTag}`);
+      toast.success(`Sent to ${recipientTag.trim()}`);
       setRecipientTag("");
       setMessage("");
       setFile(null);
@@ -106,8 +151,6 @@ export function NinaProject() {
       setSending(false);
     }
   };
-
-
 
   const remove = async (id: Doc<"ghostMessages">["_id"]) => {
     try {
@@ -123,23 +166,24 @@ export function NinaProject() {
     <div className="px-4 py-6 sm:px-6">
       <header className="mb-5">
         <h1 className="flex items-center gap-2 text-xl font-black tracking-tight sm:text-2xl">
-          The Nina <span className="neon-cyan text-primary">Project</span>
+          Ghost <span className="neon-cyan text-primary">Inbox</span>
         </h1>
         <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-          Ultra-private messaging · {user?.tag} · secure direct delivery
+          Direct messaging &amp; anonymous ghost drops · {user?.tag} · secure
+          direct delivery
         </p>
       </header>
 
-      {/* Direct Recipient Input */}
+      {/* Direct recipient input */}
       <div className="glass mb-6 rounded-2xl p-4">
         <div className="flex items-start gap-3">
           <span className="glow-cyan flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10">
             <MessageSquare className="size-5 text-primary" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Send to @username</p>
+            <p className="text-sm font-semibold">Send to a @tag</p>
             <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-              Type a @username to send directly — no link sharing
+              Type a @tag to send directly — no link sharing
             </p>
           </div>
         </div>
@@ -172,7 +216,8 @@ export function NinaProject() {
           <Ghost className="mx-auto mb-3 size-8 text-muted-foreground/60" />
           <p className="text-sm font-medium">No messages yet</p>
           <p className="mx-auto mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
-            Private messages and files sent to you will appear here.
+            Direct messages and anonymous ghost drops addressed to you appear
+            here.
           </p>
         </div>
       ) : (
@@ -198,7 +243,7 @@ export function NinaProject() {
                   {m.body || `📎 ${m.attachment?.fileName ?? "file"}`}
                 </span>
                 <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">
-                  From: {m.toTag}
+                  {timeAgo(m.createdAt)}
                   {m.attachment && ` · ${formatBytes(m.attachment.compressedSize)}`}
                   {!m.opened && " · new"}
                 </span>
@@ -218,8 +263,9 @@ export function NinaProject() {
   );
 }
 
-function NinaOutboundForm() {
+function GhostOutboundForm() {
   const sendGhost = useMutation(api.ghost.send);
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
   const [recipient, setRecipient] = useState("");
   const [message, setMessage] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -230,28 +276,16 @@ function NinaOutboundForm() {
     if (!recipient.trim() || sending) return;
     setSending(true);
     try {
-      let attachment = undefined;
-      if (file) {
-        const compressed = await compressFile(file);
-        if (compressed.compressedSize > 630_000) {
-          throw new Error("File too large (max 630KB)");
-        }
-        attachment = {
-          fileName: file.name,
-          mime: compressed.ratio > 0 ? "application/zip" : file.type,
-          originalSize: compressed.originalSize,
-          compressedSize: compressed.compressedSize,
-          payload: bufToBase64(compressed.data),
-          onDeviceOnly: false,
-        };
-      }
+      const attachment = file
+        ? await buildGhostAttachment(file, () => generateUploadUrl({}))
+        : undefined;
 
       await sendGhost({
         toTag: recipient.trim(),
         body: message.trim() || undefined,
         attachment,
       });
-      toast.success(`Sent to @${recipient}`);
+      toast.success(`Sent to ${recipient.trim()}`);
       setRecipient("");
       setMessage("");
       setFile(null);
@@ -312,10 +346,10 @@ function NinaOutboundForm() {
         disabled={!recipient.trim() || sending}
         className="w-full font-semibold"
       >
-        {sending ? "Sending…" : "Send to @" + recipient}
+        {sending ? "Sending…" : "Send to " + (recipient || "@tag")}
       </Button>
       <p className="text-[10px] text-muted-foreground text-center">
-        Guest accounts can only send outbound messages. Cannot view inbox.
+        Guest accounts can only send outbound messages. Cannot view an inbox.
       </p>
     </div>
   );
@@ -349,6 +383,7 @@ function GhostCardDialog({
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const { download, share, busy } = useGhostCardExport(cardRef);
+  const [copiedTag, setCopiedTag] = useState(false);
 
   if (!message) return null;
 
@@ -367,6 +402,10 @@ function GhostCardDialog({
     colorSeed: message.colorSeed,
     createdAt: message.createdAt,
   };
+
+  const downloadable = Boolean(
+    message.attachment?.storageId || message.attachment?.payload,
+  );
 
   return (
     <Dialog open={!!message} onOpenChange={(o) => !o && onClose()}>
@@ -390,12 +429,22 @@ function GhostCardDialog({
           <Button variant="outline" onClick={share} disabled={busy}>
             <Send className="size-4" /> Share
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              void navigator.clipboard.writeText(message.toTag).then(() => {
+                setCopiedTag(true);
+                setTimeout(() => setCopiedTag(false), 1500);
+              });
+            }}
+          >
+            {copiedTag ? <Check className="size-4" /> : <Copy className="size-4" />}
+            {message.toTag}
+          </Button>
           {message.attachment && (
             <Button
               variant="outline"
-              disabled={
-                !message.attachment.payload && !message.attachment.storageId
-              }
+              disabled={!downloadable}
               onClick={() =>
                 void downloadRelayed(
                   {
@@ -409,9 +458,7 @@ function GhostCardDialog({
               }
             >
               <Download className="size-4" />
-              {message.attachment.payload || message.attachment.storageId
-                ? "Get file"
-                : "On-device only"}
+              {downloadable ? "Get file" : "Unavailable"}
             </Button>
           )}
           <Button
@@ -428,3 +475,6 @@ function GhostCardDialog({
     </Dialog>
   );
 }
+
+/** @deprecated kept for older imports — use `GhostInbox`. */
+export const NinaProject = GhostInbox;

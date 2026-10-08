@@ -10,6 +10,7 @@ import { bufToBase64 } from "@/lib/codec";
 import { formatBytes, kindIconOf, savingsPercent } from "@/lib/format";
 import { makeThumb } from "@/lib/thumb";
 import { compressFile } from "@/lib/zip";
+import { uploadToConvexStorage } from "@/lib/storage";
 import { useMutation, useQuery } from "convex/react";
 import {
   CloudOff,
@@ -27,6 +28,8 @@ import { cn } from "@/lib/utils";
 
 /** Mirrors the relay cap (850k base64 chars ≈ 630k raw bytes). */
 const RELAY_BYTE_CAP = 630_000;
+/** Anonymous drops travel through cloud storage, so they are no longer tiny. */
+const MAX_ANON_BYTES = 25 * 1024 * 1024;
 
 type Prepared = {
   file: File;
@@ -43,6 +46,7 @@ export default function GhostDropPage() {
 
   const receiver = useQuery(api.profile.getByTag, { tag: normalized });
   const sendGhost = useMutation(api.ghost.send);
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
   const [body, setBody] = useState("");
   const [prepared, setPrepared] = useState<Prepared | null>(null);
@@ -64,9 +68,9 @@ export default function GhostDropPage() {
         compressFile(file),
         makeThumb(file),
       ]);
-      if (res.compressedSize > RELAY_BYTE_CAP) {
+      if (res.compressedSize > MAX_ANON_BYTES) {
         toast.error("File too large for anonymous delivery", {
-          description: `Compresses to ${formatBytes(res.compressedSize)} — the relay caps anonymous drops at ${formatBytes(RELAY_BYTE_CAP)}.`,
+          description: `Compresses to ${formatBytes(res.compressedSize)} — anonymous drops cap at ${formatBytes(MAX_ANON_BYTES)}.`,
         });
         setPrepared(null);
         return;
@@ -93,18 +97,31 @@ export default function GhostDropPage() {
     }
     setSending(true);
     try {
-      const attachment =
-        prepared?.status === "ready" && prepared.zipData
-          ? {
-              fileName: prepared.file.name,
-              mime: prepared.file.type || "application/octet-stream",
-              originalSize: prepared.originalSize,
-              compressedSize: prepared.compressedSize ?? 0,
-              payload: bufToBase64(prepared.zipData),
-              thumb: prepared.thumb,
-              onDeviceOnly: false,
-            }
-          : undefined;
+      let attachment = undefined;
+      if (prepared?.status === "ready" && prepared.zipData) {
+        // Cloud storage is the canonical copy so the receiver can fetch it from
+        // any device; the inline relay is only the fallback.
+        const storageId = await uploadToConvexStorage(prepared.zipData, () =>
+          generateUploadUrl({}),
+        );
+        const relayable = prepared.zipData.byteLength <= RELAY_BYTE_CAP;
+        if (!storageId && !relayable) {
+          throw new Error(
+            "Upload failed — this file is too large for the fallback relay. Try again.",
+          );
+        }
+        attachment = {
+          fileName: prepared.file.name,
+          mime: prepared.file.type || "application/octet-stream",
+          originalSize: prepared.originalSize,
+          compressedSize: prepared.compressedSize ?? 0,
+          storageId,
+          payload:
+            storageId || !relayable ? undefined : bufToBase64(prepared.zipData),
+          thumb: prepared.thumb,
+          onDeviceOnly: !storageId && !relayable,
+        };
+      }
 
       const { id } = await sendGhost({
         toTag: normalized,

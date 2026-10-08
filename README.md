@@ -291,3 +291,44 @@ When using convex, make sure:
 - This includes importing generated files like `@/convex/_generated/server`, `@/convex/_generated/api`
 - Remember to import functions like useQuery, useMutation, useAction, etc. from `convex/react`
 - NEVER have return type validators.
+
+---
+
+## Deploying to Vercel
+
+The app is a static Vite SPA backed by Convex, so a deploy only needs the built
+`dist/` plus one environment variable.
+
+1. **Import the repo** in Vercel. `vercel.json` already sets the framework, the
+   build command (`npm run build`), the output directory (`dist`), asset cache
+   headers, and the catch-all rewrite that sends every deep link
+   (`/dashboard/ghost`, `/dashboard/modules/vfx`, `/ghost/@tag`, …) to
+   `index.html`. Without that rewrite Vercel answers `404 NOT_FOUND` for direct
+   URL navigation and refreshes.
+2. **Add the environment variable** in *Settings → Environment Variables*:
+
+   | Key | Value |
+   | --- | --- |
+   | `VITE_CONVEX_URL` | your Convex deployment URL, e.g. `https://<deployment>.convex.cloud` |
+
+   It is baked in at build time, so redeploy after adding or changing it.
+   `src/lib/convex-url.ts` falls back to the project's known-good deployment so
+   a bare deploy still boots, and it surfaces the value it is using; add the
+   variable to point at your own deployment.
+
+   Convex Auth and Web Push keys (`VAPID_*`, `PUSH_*`) live in the *Convex*
+   deployment environment, not in Vercel.
+
+3. **Backend functions** deploy separately: `npx convex deploy` (or push via
+   `npx convex dev`) from a checkout that has `CONVEX_DEPLOY_KEY`. The build
+   runs `npx convex codegen` first and falls back to the committed
+   `src/convex/_generated/` output if codegen is unavailable in the CI sandbox.
+
+### Common deploy failures
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `404: NOT_FOUND` / `DEPLOYMENT_NOT_FOUND` on a deep link | SPA rewrite missing or the project's output directory is wrong | keep `vercel.json` and `vercel.json`'s `dist` output |
+| Blank page, console error about a Convex client URL | `VITE_CONVEX_URL` missing at build time | add the variable and redeploy |
+| `Server Error Called by client` from a mutation | old backend bundle still deployed | run `npx convex deploy` after changing `src/convex/**` |
+| Build fails on `npx convex codegen` | no Convex auth in CI | the build script falls back to the committed `_generated` types |

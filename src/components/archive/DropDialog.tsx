@@ -300,9 +300,6 @@ export function DropDialog({
             <MetricChip tone={saved > 2 ? "cyan" : "muted"}>
               −{saved}%
             </MetricChip>
-            {post.onDeviceOnly && (
-              <MetricChip tone="pink">on-device only</MetricChip>
-            )}
             {post.reserved && <MetricChip tone="cyan">#pin reserved</MetricChip>}
             <span className="ml-auto font-mono text-[10px] text-muted-foreground">
               JSZip · L9
@@ -327,7 +324,7 @@ export function DropDialog({
                 )}
                 {post.payload || post.storageId || post.mine
                   ? "Download"
-                  : "On-device only"}
+                  : "Unavailable"}
               </Button>
             )}
             {unlocked && (

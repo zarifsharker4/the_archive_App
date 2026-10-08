@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { CONVEX_URL } from "./convex-url";
 import { base64ToBytes, bytesToBlob } from "./codec";
 import {
   getVaultFileByPostId,
@@ -66,10 +67,7 @@ async function saveZipOrRaw(
  * (anyone with the URL can fetch the file), so this works cross-device and for
  * signed-out guests without a session.
  */
-const CONVEX_URL: string | undefined = import.meta.env.VITE_CONVEX_URL;
-
-export function storageUrlOf(storageId: string): string | null {
-  if (!CONVEX_URL) return null;
+export function storageUrlOf(storageId: string): string {
   return `${CONVEX_URL.replace(/\/+$/, "")}/api/storage/${storageId}`;
 }
 
@@ -78,17 +76,17 @@ export async function downloadRelayed(
   attach: Attachable,
   fallbackName?: string,
 ): Promise<void> {
-  // Universal cross-device: prefer the Convex Storage copy when present.
+  // Universal cross-device: the Convex Storage copy is the canonical source.
   if (attach.storageId) {
-    const url = storageUrlOf(attach.storageId);
-    if (url) {
-      await downloadFromStorage(url, fallbackName ?? attach.fileName);
-      return;
-    }
+    await downloadFromStorage(
+      storageUrlOf(attach.storageId),
+      fallbackName ?? attach.fileName,
+    );
+    return;
   }
   if (!attach.payload) {
-    toast.error("This drop is on-device only", {
-      description: `${attach.fileName} never left the uploader's vault.`,
+    toast.error("File unavailable", {
+      description: `${attach.fileName} was never mirrored to cloud storage.`,
     });
     return;
   }
@@ -146,10 +144,18 @@ export async function downloadGuestDrop(
   attachment?: Attachable,
   fallbackName?: string,
 ): Promise<void> {
+  // Cloud storage is preferred so a PIN-locked drop still downloads anywhere.
+  if (attachment?.storageId) {
+    await downloadFromStorage(
+      storageUrlOf(attachment.storageId),
+      fallbackName ?? attachment.fileName,
+    );
+    return;
+  }
   if (!attachment || !attachment.payload) {
     toast.error("This public drop has no downloadable file", {
       description:
-        "The file is either on-device only or PIN-locked. Ask the uploader to share the file through a direct link instead.",
+        "The uploader never mirrored the bytes to cloud storage. Ask them to re-send it through a direct link instead.",
     });
     return;
   }

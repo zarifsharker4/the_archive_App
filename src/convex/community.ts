@@ -34,8 +34,9 @@ export const list = query({
         mime: r.mime ?? null,
         size: r.size ?? null,
         storageKey: r.storageKey ?? null,
+        storageId: r.storageId ?? null,
         payload: r.payload ?? null,
-        downloadable: r.payload ? true : (r.downloadable ?? false),
+        downloadable: r.payload || r.storageId ? true : (r.downloadable ?? false),
         purgeAt: r.purgeAt,
         downloads: r.downloads,
         createdAt: r.createdAt,
@@ -68,11 +69,12 @@ export const createRequest = mutation({
 });
 
 /**
- * Register a file already written to the uploader's local IndexedDB.
+ * Register a shared file.
  *
- * The bytes stay on the uploader's device. `payload` carries base64 bytes only
- * when the file is small enough to fit the relay cap — that is what lets other
- * devices download it. Anything larger is recorded as on-device-only.
+ * The canonical bytes live in Convex Storage (`storageId`) so ANY device can
+ * download them, including signed-out guests. `payload` remains as a fallback
+ * for files small enough to fit the relay cap, and `storageKey` is only the
+ * uploader's local cache. Local-only files are the last resort.
  *
  * Hard 24h TTL: purgeAt is computed server-side and cannot be extended.
  */
@@ -84,6 +86,7 @@ export const registerFile = mutation({
     mime: v.string(),
     size: v.number(),
     storageKey: v.string(),
+    storageId: v.optional(v.id("_storage")),
     payload: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
@@ -98,6 +101,11 @@ export const registerFile = mutation({
     if (args.payload && args.payload.length > MAX_INLINE_B64) {
       throw new Error("Inline payload exceeds the relay cap");
     }
+    if (!args.storageId && !args.payload && args.size > MAX_INLINE_B64) {
+      throw new Error(
+        "This file did not reach cloud storage, so no one else could download it. Try again.",
+      );
+    }
 
     const id = await ctx.db.insert("communityFiles", {
       ownerId: userId,
@@ -109,8 +117,9 @@ export const registerFile = mutation({
       mime: args.mime.slice(0, 120) || "application/octet-stream",
       size: Math.round(args.size),
       storageKey: args.storageKey.slice(0, 200),
+      storageId: args.storageId,
       payload: args.payload,
-      downloadable: !!args.payload,
+      downloadable: !!args.payload || !!args.storageId,
       purgeAt: Date.now() + FILE_TTL_MS,
       purged: false,
       downloads: 0,

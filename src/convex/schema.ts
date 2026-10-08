@@ -350,8 +350,10 @@ const schema = defineSchema(
       fileName: v.optional(v.string()),
       mime: v.optional(v.string()),
       size: v.optional(v.number()),
-      /** Local IndexedDB key of the uploader's copy. */
+      /** Local IndexedDB key of the uploader's copy (a cache, not the source). */
       storageKey: v.optional(v.string()),
+      /** Universal bytes: Convex Storage id, downloadable from any device. */
+      storageId: v.optional(v.id("_storage")),
       /** Inlined base64 bytes, present only for small files. */
       payload: v.optional(v.string()),
       /** False when the bytes were too large to relay to other devices. */

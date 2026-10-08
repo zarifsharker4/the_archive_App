@@ -92,7 +92,7 @@ function ThreadList({
             Direct <span className="text-primary">Drops</span>
           </h2>
           <p className="font-mono text-[10px] text-muted-foreground">
-            real-time · relay-only payloads
+            real-time · cloud storage
           </p>
         </div>
         <Button
@@ -474,7 +474,6 @@ function Bubble({ message: m, mine }: { message: Message; mine: boolean }) {
             <p className="truncate font-mono text-[11px] font-medium">{a.fileName}</p>
             <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
               {formatBytes(a.originalSize)} → {formatBytes(a.compressedSize)}
-              {a.onDeviceOnly && " · on-device"}
             </p>
 
             {a.pinHash && unlocked === false ? (
@@ -517,7 +516,7 @@ function Bubble({ message: m, mine }: { message: Message; mine: boolean }) {
                 }
               >
                 <Download className="size-3" />
-                {a.payload || a.storageId ? "Download" : "On-device only"}
+                {a.payload || a.storageId ? "Download" : "Unavailable"}
               </Button>
             )}
           </div>

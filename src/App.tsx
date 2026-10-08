@@ -20,6 +20,7 @@ import { TalismanKnockLockGate } from "@/components/archive/TalismanKnockLock";
 import { WipedGuard } from "@/components/archive/WipedGuard";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
+import { CONVEX_URL } from "@/lib/convex-url";
 
 import Landing from "./pages/Landing";
 import AuthPage from "./pages/Auth";
@@ -38,6 +39,9 @@ import { StegoShield } from "./components/archive/StegoShield";
 import { ThemesTab } from "./components/archive/ThemesTab";
 import { MasterDashboard } from "./components/archive/MasterDashboard";
 import { ForumsHub } from "./components/archive/ForumsHub";
+import { AIHub } from "./components/archive/AIHub";
+import { GridModulePage } from "./components/archive/GridModules";
+import { UserDirectoryPage } from "./pages/UserDirectoryPage";
 
 import { DropDetailPage } from "./pages/DropDetailPage";
 import { UnlockPage } from "./pages/UnlockPage";
@@ -128,7 +132,8 @@ function AutoHome() {
   return <Landing />;
 }
 
-const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string);
+// Fallback-aware: a deploy without VITE_CONVEX_URL still boots and connects.
+const convex = new ConvexReactClient(CONVEX_URL);
 
 function RouteSyncer() {
   const location = useLocation();
@@ -221,6 +226,23 @@ createRoot(document.getElementById("root")!).render(
                       />
                       <Route path="reserve" element={<ReservePage />} />
                       <Route path="ghost" element={<GhostInboxPage />} />
+                      <Route path="users" element={<UserDirectoryPage />} />
+                      <Route
+                        path="modules/:module"
+                        element={
+                          <Suspense fallback={<RouteLoading />}>
+                            <GridModulePage />
+                          </Suspense>
+                        }
+                      />
+                      <Route
+                        path="ai"
+                        element={
+                          <Suspense fallback={<RouteLoading />}>
+                            <AIHub />
+                          </Suspense>
+                        }
+                      />
                       <Route path="tools/pdf" element={<PdfToolPage />} />
                       <Route
                         path="tools/cerebro"
@@ -253,6 +275,10 @@ createRoot(document.getElementById("root")!).render(
                       <Route path="settings" element={<SettingsHub />} />
                       <Route path="drop/:postId" element={<DropDetailPage />} />
                       <Route path="u/:tag" element={<ProfilePage />} />
+                      {/* Unknown dashboard URL → back to The Grid, never a 404.
+                          A signed-in user who lands on a stale/bookmarked path
+                          keeps their session and sees the console. */}
+                      <Route path="*" element={<Navigate to="/dashboard" replace />} />
                     </Route>
                     <Route
                       path="*"

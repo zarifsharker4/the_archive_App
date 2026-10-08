@@ -3,7 +3,7 @@ import { DropDialog } from "@/components/archive/DropDialog";
 import { GridHub } from "@/components/archive/GridHub";
 import { DropGrid, type Post } from "@/components/archive/DropGrid";
 import { ChatPanel } from "@/components/archive/ChatPanel";
-import { NinaProject } from "@/components/archive/GhostInbox";
+import { GhostInbox } from "@/components/archive/GhostInbox";
 import { ProfileView } from "@/components/archive/ProfileView";
 import { ReserveView } from "@/components/archive/ReserveView";
 import { SlideToPdf } from "@/components/archive/SlideToPdf";
@@ -50,7 +50,7 @@ export function FeedPage() {
           <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
             {feed === undefined
               ? "syncing…"
-              : `${feed.length} live drop${feed.length === 1 ? "" : "s"} · local-first · zero cloud`}
+              : `${feed.length} live drop${feed.length === 1 ? "" : "s"} · universal cloud storage`}
           </p>
         </div>
         <Button onClick={() => openComposer()} className="font-semibold">
@@ -75,7 +75,7 @@ export function FeedPage() {
             <EmptyTitle>The Grid is empty</EmptyTitle>
             <EmptyDescription>
               Be the first to drop a file. Everything compresses in-browser and
-              stays in your device vault.
+              is stored in the cloud so any device can retrieve it.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -116,9 +116,9 @@ export function ReservePage() {
   return <ReserveView />;
 }
 
-// ── The Nina Project (ultra-private messaging) ─────────────────────────────
+// ── Ghost Inbox / Direct Messaging (formerly "The Nina Project") ──────────
 export function GhostInboxPage() {
-  return <NinaProject />;
+  return <GhostInbox />;
 }
 
 // ── Slide → PDF studio ──────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 import { Music4, Radio, Volume2, VolumeX, Zap } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   getAmbientEngine,
   isValidTrackUrl,
@@ -7,6 +7,7 @@ import {
   type AmbientEngine,
 } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
+import { useAmbientAudio } from "@/hooks/use-ambient";
 import { cn } from "@/lib/utils";
 
 /**
@@ -20,18 +21,11 @@ export function AudioSettings() {
   const engine = getAmbientEngine();
   const [track, setTrack] = useState(() => readTrack());
   const [draft, setDraft] = useState(() => readTrack());
-  const [muted, setMuted] = useState(() => engine.isMuted);
+  // Subscribed, not polled: the toggle mirrors the header icon instantly.
+  const { muted } = useAmbientAudio();
   const [fxOn, setFxOn] = useState(() => getFxEngine().isEnabled);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-
-  // Poll the engine so the toggle reflects an un/mute from the header icon.
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setMuted((p) => (p === engine.isMuted ? p : engine.isMuted));
-    }, 500);
-    return () => window.clearInterval(id);
-  }, [engine]);
 
   const saveTrack = () => {
     const result = isValidTrackUrl(draft);
@@ -61,7 +55,7 @@ export function AudioSettings() {
 
   const toggleMute = () => {
     engine.unlock();
-    setMuted(engine.toggleMute());
+    engine.toggleMute();
   };
 
   const toggleFx = () => {

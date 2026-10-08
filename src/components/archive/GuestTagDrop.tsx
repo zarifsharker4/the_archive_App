@@ -45,6 +45,7 @@ export function GuestTagDrop() {
     normalized.length >= 3 ? { tag: normalized } : "skip",
   );
   const sendGhost = useMutation(api.ghost.send);
+  const sendPublic = useMutation(api.guestDrops.sendGuestDrop);
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
   const addFile = async (file: File) => {
@@ -123,8 +124,7 @@ export function GuestTagDrop() {
           : undefined;
 
       // Always mirror to the public cross-device guest store so Device B can
-      // retrieve it without the receiver being signed in (point 42).
-      const sendPublic = useMutation(api.guestDrops.sendGuestDrop);
+      // retrieve it without the receiver being signed in.
       await sendPublic({ toTag: normalized, body: body.trim() || undefined, attachment });
 
       // Also deliver to the private ghost inbox (owner-only UX).

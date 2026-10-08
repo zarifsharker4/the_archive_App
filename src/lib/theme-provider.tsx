@@ -1,9 +1,11 @@
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -77,43 +79,44 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
+  // The applied theme is read through a ref inside the OS listener so the
+  // effect only re-subscribes when auto-sync is toggled — never because of a
+  // theme change it caused itself. That removes the apply → state → apply
+  // feedback loop that made rapid theme swapping feel stuck.
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+
   // Auto theme sync with OS preference
   useEffect(() => {
     if (!autoTheme) return;
 
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleChange = () => {
-      // Auto-switch between dark themes and light themes based on OS preference
+    const applyForPreference = () => {
       const preferredDark = mediaQuery.matches;
-      const currentMeta = themeMeta(theme);
+      const currentMeta = themeMeta(themeRef.current);
+      if (preferredDark === currentMeta.dark) return;
 
-      // If current theme doesn't match the preference, suggest a theme that does
-      if (preferredDark && !currentMeta.dark) {
-        // Find a dark theme (prefer The OG dark variant or OLED)
-        const darkTheme = THEMES.find(t => t.id === "oled") || THEMES.find(t => t.dark);
-        if (darkTheme) {
-          applyTheme(darkTheme.id);
-          setThemeState(darkTheme.id);
-        }
-      } else if (!preferredDark && currentMeta.dark) {
-        // Find a light theme (prefer The OG)
-        const lightTheme = THEMES.find(t => t.id === "og") || THEMES.find(t => !t.dark);
-        if (lightTheme) {
-          applyTheme(lightTheme.id);
-          setThemeState(lightTheme.id);
-        }
-      }
+      const next = preferredDark
+        ? THEMES.find((t) => t.id === "oled") ?? THEMES.find((t) => t.dark)
+        : THEMES.find((t) => t.id === "og") ?? THEMES.find((t) => !t.dark);
+      if (!next) return;
+      applyTheme(next.id);
+      themeRef.current = next.id;
+      startTransition(() => setThemeState(next.id));
     };
 
-    // Initial check
-    handleChange();
-
-    mediaQuery.addEventListener("change", handleChange);
-    return () => mediaQuery.removeEventListener("change", handleChange);
-  }, [autoTheme, theme]);
+    // Initial check, then only react to real OS preference changes.
+    applyForPreference();
+    mediaQuery.addEventListener("change", applyForPreference);
+    return () => mediaQuery.removeEventListener("change", applyForPreference);
+  }, [autoTheme]);
 
   useEffect(() => {
-    applyTheme(readStoredTheme());
+    // Re-assert what the pre-paint script already applied, in case a stale
+    // `data-theme` survived a fast refresh.
+    const stored = readStoredTheme();
+    applyTheme(stored);
+    themeRef.current = stored;
     applyTypePreset(readStoredType());
 
     const onStorage = (e: StorageEvent) => {
@@ -125,14 +128,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  // Paint the theme on <html> synchronously (instant visual feedback) and let
+  // the React re-render of the consumer tree happen in a transition, so the
+  // header and bottom nav keep responding while a heavy screen repaints.
   const setTheme = useCallback((id: ThemeName) => {
     applyTheme(id);
-    setThemeState(id);
+    themeRef.current = id;
+    startTransition(() => setThemeState(id));
   }, []);
 
   const setTypePreset = useCallback((id: TypePreset) => {
     applyTypePreset(id);
-    setTypePresetState(id);
+    startTransition(() => setTypePresetState(id));
   }, []);
 
   const resetTheme = useCallback(() => setTheme(DEFAULT_THEME), [setTheme]);

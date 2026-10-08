@@ -324,7 +324,7 @@ function AccountSwitcher({
  * depending on the standard/pro mode toggle. Redeeming patches the user in
  * Convex, so `isPremium` flips reactively — no page reload required.
  */
-function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
+export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
   const redeem = useMutation(api.referrals.redeemPremium);
   const [pinCode, setPinCode] = useState("");
   const [tokenCode, setTokenCode] = useState("");
@@ -447,7 +447,7 @@ function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
   );
 }
 
-function ProPanel({ unlocked }: { unlocked: boolean }) {
+export function ProPanel({ unlocked }: { unlocked: boolean }) {
   const [code, setCode] = useState("");
   const redeem = useMutation(api.referrals.redeemPremium);
   const dailyPinState = useQuery(api.referrals.getDailyPinState);
@@ -864,7 +864,7 @@ function OwnerPanel() {
  * System-Wide API Key Manager — visible only to the Master Owner.
  * Provides UI for setting, viewing, and removing the global OpenRouter API key.
  */
-function SystemApiKeyManager({
+export function SystemApiKeyManager({
   currentKey,
   setKey,
   removeKey,

@@ -3,7 +3,7 @@ import { Doc } from "@/convex/_generated/dataModel";
 import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
-import { HardDrive, Lock, ShieldCheck } from "lucide-react";
+import { Lock, ShieldCheck } from "lucide-react";
 
 export type Post = Doc<"posts"> & { mine: boolean };
 
@@ -54,11 +54,6 @@ function Tile({ post }: { post: Post }) {
         {post.pinHash && (
           <span className="glow-pink rounded-full bg-black/70 p-1.5 text-[var(--neon-2)]">
             <Lock className="size-3" />
-          </span>
-        )}
-        {post.onDeviceOnly && (
-          <span className="rounded-full bg-black/70 p-1.5 text-muted-foreground">
-            <HardDrive className="size-3" />
           </span>
         )}
         {post.reserved && (

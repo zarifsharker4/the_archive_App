@@ -1,7 +1,8 @@
 import { Volume2, VolumeX } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
+import { useAmbientAudio } from "@/hooks/use-ambient";
 import { cn } from "@/lib/utils";
 
 /**
@@ -12,19 +13,8 @@ import { cn } from "@/lib/utils";
  * engine and this component stays a pure view.
  */
 export function MaxBoomboxButton({ className }: { className?: string }) {
-  const [muted, setMuted] = useState(() => getAmbientEngine().isMuted);
-  const [running, setRunning] = useState(() => getAmbientEngine().isRunning);
-
-  // Poll: the engine mutates outside React (autoplay unlock, first gesture), so
-  // there is no store to subscribe to. Cheap, and only runs while mounted.
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const engine = getAmbientEngine();
-      setMuted((prev) => (prev === engine.isMuted ? prev : engine.isMuted));
-      setRunning((prev) => (prev === engine.isRunning ? prev : engine.isRunning));
-    }, 500);
-    return () => window.clearInterval(id);
-  }, []);
+  // Push-based: no polling timer re-rendering the header while audio switches.
+  const { muted, running } = useAmbientAudio();
 
   const toggle = useCallback(() => {
     const engine = getAmbientEngine();
@@ -32,8 +22,6 @@ export function MaxBoomboxButton({ className }: { className?: string }) {
     const next = engine.toggleMute();
     // An unmute that lands before any gesture still needs one click to start.
     if (!next) engine.unlock();
-    setMuted(next);
-    setRunning(engine.isRunning);
     getFxEngine().play("switch");
   }, []);
 
@@ -74,23 +62,13 @@ export function AmbientMuteButton({
   size?: "sm" | "icon" | "default";
 }) {
   const engine = getAmbientEngine();
-  const [muted, setMuted] = useState(() => engine.isMuted);
-  const [running, setRunning] = useState(() => engine.isRunning);
+  const { muted, running } = useAmbientAudio();
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const e = getAmbientEngine();
-      setMuted((p) => (p === e.isMuted ? p : e.isMuted));
-      setRunning((p) => (p === e.isRunning ? p : e.isRunning));
-    }, 500);
-    return () => window.clearInterval(id);
-  }, []);
+  void running;
 
   const toggle = () => {
     engine.unlock();
-    const next = engine.toggleMute();
-    setMuted(next);
-    setRunning(engine.isRunning);
+    engine.toggleMute();
     getFxEngine().play("switch");
   };
 

@@ -55,13 +55,40 @@ export function threadKeyOf(a: Id<"users">, b: Id<"users">): string {
   return [a, b].sort().join(":");
 }
 
+/**
+ * Canonical @tag spelling. Users type `neo`, `@Neo` or ` @neo ` — all three
+ * must resolve to the one stored profile, so every entry point normalizes the
+ * tag before it reaches the index lookup.
+ */
+export function normalizeTag(tag: string): string {
+  const trimmed = tag.trim().replace(/^@+/, "");
+  return trimmed ? `@${trimmed}` : "";
+}
+
 export async function resolveUserByTag(
   db: DatabaseReader,
   tag: string,
   opts: { includeQuarantined?: boolean } = {},
 ): Promise<Doc<"users"> | null> {
-  const q = db.query("users").withIndex("by_tag", (q) => q.eq("tag", tag));
-  const found = await q.first();
+  const normalized = normalizeTag(tag);
+  if (!normalized) return null;
+
+  // Case-sensitive exact hit first (indexed), then a case-insensitive sweep so
+  // @Zarif_Sarker still resolves when someone types @zarif_sarker.
+  let found = await db
+    .query("users")
+    .withIndex("by_tag", (q) => q.eq("tag", normalized))
+    .first();
+
+  if (!found) {
+    const lower = normalized.toLowerCase();
+    const candidates = await db
+      .query("users")
+      .filter((q) => q.neq(q.field("tag"), undefined))
+      .take(500);
+    found = candidates.find((u) => (u.tag ?? "").toLowerCase() === lower) ?? null;
+  }
+
   if (!found) return null;
   // Default: a quarantined profile is unreachable by tag. Admin paths pass
   // `includeQuarantined` so the Master can still find and restore it.

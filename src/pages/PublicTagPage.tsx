@@ -29,7 +29,7 @@ function asPost(d: GuestDrop): Post {
     storageId: a?.storageId as Id<"_storage"> | undefined,
     payload: a?.payload,
     pinHash: a?.pinHash,
-    onDeviceOnly: a?.onDeviceOnly ?? true,
+    onDeviceOnly: a?.onDeviceOnly ?? false,
     reserved: false,
     createdAt: d.createdAt,
     mine: false,
