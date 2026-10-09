@@ -34,7 +34,7 @@ import { saveBlob } from "@/lib/zip";
 import { formatBytes, kindIconOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { uploadToConvexStorage } from "@/lib/storage";
-import { downloadFromStorage, storageUrlOf } from "@/lib/drops";
+import { downloadFromStorage } from "@/lib/drops";
 
 interface CommunityEntry {
   _id: Id<"communityFiles">;
@@ -190,7 +190,7 @@ export function CommunityPage() {
       // drops stay on the public storage URL by design.
       if (row.storageId) {
         try {
-          const url = await downloadApi({ storageId: row.storageId });
+          const url = await downloadApi({ storageId: row.storageId as Id<"_storage"> });
           if (url) {
             await downloadFromStorage(url, row.fileName ?? undefined);
             await recordDownload({ id: row._id });
