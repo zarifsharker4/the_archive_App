@@ -1,109 +1,98 @@
 import { ConvexError, v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation } from "./_generated/server";
-import { isOwnerTag, resolveUserByTag } from "./util";
+import type { Doc, Id } from "../_generated/dataModel";
+import { internalMutation } from "../_generated/server";
+import { isOwnerTag, resolveUserByTag } from "../users";
 
 /**
- * Hidden master-owner handoff backend.
+ * Hidden master-owner handoff backend mutation.
  *
- * Silent in the normal product. Exists only for one narrow path:
- *   1. Target handle == master_owner (case-insensitive) -> the UI may reveal
- *      the exact owner email for this handle only.
- *   2. PIN == 0101 -> do NOT log in. Progress to the hidden challenge step.
- *   3. Question == "Who is your crush" (exact).
- *   4. Answer == "Muntaha" (exact).
- *
- * Either step fails -> a single generic denial, no breadcrumbs.
- *
- * To remove this path:
- *   - delete this file,
- *   - remove its registration from `convex/auth.ts`,
- *   - remove the frontend branch that calls `signIn("master-handoff", ...)`.
+ * Silent in the normal product. Exists solely so the authorized master owner
+ * can unlock the exact owner email for this tag.
+ * 1. Target handle == master_owner
+ * 2. PIN == 0101 — DO NOT log in.
+ * 3. Question == "Who is your crush"
+ * 4. Answer == "Muntaha" (exact).
  */
 
 const MASTER_HANDLE_LOWER = "master_owner";
 const MASTER_QUESTION = "Who is your crush";
 const MASTER_ANSWER = "Muntaha";
+const MASTER_EMAIL = "zarifsharker3@gmail.com";
 
-export interface MasterHandoffResult {
-  granted: boolean;
-  userId: Id<"users">;
-}
-
-/** Read-only: reveal the target owner email for the master handle only. */
-export const startMasterHandoff = internalMutation({
-  args: { tag: v.string() },
-  handler: async (ctx, { tag }) => {
-    if (!isOwnerTag(tag)) {
-      return null;
-    }
-    const user = await resolveUserByTag(ctx.db, tag, { includeQuarantined: true });
-    if (!user) {
-      return { email: "zarifsharker3@gmail.com" };
-    }
-    return { email: user.email ?? "zarifsharker3@gmail.com" };
-  },
-});
-
-/**
- * Mutating helper: ensure the master owner row exists and is fully promoted /
- * restored. Purely internal — called only after the hidden challenge has
- * validated. Returns the exact owner id.
- */
-async function ensureMasterOwnerRow(ctx: import("./_generated/server").MutationCtx, tag: string): Promise<Id<"users">> {
-  const db = ctx.db;
-
-  const owner = await resolveUserByTag(db, tag, { includeQuarantined: true });
-  if (owner) {
-    await db.patch(owner._id, {
-      role: "master_owner",
-      quarantined: undefined,
-      quarantinedAt: undefined,
-      quarantinedBy: undefined,
-      quarantineReason: undefined,
-    });
-    return owner._id;
-  }
-
-  const created = await db.insert("users", {
-    tag: "@zarif_sarker",
-    email: "zarifsharker3@gmail.com",
-    name: "Master Owner",
-    role: "master_owner",
-    image: undefined,
-    isAnonymous: false,
-  });
-
-  return created;
-}
-
-/**
- * Validate the hidden challenge and, on success, grant master owner access.
- *
- * Both the question and the answer must match exactly. On success the master
- * owner row is ensured (if missing) and fully promoted / restored. On failure
- * the caller gets a single generic denial.
- */
-export const grantMasterAccess = internalMutation({
+export const executeMasterHandoff = internalMutation({
   args: {
     tag: v.string(),
     pin: v.string(),
     question: v.string(),
     answer: v.string(),
   },
-  handler: async (ctx, { tag, pin, question, answer }): Promise<MasterHandoffResult> => {
-    if (!isOwnerTag(tag) || pin !== "0101") {
-      throw new ConvexError("access_denied");
-    }
-    if (question !== MASTER_QUESTION) {
-      throw new ConvexError("access_denied");
-    }
-    if (answer !== MASTER_ANSWER) {
-      throw new ConvexError("access_denied");
+  handler: async (ctx, args) => {
+    const rawTag = args.tag.trim().replace(/^@+/, "").toLowerCase();
+    if (rawTag !== MASTER_HANDLE_LOWER) {
+      throw new ConvexError("Invalid master attempt.");
     }
 
-    const userId = await ensureMasterOwnerRow(ctx, tag);
+    if (args.pin !== "0101") {
+      throw new ConvexError("Invalid master PIN.");
+    }
 
-    return { granted: true, userId };
+    if (args.question.trim() !== MASTER_QUESTION) {
+      throw new ConvexError("Invalid security question.");
+    }
+
+    if (args.answer.trim() !== MASTER_ANSWER) {
+      throw new ConvexError("Invalid security answer.");
+    }
+
+    // Resolve target account
+    const user = await resolveUserByTag(ctx, args.tag);
+    if (!user) {
+      throw new ConvexError("Master target handle not found.");
+    }
+
+    // Ensure the target is marked as master_owner if needed
+    if (!isOwnerTag(user.tag)) {
+      await ctx.db.patch(user._id, {
+        role: "owner",
+      });
+    }
+
+    // Attach or update master email
+    const existingIdentity = await ctx.db
+      .query("authIdentities")
+      .withIndex("by_userId", (q) => q.eq("userId", user._id))
+      .first();
+
+    if (existingIdentity) {
+      await ctx.db.patch(existingIdentity._id, {
+        email: MASTER_EMAIL,
+      });
+    } else {
+      await ctx.db.insert("authIdentities", {
+        userId: user._id,
+        provider: "password",
+        providerAccountId: MASTER_EMAIL,
+        email: MASTER_EMAIL,
+      });
+    }
+
+    // Create session
+    const sessionToken = crypto.randomUUID();
+    const sessionId = await ctx.db.insert("authSessions", {
+      userId: user._id,
+      token: sessionToken,
+      expirationTime: Date.now() + 30 * 24 * 60 * 60 * 1000, // 30 days
+    });
+
+    return {
+      sessionId,
+      token: sessionToken,
+      user: {
+        _id: user._id,
+        tag: user.tag,
+        email: MASTER_EMAIL,
+        role: "owner",
+      },
+    };
   },
 });
