@@ -1,6 +1,6 @@
 {
-  "name": "The Archive PWA",
-  "short_name": "The Archive PWA",
+  "name": "The Archive",
+  "short_name": "The Archive",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -32,7 +32,7 @@
       "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
     },
     {
-      "name": "The Nina Project",
+      "name": "Nina Project",
       "short_name": "Nina",
       "url": "/dashboard/nina",
       "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
