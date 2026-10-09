@@ -29,6 +29,29 @@ The convex server has a separate set of environment variables that are accessibl
 
 Currently, these variables include auth-specific keys: JWKS, JWT_PRIVATE_KEY, and SITE_URL.
 
+### Auth email sender (branding is permanently fixed)
+
+Auth mail is always sent as **`The Archive App`**. That display name is a hard
+constant in `src/convex/auth/emailOtp.ts` — it is never read from an environment
+variable, a project slug or a gateway default, so no mail client can render a
+random identifier instead. Only the transport and the envelope *address* are
+configurable, and both belong to the **Convex** deployment environment (add them
+via the project's Keys / API keys UI, not in Vercel):
+
+| Key | Purpose |
+| --- | --- |
+| `RESEND_API_KEY` | Preferred transport — gives full control of the `From` header. |
+| `EMAIL_FROM` | Envelope address on a domain verified in Resend, e.g. `no-reply@yourdomain.com`. Empty → Resend's sandbox sender `onboarding@resend.dev` (still branded, but only delivers to your own Resend account address). |
+| `EMAIL_REPLY_TO` | Optional Reply-To address. |
+| `VLY_INTEGRATION_KEY` | Fallback transport used only when no `RESEND_API_KEY` is set. |
+
+Confirm exactly what the deployed backend will send — this sends no mail and
+returns no secrets:
+
+```bash
+bun convex run auth/emailOtp:emailTransportInfo
+```
+
 
 # Using Authentication (Important!)
 

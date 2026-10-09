@@ -1,37 +1,70 @@
 import { Email } from "@convex-dev/auth/providers/Email";
-import axios from "axios";
+import { internalAction } from "../_generated/server";
 import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
 
 /**
- * Authentication mail — sender identity.
+ * Authentication mail — sender identity (permanent).
  *
  * Every code, verification link and magic link leaves this deployment with one
- * fixed sender identity: `The Archive App`. The name is a constant (not derived
- * from a project slug, deployment name or gateway default), so mail clients can
- * never render an erratic identifier such as "warm-carpets-relax" or
- * "TagDrop PWA".
+ * fixed sender display name: `The Archive App`.
  *
- * Two delivery paths are supported:
- *   1. Direct provider (preferred): set `RESEND_API_KEY` (+ optionally
- *      `EMAIL_FROM`) and mail is sent through the provider API with an explicit
- *      `from: "The Archive App <you@your-domain>"` header.
- *   2. Freebuff integrations email gateway (`VLY_INTEGRATION_KEY`): the
- *      gateway builds the letterhead, so we send it the same explicit branding
- *      fields and a branded body. If the gateway rejects the richer payload we
- *      automatically retry with the minimal `{ to, otp }` shape, so sign-in
- *      never breaks because of branding metadata.
+ * The name is a hard constant. It is never derived from a project slug, a
+ * deployment name, an environment variable or a gateway default, so a mail
+ * client can never render an erratic identifier such as "warm-carpets-relax"
+ * or "TagDrop PWA". The only thing the environment may change is the envelope
+ * *address* (`EMAIL_FROM`), never the name shown next to it.
+ *
+ * Delivery order:
+ *   1. Resend (`RESEND_API_KEY`) — full control of the `From` header:
+ *      `The Archive App <address>`. This is the permanent, branded path.
+ *   2. Freebuff integrations email gateway (`VLY_INTEGRATION_KEY`) — the
+ *      gateway builds its own letterhead, so we send it the same explicit
+ *      branding fields plus a branded body; if the gateway rejects the richer
+ *      payload we retry with the minimal `{ to, otp }` shape so a sign-in is
+ *      never blocked by branding metadata.
+ *
+ * Both paths use `fetch`, which the Convex action runtime provides natively.
+ * (axios needs Node's http/tls stack and would fail in the default runtime.)
  */
+
+/** The one and only sender display name. Never read from the environment. */
 export const AUTH_EMAIL_SENDER_NAME = "The Archive App";
 
-/** Envelope address used for outgoing auth mail. */
-const AUTH_EMAIL_FROM_ADDRESS = (
-  process.env.EMAIL_FROM ||
-  process.env.RESEND_FROM ||
-  "no-reply@thearchiveapp.vercel.app"
-).trim();
+const RESEND_ENDPOINT = "https://api.resend.com/emails";
+
+/**
+ * Resend's shared sandbox sender. It is the only address that can send before a
+ * domain is verified in Resend, and it still renders with the branded display
+ * name above. Set `EMAIL_FROM` to an address on a domain you have verified in
+ * Resend for real (non-sandbox) delivery to arbitrary recipients.
+ */
+const RESEND_SANDBOX_FROM = "onboarding@resend.dev";
+
+function env(name: string): string | undefined {
+  const value = process.env[name];
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+/**
+ * Envelope address used for outgoing auth mail.
+ *
+ * A `EMAIL_FROM` given in full `Name <address>` form is reduced to its address:
+ * the display name is always the constant above, so a stale label in the env
+ * var can never rename the sender or produce `The Archive App <X <y>>`.
+ */
+function senderAddress(): string {
+  const raw = env("EMAIL_FROM") ?? env("RESEND_FROM") ?? RESEND_SANDBOX_FROM;
+  const bracketed = /<([^>]+)>/.exec(raw);
+  const address = (bracketed ? bracketed[1] : raw).trim();
+  return address.length > 0 ? address : RESEND_SANDBOX_FROM;
+}
 
 /** The full `Display Name <address>` sender header shown in mail clients. */
-const AUTH_EMAIL_FROM = `${AUTH_EMAIL_SENDER_NAME} <${AUTH_EMAIL_FROM_ADDRESS}>`;
+function senderHeader(): string {
+  return `${AUTH_EMAIL_SENDER_NAME} <${senderAddress()}>`;
+}
 
 const AUTH_EMAIL_SUBJECT = `${AUTH_EMAIL_SENDER_NAME} sign-in code`;
 
@@ -83,59 +116,70 @@ export const emailOtp = Email({
     return generateRandomString(random, alphabet, 6);
   },
   async sendVerificationRequest({ identifier: email, token }) {
-    // 1) Direct provider path — full control over the sender header.
-    const providerKey = process.env.RESEND_API_KEY?.trim();
-    if (providerKey) {
-      await sendViaProvider(email, token, providerKey);
+    // 1) Resend — full control over the sender header.
+    const resendKey = env("RESEND_API_KEY");
+    if (resendKey) {
+      await sendViaResend(email, token, resendKey);
       return;
     }
 
-    // 2) Freebuff integrations gateway path.
+    // 2) Freebuff integrations gateway.
     await sendViaGateway(email, token);
   },
 });
 
-async function sendViaProvider(
+async function sendViaResend(
   email: string,
   token: string,
   apiKey: string,
 ): Promise<void> {
+  const payload: Record<string, unknown> = {
+    from: senderHeader(),
+    to: [email],
+    subject: AUTH_EMAIL_SUBJECT,
+    text: codeEmailText(token),
+    html: codeEmailHtml(token),
+  };
+  const replyTo = env("EMAIL_REPLY_TO");
+  if (replyTo) payload.reply_to = replyTo;
+
+  let response: Response;
   try {
-    await axios.post(
-      "https://api.resend.com/emails",
-      {
-        from: AUTH_EMAIL_FROM,
-        to: [email],
-        subject: AUTH_EMAIL_SUBJECT,
-        text: codeEmailText(token),
-        html: codeEmailHtml(token),
+    response = await fetch(RESEND_ENDPOINT, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
       },
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-      },
-    );
+      body: JSON.stringify(payload),
+    });
   } catch (error) {
-    throw deliveryError(error);
+    throw new Error(
+      `Could not reach the email provider: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+
+  if (!response.ok) {
+    throw await providerError(response);
   }
 }
 
 function gatewayUrl(): string {
   const base =
-    process.env.VLY_INTEGRATION_BASE_URL || "https://integrations.vly.ai";
+    env("VLY_INTEGRATION_BASE_URL") || "https://integrations.vly.ai";
   return `${base.replace(/\/+$/, "")}/v1/email/otp`;
 }
 
 function gatewayHeaders(): Record<string, string> {
-  const key = process.env.VLY_INTEGRATION_KEY;
+  const key = env("VLY_INTEGRATION_KEY");
   if (!key) {
     throw new Error(
       "No email transport is configured (set RESEND_API_KEY or VLY_INTEGRATION_KEY) so sign-in codes cannot be sent.",
     );
   }
-  return { Authorization: `Bearer ${key}` };
+  return { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
 }
 
 async function sendViaGateway(email: string, token: string): Promise<void> {
@@ -143,49 +187,112 @@ async function sendViaGateway(email: string, token: string): Promise<void> {
   const url = gatewayUrl();
 
   // Branded payload: explicit sender name/address, subject and a branded body.
+  const branded = await postJson(url, {
+    to: email,
+    otp: token,
+    from: senderHeader(),
+    senderName: AUTH_EMAIL_SENDER_NAME,
+    sender: AUTH_EMAIL_SENDER_NAME,
+    brandName: AUTH_EMAIL_SENDER_NAME,
+    appName: AUTH_EMAIL_SENDER_NAME,
+    subject: AUTH_EMAIL_SUBJECT,
+    text: codeEmailText(token),
+    html: codeEmailHtml(token),
+  }, headers);
+
+  if (branded.ok) return;
+
+  // A gateway that validates its body strictly may reject the branding
+  // fields. Falls back to the documented minimal shape so authentication
+  // never depends on the gateway accepting mail-client metadata.
+  if (branded.status !== 400 && branded.status !== 422) {
+    throw await providerError(branded);
+  }
+
+  const minimal = await postJson(url, { to: email, otp: token }, headers);
+  if (!minimal.ok) throw await providerError(minimal);
+}
+
+async function postJson(
+  url: string,
+  body: unknown,
+  headers: Record<string, string>,
+): Promise<Response> {
   try {
-    await axios.post(
-      url,
-      {
-        to: email,
-        otp: token,
-        from: AUTH_EMAIL_FROM,
-        senderName: AUTH_EMAIL_SENDER_NAME,
-        sender: AUTH_EMAIL_SENDER_NAME,
-        brandName: AUTH_EMAIL_SENDER_NAME,
-        appName: AUTH_EMAIL_SENDER_NAME,
-        subject: AUTH_EMAIL_SUBJECT,
-        text: codeEmailText(token),
-        html: codeEmailHtml(token),
-      },
-      { headers },
-    );
+    return await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
   } catch (error) {
-    const status = (error as { response?: { status?: number } })?.response?.status;
-    // A gateway that validates its body strictly may reject the branding
-    // fields. Falls back to the documented minimal shape so authentication
-    // never depends on the gateway accepting mail-client metadata.
-    if (status !== 400 && status !== 422) throw deliveryError(error);
-    try {
-      await axios.post(url, { to: email, otp: token }, { headers });
-    } catch (retryError) {
-      throw deliveryError(retryError);
-    }
+    throw new Error(
+      `Could not reach the email gateway: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
   }
 }
 
-// Never stringify the whole request error: it carries the request headers.
-function deliveryError(error: unknown): Error {
-  const response = (
-    error as { response?: { status?: number; data?: { error?: unknown } } }
-  )?.response;
-  if (response) {
-    const detail =
-      typeof response.data?.error === "string" ? `: ${response.data.error}` : "";
-    return new Error(
-      `Could not send the sign-in code (HTTP ${response.status})${detail}`,
-    );
+/** Read the provider's error body without ever echoing request headers. */
+async function providerError(response: Response): Promise<Error> {
+  let detail = "";
+  try {
+    const raw = await response.text();
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as {
+          error?: unknown;
+          message?: unknown;
+        };
+        const value =
+          typeof parsed.error === "string"
+            ? parsed.error
+            : typeof parsed.message === "string"
+              ? parsed.message
+              : raw;
+        detail = `: ${value}`;
+      } catch {
+        detail = `: ${raw.slice(0, 200)}`;
+      }
+    }
+  } catch {
+    /* a body that cannot be read adds no detail */
   }
-  const message = error instanceof Error ? error.message : String(error);
-  return new Error(`Could not send the sign-in code: ${message}`);
+
+  const hint =
+    response.status === 401 || response.status === 403
+      ? " (check RESEND_API_KEY, and that the EMAIL_FROM domain is verified in Resend)"
+      : response.status === 422
+        ? " (the sender address was rejected — verify the EMAIL_FROM domain in Resend)"
+        : "";
+
+  return new Error(
+    `Could not send the sign-in code (HTTP ${response.status})${detail}${hint}`,
+  );
 }
+
+/**
+ * Diagnostic action — reports which transport is wired up and the exact
+ * `Display Name <address>` header auth mail will use. Never sends mail and
+ * never returns a secret, so it is safe to run against production:
+ *
+ *   bun convex run auth/emailOtp:emailTransportInfo
+ */
+export const emailTransportInfo = internalAction({
+  args: {},
+  handler: async () => {
+    const resendConfigured = Boolean(env("RESEND_API_KEY"));
+    const gatewayConfigured = Boolean(env("VLY_INTEGRATION_KEY"));
+    return {
+      senderName: AUTH_EMAIL_SENDER_NAME,
+      from: senderHeader(),
+      transport: resendConfigured
+        ? "resend"
+        : gatewayConfigured
+          ? "freebuff-gateway"
+          : "none",
+      resendApiKeyConfigured: resendConfigured,
+      emailFromConfigured: Boolean(env("EMAIL_FROM") ?? env("RESEND_FROM")),
+    };
+  },
+});
