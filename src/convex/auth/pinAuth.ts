@@ -49,21 +49,32 @@ export const pinAuth = ConvexCredentials({
 
     const found = (await ctx.runQuery(internal.loginPin.findAccountByPin, {
       pin,
-    })) as PinAccount;
+    })) as PinAccount | null;
     if (!found) {
+      throw new Error("That 4-digit PIN does not match any account");
+    }
+    if (typeof found !== "object" || found === null) {
       throw new Error("That 4-digit PIN does not match any account");
     }
     if (!found.email) {
       throw new Error(
-        "This account has no email on file — sign in with email first to attach a PIN",
+        "This account has no email on file. Sign in with email first to attach a PIN.",
       );
     }
 
     const accountId = String(found.userId);
-    const existing = await retrieveAccount(ctx, {
-      provider: "pin-auth",
-      account: { id: accountId },
-    });
+
+    let existing;
+    try {
+      existing = await retrieveAccount(ctx, {
+        provider: "pin-auth",
+        account: { id: accountId },
+      });
+    } catch (err) {
+      throw new Error(
+        err instanceof Error ? err.message : "Could not finish signing in.",
+      );
+    }
     if (existing) {
       return { userId: existing.user._id };
     }
@@ -73,13 +84,20 @@ export const pinAuth = ConvexCredentials({
     if (found.name) profile.name = found.name;
     if (found.image) profile.image = found.image;
 
-    const created = await createAccount(ctx, {
-      provider: "pin-auth",
-      account: { id: accountId },
-      profile,
-      // Links to the user that already owns this email instead of creating one.
-      shouldLinkViaEmail: true,
-    });
+    let created;
+    try {
+      created = await createAccount(ctx, {
+        provider: "pin-auth",
+        account: { id: accountId },
+        profile,
+        // Links to the user that already owns this email instead of creating one.
+        shouldLinkViaEmail: true,
+      });
+    } catch (err) {
+      throw new Error(
+        err instanceof Error ? err.message : "Could not finish signing in.",
+      );
+    }
 
     return { userId: created.user._id };
   },

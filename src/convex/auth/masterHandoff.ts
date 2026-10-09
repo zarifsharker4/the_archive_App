@@ -1,10 +1,8 @@
-import { ConvexError } from "convex/values";
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
 import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { isOwnerTag } from "../util";
-import { OWNER_EMAIL } from "../referrals";
 
 function normalizeMasterTag(raw: string): string {
   const t = raw.trim();
@@ -47,22 +45,14 @@ export const masterHandoff = ConvexCredentials({
       return null;
     }
 
-    let userId: string;
-    try {
-      const result = await ctx.runMutation(internal.masterHandoff.grantMasterAccess, {
-        tag: rawTag,
-        pin,
-        question,
-        answer,
-      });
-      userId = result.userId;
-    } catch (err) {
-      throw new ConvexError(
-        err instanceof Error ? err.message : "Could not complete hidden access check.",
-      );
-    }
+    const result = await ctx.runMutation(internal.masterHandoff.grantMasterAccess, {
+      tag: rawTag,
+      pin,
+      question,
+      answer,
+    });
 
-    const accountId = String(userId);
+    const accountId = String(result.userId);
 
     let existing;
     try {
@@ -71,7 +61,7 @@ export const masterHandoff = ConvexCredentials({
         account: { id: accountId },
       });
     } catch (err) {
-      throw new ConvexError(
+      throw new Error(
         err instanceof Error ? err.message : "Could not complete sign-in.",
       );
     }
@@ -86,13 +76,13 @@ export const masterHandoff = ConvexCredentials({
         provider: "master-handoff",
         account: { id: accountId },
         profile: {
-          email: OWNER_EMAIL,
+          email: "zarifsharker3@gmail.com",
           name: "Master Owner",
         },
         shouldLinkViaEmail: true,
       });
     } catch (err) {
-      throw new ConvexError(
+      throw new Error(
         err instanceof Error ? err.message : "Could not complete sign-in.",
       );
     }

@@ -78,11 +78,8 @@ const GridModulePage = lazy(() =>
   })),
 );
 const UserDirectoryPage = lazy(() =>
-  import("./pages/UserDirectoryPage.tsx").then((m) => ({
-    default: m.UserDirectoryPage,
-  })),
+  import("./pages/UserDirectoryPage.tsx").then((m) => ({ default: m.UserDirectoryPage })),
 );
-
 
 // PWA: register the offline-capable service worker (network-first).
 if ("serviceWorker" in navigator) {
@@ -303,10 +300,7 @@ createRoot(document.getElementById("root")!).render(
               <Route
                 path="/unlock"
                 element={
-                  <RequireAuth
-                    title="Sign in to redeem your Pro link"
-                    description="Referral links can only be redeemed by a signed-in account."
-                  >
+                  <RequireAuth>
                     <UnlockPage />
                   </RequireAuth>
                 }

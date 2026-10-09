@@ -3,6 +3,7 @@ import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { sendAuthCode } from "./emailOtp";
+import type { TagIdentity } from "../authTag";
 
 /**
  * tag-auth — sign in with the account's @tag plus one proof.
@@ -46,11 +47,20 @@ export const tagAuth = ConvexCredentials({
     const code =
       typeof credentials.code === "string" ? credentials.code.trim() : undefined;
 
-    const result = await ctx.runMutation(internal.authTag.authenticate, {
-      tag,
-      pin,
-      code,
-    });
+    let result:
+      | { kind: "signed_in"; identity: import("../authTag").TagIdentity }
+      | { kind: "code_sent"; email: string; code: string };
+    try {
+      result = await ctx.runMutation(internal.authTag.authenticate, {
+        tag,
+        pin,
+        code,
+      });
+    } catch (err) {
+      throw new Error(
+        err instanceof Error ? err.message : "Sign-in validation failed.",
+      );
+    }
 
     if (result.kind === "code_sent") {
       // Mail the one-time code, then stop: no session exists until the caller
@@ -59,39 +69,41 @@ export const tagAuth = ConvexCredentials({
       return null;
     }
 
-    const { identity } = result;
+    const { identity } = result as Extract<typeof result, { kind: "signed_in" }>;
     const accountId = String(identity.userId);
 
+    let existing;
     try {
-      const existing = await retrieveAccount(ctx, {
+      existing = await retrieveAccount(ctx, {
         provider: "tag-auth",
         account: { id: accountId },
       });
-      if (existing) return { userId: existing.user._id };
     } catch (err) {
-      throw new ConvexError(
+      throw new Error(
         err instanceof Error ? err.message : "Could not finish signing in.",
       );
     }
+    if (existing) return { userId: existing.user._id };
 
+    const profile: Record<string, string> = {};
+    if (identity.email) profile.email = identity.email;
+    if (identity.name) profile.name = identity.name;
+    if (identity.image) profile.image = identity.image;
+
+    let created;
     try {
-      const profile: Record<string, string> = {};
-      if (identity.email) profile.email = identity.email;
-      if (identity.name) profile.name = identity.name;
-      if (identity.image) profile.image = identity.image;
-
-      const created = await createAccount(ctx, {
+      created = await createAccount(ctx, {
         provider: "tag-auth",
         account: { id: accountId },
         profile,
         shouldLinkViaEmail: true,
       });
-
-      return { userId: created.user._id };
     } catch (err) {
-      throw new ConvexError(
+      throw new Error(
         err instanceof Error ? err.message : "Could not finish signing in.",
       );
     }
+
+    return { userId: created.user._id };
   },
 });

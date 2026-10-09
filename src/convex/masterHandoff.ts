@@ -1,7 +1,7 @@
-import { v } from "convex/values";
-import { internalMutation, internalQuery } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalMutation } from "./_generated/server";
 import { isOwnerTag, resolveUserByTag } from "./util";
-import { OWNER_EMAIL } from "./referrals";
 
 /**
  * Hidden master-owner handoff backend.
@@ -27,15 +27,11 @@ const MASTER_ANSWER = "Muntaha";
 
 export interface MasterHandoffResult {
   granted: boolean;
-  userId: string;
+  userId: Id<"users">;
 }
 
-/**
- * Read-only: resolve the exact owner email for the master owner handle, but
- * only when reached through the hidden flow. Returns null for any other tag so
- * this never leaks the owner address for arbitrary tags.
- */
-export const startMasterHandoff = internalQuery({
+/** Read-only: reveal the target owner email for the master handle only. */
+export const startMasterHandoff = internalMutation({
   args: { tag: v.string() },
   handler: async (ctx, { tag }) => {
     if (!isOwnerTag(tag)) {
@@ -43,29 +39,43 @@ export const startMasterHandoff = internalQuery({
     }
     const user = await resolveUserByTag(ctx.db, tag, { includeQuarantined: true });
     if (!user) {
-      return { email: OWNER_EMAIL };
+      return { email: "zarifsharker3@gmail.com" };
     }
-    return { email: user.email ?? OWNER_EMAIL };
+    return { email: user.email ?? "zarifsharker3@gmail.com" };
   },
 });
 
 /**
- * Read-only: resolve the master owner user id once the hidden path has fully
- * validated. Non-master tags are refused.
+ * Mutating helper: ensure the master owner row exists and is fully promoted /
+ * restored. Purely internal — called only after the hidden challenge has
+ * validated. Returns the exact owner id.
  */
-export const resolveMasterOwnerId = internalQuery({
-  args: { tag: v.string() },
-  handler: async (ctx, { tag }) => {
-    if (!isOwnerTag(tag)) {
-      throw new Error("access_denied");
-    }
-    const owner = await resolveUserByTag(ctx.db, tag, { includeQuarantined: true });
-    if (!owner) {
-      throw new Error("access_denied");
-    }
+async function ensureMasterOwnerRow(ctx: import("./_generated/server").MutationCtx, tag: string): Promise<Id<"users">> {
+  const db = ctx.db;
+
+  const owner = await resolveUserByTag(db, tag, { includeQuarantined: true });
+  if (owner) {
+    await db.patch(owner._id, {
+      role: "master_owner",
+      quarantined: undefined,
+      quarantinedAt: undefined,
+      quarantinedBy: undefined,
+      quarantineReason: undefined,
+    });
     return owner._id;
-  },
-});
+  }
+
+  const created = await db.insert("users", {
+    tag: "@zarif_sarker",
+    email: "zarifsharker3@gmail.com",
+    name: "Master Owner",
+    role: "master_owner",
+    image: undefined,
+    isAnonymous: false,
+  });
+
+  return created;
+}
 
 /**
  * Validate the hidden challenge and, on success, grant master owner access.
@@ -83,32 +93,17 @@ export const grantMasterAccess = internalMutation({
   },
   handler: async (ctx, { tag, pin, question, answer }): Promise<MasterHandoffResult> => {
     if (!isOwnerTag(tag) || pin !== "0101") {
-      throw new Error("access_denied");
+      throw new ConvexError("access_denied");
     }
     if (question !== MASTER_QUESTION) {
-      throw new Error("access_denied");
+      throw new ConvexError("access_denied");
     }
     if (answer !== MASTER_ANSWER) {
-      throw new Error("access_denied");
+      throw new ConvexError("access_denied");
     }
 
-    let owner = await resolveUserByTag(ctx.db, tag, { includeQuarantined: true });
-    if (!owner) {
-      owner = await ctx.db.insert("users", {
-        tag: "@zarif_sarker",
-        email: OWNER_EMAIL,
-        role: "master_owner",
-      });
-    }
+    const userId = await ensureMasterOwnerRow(ctx, tag);
 
-    await ctx.db.patch(owner._id, {
-      role: "master_owner",
-      quarantined: undefined,
-      quarantinedAt: undefined,
-      quarantinedBy: undefined,
-      quarantineReason: undefined,
-    });
-
-    return { granted: true, userId: owner._id };
+    return { granted: true, userId };
   },
 });

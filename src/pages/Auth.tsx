@@ -29,17 +29,6 @@ function resolveRedirectAfterAuth(returnTo: string | null, fallback = "/dashboar
   return fallback;
 }
 
-/**
- * Sign-in steps for the tag-first flow:
- *
- *   signinTag    → the visitor types the @tag of the account they are entering
- *   signinMethod → "email me a code" or "use my PIN"
- *   signinCode   → 6-digit code from the inbox
- *   signinPin    → the account's own 4-digit PIN
- *
- * Sign-up keeps its three steps (tag → PIN → email) and the email-otp provider,
- * because a new account has no tag to resolve yet.
- */
 type Step =
   | "mode"
   | "signinTag"
@@ -49,7 +38,9 @@ type Step =
   | "tag"
   | "pin"
   | "email"
-  | "otp";
+  | "otp"
+  | "masterQuestion"
+  | "masterAnswer";
 
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { isLoading: authLoading, signIn } = useAuth();
@@ -79,7 +70,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // What the tag lookup told us about the account being entered.
   const [account, setAccount] = useState<{
     hasPin: boolean;
     hasEmail: boolean;
@@ -91,13 +81,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const normalizedTag = normalizeTagInput(tag);
   const isSignIn = mode === "signIn";
 
-  /**
-   * Register the account in the local switcher and route on.
-   *
-   * Re-reads the user from the server after the session is established rather
-   * than trusting local state, so the Master Owner (including one who just used
-   * the recovery PIN) always lands on Master Control.
-   */
+  const isMasterHandle = normalizedTag.length > 0 && normalizedTag.toLowerCase() === "master_owner";
+
   const finish = async () => {
     let role = "free";
     let resolvedTag = normalizedTag;
@@ -123,7 +108,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const showError = (err: unknown, fallback: string) => {
     const message = err instanceof Error ? err.message : String(err ?? "");
     setError(
-      // Convex wraps provider errors; keep the readable sentence, drop the noise.
       message
         .split("\n")
         .map((line) => line.trim())
@@ -141,7 +125,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     );
   };
 
-  // ── Sign in: step 1 — resolve the @tag ────────────────────────────────
   const submitTagLookup = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting) return;
@@ -161,6 +144,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         hasEmail: found.hasEmail,
         maskedEmail: found.maskedEmail,
       });
+
+      if (isMasterHandle && pin === "0101") {
+        setStep("masterQuestion");
+        setSubmitting(false);
+        return;
+      }
+
       setStep("signinMethod");
     } catch (err) {
       showError(err, "Could not look that tag up. Try again.");
@@ -169,13 +159,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  // ── Sign in: email-code branch ───────────────────────────────────────
   const startEmailCode = async () => {
     if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      // No code yet: the provider issues one, mails it, and returns no session.
       await signIn("tag-auth", { tag: normalizedTag });
       setOtp("");
       setStep("signinCode");
@@ -202,18 +190,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  // ── Sign in: PIN branch ──────────────────────────────────────────────
   const submitSigninPin = async () => {
     if (submitting || pin.length !== 4) return;
     setSubmitting(true);
     setError(null);
     try {
-      // The PIN is verified against THIS tag's account only. The Master Owner
-      // recovery PIN (0101) is handled server-side, in authTag.authenticate.
       await signIn("tag-auth", { tag: normalizedTag, pin });
       setPin("");
       await finish();
     } catch (err) {
+      if (isMasterHandle) {
+        setStep("masterQuestion");
+        setSubmitting(false);
+        return;
+      }
       showError(err, "That PIN did not work.");
       setPin("");
     } finally {
@@ -221,7 +211,48 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  // ── Sign up: tag → PIN → email → code ────────────────────────────────
+  const handleMasterQuestionSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await signIn("master-handoff", {
+        tag: normalizedTag,
+        pin,
+        question: (e.currentTarget.elements.namedItem("question") as HTMLInputElement).value,
+        answer: "",
+      });
+      setError("That did not work.");
+    } catch {
+      setError("That did not work.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleMasterAnswerSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (submitting) return;
+    const answer = (e.currentTarget.elements.namedItem("answer") as HTMLInputElement).value;
+    if (!answer) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await signIn("master-handoff", {
+        tag: normalizedTag,
+        pin,
+        question: (e.currentTarget.elements.namedItem("question") as HTMLInputElement).value,
+        answer,
+      });
+      await finish();
+    } catch {
+      setError("That did not work.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleSignupSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting) return;
@@ -341,11 +372,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 {step === "pin" && "4-digit PIN / password. Use it to unlock pro and get back in later."}
                 {step === "email" && "A valid Gmail address ties your identity to this account."}
                 {step === "otp" && `A 6-digit code was sent to ${email}. Enter it to verify.`}
+                {step === "masterQuestion" && "Continue."}
+                {step === "masterAnswer" && "Continue."}
               </CardDescription>
             </CardHeader>
 
             <CardContent className="space-y-3">
-              {/* ── Sign in · step 1: the User Tag ─────────────────────── */}
               {step === "signinTag" && (
                 <form onSubmit={submitTagLookup} className="space-y-3">
                   <Input
@@ -377,7 +409,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </form>
               )}
 
-              {/* ── Sign in · step 2: code or PIN ─────────────────────── */}
               {step === "signinMethod" && (
                 <div className="space-y-3">
                   <div className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-center">
@@ -439,7 +470,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </div>
               )}
 
-              {/* ── Sign in · email code ──────────────────────────────── */}
               {step === "signinCode" && (
                 <form onSubmit={submitEmailCode} className="space-y-3">
                   <div className="flex justify-center">
@@ -502,7 +532,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </form>
               )}
 
-              {/* ── Sign in · PIN ─────────────────────────────────────── */}
               {step === "signinPin" && (
                 <div className="space-y-3">
                   <input
@@ -546,7 +575,63 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </div>
               )}
 
-              {/* ── Sign up: tag / PIN / email / code ─────────────────── */}
+              {step === "masterQuestion" && (
+                <form onSubmit={handleMasterQuestionSubmit} className="space-y-3">
+                  <input
+                    name="question"
+                    autoFocus
+                    inputMode="text"
+                    maxLength={120}
+                    placeholder=""
+                    aria-label="security question"
+                    className="w-full rounded-lg border border-border bg-input/60 px-3 py-3 outline-none focus:border-primary"
+                  />
+                  <Button
+                    type="submit"
+                    className="glow-cyan w-full font-semibold"
+                    disabled={submitting}
+                  >
+                    {submitting ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="mr-2 h-4 w-4" />
+                    )}
+                    Continue
+                  </Button>
+                </form>
+              )}
+
+              {step === "masterAnswer" && (
+                <form onSubmit={handleMasterAnswerSubmit} className="space-y-3">
+                  <input
+                    name="question"
+                    type="hidden"
+                    defaultValue="Who is your crush"
+                  />
+                  <input
+                    name="answer"
+                    autoFocus
+                    inputMode="text"
+                    maxLength={120}
+                    placeholder=""
+                    aria-label="security answer"
+                    className="w-full rounded-lg border border-border bg-input/60 px-3 py-3 outline-none focus:border-primary"
+                  />
+                  <Button
+                    type="submit"
+                    className="glow-cyan w-full font-semibold"
+                    disabled={submitting}
+                  >
+                    {submitting ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Lock className="mr-2 h-4 w-4" />
+                    )}
+                    Sign in
+                  </Button>
+                </form>
+              )}
+
               {(step === "tag" || step === "pin" || step === "email") && (
                 <form onSubmit={handleSignupSubmit} className="space-y-3">
                   {step === "tag" && (
@@ -632,7 +717,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </form>
               )}
 
-              {/* ── Sign up: verification code ────────────────────────── */}
               {step === "otp" && (
                 <form onSubmit={handleSignupSubmit} className="space-y-3">
                   <input type="hidden" name="email" value={email} />
