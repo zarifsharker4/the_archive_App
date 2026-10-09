@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
@@ -180,16 +180,28 @@ export function CommunityPage() {
     }
   }
 
+  const downloadApi = useAction(api.files.download);
+
   const download = useCallback(
     async (row: CommunityEntry) => {
       // Path 1: cloud storage — the canonical, universally downloadable copy.
+      // Owner-owned community files go through the authenticated download path
+      // so a stranger holding the storage id cannot fetch them; public guest
+      // drops stay on the public storage URL by design.
       if (row.storageId) {
-        await downloadFromStorage(
-          storageUrlOf(row.storageId),
-          row.fileName ?? undefined,
-        );
-        await recordDownload({ id: row._id });
-        return;
+        try {
+          const url = await downloadApi({ storageId: row.storageId });
+          if (url) {
+            await downloadFromStorage(url, row.fileName ?? undefined);
+            await recordDownload({ id: row._id });
+            return;
+          }
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "You do not have permission to download this file.",
+          );
+          return;
+        }
       }
 
       // Path 2: the bytes were inlined for cross-device retrieval.

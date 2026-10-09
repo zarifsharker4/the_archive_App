@@ -26,7 +26,7 @@ import {
   savingsPercent,
   timeAgo,
 } from "@/lib/format";
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useAction, useConvex, useMutation, useQuery } from "convex/react";
 import {
   Download,
   HardDrive,
@@ -114,17 +114,25 @@ export function DropDialog({
     }
   };
 
+  const downloadApi = useAction(api.files.download);
+
   const download = async () => {
     setDownloading(true);
     try {
-      // Universal cross-device: the Convex Storage copy works for ANY device
-      // (owner, other account, or signed-out guest). No ownership check.
+      // Owner-owned drops: download through the authenticated path so a stranger
+      // holding a storage id cannot fetch them. Guest/public drops go through
+      // the public storage URL by design (see downloadGuestDrop).
       if (post.storageId) {
-        const url = await convex.query(api.files.getUrl, {
-          storageId: post.storageId,
-        });
-        if (url) {
-          await downloadFromStorage(url, post.fileName);
+        try {
+          const url = await downloadApi({ storageId: post.storageId });
+          if (url) {
+            await downloadFromStorage(url, post.fileName);
+            return;
+          }
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : "You do not have permission to download this file.";
+          setError(message);
           return;
         }
       }
