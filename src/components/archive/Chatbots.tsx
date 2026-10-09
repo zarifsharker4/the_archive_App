@@ -1,5 +1,7 @@
 import { useState, type ComponentType } from "react";
+import { useAction } from "convex/react";
 import { Copy, Check, Bot, Archive, User } from "lucide-react";
+import { api } from "@/convex/_generated/api";
 
 /**
  * Local, in-memory chat store for the two themed panels.
@@ -8,12 +10,16 @@ import { Copy, Check, Bot, Archive, User } from "lucide-react";
  * branded chat UIs, not a full chat database. Messages therefore live in
  * React state per panel.
  *
- * Both Archive AI and Henderson AI connect directly to OpenRouter using their
- * own dedicated API keys. There are no credits, usage caps, conversation
- * limits, topic limits, or restrictions: the panels are fully free and
- * unlimited for all users, with infinite messages, unlimited history, file
- * attachments via drag-and-drop into the prompt, and image responses (via
- * OpenRouter models that support image/multimodal output).
+ * Both Archive AI and Henderson AI talk to OpenRouter through the server-side
+ * `chat:send` action. Their API keys live only in the Convex deployment
+ * environment — they used to be string literals in this file, which shipped
+ * the owner's credentials to every visitor inside the JS bundle. No key ever
+ * reaches this component, and the action returns only the assistant's reply.
+ *
+ * There are no credits, usage caps, conversation limits, topic limits, or
+ * restrictions: the panels are fully free and unlimited for all users, with
+ * infinite messages, unlimited history, and file attachments via drag-and-drop
+ * into the prompt.
  */
 export type ChatbotId = "Archive_ai" | "Henderson";
 
@@ -21,86 +27,6 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
-}
-
-async function generateArchive(
-  userText: string,
-  systemPrompt: string,
-): Promise<string> {
-  const key =
-    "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";
-  try {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "openai/gpt-4o-mini",
-        messages: [
-          {
-            role: "system",
-            content: `You are Archive AI, ${systemPrompt}. Answer in character and stay concise.`,
-          },
-          { role: "user", content: userText },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      return `Archive AI request failed (${res.status}). ${detail.slice(0, 140)}`;
-    }
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    return (
-      data.choices?.[0]?.message?.content?.trim() ||
-      "(Empty response from Archive AI.)"
-    );
-  } catch {
-    return "Could not reach OpenRouter for Archive AI. Check your connection and try again.";
-  }
-}
-
-async function generateHenderson(
-  userText: string,
-  systemPrompt: string,
-): Promise<string> {
-  const key =
-    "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";
-  try {
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "openai/gpt-4o-mini",
-        messages: [
-          {
-            role: "system",
-            content: `You are Henderson AI, ${systemPrompt}. Answer in character and stay concise.`,
-          },
-          { role: "user", content: userText },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      return `Henderson AI request failed (${res.status}). ${detail.slice(0, 140)}`;
-    }
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    return (
-      data.choices?.[0]?.message?.content?.trim() ||
-      "(Empty response from Henderson AI.)"
-    );
-  } catch {
-    return "Could not reach OpenRouter for Henderson AI. Check your connection and try again.";
-  }
 }
 
 export function ChatPanel({
@@ -118,6 +44,8 @@ export function ChatPanel({
   avatar: string;
   icon: ComponentType<{ className?: string }>;
 }) {
+  // The model call runs on the server; this component never sees an API key.
+  const askAssistant = useAction(api.chat.send);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: crypto.randomUUID(),
@@ -141,10 +69,11 @@ export function ChatPanel({
     setBusy(true);
     setError(null);
     try {
-      const assistantReply =
-        id === "Archive_ai"
-          ? await generateArchive(userText, role)
-          : await generateHenderson(userText, role);
+      const { text: assistantReply } = await askAssistant({
+        bot: id,
+        text: userText,
+        role,
+      });
       setMessages((m) => [
         ...m,
         { id: crypto.randomUUID(), role: "assistant", text: assistantReply },

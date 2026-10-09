@@ -1,8 +1,22 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalQuery, mutation, query } from "./_generated/server";
 
-const MASTER_TAG = "@Zarif_Sarker";
+/**
+ * The Master Owner's tag.
+ *
+ * Compared **case-insensitively** everywhere in this file. The tag is unique in
+ * the database (`users.findByTag` lowercases before its duplicate check), but
+ * the row that actually carries `role: "master_owner"` is stored as
+ * `@zarif_sarker`. A case-sensitive `!==` against `@Zarif_Sarker` therefore
+ * denied the real owner access to his own key manager — and, more importantly
+ * for this module, meant the guard could never authorize anyone at all.
+ */
+const MASTER_TAG = "@zarif_sarker";
+
+function isMaster(user: { tag?: string } | null): boolean {
+  return (user?.tag ?? "").toLowerCase() === MASTER_TAG;
+}
 
 async function requireMasterOwner(ctx: any) {
   const userId = await getAuthUserId(ctx);
@@ -10,7 +24,7 @@ async function requireMasterOwner(ctx: any) {
     throw new Error("You must be signed in to manage API keys.");
   }
   const user = await ctx.db.get(userId);
-  if (!user || user.tag !== MASTER_TAG) {
+  if (!user || !isMaster(user)) {
     throw new Error("Only the Master Owner (@Zarif_Sarker) can manage the system-wide API key.");
   }
   return userId;
@@ -42,31 +56,41 @@ export const removeOpenRouterKey = mutation({
   },
 });
 
-/** Get the system-wide OpenRouter API key (Master Owner only). */
+/**
+ * Read the system-wide OpenRouter key (Master Owner only).
+ *
+ * Formerly misnamed `getSystemOpenRouterKey`, which returned the Master's key
+ * to *any* signed-in caller — including anonymous `@guest` sessions — so any
+ * visitor could sign in as a guest and read the owner's paid credential
+ * verbatim. It is now Master-scoped. The identical guard is applied inside the
+ * `by_tag` lookup so a caller cannot read it by guessing a tag.
+ */
 export const getOpenRouterKey = query({
   args: {},
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return null;
     const user = await ctx.db.get(userId);
-    if (!user || user.tag !== MASTER_TAG) return null;
+    if (!user || !isMaster(user)) return null;
     return user.openrouterApiKey ?? null;
   },
 });
 
-/** Get the system-wide OpenRouter API key for chatbot usage.
- *  This is readable by all authenticated users so chatbots can route through
- *  the Master Owner's key. Returns null if no key is configured. */
-export const getSystemOpenRouterKey = query({
+/**
+ * Server-side read of the system key for internal callers (`chat:send`).
+ *
+ * `internalQuery` functions are not callable from a client at all, which is
+ * what makes them the right home for a value that must reach the model API but
+ * never a browser.
+ */
+export const readSystemKey = internalQuery({
   args: {},
-  handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
-    if (!userId) return null;
-    // Find the master owner's record
+  handler: async (ctx): Promise<string | null> => {
     const user = await ctx.db
       .query("users")
       .withIndex("by_tag", (q) => q.eq("tag", MASTER_TAG))
       .first();
-    return user?.openrouterApiKey ?? null;
+    const key = (user?.openrouterApiKey ?? "").trim();
+    return key.length > 0 ? key : null;
   },
 });

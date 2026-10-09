@@ -597,7 +597,7 @@ function OwnerPanel() {
   const [coBusy, setCoBusy] = useState(false);
 
   // System-Wide API Key management
-  const systemOpenRouterKey = useQuery(api.masterApiKey.getSystemOpenRouterKey);
+  const systemOpenRouterKey = useQuery(api.masterApiKey.getOpenRouterKey);
   const setSystemOpenRouterKey = useMutation(api.masterApiKey.setOpenRouterKey);
   const removeSystemOpenRouterKey = useMutation(api.masterApiKey.removeOpenRouterKey);
   const [apiSaving, setApiSaving] = useState(false);

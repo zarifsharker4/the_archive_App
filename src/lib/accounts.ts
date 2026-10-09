@@ -256,11 +256,14 @@ export function forgetAccount(id: string): void {
 /** Purge every local snapshot, token key and registry row for one account. */
 export function purgeLocalAccount(id: string): void {
   const keys = activeKeys();
-  const rows = readRegistry().filter((r) => r.id !== id);
-  writeRegistry(rows);
-  if (!keys) return;
-  const row = readRegistry().find((r) => r.id === id);
-  if (!row) return;
+  // Read the row *before* filtering it out of the registry: the old order
+  // removed the row first and then looked it up, so `row` was always undefined
+  // and the guard below bailed out early — leaving the account's live JWT and
+  // refresh token behind in localStorage after it had been "purged".
+  const registry = readRegistry();
+  const row = registry.find((r) => r.id === id);
+  writeRegistry(registry.filter((r) => r.id !== id));
+  if (!keys || !row) return;
   if (localStorage.getItem(keys.jwtKey) === row.jwt) {
     localStorage.removeItem(keys.jwtKey);
     localStorage.removeItem(keys.refreshKey);

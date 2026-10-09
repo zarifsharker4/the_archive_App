@@ -25,7 +25,7 @@ import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
 import { useTheme } from "@/lib/theme-provider";
 import { useState, useCallback } from "react";
 
-import { relaySessionToTarget, stashSessionExport } from "@/lib/cross-domain-session";
+import { relaySessionToTarget } from "@/lib/cross-domain-session";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -128,12 +128,11 @@ export default function Landing() {
 
   /**
    * Carry the active session across deployment hosts (see
-   * `src/lib/cross-domain-session.ts`): the snapshot is stashed for this browser
-   * and pushed to any Archive window that opened us. Best-effort by design and
-   * a no-op while signed out.
+   * `src/lib/cross-domain-session.ts`): the token is pushed, origin-checked, to
+   * any Archive window that opened us. Best-effort by design, a no-op while
+   * signed out, and it never leaves a second copy of the token in storage.
    */
   const handOffSession = useCallback(() => {
-    stashSessionExport();
     relaySessionToTarget();
   }, []);
 

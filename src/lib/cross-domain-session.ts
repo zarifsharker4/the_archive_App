@@ -27,10 +27,16 @@
  *   below are origin-aware and verifiable.
  *
  * Safety
- *   - A payload is only applied when it is fresh (10 minutes), well-formed, and
- *     carries a live JWT whose `aud` matches this project's Convex application
- *     id. The signed token — not the sending origin — is the trust boundary,
- *     which is what makes migration work between arbitrary Archive hosts.
+ *   - A `postMessage` payload is only applied when the sending window's real
+ *     origin (`event.origin`) is a known Archive host *and* the payload's own
+ *     `origin` field matches it. Note what is deliberately NOT claimed here:
+ *     the client cannot verify a JWT's signature, so "carries a valid token"
+ *     only means structurally plausible (three parts, `aud` for this project,
+ *     unexpired). The origin allowlist — not the token — is what stops an
+ *     unrelated page from injecting a fabricated identity into storage.
+ *   - The fragment channel (#2) needs no origin check: a fragment is only ever
+ *     readable by the page it was navigated to, and it is stripped immediately.
+ *   - A payload is only applied when it is fresh (10 minutes) and well-formed.
  *   - A live session is never overwritten: a handed-over session is only used
  *     to *restore* a missing (or expired) one. That is the exact failure this
  *     fixes — signed-in users being thrown back to /auth — and it also means a
@@ -61,14 +67,32 @@ export const ALLOWED_ORIGINS = [
   "http://localhost:5173",
 ];
 
+/**
+ * May this exact origin push a session into this page?
+ *
+ * Inbound relays are only trusted from this same origin, a listed Archive host,
+ * or a Vly/Freebuff preview host (they are generated per workspace, so they
+ * cannot be listed by value). Anything else — an arbitrary site that embeds or
+ * is opened by the Archive — is refused before the payload is even parsed.
+ */
+function isTrustedOrigin(origin: string): boolean {
+  if (!origin) return false;
+  if (typeof location !== "undefined" && origin === location.origin) return true;
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  try {
+    const { protocol, hostname } = new URL(origin);
+    if (protocol !== "https:" && protocol !== "http:") return false;
+    return hostname === "localhost" || hostname.endsWith(".vly.ai");
+  } catch {
+    return false;
+  }
+}
+
 /** URL fragment that carries a relayed session. */
 export const HANDOFF_HASH_PREFIX = "#archive-session=";
 
 /** LocalStorage key holding the one-time receipt of an applied handoff. */
 const BOOTSTRAP_KEY = "archive.session.bootstrap.v1";
-
-/** LocalStorage key holding the last exported snapshot for this browser. */
-const EXPORT_KEY = "archive.session.export.v1";
 
 /** Anything older than this is ignored rather than trusted. */
 const FRESHNESS_MS = 10 * 60 * 1000;
@@ -329,19 +353,32 @@ export function consumeSessionHandoffFromUrl(): HandoffResult {
 /**
  * Accept a handoff pushed by another Archive host through `postMessage`.
  *
- * Only a well-formed, fresh payload carrying a valid token for this deployment
- * is applied, and only while this host has no live session (see
- * `applyBootstrapPayload`) — so an unrelated page can never overwrite a working
- * login. Known Archive origins are logged for diagnostics.
+ * The sender must be a trusted Archive origin (same origin, a listed host, or a
+ * `*.vly.ai` preview host) and must not claim to originate anywhere else, and a
+ * payload is only applied while this host has no live session (see
+ * `applyBootstrapPayload`). An unrelated page therefore cannot inject a session
+ * here at all, and can never overwrite a working login.
  */
+/* Removed deliberately: `stashSessionExport()` wrote a second, permanent copy of
+ * the live JWT **and refresh token** into localStorage under
+ * `archive.session.export.v1`. Nothing ever read it back, and `forgetAccount` /
+ * sign-out only clear Convex Auth's own keys — so a stale refresh token
+ * outlived the sign-out that was meant to drop it. The `postMessage` and
+ * URL-fragment channels are the ones that actually migrate a session, and both
+ * apply a payload without leaving a second token copy behind. */
+
 export function installSessionRelayListener(
   onApplied: (identity: SessionIdentity) => void,
 ): () => void {
   if (typeof window === "undefined") return () => {};
 
   const handler = (event: MessageEvent) => {
-    const data = event.data as { kind?: unknown } | null;
+    const data = event.data as { kind?: unknown; origin?: unknown } | null;
     if (!data || data.kind !== "archive-session-bootstrap") return;
+    // Two independent gates: the window that sent this must be a known Archive
+    // host, and the payload must not claim to originate anywhere else.
+    if (!isTrustedOrigin(event.origin)) return;
+    if (data.origin !== event.origin) return;
     const result = applyBootstrapPayload(data);
     if (result.applied && result.identity) onApplied(result.identity);
   };
@@ -381,27 +418,3 @@ export function consumeBootstrapReceipt(): { identity: SessionIdentity | null } 
   return { identity: receipt.identity };
 }
 
-/** Persist the portable snapshot of this session for the same browser. */
-export function stashSessionExport(): boolean {
-  const payload = captureActiveSession();
-  if (!payload || typeof localStorage === "undefined") return false;
-  try {
-    localStorage.setItem(EXPORT_KEY, JSON.stringify(payload));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Last stashed snapshot belonging to this browser, if still fresh. */
-export function readStashedSessionExport(): SessionBootstrapPayload | null {
-  try {
-    const raw = localStorage.getItem(EXPORT_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SessionBootstrapPayload;
-    if (Date.now() - parsed.capturedAt > FRESHNESS_MS) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
-}
