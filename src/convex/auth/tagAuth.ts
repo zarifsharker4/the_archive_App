@@ -62,27 +62,36 @@ export const tagAuth = ConvexCredentials({
     const { identity } = result;
     const accountId = String(identity.userId);
 
-    const existing = await retrieveAccount(ctx, {
-      provider: "tag-auth",
-      account: { id: accountId },
-    });
-    if (existing) return { userId: existing.user._id };
+    try {
+      const existing = await retrieveAccount(ctx, {
+        provider: "tag-auth",
+        account: { id: accountId },
+      });
+      if (existing) return { userId: existing.user._id };
+    } catch (err) {
+      throw new ConvexError(
+        err instanceof Error ? err.message : "Could not finish signing in.",
+      );
+    }
 
-    // Only include keys the account actually has (never `undefined` values).
-    const profile: Record<string, string> = {};
-    if (identity.email) profile.email = identity.email;
-    if (identity.name) profile.name = identity.name;
-    if (identity.image) profile.image = identity.image;
+    try {
+      const profile: Record<string, string> = {};
+      if (identity.email) profile.email = identity.email;
+      if (identity.name) profile.name = identity.name;
+      if (identity.image) profile.image = identity.image;
 
-    const created = await createAccount(ctx, {
-      provider: "tag-auth",
-      account: { id: accountId },
-      profile,
-      // Links to the user that already owns this email instead of creating a
-      // duplicate row. The address was proven by the code, or already on file.
-      shouldLinkViaEmail: true,
-    });
+      const created = await createAccount(ctx, {
+        provider: "tag-auth",
+        account: { id: accountId },
+        profile,
+        shouldLinkViaEmail: true,
+      });
 
-    return { userId: created.user._id };
+      return { userId: created.user._id };
+    } catch (err) {
+      throw new ConvexError(
+        err instanceof Error ? err.message : "Could not finish signing in.",
+      );
+    }
   },
 });

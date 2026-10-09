@@ -11,6 +11,7 @@
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as auth_emailOtp from "../auth/emailOtp.js";
+import type * as auth_masterHandoff from "../auth/masterHandoff.js";
 import type * as auth_pinAuth from "../auth/pinAuth.js";
 import type * as auth_tagAuth from "../auth/tagAuth.js";
 import type * as authTag from "../authTag.js";
@@ -26,6 +27,7 @@ import type * as http from "../http.js";
 import type * as lighthouse from "../lighthouse.js";
 import type * as loginPin from "../loginPin.js";
 import type * as masterApiKey from "../masterApiKey.js";
+import type * as masterHandoff from "../masterHandoff.js";
 import type * as messages from "../messages.js";
 import type * as notes from "../notes.js";
 import type * as posts from "../posts.js";
@@ -49,6 +51,7 @@ declare const fullApi: ApiFromModules<{
   attachments: typeof attachments;
   auth: typeof auth;
   "auth/emailOtp": typeof auth_emailOtp;
+  "auth/masterHandoff": typeof auth_masterHandoff;
   "auth/pinAuth": typeof auth_pinAuth;
   "auth/tagAuth": typeof auth_tagAuth;
   authTag: typeof authTag;
@@ -64,6 +67,7 @@ declare const fullApi: ApiFromModules<{
   lighthouse: typeof lighthouse;
   loginPin: typeof loginPin;
   masterApiKey: typeof masterApiKey;
+  masterHandoff: typeof masterHandoff;
   messages: typeof messages;
   notes: typeof notes;
   posts: typeof posts;
