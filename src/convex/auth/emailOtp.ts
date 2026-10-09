@@ -16,7 +16,10 @@ import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
  *
  * Delivery order:
  *   1. Resend (`RESEND_API_KEY`) — full control of the `From` header:
- *      `The Archive App <address>`. This is the permanent, branded path.
+ *      `The Archive App <address>`. This is the permanent, branded path. If
+ *      Resend rejects the sender (the `EMAIL_FROM` domain must be verified in
+ *      Resend before it accepts mail from it) the code is re-sent through
+ *      path 2 rather than failing the sign-in attempt.
  *   2. Freebuff integrations email gateway (`VLY_INTEGRATION_KEY`) — the
  *      gateway builds its own letterhead, so we send it the same explicit
  *      branding fields plus a branded body; if the gateway rejects the richer
@@ -119,8 +122,23 @@ export const emailOtp = Email({
     // 1) Resend — full control over the sender header.
     const resendKey = env("RESEND_API_KEY");
     if (resendKey) {
-      await sendViaResend(email, token, resendKey);
-      return;
+      try {
+        await sendViaResend(email, token, resendKey);
+        return;
+      } catch (error) {
+        // A rejected sender (most commonly `EMAIL_FROM` on a domain that is
+        // not verified in Resend yet, or a revoked key) must never become a
+        // sign-in outage: nobody can reach the code entry screen without the
+        // mail. When the gateway is available the code still ships, with the
+        // same forced display name, and the reason is logged. Remove nothing
+        // here — falling back is strictly better than a dead auth flow.
+        if (!env("VLY_INTEGRATION_KEY")) throw error;
+        console.error(
+          `[auth-email] Resend rejected ${senderAddress()}; falling back to the gateway. ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
     }
 
     // 2) Freebuff integrations gateway.

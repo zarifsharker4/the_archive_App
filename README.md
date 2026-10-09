@@ -43,7 +43,12 @@ via the project's Keys / API keys UI, not in Vercel):
 | `RESEND_API_KEY` | Preferred transport — gives full control of the `From` header. |
 | `EMAIL_FROM` | Envelope address on a domain verified in Resend, e.g. `no-reply@yourdomain.com`. Empty → Resend's sandbox sender `onboarding@resend.dev` (still branded, but only delivers to your own Resend account address). |
 | `EMAIL_REPLY_TO` | Optional Reply-To address. |
-| `VLY_INTEGRATION_KEY` | Fallback transport used only when no `RESEND_API_KEY` is set. |
+| `VLY_INTEGRATION_KEY` | Fallback transport, used when no `RESEND_API_KEY` is set **and** automatically whenever Resend refuses a send, so a sender problem can never block sign-in. |
+
+> Resend rejects any `EMAIL_FROM` address whose domain is not verified on
+> <https://resend.com/domains> (HTTP 403, `domain is not verified`). Verify the
+> domain that owns `EMAIL_FROM` or auth mail falls back to the gateway, whose
+> letterhead the platform controls.
 
 Confirm exactly what the deployed backend will send — this sends no mail and
 returns no secrets:
