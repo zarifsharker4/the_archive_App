@@ -25,6 +25,8 @@
  * and is re-applied to the local registry on the receiving host.
  */
 
+import { CONVEX_URL } from "@/lib/convex-url";
+
 const REGISTRY_KEY = "archive.accounts";
 const JWT_PREFIX = "__convexAuthJWT_";
 const REFRESH_PREFIX = "__convexAuthRefreshToken_";
@@ -85,12 +87,53 @@ function writeRegistry(rows: StoredAccount[]): void {
   }
 }
 
-/** Locate the currently active Convex Auth token keys. */
+/**
+ * The exact localStorage keys Convex Auth uses on this deployment.
+ *
+ * @convex-dev/auth namespaces its storage with the Convex client address
+ * (`${key}_${address.replace(/[^a-zA-Z0-9]/g, "")}`), so the key names are
+ * deterministic for a given `VITE_CONVEX_URL`. That matters for session
+ * migration: a host that has never signed anyone in has no token key yet, and
+ * we still need to write one that Convex Auth will read on the next load.
+ */
+export function authStorageKeys(): { jwtKey: string; refreshKey: string } {
+  const suffix = CONVEX_URL.replace(/[^a-zA-Z0-9]/g, "");
+  return { jwtKey: `${JWT_PREFIX}${suffix}`, refreshKey: `${REFRESH_PREFIX}${suffix}` };
+}
+
+/**
+ * Locate the currently active Convex Auth token keys.
+ *
+ * Prefers whatever key actually exists in storage (so a build pointed at a
+ * different deployment keeps following the live session), and falls back to
+ * the deterministic key for this deployment so a migrated session can be
+ * seeded before the first sign-in.
+ */
 export function activeKeys(): { jwtKey: string; refreshKey: string } | null {
-  const jwtKey = Object.keys(localStorage).find((k) => k.startsWith(JWT_PREFIX));
-  if (!jwtKey) return null;
-  const suffix = jwtKey.slice(JWT_PREFIX.length);
-  return { jwtKey, refreshKey: `${REFRESH_PREFIX}${suffix}` };
+  if (typeof localStorage === "undefined") return null;
+  let existing: string | undefined;
+  try {
+    existing = Object.keys(localStorage).find((k) => k.startsWith(JWT_PREFIX));
+  } catch {
+    return null;
+  }
+  if (existing) {
+    const suffix = existing.slice(JWT_PREFIX.length);
+    return { jwtKey: existing, refreshKey: `${REFRESH_PREFIX}${suffix}` };
+  }
+  return authStorageKeys();
+}
+
+/** The live Convex Auth JWT on this origin, or null when signed out. */
+export function currentJwt(): string | null {
+  const keys = activeKeys();
+  if (!keys) return null;
+  try {
+    const token = localStorage.getItem(keys.jwtKey);
+    return token && token.length > 0 ? token : null;
+  } catch {
+    return null;
+  }
 }
 
 export function listAccounts(): SwitchAccount[] {
@@ -281,11 +324,15 @@ export function importSessionSnapshot(
   if (!keys) return false;
 
   try {
-    localStorage.setItem(keys.jwtKey, snapshot.jwt);
-    if (snapshot.refresh) {
-      localStorage.setItem(keys.refreshKey, snapshot.refresh);
-    } else {
-      localStorage.removeItem(keys.refreshKey);
+    // Never blank an existing token: a minted-but-tokenless snapshot must only
+    // carry role metadata, otherwise importing it would sign the user out.
+    if (snapshot.jwt) {
+      localStorage.setItem(keys.jwtKey, snapshot.jwt);
+      if (snapshot.refresh) {
+        localStorage.setItem(keys.refreshKey, snapshot.refresh);
+      } else {
+        localStorage.removeItem(keys.refreshKey);
+      }
     }
 
     // Re-seat the role in the local registry so the receiving host inherits

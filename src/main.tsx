@@ -9,22 +9,19 @@ import { WipedGuard } from "@/components/archive/WipedGuard";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { CONVEX_URL } from "@/lib/convex-url";
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { ConvexReactClient } from "convex/react";
 import { api } from "./convex/_generated/api";
-import React, { StrictMode, useEffect, lazy, Suspense, useRef } from "react";
+import React, { StrictMode, useEffect, useState, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import "./index.css";
 
 import {
-  applyBootstrapIfFresh,
-  readBootstrapReceipt,
+  buildSessionHandoffUrl,
+  consumeSessionHandoffFromUrl,
   installSessionRelayListener,
-  type SessionBootstrapPayload,
 } from "@/lib/cross-domain-session";
-import { importSessionSnapshot } from "@/lib/accounts";
-import type { PortableSessionSnapshot } from "@/lib/accounts";
 
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
@@ -95,6 +92,12 @@ if ("serviceWorker" in navigator) {
     });
   });
 }
+
+/** Guards the one-time reload after a relayed session is applied. */
+const RELAY_RELOAD_KEY = "archive.session.relayed";
+
+/** Remembers a dismissed cross-host session handoff banner. */
+const HANDOFF_DISMISSED_KEY = "archive.session.handoff-dismissed";
 
 // Simple loading fallback for route transitions
 function RouteLoading() {
@@ -173,6 +176,21 @@ function AutoHome() {
   return <Landing />;
 }
 
+// Session migration, step 1 of 2.
+//
+// A session handed over from another Archive host arrives in the URL fragment.
+// This runs at module scope — before Convex Auth initializes — so the migrated
+// token is already in localStorage when the provider reads it, and the user
+// lands signed in instead of being bounced to /auth.
+//
+// Convex is the single source of truth for identity and records, so nothing but
+// the local token has to move between the deployment hosts.
+try {
+  consumeSessionHandoffFromUrl();
+} catch {
+  /* a malformed or absent fragment is simply ignored */
+}
+
 // Fallback-aware: a Vercel deploy without VITE_CONVEX_URL still boots instead
 // of throwing on a `undefined` client URL (which blanks the whole preview).
 const convex = new ConvexReactClient(CONVEX_URL);
@@ -203,74 +221,57 @@ function RouteSyncer() {
 }
 
 /**
- * Cross-domain session bootstrap for the new deployment host.
+ * Signed-in users on a non-primary host get a one-click move to the primary
+ * Archive host with their session attached (see `buildSessionHandoffUrl`).
+ * Self-hides on the canonical host and whenever nobody is signed in, and it can
+ * be dismissed for the rest of the browser session.
+ */
+function SessionHandoffBanner() {
+  const { isAuthenticated } = useConvexAuth();
+  const [dismissed, setDismissed] = useState(() =>
+    sessionStorage.getItem(HANDOFF_DISMISSED_KEY) === "1",
+  );
+
+  if (!isAuthenticated || dismissed) return null;
+  const href = buildSessionHandoffUrl("/dashboard");
+  if (!href) return null;
+
+  return (
+    <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-full border border-border bg-background/95 px-3 py-2 text-[11px] shadow-lg backdrop-blur">
+      <a href={href} className="font-semibold text-primary hover:underline">
+        Continue signed in on thearchiveapp.vercel.app →
+      </a>
+      <button
+        type="button"
+        aria-label="Dismiss"
+        className="text-muted-foreground hover:text-foreground"
+        onClick={() => {
+          sessionStorage.setItem(HANDOFF_DISMISSED_KEY, "1");
+          setDismissed(true);
+        }}
+      >
+        ✕
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Session migration, step 2 of 2.
  *
- * When the app first renders on the new host, this listener applies any
- * freshly relayed session that arrived from the legacy/current host, so the
- * user is signed in immediately instead of being sent back to /auth.
+ * Accepts a session pushed by another Archive host over `postMessage`. Convex
+ * Auth reads its tokens during initialization, so once a relayed session has
+ * been written we reload exactly once to pick it up — preserving the account,
+ * role and records instead of stranding the user on the signed-out screen.
  */
 function CrossDomainSessionBootstrap() {
-  const applied = useRef(false);
-  const didMount = useRef(false);
-
   useEffect(() => {
-    if (didMount.current) return;
-    didMount.current = true;
-
-    // 1) If a bootstrap was already applied earlier in this load (for example
-    //    by our own early-bootstrapper), re-import the snapshot now so the
-    //    local account registry reflects the relayed role.
-    const receipt = readBootstrapReceipt();
-    if (receipt.identity && receipt.appliedAt != null) {
-      const snapshot = {
-        jwt: "",
-        role: receipt.identity.role,
-        lastUsedAt: receipt.identity.lastUsedAt,
-      } as const;
-      // The JWT itself was already written by applyBootstrapIfFresh when the
-      // relay arrived; here we only restore the role metadata.
-      importSessionSnapshot(snapshot, receipt.identity.id);
-      applied.current = true;
-    }
-
-    // 2) Listen for future relayed bootstraps from the legacy/current host.
-    const cleanup = installSessionRelayListener((identity) => {
-      const snapshot = {
-        jwt: "",
-        role: identity.role,
-        lastUsedAt: identity.lastUsedAt,
-      } as const;
-      importSessionSnapshot(snapshot, identity.id);
-      applied.current = true;
+    const stop = installSessionRelayListener(() => {
+      if (sessionStorage.getItem(RELAY_RELOAD_KEY)) return;
+      sessionStorage.setItem(RELAY_RELOAD_KEY, "1");
+      window.location.reload();
     });
-
-    // 3) Also accept any bootstrap that was sent before this hook mounted
-    //    (e.g. a postMessage dispatched during the page load flash).
-    //    We do this by re-checking the message bus for the known payload shape
-    //    only once, immediately.
-    function handleEarly(event: MessageEvent) {
-      const data = event.data as unknown;
-      if (!data || typeof data !== "object") return;
-      const payload = data as SessionBootstrapPayload;
-      if (payload.kind !== "archive-session-bootstrap") return;
-      if (!["https://thearchiveapp.vercel.app", "http://localhost:3000"].includes(event.origin)) return;
-      const result = applyBootstrapIfFresh(payload);
-      if (result.applied && result.identity) {
-        const snapshot = {
-          jwt: payload.jwt,
-          role: result.identity.role,
-          lastUsedAt: result.identity.lastUsedAt,
-        } as const;
-        importSessionSnapshot(snapshot, result.identity.id);
-        applied.current = true;
-      }
-    }
-
-    window.addEventListener("message", handleEarly);
-    return () => {
-      window.removeEventListener("message", handleEarly);
-      cleanup();
-    };
+    return stop;
   }, []);
 
   return null;
@@ -289,6 +290,7 @@ createRoot(document.getElementById("root")!).render(
         <BrowserRouter>
           <RouteSyncer />
           <CrossDomainSessionBootstrap />
+          <SessionHandoffBanner />
           {/* Section 4: while locked this covers and disables the whole app. */}
           <PanicLockGate />
           {/* Section 1d: force-logout + local purge if this account was wiped. */}
@@ -325,7 +327,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="messages/:tag" element={<MessagesPage />} />
                 <Route path="reserve" element={<ReservePage />} />
-                {/* The Nina Project — the module's permanent home. */}
+                {/* Nina Project — the module's permanent home. */}
                 <Route path="nina" element={<GhostInboxPage />} />
                 {/* Every Grid tile resolves to a mounted view. */}
                 <Route path="modules/:module" element={<GridModulePage />} />

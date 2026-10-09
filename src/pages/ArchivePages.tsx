@@ -116,7 +116,7 @@ export function ReservePage() {
   return <ReserveView />;
 }
 
-// ── The Nina Project (direct messaging + anonymous ghost drops) ───────────
+// ── Nina Project (direct messaging + anonymous ghost drops) ───────────────
 export function GhostInboxPage() {
   return <GhostInbox />;
 }

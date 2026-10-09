@@ -69,7 +69,7 @@ export const send = mutation({
 
 /**
  * The inbox is read-only metadata: a lapsed session or a quarantined account
- * gets an empty inbox rather than a failed query, so The Nina Project can never
+ * gets an empty inbox rather than a failed query, so Nina Project can never
  * take a whole page down with it.
  */
 async function readUserId(ctx: {

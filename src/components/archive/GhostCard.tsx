@@ -31,7 +31,7 @@ function palette(seed: number) {
 }
 
 /**
- * Share card for a The Nina Project message. Rendered with inline styles
+ * Share card for a Nina Project message. Rendered with inline styles
  * (solid colors + gradients) so a snapdom rasterization reproduces it
  * pixel-perfectly in the exported PNG.
  */

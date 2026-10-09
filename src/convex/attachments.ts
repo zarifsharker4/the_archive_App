@@ -5,7 +5,7 @@ import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
 
 /**
  * The incoming (client-supplied) attachment shape, shared by every mutation
- * that accepts a file: `ghost:send` (The Nina Project) and
+ * that accepts a file: `ghost:send` (Nina Project) and
  * `guestDrops:sendGuestDrop`.
  *
  * Convex argument validators are strict, and they run *before* the handler, so

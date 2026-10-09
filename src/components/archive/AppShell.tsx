@@ -43,7 +43,7 @@ const NAV = [
   { to: "/dashboard", label: "The Grid", icon: Grid3X3, end: true },
   { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true },
   { to: "/dashboard/ai", label: "AI Modules", icon: Bot, end: true },
-  { to: "/dashboard/nina", label: "The Nina Project", icon: Ghost, end: true },
+  { to: "/dashboard/nina", label: "Nina Project", icon: Ghost, end: true },
   { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true },
   { to: "/dashboard/community", label: "Community", icon: Users, end: true },
   { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
@@ -66,7 +66,7 @@ const MOBILE_CHIPS = [
   { to: "/dashboard/tools/pdf", label: "Studio" },
   { to: "/dashboard/tools/radar", label: "Radar" },
   { to: "/dashboard/tools/shield", label: "Shield" },
-  { to: "/dashboard/nina", label: "The Nina Project" },
+  { to: "/dashboard/nina", label: "Nina Project" },
 ] as const;
 
 /** Section 9.2: the decoy dashboard replaces the real app in Ghost Mode. */
@@ -237,7 +237,7 @@ function Shell() {
               size="icon"
               asChild
               className="relative"
-              aria-label="The Nina Project"
+              aria-label="Nina Project"
             >
               <Link to="/dashboard/nina">
                 <Ghost className="size-4" />

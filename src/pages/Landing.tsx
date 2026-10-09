@@ -6,19 +6,15 @@ import {
   FileOutput,
   Gauge,
   Ghost,
+  Info,
   Lock,
   MessageSquare,
   MonitorSmartphone,
   Palette,
+  Play,
   ShieldCheck,
   Users,
-  Zap,
   User,
-  Play,
-  Info,
-  Headphones,
-  Volume2,
-  VolumeX,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { useMutation } from "convex/react";
@@ -27,14 +23,9 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
 import { useTheme } from "@/lib/theme-provider";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useCallback } from "react";
 
-import {
-  captureActiveSession,
-  relaySessionToTarget,
-  consumeBootstrapReceipt,
-} from "@/lib/cross-domain-session";
-import { exportActiveSessionSnapshot } from "@/lib/accounts";
+import { relaySessionToTarget, stashSessionExport } from "@/lib/cross-domain-session";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -88,7 +79,7 @@ const FEATURES = [
   },
   {
     icon: Ghost,
-    title: "The Nina Project",
+    title: "Nina Project",
     body: "Send messages and files straight to any @tag. Anonymous ghost drops land in a private inbox — guest accounts can only send outbound.",
     accent: "pink",
   },
@@ -118,16 +109,48 @@ const STEPS = [
   },
 ] as const;
 
+/** Everything a brand-new visitor should know, kept out of the hero. */
+const HIGHLIGHTS = [
+  ["Universal cloud storage", "drops retrieve from any device"],
+  ["Global neon grid", "share files publicly or privately"],
+  ["PIN-locked drops", "4-digit security for sensitive files"],
+  ["Nina Project", "direct messaging & anonymous drops"],
+  ["Auto theme", "syncs with your OS preference"],
+  ["Guest access", "temporary demo without account creation"],
+] as const;
+
 export default function Landing() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
   const { autoTheme, setAutoTheme } = useTheme();
-  const [audioEnabled, setAudioEnabled] = useState(false);
+  const [guestBusy, setGuestBusy] = useState(false);
+
+  /**
+   * Carry the active session across deployment hosts (see
+   * `src/lib/cross-domain-session.ts`): the snapshot is stashed for this browser
+   * and pushed to any Archive window that opened us. Best-effort by design and
+   * a no-op while signed out.
+   */
+  const handOffSession = useCallback(() => {
+    stashSessionExport();
+    relaySessionToTarget();
+  }, []);
+
+  const goAuth = useCallback(
+    (mode: "signIn" | "signUp") => {
+      handOffSession();
+      navigate(`/auth?returnTo=%2Fdashboard&mode=${mode}`);
+    },
+    [handOffSession, navigate],
+  );
 
   // One tap into the Archive: anonymous session + an allocated @guest_* handle,
-  // then straight to the Archive Command dashboard.
+  // then straight to the Archive Command dashboard. Guest sessions are ordinary
+  // Convex Auth sessions, so they survive reloads and the same handoff rules.
   const handleGuestClick = async () => {
+    if (guestBusy) return;
+    setGuestBusy(true);
     try {
       await signIn("anonymous");
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -138,315 +161,252 @@ export default function Landing() {
           await new Promise((resolve) => setTimeout(resolve, 300));
         }
       }
+      handOffSession();
       navigate("/dashboard", { replace: true });
     } catch {
       // stay on landing if guest sign-in fails
+    } finally {
+      setGuestBusy(false);
     }
   };
 
-  /**
-   * Standard sign-in handler.
-   *
-   * After sign-in completes, we silently seed the new deployment host's session
-   * on the current origin so the user can move between domains without another
-   * login. This is best-effort: if the target page is not open yet, the relay
-   * payload is still captured by the target domain on its next load via the
-   * bootstrap listener installed in `CrossDomainSessionBootstrap`.
-   */
-  const handleSignInComplete = useCallback(() => {
-    // Capture the active source-side session and relay it to the new host.
-    const captured = captureActiveSession();
-    if (captured) {
-      relaySessionToTarget();
-    }
-
-    // In parallel, export a portable snapshot for cross-device storage sync.
-    // This is useful when the same user signs in on a second browser: the
-    // exported snapshot can be re-imported on that browser without repeating
-    // the OTP/pin flow.
-    const snapshot = exportActiveSessionSnapshot();
-    if (snapshot) {
-      try {
-        localStorage.setItem("archive.session.export.v1", JSON.stringify(snapshot));
-      } catch {
-        /* ignore private-mode storage failures */
-      }
-    }
-
-    // Mark any bootstrap receipt as consumed so we do not re-trigger migration
-    // logic on the current origin.
-    consumeBootstrapReceipt();
-  }, []);
-
   return (
-    <div className="relative min-h-dvh overflow-x-clip bg-background text-foreground">
+    <div className="relative flex min-h-dvh flex-col overflow-x-clip bg-background text-foreground">
       {/* Backdrop */}
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-70" />
       <div className="pointer-events-none absolute -top-48 left-1/2 h-[30rem] w-[52rem] -translate-x-1/2 rounded-full bg-primary/12 blur-[130px]" />
       <div className="pointer-events-none absolute right-[-10rem] top-[38rem] h-96 w-96 rounded-full bg-[var(--neon-2)]/10 blur-[120px]" />
 
-      {/* Onboarding Banner */}
-      <div className="relative z-20 mx-auto max-w-6xl px-5 py-4">
-        <div className="glass rounded-2xl p-4 sm:p-5">
-          <div className="flex flex-wrap items-start gap-4">
-            <Info className="size-5 text-primary shrink-0" />
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-bold">Welcome to The Archive PWA</h3>
-              <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-                <li>• <strong className="text-foreground">Universal cloud storage</strong> — drops retrieve from any device</li>
-                <li>• <strong className="text-foreground">Global neon grid</strong> — share files publicly or privately</li>
-                <li>• <strong className="text-foreground">PIN-locked drops</strong> — 4-digit security for sensitive files</li>
-                <li>• <strong className="text-foreground">The Nina Project</strong> — direct messaging &amp; anonymous drops</li>
-                <li>• <strong className="text-foreground">Auto theme</strong> — syncs with your OS preference</li>
-                <li>• <strong className="text-foreground">Guest access</strong> — temporary demo without account creation</li>
-              </ul>
-            </div>
-            <div className="shrink-0">
-              <Button
-                type="button"
-                size="sm"
-                variant={autoTheme ? "default" : "outline"}
-                onClick={() => setAutoTheme(!autoTheme)}
-                className="font-semibold"
-              >
-                {autoTheme ? "Auto Theme: ON" : "Auto Theme: OFF"}
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Nav */}
-      <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
+      {/* Top nav — identity only, so the hero below stays uncluttered. */}
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-5">
         <Link to="/" className="flex items-center gap-2.5">
-          <img
-            src="/the-archive-badge.svg"
-            alt="The Archive"
-            className="size-9 rounded-xl"
-          />            <span className="text-lg font-black tracking-tight">
-            The <span className="neon-cyan text-primary">Archive PWA</span>
+          <img src="/the-archive-badge.svg" alt="The Archive" className="size-9 rounded-xl" />
+          <span className="text-lg font-black tracking-tight">
+            The <span className="neon-cyan text-primary">Archive</span>
           </span>
         </Link>
-        <nav className="hidden items-center gap-6 font-mono text-xs text-muted-foreground sm:flex">
+        <nav className="hidden items-center gap-6 font-mono text-xs text-muted-foreground md:flex">
+          <a href="#nina" className="transition-colors hover:text-primary">NINA PROJECT</a>
           <a href="#features" className="transition-colors hover:text-primary">FEATURES</a>
           <a href="#pipeline" className="transition-colors hover:text-primary">PIPELINE</a>
           <a href="#safety" className="transition-colors hover:text-primary">SAFETY</a>
         </nav>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleGuestClick}
-            className="font-semibold"
-          >
-            Continue as @guest
-          </Button>
-          <Button asChild className="font-semibold">
-            <Link to="/auth?returnTo=%2Fdashboard&mode=signIn">
-              Launch <ArrowRight className="size-4" />
-            </Link>
-          </Button>
-        </div>
+        <Button asChild variant="ghost" size="sm" className="font-semibold">
+          <Link to="/auth?returnTo=%2Fdashboard&mode=signIn">
+            Sign In
+          </Link>
+        </Button>
       </header>
 
-      {/* Hero */}
-      <section className="relative z-10 mx-auto max-w-6xl px-5 pb-20 pt-14 sm:pt-20">
-        <div className="mx-auto max-w-3xl text-center">
+      {/*
+        Hero / top section.
+        Strictly: official app name → main Launch button → the three separated
+        account actions (Sign In, Create Account, Guest Account). No stats, no
+        banners, no mock grid in this block.
+      */}
+      <section className="relative z-10 mx-auto w-full max-w-6xl px-5 pb-16 pt-10 sm:pt-16">
+        <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
           <motion.p
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 0.1 }}
-            className="mx-auto mb-5 w-fit rounded-full border border-primary/30 bg-primary/5 px-3 py-1 font-mono text-[11px] tracking-[0.25em] text-primary uppercase"
+            transition={{ delay: 0.05 }}
+            className="mb-5 w-fit rounded-full border border-primary/30 bg-primary/5 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.25em] text-primary"
           >
             local-first · zero-cost · PWA
           </motion.p>
+
           <motion.h1
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6 }}
             className="text-5xl font-black leading-[1.02] tracking-tight sm:text-7xl"
           >
-            Drop files.
-            <br />
-            <span className="text-gradient-neon">Tag them. Own them.</span>
+            The <span className="text-gradient-neon">Archive</span>
           </motion.h1>
+
           <motion.p
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.12, duration: 0.6 }}
-            className="mx-auto mt-6 max-w-xl text-balance text-sm leading-7 text-muted-foreground sm:text-base"
+            transition={{ delay: 0.1, duration: 0.6 }}
+            className="mt-5 max-w-xl text-balance text-sm leading-7 text-muted-foreground sm:text-base"
           >
-            The Archive compresses every file in your browser, keeps the bytes in a
-            device-side vault, and shares only metadata through the relay. A
-            global neon grid, PIN-locked drops, DMs and a slide-to-PDF studio —
-            on pure OLED black.
+            Drop files. Tag them. Own them. Compress in your browser, lock with a
+            PIN, and share through a global neon grid — on pure OLED black.
           </motion.p>
+
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.22, duration: 0.6 }}
-            className="mt-8 flex flex-wrap items-center justify-center gap-3"
+            transition={{ delay: 0.18, duration: 0.6 }}
+            className="mt-9"
           >
             <Button
               type="button"
               size="lg"
-              variant="default"
-              className="glow-cyan font-bold"
-              onClick={handleGuestClick}
-            >
-              Continue as @guest
-            </Button>
-            <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              className="font-semibold"
-              onClick={() => {
-                navigate("/auth?returnTo=%2Fdashboard&mode=signIn");
-                handleSignInComplete();
-              }}
-            >
-              Sign In <ArrowRight className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              className="font-semibold"
-              onClick={() => {
-                navigate("/auth?returnTo=%2Fdashboard&mode=signUp");
-                handleSignInComplete();
-              }}
-            >
-              Sign Up <User className="size-4" />
-            </Button>
-            </div>
-
-          {/* Launch Application Button */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.6, duration: 0.5 }}
-            className="mt-8"
-          >
-            <Button
-              type="button"
-              size="lg"
-              variant="default"
-              className="glow-cyan font-bold text-base px-8"
+              className="glow-cyan px-9 text-base font-bold"
               onClick={() => navigate("/dashboard")}
             >
-              <Play className="size-5 mr-2" />
+              <Play className="mr-2 size-5" />
               Launch Application
             </Button>
-            <p className="mt-3 text-center font-mono text-[11px] text-muted-foreground">
-              Enter The Grid UI · All features unlocked
+            <p className="mt-3 font-mono text-[11px] text-muted-foreground">
+              Enter The Grid UI · all features unlocked
             </p>
           </motion.div>
-          </motion.div>
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.4 }}
-            className="mt-5 font-mono text-[11px] text-muted-foreground"
-          >
-            free forever · installs as an app · converts to APK via PWABuilder
-          </motion.p>
 
-          {/* Guest PIN Notice */}
+          {/* The three account actions, cleanly separated and in order. */}
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.5, duration: 0.5 }}
-            className="mt-6 flex max-w-lg items-center justify-center gap-3 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-4 py-3"
+            transition={{ delay: 0.26, duration: 0.6 }}
+            className="mt-10 w-full"
           >
-            <Lock className="size-4 shrink-0 text-[var(--neon-2)]" />
-            <p className="text-sm font-medium text-[var(--neon-2)]">
-              <span className="font-bold">Guest accounts are temporary and session-based.</span> Default Guest PIN: <span className="font-mono font-bold">5555</span>
+            <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
+              <span className="h-px flex-1 bg-border" />
+              or continue with
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
+            <div className="mt-5 grid gap-3 sm:grid-cols-3">
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                className="w-full font-semibold"
+                onClick={() => goAuth("signIn")}
+              >
+                <ArrowRight className="mr-2 size-4" />
+                Sign In
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                variant="outline"
+                className="w-full font-semibold"
+                onClick={() => goAuth("signUp")}
+              >
+                <User className="mr-2 size-4" />
+                Create Account
+              </Button>
+              <Button
+                type="button"
+                size="lg"
+                variant="secondary"
+                className="w-full font-semibold"
+                disabled={guestBusy}
+                onClick={() => void handleGuestClick()}
+              >
+                <Ghost className="mr-2 size-4" />
+                Guest Account
+              </Button>
+            </div>
+
+            <div className="mx-auto mt-5 flex max-w-lg items-center justify-center gap-3 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-4 py-3">
+              <Lock className="size-4 shrink-0 text-[var(--neon-2)]" />
+              <p className="text-sm font-medium text-[var(--neon-2)]">
+                <span className="font-bold">
+                  Guest accounts are temporary and session-based.
+                </span>{" "}
+                Default Guest PIN: <span className="font-mono font-bold">5555</span>
+              </p>
+            </div>
+
+            <p className="mt-4 font-mono text-[11px] text-muted-foreground">
+              free forever · installs as an app · converts to APK via PWABuilder
             </p>
           </motion.div>
-        </div>
-
-        {/* Guest drop: upload to any tag without an account (directive #1) */}
-        <div id="guest-drop" className="relative z-10 mt-12">
-          <GuestTagDrop />
-          <p className="mt-3 flex items-center justify-center gap-1.5 text-center font-mono text-[10px] text-muted-foreground">
-            <CloudOff className="size-3" /> public drops can be viewed + downloaded by anyone at /public/@tag
-          </p>
-        </div>
-
-        {/* Hero mock */}
-        <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.35, duration: 0.7 }}
-          className="glass scanlines relative mx-auto mt-14 max-w-4xl overflow-hidden rounded-2xl p-3 sm:p-4"
-        >
-          <div className="mb-3 flex items-center gap-2 px-1">
-            <span className="size-2.5 rounded-full bg-[var(--neon-2)]/70" />
-            <span className="size-2.5 rounded-full bg-[#FFB800]/70" />
-            <span className="size-2.5 rounded-full bg-[#00FFA3]/70" />
-            <span className="ml-2 font-mono text-[10px] text-muted-foreground">
-              archive://global-grid
-            </span>
-          </div>
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            {MOCK_TILES.map((t, i) => (
-              <div
-                key={i}
-                className="relative aspect-square overflow-hidden rounded-lg border border-border"
-                style={{
-                  background: t.img
-                    ? undefined
-                    : `radial-gradient(120% 120% at 20% 0%, ${t.from}2a 0%, #0B0E14 60%, ${t.to}22 100%)`,
-                }}
-              >
-                {t.img ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={t.img} alt="" className="size-full object-cover" />
-                ) : (
-                  <div className="flex size-full flex-col items-center justify-center gap-1.5">
-                    <t.icon className="size-5" style={{ color: t.from }} />
-                    <span className="px-2 font-mono text-[8px] text-muted-foreground sm:text-[9px]">
-                      {t.name}
-                    </span>
-                  </div>
-                )}
-                {t.pin && (
-                  <span className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-[var(--neon-2)]">
-                    <Lock className="size-2.5" />
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </motion.div>
-
-        {/* Stats strip */}
-        <div className="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            ["0", "cloud bytes stored"],
-            ["50–80%", "typical size cut"],
-            ["4-digit", "drop PIN locks"],
-            ["100%", "free stack"],
-          ].map(([v, l]) => (
-            <div key={l} className="glass rounded-xl px-3 py-4 text-center">
-              <p className="font-mono text-lg font-bold text-primary neon-cyan">{v}</p>
-              <p className="mt-1 text-[10px] leading-4 text-muted-foreground">{l}</p>
-            </div>
-          ))}
         </div>
       </section>
 
+      {/* Nina Project — the named feature, directly under the top section. */}
+      <section id="nina" className="relative z-10 mx-auto w-full max-w-6xl px-5 pb-16">
+        <motion.div
+          {...fadeUp}
+          className="glass glass-hover relative overflow-hidden rounded-3xl p-6 sm:p-8"
+        >
+          <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[var(--neon-2)]/15 blur-[80px]" />
+          <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center">
+            <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
+              <Ghost className="size-7" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-[var(--neon-2)]">
+                The core module
+              </p>
+              <h2 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
+                Nina Project
+              </h2>
+              <p className="mt-3 max-w-2xl text-[13px] leading-6 text-muted-foreground sm:text-sm">
+                Message and send files straight to any @tag, or drop anonymously
+                into someone's private inbox. Outbound guest drops, PIN-locked
+                attachments and read receipts all live here — every message is a
+                real-time Convex subscription, so nothing needs a refresh.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2 font-mono text-[10px]">
+                {["@tag routing", "anonymous drops", "PIN attachments", "live inbox"].map((t) => (
+                  <span key={t} className="rounded-full bg-muted px-2.5 py-1 text-muted-foreground">
+                    {t}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-col gap-2 sm:w-48">
+              <Button asChild className="w-full font-semibold">
+                <Link to="/auth?returnTo=%2Fdashboard%2Fnina&mode=signIn">
+                  Open Nina Project <ArrowRight className="ml-2 size-4" />
+                </Link>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full font-semibold"
+                onClick={() => navigate("/dashboard/nina")}
+              >
+                Go to my inbox
+              </Button>
+            </div>
+          </div>
+        </motion.div>
+      </section>
+
+      {/* What you get — the short orientation list, kept out of the hero. */}
+      <section className="relative z-10 mx-auto w-full max-w-6xl px-5 pb-16">
+        <motion.div {...fadeUp} className="glass rounded-2xl p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Info className="size-5 text-primary" />
+              <h3 className="text-sm font-bold">Welcome to The Archive PWA</h3>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant={autoTheme ? "default" : "outline"}
+              onClick={() => setAutoTheme(!autoTheme)}
+              className="font-semibold"
+            >
+              {autoTheme ? "Auto Theme: ON" : "Auto Theme: OFF"}
+            </Button>
+          </div>
+          <ul className="mt-4 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-3">
+            {HIGHLIGHTS.map(([title, detail]) => (
+              <li key={title} className="flex gap-2">
+                <span className="text-primary">•</span>
+                <span>
+                  <strong className="text-foreground">{title}</strong> — {detail}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </motion.div>
+      </section>
+
       {/* Features */}
-      <section id="features" className="relative z-10 mx-auto max-w-6xl px-5 py-16">
+      <section id="features" className="relative z-10 mx-auto w-full max-w-6xl px-5 py-16">
         <motion.h2 {...fadeUp} className="text-center text-2xl font-black tracking-tight sm:text-3xl">
           Built like a vault, <span className="text-gradient-neon">social like a grid</span>
         </motion.h2>
         <p {...fadeUp} className="mx-auto mt-3 max-w-lg text-center text-sm text-muted-foreground">
-          Six pillars, one zero-cost architecture. Nothing to subscribe to,
+          Nine pillars, one zero-cost architecture. Nothing to subscribe to,
           nothing phoning home with your files.
         </p>
         <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -472,8 +432,28 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* Send a drop without an account */}
+      <section className="relative z-10 mx-auto w-full max-w-4xl px-5 pb-16">
+        <motion.div {...fadeUp} className="glass rounded-2xl p-5 sm:p-6">
+          <h2 className="text-center text-xl font-black tracking-tight sm:text-2xl">
+            Send a drop <span className="text-gradient-neon">without an account</span>
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-center text-[13px] leading-6 text-muted-foreground">
+            Pick any @tag, attach a file and send it. No sign-up, no email, no
+            PIN required from the sender.
+          </p>
+          <div className="mt-6">
+            <GuestTagDrop />
+          </div>
+          <p className="mt-3 flex items-center justify-center gap-1.5 text-center font-mono text-[10px] text-muted-foreground">
+            <CloudOff className="size-3" /> public drops can be viewed + downloaded by
+            anyone at /public/@tag
+          </p>
+        </motion.div>
+      </section>
+
       {/* Pipeline */}
-      <section id="pipeline" className="relative z-10 mx-auto max-w-6xl px-5 py-16">
+      <section id="pipeline" className="relative z-10 mx-auto w-full max-w-6xl px-5 py-16">
         <motion.h2 {...fadeUp} className="text-center text-2xl font-black tracking-tight sm:text-3xl">
           The compression <span className="text-gradient-neon">pipeline</span>
         </motion.h2>
@@ -509,10 +489,25 @@ export default function Landing() {
             JSZip · DEFLATE level 9 · runs before state commit, in your browser
           </p>
         </motion.div>
+
+        {/* Stats strip */}
+        <div className="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            ["0", "cloud bytes stored"],
+            ["50–80%", "typical size cut"],
+            ["4-digit", "drop PIN locks"],
+            ["100%", "free stack"],
+          ].map(([v, l]) => (
+            <div key={l} className="glass rounded-xl px-3 py-4 text-center">
+              <p className="neon-cyan font-mono text-lg font-bold text-primary">{v}</p>
+              <p className="mt-1 text-[10px] leading-4 text-muted-foreground">{l}</p>
+            </div>
+          ))}
+        </div>
       </section>
 
       {/* Safety + devices */}
-      <section id="safety" className="relative z-10 mx-auto max-w-6xl px-5 py-16">
+      <section id="safety" className="relative z-10 mx-auto w-full max-w-6xl px-5 py-16">
         <div className="grid gap-4 lg:grid-cols-2">
           <motion.div {...fadeUp} className="glass rounded-2xl p-6">
             <span className="mb-4 flex size-10 items-center justify-center rounded-xl bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
@@ -548,8 +543,54 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* Hero mock / grid preview */}
+      <section className="relative z-10 mx-auto w-full max-w-6xl px-5 pb-16">
+        <motion.div
+          {...fadeUp}
+          className="glass scanlines relative mx-auto max-w-4xl overflow-hidden rounded-2xl p-3 sm:p-4"
+        >
+          <div className="mb-3 flex items-center gap-2 px-1">
+            <span className="size-2.5 rounded-full bg-[var(--neon-2)]/70" />
+            <span className="size-2.5 rounded-full bg-[#FFB800]/70" />
+            <span className="size-2.5 rounded-full bg-[#00FFA3]/70" />
+            <span className="ml-2 font-mono text-[10px] text-muted-foreground">
+              archive://global-grid
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            {MOCK_TILES.map((t, i) => (
+              <div
+                key={i}
+                className="relative aspect-square overflow-hidden rounded-lg border border-border"
+                style={{
+                  background: t.img
+                    ? undefined
+                    : `radial-gradient(120% 120% at 20% 0%, ${t.from}2a 0%, #0B0E14 60%, ${t.to}22 100%)`,
+                }}
+              >
+                {t.img ? (
+                  <img src={t.img} alt="" className="size-full object-cover" />
+                ) : (
+                  <div className="flex size-full flex-col items-center justify-center gap-1.5">
+                    <t.icon className="size-5" style={{ color: t.from }} />
+                    <span className="px-2 font-mono text-[8px] text-muted-foreground sm:text-[9px]">
+                      {t.name}
+                    </span>
+                  </div>
+                )}
+                {t.pin && (
+                  <span className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-[var(--neon-2)]">
+                    <Lock className="size-2.5" />
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </motion.div>
+      </section>
+
       {/* CTA */}
-      <section className="relative z-10 mx-auto max-w-6xl px-5 pb-24">
+      <section className="relative z-10 mx-auto w-full max-w-6xl px-5 pb-20">
         <motion.div
           {...fadeUp}
           className="glass scanlines relative overflow-hidden rounded-3xl px-6 py-14 text-center"
@@ -562,46 +603,42 @@ export default function Landing() {
             Claim a tag, drop something, keep the bytes. It takes about
             twenty seconds.
           </p>
-          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+          <div className="relative mt-7 grid gap-3 sm:grid-cols-3">
             <Button
               type="button"
               size="lg"
-              variant="default"
-              className="glow-cyan relative font-bold"
-              onClick={handleGuestClick}
+              variant="outline"
+              className="w-full font-semibold"
+              onClick={() => goAuth("signIn")}
             >
-              Continue as @guest
+              Sign In <ArrowRight className="ml-2 size-4" />
             </Button>
             <Button
               type="button"
               size="lg"
               variant="outline"
-              className="font-semibold"
-              onClick={() => {
-                navigate("/auth?returnTo=%2Fdashboard&mode=signIn");
-                handleSignInComplete();
-              }}
+              className="w-full font-semibold"
+              onClick={() => goAuth("signUp")}
             >
-              Sign In <ArrowRight className="size-4" />
+              Create Account <User className="ml-2 size-4" />
             </Button>
             <Button
               type="button"
               size="lg"
-              variant="outline"
-              className="font-semibold"
-              onClick={() => {
-                navigate("/auth?returnTo=%2Fdashboard&mode=signUp");
-                handleSignInComplete();
-              }}
+              variant="secondary"
+              className="w-full font-semibold"
+              disabled={guestBusy}
+              onClick={() => void handleGuestClick()}
             >
-              Sign Up <User className="size-4" />
+              Guest Account <Ghost className="ml-2 size-4" />
             </Button>
           </div>
         </motion.div>
       </section>
 
-      <footer className="relative z-10 border-t border-border/60 py-8">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5">
+      {/* Footer — the copyright block sits last, at the very bottom of the page. */}
+      <footer className="relative z-10 mt-auto border-t border-border/60">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-6">
           <p className="font-mono text-[11px] text-muted-foreground">
             The Archive — local-first drops on pure OLED black
           </p>
@@ -609,17 +646,18 @@ export default function Landing() {
             IndexedDB · JSZip · Convex relay · PWA
           </p>
         </div>
-        {/* Footer Credits */}
-        <div className="mt-6 border-t border-border/40 px-5 pb-6">
+        <div className="border-t border-border/40 px-5 py-7">
           <p className="mx-auto max-w-2xl text-center text-[11px] leading-relaxed">
-            <span className="block font-semibold text-foreground">All rights reserved by</span>
-            <span className="block mt-2 text-muted-foreground">
+            <span className="block font-semibold text-foreground">
+              All Rights Reserved
+            </span>
+            <span className="mt-2 block text-muted-foreground">
               Main owner and creator: Zarif Sarker
             </span>
-            <span className="block mt-1 text-muted-foreground">
+            <span className="mt-1 block text-muted-foreground">
               Advisor 1: Tawhid Ahmed Doha
             </span>
-            <span className="block mt-1 text-muted-foreground">
+            <span className="mt-1 block text-muted-foreground">
               Advisor 2: Ozayer ibne abedin
             </span>
           </p>

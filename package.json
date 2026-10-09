@@ -16,7 +16,8 @@
     "verify:themes": "bun scripts/verify-themes.ts",
     "verify:purge": "bun scripts/verify-purge.ts",
     "verify:share-links": "bun scripts/verify-share-links.ts",
-    "verify:roles": "bun scripts/verify-roles.ts"
+    "verify:roles": "bun scripts/verify-roles.ts",
+    "verify:session-migration": "bun scripts/verify-session-migration.ts"
   },
   "dependencies": {
     "@convex-dev/auth": "^0.0.90",

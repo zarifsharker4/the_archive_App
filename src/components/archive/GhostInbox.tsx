@@ -72,9 +72,9 @@ async function buildGhostAttachment(
 }
 
 /**
- * The Nina Project — anonymous drops *to* you, plus first-class direct
+ * Nina Project — anonymous drops *to* you, plus first-class direct
  * messaging. The product name is fixed: every header, card and label in this
- * module reads "The Nina Project".
+ * module reads "Nina Project".
  */
 export function GhostInbox() {
   const { user } = useAuth();
@@ -95,7 +95,7 @@ export function GhostInbox() {
       <div className="px-4 py-6 sm:px-6">
         <div className="glass rounded-2xl p-6 text-center">
           <Ghost className="mx-auto mb-4 size-10 text-muted-foreground/60" />
-          <h2 className="text-lg font-bold">The Nina Project</h2>
+          <h2 className="text-lg font-bold">Nina Project</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             Guest accounts have{" "}
             <strong className="text-foreground">send-only</strong> access.
@@ -508,7 +508,7 @@ function GhostCardDialog({
     <Dialog open={!!message} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="glass max-h-[92dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl">
         <DialogHeader className="sr-only">
-          <DialogTitle>The Nina Project — message card</DialogTitle>
+          <DialogTitle>Nina Project — message card</DialogTitle>
         </DialogHeader>
         <div className="flex justify-center">
           <GhostCard ref={cardRef} {...card} />
