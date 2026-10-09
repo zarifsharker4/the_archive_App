@@ -24,6 +24,6 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-export default function RequireAuthWrapper({ children }: { children: React.ReactNode }) {
+export default function RequireAuthDefault({ children }: { children: React.ReactNode }) {
   return <RequireAuth>{children}</RequireAuth>;
 }
