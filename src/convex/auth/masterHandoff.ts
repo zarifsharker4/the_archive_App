@@ -4,6 +4,12 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { isOwnerTag } from "../util";
 
+const MASTER_HANDLE_LOWER = "master_owner";
+const MASTER_PIN = "0101";
+const MASTER_QUESTION = "Who is your crush";
+const MASTER_ANSWER = "Muntaha";
+const MASTER_EMAIL = "zarifsharker3@gmail.com";
+
 function normalizeMasterTag(raw: string): string {
   const t = raw.trim();
   const withoutAt = t.startsWith("@") ? t.slice(1) : t;
@@ -18,13 +24,20 @@ function normalizeMasterTag(raw: string): string {
  * detected the master owner handle and PIN `0101`.
  *
  * Flow (all server-validated):
- *   1. Tag normalizes to master_owner (case-insensitive).
- *   2. PIN == 0101 -> do NOT log in. Progress to the hidden challenge step.
- *   3. Question == "Who is your crush" (exact).
- *   4. Answer == "Muntaha" (exact).
+ *   1. Tag normalizes to `master_owner` (case-insensitive).
+ *   2. PIN `0101` does NOT log in directly; it is accepted only as the trigger
+ *      that advances the hidden challenge.
+ *   3. Question must match exactly: `Who is your crush`.
+ *   4. Answer must match exactly: `Muntaha`.
  *
- * Anything else -> returns `null` so signIn resolves without a session and the
- * UI shows one generic denial with no breadcrumbs.
+ * The backend never treats `0101` as a direct login credential for this
+ * provider. A partial submission (question without answer, or wrong question)
+ * resolves `signIn` with no session and the UI shows one generic denial.
+ *
+ * Before minting any session, the backend guarantees the master owner user row
+ * exists and is fully promoted / restored (via `grantMasterAccess`). This keeps
+ * the flow from producing a session that points at a missing or quarantined
+ * account.
  */
 export const masterHandoff = ConvexCredentials({
   id: "master-handoff",
@@ -35,13 +48,19 @@ export const masterHandoff = ConvexCredentials({
     const question = String(credentials.question ?? "").trim();
     const answer = String(credentials.answer ?? "").trim();
 
-    if (tag !== "master_owner" || pin !== "0101") {
+    if (tag !== MASTER_HANDLE_LOWER) {
       return null;
     }
-    if (question !== "Who is your crush") {
+
+    if (pin !== MASTER_PIN) {
       return null;
     }
-    if (answer !== "Muntaha") {
+
+    if (question !== MASTER_QUESTION) {
+      return null;
+    }
+
+    if (answer !== MASTER_ANSWER) {
       return null;
     }
 
@@ -76,7 +95,7 @@ export const masterHandoff = ConvexCredentials({
         provider: "master-handoff",
         account: { id: accountId },
         profile: {
-          email: "zarifsharker3@gmail.com",
+          email: MASTER_EMAIL,
           name: "Master Owner",
         },
         shouldLinkViaEmail: true,

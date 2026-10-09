@@ -29,6 +29,10 @@ function resolveRedirectAfterAuth(returnTo: string | null, fallback = "/dashboar
   return fallback;
 }
 
+const MASTER_HANDLE_LOWER = "master_owner";
+const MASTER_QUESTION = "Who is your crush";
+const MASTER_EMAIL = "zarifsharker3@gmail.com";
+
 type Step =
   | "mode"
   | "signinTag"
@@ -67,6 +71,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -81,7 +87,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const normalizedTag = normalizeTagInput(tag);
   const isSignIn = mode === "signIn";
 
-  const isMasterHandle = normalizedTag.length > 0 && normalizedTag.toLowerCase() === "master_owner";
+  const normalizedMasterless = normalizedTag.length > 0
+    ? normalizedTag.replace(/^@+/, "").toLowerCase()
+    : "";
+
+  const isMasterHandle =
+    normalizedMasterless.length > 0 && normalizedMasterless === MASTER_HANDLE_LOWER;
 
   const finish = async () => {
     let role = "free";
@@ -142,12 +153,16 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       setAccount({
         hasPin: found.hasPin,
         hasEmail: found.hasEmail,
-        maskedEmail: found.maskedEmail,
+        maskedEmail:
+          isMasterHandle
+            ? MASTER_EMAIL
+            : found.maskedEmail,
       });
 
       if (isMasterHandle && pin === "0101") {
         setStep("masterQuestion");
         setSubmitting(false);
+        setPin("");
         return;
       }
 
@@ -199,9 +214,10 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       setPin("");
       await finish();
     } catch (err) {
-      if (isMasterHandle) {
+      if (isMasterHandle && pin === "0101") {
         setStep("masterQuestion");
         setSubmitting(false);
+        setPin("");
         return;
       }
       showError(err, "That PIN did not work.");
@@ -214,36 +230,37 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const handleMasterQuestionSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      await signIn("master-handoff", {
-        tag: normalizedTag,
-        pin,
-        question: (e.currentTarget.elements.namedItem("question") as HTMLInputElement).value,
-        answer: "",
-      });
+    const rawQuestion = (e.currentTarget.elements.namedItem("question") as HTMLInputElement).value.trim();
+    if (!rawQuestion) return;
+
+    // Accept the question only if it matches the hidden master challenge exactly.
+    // Wrong question -> generic denial, no breadcrumbs.
+    if (rawQuestion !== MASTER_QUESTION) {
+      setSubmitting(true);
       setError("That did not work.");
-    } catch {
-      setError("That did not work.");
-    } finally {
       setSubmitting(false);
+      return;
     }
+
+    setQuestion(rawQuestion);
+    setError(null);
+    setStep("masterAnswer");
   };
 
   const handleMasterAnswerSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (submitting) return;
-    const answer = (e.currentTarget.elements.namedItem("answer") as HTMLInputElement).value;
-    if (!answer) return;
+    const rawAnswer = (e.currentTarget.elements.namedItem("answer") as HTMLInputElement).value.trim();
+    if (!rawAnswer) return;
+
     setSubmitting(true);
     setError(null);
     try {
       await signIn("master-handoff", {
         tag: normalizedTag,
         pin,
-        question: (e.currentTarget.elements.namedItem("question") as HTMLInputElement).value,
-        answer,
+        question,
+        answer: rawAnswer,
       });
       await finish();
     } catch {
@@ -372,8 +389,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 {step === "pin" && "4-digit PIN / password. Use it to unlock pro and get back in later."}
                 {step === "email" && "A valid Gmail address ties your identity to this account."}
                 {step === "otp" && `A 6-digit code was sent to ${email}. Enter it to verify.`}
-                {step === "masterQuestion" && "Continue."}
-                {step === "masterAnswer" && "Continue."}
+                {step === "masterQuestion" && "Type the exact security question to continue."}
+                {step === "masterAnswer" && "Type the exact answer to continue."}
               </CardDescription>
             </CardHeader>
 
@@ -582,7 +599,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     autoFocus
                     inputMode="text"
                     maxLength={120}
-                    placeholder=""
+                    placeholder="Type the security question…"
                     aria-label="security question"
                     className="w-full rounded-lg border border-border bg-input/60 px-3 py-3 outline-none focus:border-primary"
                   />
@@ -598,22 +615,30 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     )}
                     Continue
                   </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    disabled={submitting}
+                    onClick={() => {
+                      setStep("signinTag");
+                      setQuestion("");
+                      setAnswer("");
+                    }}
+                  >
+                    ← use a different tag
+                  </Button>
                 </form>
               )}
 
               {step === "masterAnswer" && (
                 <form onSubmit={handleMasterAnswerSubmit} className="space-y-3">
                   <input
-                    name="question"
-                    type="hidden"
-                    defaultValue="Who is your crush"
-                  />
-                  <input
                     name="answer"
                     autoFocus
                     inputMode="text"
                     maxLength={120}
-                    placeholder=""
+                    placeholder="Type the answer…"
                     aria-label="security answer"
                     className="w-full rounded-lg border border-border bg-input/60 px-3 py-3 outline-none focus:border-primary"
                   />
@@ -628,6 +653,19 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       <Lock className="mr-2 h-4 w-4" />
                     )}
                     Sign in
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    disabled={submitting}
+                    onClick={() => {
+                      setStep("signinTag");
+                      setQuestion("");
+                      setAnswer("");
+                    }}
+                  >
+                    ← start over
                   </Button>
                 </form>
               )}
