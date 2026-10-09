@@ -17,6 +17,7 @@ import {
   rememberUnlock,
   shareDrop,
 } from "@/lib/drops";
+import { isOwnerTag } from "@/lib/owner";
 import { getVaultFileByPostId } from "@/lib/vault";
 import {
   KIND_META,
@@ -61,7 +62,7 @@ export function DropDialog({
   const ownerSetPin = useMutation(api.posts.ownerSetDropPin);
   const ownerSetPrivacy = useMutation(api.posts.ownerSetDropPrivacy);
   const [ownerPin, setOwnerPin] = useState("");
-  const isMaster = me?.tag === "@Zarif_Sarker";
+  const isMaster = isOwnerTag(me?.tag);
 
   const key = post?._id ?? null;
   const [unlocked, setUnlocked] = useState(true);

@@ -1,8 +1,7 @@
 import { v } from "convex/values";
 import { DatabaseWriter } from "./_generated/server";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { OWNER_TAG } from "./referrals";
-import { requireUser } from "./util";
+import { isOwnerTag, requireUser } from "./util";
 
 const TITLE_MAX = 140;
 const DESC_MAX = 1000;
@@ -146,7 +145,7 @@ export const remove = mutation({
     const { user } = await requireUser(ctx);
     const row = await ctx.db.get(id);
     if (!row) return;
-    if (row.ownerTag !== user.tag && user.tag !== OWNER_TAG) {
+    if (row.ownerTag !== user.tag && !isOwnerTag(user.tag)) {
       throw new Error("Not your post");
     }
     await ctx.db.delete(id);

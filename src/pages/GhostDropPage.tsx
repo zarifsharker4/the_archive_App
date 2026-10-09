@@ -106,8 +106,11 @@ export default function GhostDropPage() {
       if (prepared?.status === "ready" && prepared.zipData) {
         // Cloud storage is the canonical copy so the receiver can fetch it from
         // any device; the inline relay is only the fallback.
+        // This page is public and session-less by design, so the upload names
+        // its recipient — the access check `files.generateUploadUrl` applies
+        // to anonymous callers (see src/convex/files.ts).
         const storageId = await uploadToConvexStorage(prepared.zipData, () =>
-          generateUploadUrl({}),
+          generateUploadUrl({ toTag: normalized }),
         );
         const relayable = prepared.zipData.byteLength <= RELAY_BYTE_CAP;
         if (!storageId && !relayable) {

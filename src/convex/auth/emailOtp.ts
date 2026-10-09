@@ -119,32 +119,49 @@ export const emailOtp = Email({
     return generateRandomString(random, alphabet, 6);
   },
   async sendVerificationRequest({ identifier: email, token }) {
-    // 1) Resend — full control over the sender header.
-    const resendKey = env("RESEND_API_KEY");
-    if (resendKey) {
-      try {
-        await sendViaResend(email, token, resendKey);
-        return;
-      } catch (error) {
-        // A rejected sender (most commonly `EMAIL_FROM` on a domain that is
-        // not verified in Resend yet, or a revoked key) must never become a
-        // sign-in outage: nobody can reach the code entry screen without the
-        // mail. When the gateway is available the code still ships, with the
-        // same forced display name, and the reason is logged. Remove nothing
-        // here — falling back is strictly better than a dead auth flow.
-        if (!env("VLY_INTEGRATION_KEY")) throw error;
-        console.error(
-          `[auth-email] Resend rejected ${senderAddress()}; falling back to the gateway. ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-      }
-    }
-
-    // 2) Freebuff integrations gateway.
-    await sendViaGateway(email, token);
+    await sendAuthCode(email, token);
   },
 });
+
+/**
+ * Send a branded sign-in code to an address.
+ *
+ * Extracted so the tag-first flow (`auth/tagAuth.ts`) mails through the exact
+ * same transports and letterhead as the email-otp provider, instead of growing
+ * a second, subtly different sender.
+ *
+ * Delivery order:
+ *   1. Resend — full control of the `From` header.
+ *   2. Freebuff integrations gateway.
+ *
+ * Never returns anything derived from the code.
+ */
+export async function sendAuthCode(email: string, token: string): Promise<void> {
+  // 1) Resend — full control over the sender header.
+  const resendKey = env("RESEND_API_KEY");
+  if (resendKey) {
+    try {
+      await sendViaResend(email, token, resendKey);
+      return;
+    } catch (error) {
+      // A rejected sender (most commonly `EMAIL_FROM` on a domain that is not
+      // verified in Resend yet, or a revoked key) must never become a sign-in
+      // outage: nobody can reach the code entry screen without the mail. When
+      // the gateway is available the code still ships, with the same forced
+      // display name, and the reason is logged. Falling back is strictly
+      // better than a dead auth flow.
+      if (!env("VLY_INTEGRATION_KEY")) throw error;
+      console.error(
+        `[auth-email] Resend rejected ${senderAddress()}; falling back to the gateway. ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  // 2) Freebuff integrations gateway.
+  await sendViaGateway(email, token);
+}
 
 async function sendViaResend(
   email: string,

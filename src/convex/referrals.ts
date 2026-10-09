@@ -3,14 +3,23 @@ import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
 import {
+  OWNER_TAG,
+  findOwnerUser,
+  isOwnerTag,
   makePinHash,
   pinHashMatches,
   requireUser,
   resolveUserByTag,
 } from "./util";
 
-/** The one and only master owner tag — full admin rights live here. */
-export const OWNER_TAG = "@Zarif_Sarker";
+/**
+ * The one and only master owner tag — full admin rights live here.
+ *
+ * The constant and the case-insensitive matcher are defined in `util.ts`, the
+ * module every backend file already imports, and re-exported here because most
+ * call sites import the tag from this module.
+ */
+export { OWNER_TAG };
 
 /**
  * The master owner's email. A session that verifies this address through the
@@ -28,10 +37,12 @@ async function takeOwnerTag(
   ctx: { db: any },
   userId: Doc<"users">["_id"],
 ): Promise<string | null> {
-  const holders = await ctx.db
-    .query("users")
-    .withIndex("by_tag", (q: any) => q.eq("tag", OWNER_TAG))
-    .collect();
+  // Case-insensitive scan rather than an exact index lookup: the owner's row is
+  // stored as `@zarif_sarker`, but any legacy or hand-edited casing must still
+  // be released. An exact lookup on the display spelling found nothing, which
+  // is how a second row could keep holding the tag.
+  const all: Doc<"users">[] = await ctx.db.query("users").take(1000);
+  const holders = all.filter((u) => isOwnerTag(u.tag));
   let released: string | null = null;
   for (const holder of holders) {
     if (holder._id !== userId) {
@@ -56,7 +67,7 @@ export const ensureMasterOwner = mutation({
     const { userId, user } = await requireUser(ctx);
     const email = (user.email ?? "").trim().toLowerCase();
     if (email !== OWNER_EMAIL) return { granted: false, released: null };
-    if (user.tag === OWNER_TAG && user.role === "master_owner") {
+    if (isOwnerTag(user.tag) && user.role === "master_owner") {
       return { granted: true, released: null };
     }
     const released = await takeOwnerTag(ctx, userId);
@@ -65,7 +76,9 @@ export const ensureMasterOwner = mutation({
 });
 
 export function isOwner(user: Doc<"users">): boolean {
-  return user.tag === OWNER_TAG;
+  // Case-insensitive on purpose — see `isOwnerTag` in util.ts. A case-sensitive
+  // compare denied the real owner every admin surface in the app.
+  return isOwnerTag(user.tag);
 }
 
 /** Server-only sole-owner restoration, run from the Convex CLI (internal, so a
@@ -89,7 +102,7 @@ export const restoreSoleMasterOwner = internalMutation({
     const norm = (t: string) => t.trim().replace(/^@+/, "").toLowerCase();
     const users = await ctx.db.query("users").collect();
 
-    const master = users.find((u) => norm(u.tag ?? "") === norm(OWNER_TAG));
+    const master = users.find((u) => isOwnerTag(u.tag));
     if (!master) throw new Error(`No account holds the master tag ${OWNER_TAG}`);
 
     const email = masterEmail?.trim().toLowerCase() || null;
@@ -174,6 +187,7 @@ export const restoreSoleMasterOwner = internalMutation({
         await sweep("forumThreads", "ownerId");
         await sweep("forumReplies", "ownerId");
         await sweep("lighthouse", "ownerId");
+        await sweep("files", "ownerId");
         await sweep("authAccounts", "userId");
         await sweep("authSessions", "userId");
         await ctx.db.delete(ownerId);
@@ -244,7 +258,7 @@ export function tierOf(user: {
   proUnlocked?: boolean;
   premiumRevokedAt?: number;
 }): AccountTier {
-  if (user.tag === OWNER_TAG) return "master";
+  if (isOwnerTag(user.tag)) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
   if (user.premiumRevokedAt) return "free";
   if (user.proUnlocked) return "pro";
@@ -493,10 +507,7 @@ export const redeemPremium = mutation({
       const clean = code.trim();
 
       if (/^\d{4}$/.test(clean)) {
-        const owner = await ctx.db
-          .query("users")
-          .withIndex("by_tag", (q) => q.eq("tag", OWNER_TAG))
-          .first();
+        const owner = await findOwnerUser(ctx.db);
 
         if (!owner || !owner.dailyPinHash) {
           throw new Error("Daily PIN not configured by owner");
@@ -762,8 +773,7 @@ export const upsertDemoGuest = mutation({
       throw new Error(`Only the master owner (${OWNER_TAG}) can provision the demo guest`);
     }
 
-    const norm = (t: string) => t.trim().replace(/^@+/, "").toLowerCase();
-    if (norm(tag) === norm(OWNER_TAG)) {
+    if (isOwnerTag(tag)) {
       throw new Error("The demo guest handle must be distinct from the master owner");
     }
     if (!/^\d{4}$/.test(pin)) throw new Error("The demo guest PIN must be 4 digits");

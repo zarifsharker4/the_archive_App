@@ -37,6 +37,69 @@ export const NOT_QUARANTINED = (q: any) => q.neq(q.field("quarantined"), true);
 
 export const PIN_HASH_RE = /^[0-9a-f]{8}\$[0-9a-f]{64}$/;
 
+/**
+ * The one and only Master Owner account — canonical (lowercase) spelling.
+ *
+ * `users.findByTag` lowercases a claimed handle before its duplicate check, so
+ * every newly registered @tag is stored lowercase; the row that actually
+ * carries `role: "master_owner"` is `@zarif_sarker`. The capitalised
+ * `@Zarif_Sarker` spelling is only ever the *display* form.
+ *
+ * Every owner check in the backend must therefore compare case-insensitively.
+ * A case-sensitive `tag === "@Zarif_Sarker"` was the reason the real owner was
+ * denied his own admin surfaces: the guard could never match his stored row.
+ */
+export const OWNER_TAG = "@Zarif_Sarker";
+
+/** The lowercase spelling the owner's row is actually stored under. */
+export const OWNER_TAG_LOWER = "@zarif_sarker";
+
+/**
+ * Case-insensitive Master Owner test. Accepts `@Zarif_Sarker`, `@zarif_sarker`,
+ * `zarif_sarker`, `@ZARIF_SARKER` and any surrounding whitespace.
+ */
+export function isOwnerTag(tag: string | null | undefined): boolean {
+  const clean = (tag ?? "").trim().replace(/^@+/, "").toLowerCase();
+  return clean === "zarif_sarker";
+}
+
+/**
+ * Resolve the Master Owner's user row regardless of tag casing.
+ *
+ * Tries the indexed exact spellings first (the common case) and only then
+ * falls back to a bounded scan, so a row stored in any other casing still
+ * resolves instead of silently denying the owner.
+ */
+export async function findOwnerUser(
+  db: DatabaseReader,
+): Promise<Doc<"users"> | null> {
+  for (const spelling of [OWNER_TAG_LOWER, OWNER_TAG]) {
+    const hit = await db
+      .query("users")
+      .withIndex("by_tag", (q) => q.eq("tag", spelling))
+      .first();
+    if (hit) return hit;
+  }
+  const rows = await db.query("users").take(1000);
+  return rows.find((u) => isOwnerTag(u.tag)) ?? null;
+}
+
+/**
+ * Partially mask an email for display (`zarifsharker3@gmail.com` →
+ * `z•••••••••••3@gmail.com`). Used by the tag-first sign-in screen so a caller
+ * can confirm *which* address will receive a code without the server ever
+ * handing out a full address to someone who only guessed a public @tag.
+ */
+export function maskEmail(email: string | null | undefined): string | null {
+  const value = (email ?? "").trim();
+  const at = value.indexOf("@");
+  if (at <= 0) return null;
+  const local = value.slice(0, at);
+  const domain = value.slice(at);
+  if (local.length <= 2) return `${local[0] ?? ""}••${domain}`;
+  return `${local[0]}${"•".repeat(Math.min(local.length - 2, 8))}${local.slice(-1)}${domain}`;
+}
+
 export function makePinHash(salt: string, pin: string): string {
   const bytes = new TextEncoder().encode(salt + pin);
   const hex = Array.from(sha256(bytes))

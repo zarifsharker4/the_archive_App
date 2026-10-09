@@ -5,7 +5,12 @@ import { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { isOwner, OWNER_TAG } from "./referrals";
-import { pinHashMatches, resolveUserByTag, isQuarantined } from "./util";
+import {
+  isOwnerTag,
+  pinHashMatches,
+  resolveUserByTag,
+  isQuarantined,
+} from "./util";
 
 /**
  * Hellfire Account Wipe Engine (Specification Section 3).
@@ -62,7 +67,7 @@ function isSecondary(user: {
   // Compared against the tag directly rather than via `isOwner`, which takes a
   // full `Doc<"users">` and this helper is called with a loose shape.
   return (
-    user.tag === OWNER_TAG ||
+    isOwnerTag(user.tag) ||
     !!user.isSecondaryOwner ||
     user.role === "secondary_owner"
   );
@@ -269,6 +274,15 @@ export const _sweepTarget = internalMutation({
       .collect()) {
       await db.delete(p._id);
       out.pushSubscriptions += 1;
+    }
+
+    // File-registry rows for this account, so a wiped identity leaves no
+    // dangling ownership record for the storage access check to find.
+    for (const f of await db
+      .query("files")
+      .withIndex("by_owner", (q) => q.eq("ownerId", userId))
+      .collect()) {
+      await db.delete(f._id);
     }
 
     // ── Social graph, both directions ──────────────────────────────────

@@ -1,7 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { query } from "./_generated/server";
 import { mutation } from "./_generated/server";
-import { isQuarantined } from "./util";
+import { isQuarantined, maskEmail, resolveUserByTag } from "./util";
 import { v } from "convex/values";
 
 /**
@@ -56,17 +56,40 @@ export const findByTag = mutation({
     tag: v.string(),
   },
   handler: async (ctx, args) => {
-    const tag = args.tag.trim().toLowerCase();
-    if (!tag) return null;
-    const rows = await ctx.db
-      .query("users")
-      .withIndex("by_tag", (q) => q.eq("tag", tag))
-      .filter((q) => !q.eq(q.field("quarantined"), true))
-      .collect();
-    if (rows.length > 0) {
+    if (!args.tag.trim()) return null;
+    // Resolved through the shared case-insensitive lookup rather than an exact
+    // `by_tag` match. The index compared the caller's raw string against the
+    // stored value, so claiming `@Zarif_Sarker` while `@zarif_sarker` already
+    // existed slipped past the duplicate check entirely.
+    const existing = await resolveUserByTag(ctx.db, args.tag);
+    if (existing) {
       throw new Error("Tag already claimed. Choose a unique account tag.");
     }
     return null;
+  },
+});
+
+/**
+ * Step 1 of the tag-first sign-in: does this @tag exist, and which proof codes
+ * can its owner use?
+ *
+ * Deliberately returns a MASKED email. The client only needs to confirm which
+ * address will receive a code, and handing out a full address to anyone who
+ * guesses a public @tag would turn the handle directory into an email harvester.
+ */
+export const lookupTag = mutation({
+  args: { tag: v.string() },
+  handler: async (ctx, { tag }) => {
+    const user = await resolveUserByTag(ctx.db, tag);
+    if (!user) {
+      return { exists: false, hasPin: false, hasEmail: false, maskedEmail: null };
+    }
+    return {
+      exists: true,
+      hasPin: !!user.loginPinHash,
+      hasEmail: !!user.email,
+      maskedEmail: maskEmail(user.email),
+    };
   },
 });
 

@@ -90,6 +90,17 @@ const schema = defineSchema(
       // rolling 24-hour expiry window on the owner dashboard.
       dailyPinLastRotated: v.optional(v.number()),
 
+      // ── Tag-first email sign-in (see `convex/auth/tagAuth.ts`) ───────
+      // A visitor signs in by typing their @tag first, then proving they can
+      // read the account's inbox. The one-time 6-digit code is stored only as
+      // `salt$sha256(salt+code)` — never in plaintext — with an absolute
+      // expiry, so a leaked database row is not a usable credential.
+      tagLoginCodeHash: v.optional(v.string()),
+      tagLoginCodeExpiresAt: v.optional(v.number()),
+      // Epoch ms the last tag sign-in code went out. Drives the resend
+      // cooldown that stops the endpoint being used to mail-bomb an inbox.
+      tagLoginCodeSentAt: v.optional(v.number()),
+
       // ── Master / Secondary Owner key material (Section 5 vault) ──────
       // Master owner (@Zarif_Sarker) is granted these three 4-digit keys.
       // Only hashes are persisted; the vault re-derives the plaintext from
@@ -411,6 +422,22 @@ const schema = defineSchema(
     })
       .index("by_thread_created", ["threadId", "createdAt"])
       .index("by_owner", ["ownerId", "createdAt"]),
+
+    // ── App file registry (access control for Convex Storage) ──────────
+    // Every storage object that entered the app through an upload is recorded
+    // here, with the account that uploaded it. `files.getUrl` / `getUrls`
+    // resolve an object only when a row exists, so a bare storage id someone
+    // pasted in from elsewhere is refused for anonymous visitors instead of
+    // being an open read of anything the deployment stores. Rows are written
+    // server-side from `sanitizeAttachment`, never from a client payload.
+    files: defineTable({
+      storageId: v.id("_storage"),
+      /** Uploader, when the upload came from a signed-in session. */
+      ownerId: v.optional(v.id("users")),
+      createdAt: v.number(),
+    })
+      .index("by_storage", ["storageId"])
+      .index("by_owner", ["ownerId"]),
 
     // Thursday exclusives: Thursday-local overlay state persisted so the
     // limited-edition features survive across page loads during the calendar

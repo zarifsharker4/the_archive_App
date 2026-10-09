@@ -1,5 +1,6 @@
 import { Copy, Check } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { isOwnerTag } from "@/lib/owner";
 import { toast } from "sonner";
 import { useState } from "react";
 
@@ -23,8 +24,10 @@ export function TagCopy({ tag, className, showIcon = true }: TagCopyProps) {
   const { user } = useAuth();
   const [copied, setCopied] = useState(false);
 
-  // Check if user is Master Owner or Co-Owner
-  const isMaster = user?.tag === "Zarif_Sarker";
+  // Check if user is Master Owner or Co-Owner. `isOwnerTag` is
+  // case-insensitive and tolerates a missing "@" — the previous literal
+  // comparison ("Zarif_Sarker" with no "@") never matched a real stored tag.
+  const isMaster = isOwnerTag(user?.tag);
   const isCoOwner = user?.isSecondaryOwner === true || user?.role === "secondary_owner";
   const canCopy = isMaster || isCoOwner;
 

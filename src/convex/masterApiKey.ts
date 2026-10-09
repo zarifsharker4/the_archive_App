@@ -1,6 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
+import { findOwnerUser, isOwnerTag } from "./util";
 
 /**
  * The Master Owner's tag.
@@ -12,10 +13,8 @@ import { internalQuery, mutation, query } from "./_generated/server";
  * denied the real owner access to his own key manager — and, more importantly
  * for this module, meant the guard could never authorize anyone at all.
  */
-const MASTER_TAG = "@zarif_sarker";
-
 function isMaster(user: { tag?: string } | null): boolean {
-  return (user?.tag ?? "").toLowerCase() === MASTER_TAG;
+  return isOwnerTag(user?.tag);
 }
 
 async function requireMasterOwner(ctx: any) {
@@ -86,10 +85,10 @@ export const getOpenRouterKey = query({
 export const readSystemKey = internalQuery({
   args: {},
   handler: async (ctx): Promise<string | null> => {
-    const user = await ctx.db
-      .query("users")
-      .withIndex("by_tag", (q) => q.eq("tag", MASTER_TAG))
-      .first();
+    // Resolved through the shared case-insensitive owner lookup rather than an
+    // exact `by_tag` match, so the key is found whichever casing the owner's
+    // row happens to carry.
+    const user = await findOwnerUser(ctx.db);
     const key = (user?.openrouterApiKey ?? "").trim();
     return key.length > 0 ? key : null;
   },

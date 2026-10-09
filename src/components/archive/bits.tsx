@@ -1,3 +1,4 @@
+import { isOwnerTag } from "@/lib/owner";
 import { cn } from "@/lib/utils";
 import { Crown, Shield, UserCog } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -33,9 +34,10 @@ export function uiTierOf(user: {
   role?: string | null;
   proUnlocked?: boolean | null;
 }): UiTier {
-  // Master is keyed on the tag, exactly as the server does. Keep this in
-  // sync with OWNER_TAG in src/convex/referrals.ts.
-  if (user.tag === "@Zarif_Sarker") return "master";
+  // Master is keyed on the tag, exactly as the server does — and compared
+  // case-insensitively through the shared helper, so a row stored as
+  // `@zarif_sarker` still renders the Master Owner badge.
+  if (isOwnerTag(user.tag)) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
   if (user.proUnlocked) return "pro";
   return "free";

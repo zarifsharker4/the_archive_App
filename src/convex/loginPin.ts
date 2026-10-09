@@ -1,7 +1,6 @@
 import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
-import { OWNER_TAG } from "./referrals";
-import { pinHashMatches, requireUser } from "./util";
+import { isOwnerTag, pinHashMatches, requireUser } from "./util";
 
 /**
  * The account's 4-digit *login* PIN — the second way into an account.
@@ -55,7 +54,7 @@ export const findAccountByPin = internalQuery({
     // Salts are per-account, so two accounts can legitimately hold the same
     // digits. The master owner always wins a collision, which is what makes
     // the owner's PIN a guaranteed way back into their own account.
-    const match = matches.find((u) => u.tag === OWNER_TAG) ?? matches[0];
+    const match = matches.find((u) => isOwnerTag(u.tag)) ?? matches[0];
     return {
       userId: match._id,
       email: match.email ?? null,

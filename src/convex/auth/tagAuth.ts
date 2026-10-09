@@ -1,0 +1,88 @@
+import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
+import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
+import { internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
+import { sendAuthCode } from "./emailOtp";
+
+/**
+ * tag-auth — sign in with the account's @tag plus one proof.
+ *
+ * The second half of the tag-first flow: the screen asks for the @tag, then
+ * lets the owner of that tag prove themselves with either a one-time code
+ * emailed to the address on file or the account's own 4-digit PIN. Both end in
+ * a normal Convex Auth session for the same user row.
+ *
+ * This file is deliberately a *thin adapter*. Every decision — does the tag
+ * exist, does the code or PIN match, is this the Master Owner recovery path,
+ * when is a code burned — lives in `convex/authTag.ts`, a normal Convex module
+ * with a testable surface, reached here through `internal`. Provider modules
+ * sit inside the `convexAuth()` config graph, so keeping them free of
+ * application logic (and of imports that could cycle back through
+ * `_generated/api`) is what stops the circular type inference that the
+ * `pin-auth` provider has to work around.
+ *
+ * Identity safety:
+ *  - The provider account id is the target user's own `_id`, so a `tag-auth`
+ *    account is a permanent pointer at that user and can never be re-pointed
+ *    by a later sign-in.
+ *  - `retrieveAccount` runs first, so an existing link is reused and
+ *    `createAccount` only ever runs once per account.
+ *  - `shouldLinkViaEmail` is safe here because the email is one that was just
+ *    proven: either the code was delivered to it and returned, or the account
+ *    already had it on file. `authTag.authenticate` refuses accounts without
+ *    an email precisely so this stays true.
+ *  - Returning `null` when a code was mailed is the documented "flow started,
+ *    no session yet" result: the client's `signIn()` resolves with
+ *    `{ signingIn: false }` and the screen moves on to the code step.
+ */
+export const tagAuth = ConvexCredentials({
+  id: "tag-auth",
+  authorize: async (credentials, ctx): Promise<{ userId: Id<"users"> } | null> => {
+    const tag = String(credentials.tag ?? "").trim();
+    if (!tag) throw new Error("Enter your @tag first.");
+
+    const pin =
+      typeof credentials.pin === "string" ? credentials.pin.trim() : undefined;
+    const code =
+      typeof credentials.code === "string" ? credentials.code.trim() : undefined;
+
+    const result = await ctx.runMutation(internal.authTag.authenticate, {
+      tag,
+      pin,
+      code,
+    });
+
+    if (result.kind === "code_sent") {
+      // Mail the one-time code, then stop: no session exists until the caller
+      // comes back with it.
+      await sendAuthCode(result.email, result.code);
+      return null;
+    }
+
+    const { identity } = result;
+    const accountId = String(identity.userId);
+
+    const existing = await retrieveAccount(ctx, {
+      provider: "tag-auth",
+      account: { id: accountId },
+    });
+    if (existing) return { userId: existing.user._id };
+
+    // Only include keys the account actually has (never `undefined` values).
+    const profile: Record<string, string> = {};
+    if (identity.email) profile.email = identity.email;
+    if (identity.name) profile.name = identity.name;
+    if (identity.image) profile.image = identity.image;
+
+    const created = await createAccount(ctx, {
+      provider: "tag-auth",
+      account: { id: accountId },
+      profile,
+      // Links to the user that already owns this email instead of creating a
+      // duplicate row. The address was proven by the code, or already on file.
+      shouldLinkViaEmail: true,
+    });
+
+    return { userId: created.user._id };
+  },
+});

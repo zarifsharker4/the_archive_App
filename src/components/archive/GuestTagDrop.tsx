@@ -104,8 +104,13 @@ export function GuestTagDrop() {
 
       // Universal cross-device: push the guest's bytes to Convex Storage so
       // any device can download them (guests cannot rely on a local vault).
+      // A guest has no session, so the upload must name the recipient: that is
+      // the access check `files.generateUploadUrl` now applies to anonymous
+      // callers (see src/convex/files.ts).
       const storageId = compressed
-        ? await uploadToConvexStorage(compressed.data, () => generateUploadUrl({}))
+        ? await uploadToConvexStorage(compressed.data, () =>
+            generateUploadUrl({ toTag: normalized }),
+          )
         : undefined;
       const relayable =
         compressed !== null && compressed.compressedSize <= RELAY_BYTE_CAP;

@@ -1,7 +1,13 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { OWNER_TAG, randomToken, tierOf, tokenHash } from "./referrals";
-import { PIN_HASH_RE, pinHashMatches, requireUser, resolveUserByTag } from "./util";
+import {
+  PIN_HASH_RE,
+  isOwnerTag,
+  pinHashMatches,
+  requireUser,
+  resolveUserByTag,
+} from "./util";
 
 /**
  * The Archive Secure Key Vault (Specification Section 5).
@@ -19,7 +25,9 @@ import { PIN_HASH_RE, pinHashMatches, requireUser, resolveUserByTag } from "./ut
  */
 
 function isMaster(user: { tag?: string }): boolean {
-  return user.tag === OWNER_TAG;
+  // Case-insensitive: see `isOwnerTag`. The owner row is `@zarif_sarker`, so a
+  // case-sensitive compare locked the real owner out of his own key vault.
+  return isOwnerTag(user.tag);
 }
 
 function isSecondary(user: {

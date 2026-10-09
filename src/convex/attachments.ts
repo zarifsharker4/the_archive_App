@@ -1,6 +1,8 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { registerStoredFile } from "./files";
 import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
 
 /**
@@ -101,6 +103,17 @@ export async function sanitizeAttachment(
   const storageId = raw.storageId
     ? await resolveStorageId(ctx, raw.storageId)
     : undefined;
+
+  if (storageId) {
+    // Record the object as an app file the moment it is attached to a real
+    // artifact. This is what makes `files.getUrl` an access check rather than
+    // an oracle: only objects that arrived through an upload — and that a
+    // concrete drop or message points at — can be resolved later. Ownership is
+    // read from the session, never from the client payload, so a caller cannot
+    // claim someone else's file.
+    const ownerId = await getAuthUserId(ctx);
+    await registerStoredFile(ctx, storageId, ownerId ?? undefined);
+  }
 
   const clean: StoredAttachment = {
     fileName,

@@ -12,6 +12,8 @@ import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as auth_emailOtp from "../auth/emailOtp.js";
 import type * as auth_pinAuth from "../auth/pinAuth.js";
+import type * as auth_tagAuth from "../auth/tagAuth.js";
+import type * as authTag from "../authTag.js";
 import type * as chat from "../chat.js";
 import type * as community from "../community.js";
 import type * as crons from "../crons.js";
@@ -48,6 +50,8 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   "auth/emailOtp": typeof auth_emailOtp;
   "auth/pinAuth": typeof auth_pinAuth;
+  "auth/tagAuth": typeof auth_tagAuth;
+  authTag: typeof authTag;
   chat: typeof chat;
   community: typeof community;
   crons: typeof crons;

@@ -1,7 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
-import { OWNER_TAG } from "./referrals";
-import { requireUser } from "./util";
+import { isOwnerTag, requireUser } from "./util";
 
 const TITLE_MAX = 160;
 const BODY_MAX = 12000;
@@ -196,7 +195,7 @@ export const removeThread = mutation({
     const { userId, user } = await requireUser(ctx);
     const thread = await ctx.db.get(threadId);
     if (!thread) return;
-    if (thread.ownerTag !== user.tag && user.tag !== OWNER_TAG) {
+    if (thread.ownerTag !== user.tag && !isOwnerTag(user.tag)) {
       throw new Error("Not your thread");
     }
     await ctx.db.delete(threadId);
@@ -209,7 +208,7 @@ export const removeReply = mutation({
     const { userId, user } = await requireUser(ctx);
     const reply = await ctx.db.get(replyId);
     if (!reply) return;
-    if (reply.ownerTag !== user.tag && user.tag !== OWNER_TAG) {
+    if (reply.ownerTag !== user.tag && !isOwnerTag(user.tag)) {
       throw new Error("Not your reply");
     }
     await ctx.db.delete(replyId);
@@ -222,7 +221,7 @@ export const pinThread = mutation({
     const { userId, user } = await requireUser(ctx);
     const thread = await ctx.db.get(threadId);
     if (!thread) throw new Error("Thread not found");
-    if (thread.ownerTag !== user.tag && user.tag !== OWNER_TAG) {
+    if (thread.ownerTag !== user.tag && !isOwnerTag(user.tag)) {
       throw new Error("Not your thread");
     }
     await ctx.db.patch(threadId, { locked });
