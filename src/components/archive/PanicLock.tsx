@@ -1,3 +1,4 @@
+import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { ShieldAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -26,6 +27,9 @@ import {
 
 export function PanicLockButton({ className }: { className?: string }) {
   const [confirming, setConfirming] = useState(false);
+
+  // Freeze background scrolling while the confirm dialog is up.
+  useBodyScrollLock(confirming);
 
   useEffect(() => {
     if (!confirming) return;
@@ -143,15 +147,9 @@ export function PanicLockGate() {
     return () => window.clearTimeout(id);
   }, [error]);
 
-  // While locked: hard-lock scrolling so nothing behind the overlay moves.
-  useEffect(() => {
-    if (!state) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [state]);
+  // While locked: hard-lock scrolling (both <html> and <body>) so nothing
+  // behind the overlay can be dragged on a touch device.
+  useBodyScrollLock(!!state);
 
   const remaining = state ? panicRemaining(state, now) : 0;
   const cooldownDone = !!state && remaining <= 0;

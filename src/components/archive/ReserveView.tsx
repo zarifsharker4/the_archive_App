@@ -1,5 +1,11 @@
 import { DropDialog } from "@/components/archive/DropDialog";
-import { DropRow, type Post } from "@/components/archive/DropGrid";
+import {
+  DropGrid,
+  DropRow,
+  ViewToggle,
+  type ArchiveView,
+  type Post,
+} from "@/components/archive/DropGrid";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
@@ -9,6 +15,16 @@ import { useMutation, useQuery } from "convex/react";
 import { Cloud, Loader2, ShieldCheck, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+
+const VIEW_KEY = "archive.view";
+
+function readStoredView(): ArchiveView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "grid";
+  } catch {
+    return "grid";
+  }
+}
 
 /**
  * Personal Reserve (#pin).
@@ -26,6 +42,16 @@ export function ReserveView() {
   const deleteDrop = useMutation(api.posts.deleteDrop);
 
   const [selected, setSelected] = useState<Post | null>(null);
+  const [view, setView] = useState<ArchiveView>(readStoredView);
+
+  const changeView = (next: ArchiveView) => {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      /* private mode */
+    }
+  };
 
   const reservedPosts = (myDrops ?? []).filter((p) => p.reserved);
   const reservedBytes = reservedPosts.reduce(
@@ -44,10 +70,13 @@ export function ReserveView() {
 
   const remove = async (post: Post) => {
     try {
+      // Soft delete: the drop moves to the Recycle Bin and stays recoverable.
       await deleteDrop({ postId: post._id });
       // Purge any legacy on-device copy left over from before cloud storage.
       await deleteVaultFileSafe(post._id);
-      toast.success("Drop deleted everywhere it lives");
+      toast.success("Moved to the Recycle Bin", {
+        description: "Recover it from Trash on The Grid any time.",
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed");
     }
@@ -76,11 +105,14 @@ export function ReserveView() {
       </div>
 
       {/* Reserved posts */}
-      <h2 className="mb-3 text-sm font-bold tracking-tight">
-        Reserved drops {reservedPosts.length > 0 && `(${reservedPosts.length})`}
-      </h2>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-bold tracking-tight">
+          Reserved drops {reservedPosts.length > 0 && `(${reservedPosts.length})`}
+        </h2>
+        <ViewToggle view={view} onChange={changeView} />
+      </div>
       {myDrops === undefined ? (
-        <div className="flex h-24 items-center justify-center text-muted-foreground">
+        <div className="mb-6 flex h-24 items-center justify-center text-muted-foreground">
           <Loader2 className="size-5 animate-spin" />
         </div>
       ) : reservedPosts.length === 0 ? (
@@ -89,6 +121,14 @@ export function ReserveView() {
           <span className="font-mono text-primary">#pin</span> switch when
           dropping a file to shield it here.
         </p>
+      ) : view === "grid" ? (
+        <div className="mb-6">
+          <DropGrid
+            posts={reservedPosts.map((post) => ({ ...post, mine: true }))}
+            onSelect={setSelected}
+            view="grid"
+          />
+        </div>
       ) : (
         <div className="mb-6 space-y-2">
           {reservedPosts.map((post) => (

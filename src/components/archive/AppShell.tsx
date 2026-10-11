@@ -4,10 +4,12 @@ import { RoleBadge } from "@/components/archive/bits";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
+import { useOfflineQueueRuntime } from "@/hooks/use-offline-queue";
 import { cn } from "@/lib/utils";
 import { useQuery } from "convex/react";
 import {
   Bot,
+  CloudOff,
   FileOutput,
   Fingerprint,
   Ghost,
@@ -16,6 +18,7 @@ import {
   Palette,
   Plus,
   Radar,
+  RefreshCw,
   Settings,
   ShieldCheck,
   Shield,
@@ -79,6 +82,10 @@ function Shell() {
   const { openComposer } = useComposer();
   const location = useLocation();
   const ghostMode = useGhostMode();
+
+  // Module 4: replay the persisted offline mutation queue on reconnect, with
+  // exponential backoff, and surface the pending count in the header.
+  const { pending, online } = useOfflineQueueRuntime();
 
   const conversations = useQuery(api.messages.listConversations);
   const unread = (conversations ?? []).reduce((s, c) => s + c.unread, 0);
@@ -230,6 +237,7 @@ function Shell() {
             </span>
           </Link>
           <div className="flex items-center gap-1">
+            <OfflineBadge pending={pending} online={online} />
             <AmbientMuteButton />
             <PanicLockButton />
             <Button
@@ -281,6 +289,35 @@ function Shell() {
         </nav>
       </div>
     </div>
+  );
+}
+
+/**
+ * Offline / pending-sync indicator.
+ *
+ * Shows the live count of mutations waiting in the LocalStorage queue (Module
+ * 4) and whether the device is currently offline, so a user knows their action
+ * was captured even though the network dropped.
+ */
+function OfflineBadge({ pending, online }: { pending: number; online: boolean }) {
+  if (online && pending === 0) return null;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px]",
+        online
+          ? "border-primary/40 bg-primary/10 text-primary"
+          : "border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]",
+      )}
+      title={
+        online
+          ? `${pending} change${pending === 1 ? "" : "s"} syncing`
+          : "Offline — changes are queued and will sync automatically"
+      }
+    >
+      {online ? <RefreshCw className="size-3" /> : <CloudOff className="size-3" />}
+      {online ? `${pending} queued` : "offline"}
+    </span>
   );
 }
 

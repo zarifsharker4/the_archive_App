@@ -1,3 +1,4 @@
+import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useState, useCallback, useEffect, useRef } from "react";
 import { ShieldAlert, AlertTriangle } from "lucide-react";
 import { readKnockState, writeKnockState, PANIC_COOLDOWN_MS } from "@/lib/panic";
@@ -412,6 +413,9 @@ export function TalismanKnockLockGate() {
       window.removeEventListener("focus", sync);
     };
   }, []);
+
+  // The knock lock is a full-screen overlay: freeze the page behind it.
+  useBodyScrollLock(!!state);
 
   if (!state) return null;
 

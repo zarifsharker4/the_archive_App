@@ -1,6 +1,7 @@
 import { MetricChip, TagAvatar } from "@/components/archive/bits";
 import type { Post } from "@/components/archive/DropGrid";
 import { Button } from "@/components/ui/button";
+import type { Id } from "@/convex/_generated/dataModel";
 import {
   Dialog,
   DialogContent,
@@ -18,6 +19,8 @@ import {
   shareDrop,
 } from "@/lib/drops";
 import { isOwnerTag } from "@/lib/owner";
+import { useIsOnline } from "@/hooks/use-offline-queue";
+import { enqueue } from "@/lib/offline-queue";
 import { getVaultFileByPostId } from "@/lib/vault";
 import {
   KIND_META,
@@ -30,10 +33,13 @@ import { useAction, useConvex, useMutation, useQuery } from "convex/react";
 import {
   Download,
   HardDrive,
+  Hash,
+  History,
   Loader2,
   Lock,
   LockKeyhole,
   LockOpen,
+  RotateCcw,
   Share2,
   ShieldCheck,
   ShieldOff,
@@ -53,6 +59,7 @@ export function DropDialog({
   onClose: () => void;
 }) {
   const convex = useConvex();
+  const online = useIsOnline();
   const verifyPin = useMutation(api.posts.verifyPin);
   const deleteDrop = useMutation(api.posts.deleteDrop);
   const setReserved = useMutation(api.posts.setReserved);
@@ -69,6 +76,8 @@ export function DropDialog({
   const [pin, setPin] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  // Double-tap guard: every mutating button is disabled while one is in flight.
+  const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const isOwner = post?.mine ?? false;
@@ -172,12 +181,30 @@ export function DropDialog({
   };
 
   const remove = async () => {
+    if (working) return;
+    // Offline: journal the delete so it is never lost, then let the queue
+    // replay it on reconnect (Module 4).
+    if (!online) {
+      enqueue("posts.deleteDrop", { postId: post._id }, post._id);
+      toast.success("Queued for the Recycle Bin", {
+        description: "It moves to Trash as soon as you're back online.",
+      });
+      onClose();
+      return;
+    }
+    setWorking(true);
     try {
+      // Soft delete: the drop is moved to the Recycle Bin and stays fully
+      // recoverable until it is purged for good.
       await deleteDrop({ postId: post._id });
-      toast.success("Drop deleted");
+      toast.success("Moved to the Recycle Bin", {
+        description: "Restore it from Trash on The Grid any time.",
+      });
       onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed");
+    } finally {
+      setWorking(false);
     }
   };
 
@@ -361,6 +388,7 @@ export function DropDialog({
                 <Button
                   variant="outline"
                   size="icon"
+                  disabled={working}
                   aria-label={post.reserved ? "Release to grid" : "Add to reserve"}
                   onClick={() => void toggleReserve()}
                 >
@@ -369,11 +397,16 @@ export function DropDialog({
                 <Button
                   variant="outline"
                   size="icon"
-                  aria-label="Delete drop"
+                  disabled={working}
+                  aria-label="Move drop to trash"
                   className="text-destructive hover:bg-destructive/10"
                   onClick={() => void remove()}
                 >
-                  <Trash2 className="size-4" />
+                  {working ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="size-4" />
+                  )}
                 </Button>
               </>
             )}
@@ -385,6 +418,9 @@ export function DropDialog({
               PIN verified — this drop stays unlocked on this device.
             </p>
           )}
+
+          {post.mine && <TagEditor post={post} />}
+          {post.mine && <VersionHistory postId={post._id} />}
 
           {/* Master Owner governance — moderate ANY drop in The Feed. */}
           {isMaster && (
@@ -433,5 +469,161 @@ export function DropDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Parse a free-form tag field into the canonical stored list. */
+function parseTags(input: string): string[] {
+  return Array.from(
+    new Set(
+      input
+        .split(/[,\s]+/)
+        .map((t) => t.trim().toLowerCase().replace(/^#+/, ""))
+        .filter((t) => /^[a-z0-9_-]{1,24}$/.test(t)),
+    ),
+  ).slice(0, 12);
+}
+
+/**
+ * Inline multi-tag editor for one of your own drops.
+ *
+ * Editing snapshots the previous state into the version history server-side,
+ * so a tag change is always reversible from the Versions panel below.
+ */
+function TagEditor({ post }: { post: Post }) {
+  const updateDrop = useMutation(api.posts.updateDrop);
+  const [value, setValue] = useState((post.tags ?? []).join(", "));
+  const [busy, setBusy] = useState(false);
+  const parsed = parseTags(value);
+  const dirty = parsed.join(" ") !== (post.tags ?? []).join(" ");
+
+  useEffect(() => {
+    setValue((post.tags ?? []).join(", "));
+  }, [post._id, post.tags]);
+
+  const save = async () => {
+    if (busy || !dirty) return;
+    setBusy(true);
+    try {
+      await updateDrop({ postId: post._id, tags: parsed });
+      toast.success("Tags updated");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save tags");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-xl border border-border bg-muted/20 p-2.5">
+      <p className="mb-1.5 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+        <Hash className="size-3" /> tags
+      </p>
+      <div className="flex gap-2">
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder="work, urgent, q3"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-input/60 px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary"
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !dirty}
+          onClick={() => void save()}
+        >
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : "Save"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Version history with rollback.
+ *
+ * Every edit and rollback snapshots the pre-change state server-side, so this
+ * list always has something to restore. Rolling back is itself snapshotted by
+ * the backend, which makes the operation reversible — nothing is ever lost.
+ */
+function VersionHistory({ postId }: { postId: Id<"posts"> }) {
+  const versions = useQuery(api.posts.listVersions, { postId });
+  const rollback = useMutation(api.posts.rollbackVersion);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+
+  const restore = async (versionId: Id<"postVersions">) => {
+    if (busy) return;
+    setBusy(versionId);
+    try {
+      await rollback({ postId, versionId });
+      toast.success("Rolled back", { description: "Previous state kept as a new revision." });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Rollback failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-xl border border-border bg-muted/20 p-2.5">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground"
+      >
+        <History className="size-3" /> versions
+        <span className="ml-auto">
+          {versions === undefined ? "…" : `${versions.length} saved`}
+        </span>
+      </button>
+
+      {open && (
+        <div className="mt-2 space-y-1.5">
+          {versions === undefined ? (
+            <div className="flex h-12 items-center justify-center text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+            </div>
+          ) : versions.length === 0 ? (
+            <p className="py-2 text-center font-mono text-[11px] text-muted-foreground">
+              No edits yet. Change tags, caption or privacy to start a history.
+            </p>
+          ) : (
+            versions.map((version) => (
+              <div
+                key={version._id}
+                className="flex items-center gap-2 rounded-lg border border-border bg-card/60 px-2.5 py-1.5"
+              >
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10 font-mono text-[10px] text-primary">
+                  v{version.revision}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-mono text-[11px]">
+                    {version.fileName}
+                  </span>
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {version.reason} · {timeAgo(version.createdAt)}
+                  </span>
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 text-[10px]"
+                  disabled={busy !== null}
+                  onClick={() => void restore(version._id)}
+                >
+                  {busy === version._id ? (
+                    <Loader2 className="size-3 animate-spin" />
+                  ) : (
+                    <RotateCcw className="size-3" />
+                  )}
+                  Restore
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
   );
 }

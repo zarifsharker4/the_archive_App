@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { ArrowRight, Loader2, Mail, UserX, Lock } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
@@ -64,6 +65,10 @@ export function AuthModal({
   };
 
 
+
+  // Freeze the page behind the overlay so a backdrop swipe never scrolls the
+  // page underneath (touch devices bleed scroll through a fixed overlay).
+  useBodyScrollLock(open);
 
   if (!open) return null;
 

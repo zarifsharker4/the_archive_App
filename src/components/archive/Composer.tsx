@@ -21,6 +21,7 @@ import { useMutation } from "convex/react";
 import {
   FileUp,
   HardDriveDownload,
+  Hash,
   Loader2,
   Lock,
   Send,
@@ -35,6 +36,22 @@ import { cn } from "@/lib/utils";
 /** Mirrors the server relay cap (850k base64 chars ≈ 630k raw bytes). */
 const RELAY_BYTE_CAP = 630_000;
 const SOFT_SIZE_WARN = 200 * 1024 * 1024;
+
+/**
+ * Parse the free-form tag field into the canonical list the backend stores.
+ * Mirrors `normalizeTags` in `convex/posts.ts` so the pills preview matches
+ * exactly what will be persisted.
+ */
+function parseTags(input: string): string[] {
+  return Array.from(
+    new Set(
+      input
+        .split(/[,\s]+/)
+        .map((t) => t.trim().toLowerCase().replace(/^#+/, ""))
+        .filter((t) => /^[a-z0-9_-]{1,24}$/.test(t)),
+    ),
+  ).slice(0, 12);
+}
 
 interface Prepared {
   id: string;
@@ -71,6 +88,7 @@ export default function Composer({
   const [pinOn, setPinOn] = useState(false);
   const [pin, setPin] = useState("");
   const [reserve, setReserve] = useState(false);
+  const [tagsInput, setTagsInput] = useState("");
   const [dragging, setDragging] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -84,6 +102,7 @@ export default function Composer({
     setPinOn(false);
     setPin("");
     setReserve(false);
+    setTagsInput("");
     if (preloadFile) void addFiles([preloadFile], true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, nonce, preloadFile]);
@@ -192,6 +211,7 @@ export default function Composer({
             storageId: attachment.storageId,
             pinHash: attachment.pinHash,
             reserved: reserve,
+            tags: parseTags(tagsInput),
             onDeviceOnly: attachment.onDeviceOnly,
           });
           // Bytes are already in Convex Cloud Storage — nothing is pinned to
@@ -416,6 +436,38 @@ export default function Composer({
             </div>
           )}
         </div>
+
+        {/* Tag association (feed mode only) — one-tap filtering in the grid */}
+        {!dmMode && (
+          <div className="rounded-xl border border-border bg-muted/30 p-3">
+            <div className="mb-1.5 flex items-center gap-2">
+              <Hash className="size-4 text-muted-foreground" />
+              <p className="text-sm font-medium">Tags</p>
+              <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                comma or space separated
+              </span>
+            </div>
+            <input
+              value={tagsInput}
+              onChange={(e) => setTagsInput(e.target.value)}
+              placeholder="work, urgent, q3"
+              className="w-full rounded-lg border border-border bg-input/60 px-3 py-2 font-mono text-xs outline-none focus:border-primary"
+            />
+            {parseTags(tagsInput).length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {parseTags(tagsInput).map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-0.5 rounded-full border border-primary/40 bg-primary/10 px-1.5 py-px font-mono text-[10px] text-primary"
+                  >
+                    <Hash className="size-2.5" />
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Personal Reserve (feed mode only) */}
         {!dmMode && (

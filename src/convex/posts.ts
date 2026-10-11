@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import { Doc } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import {
   MAX_PAYLOAD_B64,
   MAX_THUMB_B64,
@@ -15,6 +15,63 @@ import {
 } from "./util";
 
 export type FeedPost = Doc<"posts"> & { mine: boolean };
+
+/**
+ * Canonicalise the free-form tag list attached to a drop.
+ *
+ * Lowercased, `#`-stripped, deduped and capped so one entry can never fan out
+ * into a dozen near-duplicates that break one-tap filtering. Returns undefined
+ * when nothing usable remains, keeping the field absent for untagged drops.
+ */
+function normalizeTags(tags?: string[]): string[] | undefined {
+  if (!tags || tags.length === 0) return undefined;
+  const cleaned = Array.from(
+    new Set(
+      tags
+        .map((t) => t.trim().toLowerCase().replace(/^#+/, ""))
+        .filter((t) => /^[a-z0-9_-]{1,24}$/.test(t)),
+    ),
+  ).slice(0, 12);
+  return cleaned.length ? cleaned : undefined;
+}
+
+/**
+ * Snapshot the current state of a drop into `postVersions` before mutating it.
+ *
+ * Called by every edit/rollback entry point so any revision can be restored.
+ * The snapshot is a value copy — bytes are referenced (storageId/payload), not
+ * duplicated — so history is cheap and cannot diverge from the stored file.
+ */
+async function snapshotVersion(
+  ctx: Pick<MutationCtx, "db">,
+  post: Doc<"posts">,
+  reason: string,
+) {
+  const existing = await ctx.db
+    .query("postVersions")
+    .withIndex("by_post", (q) => q.eq("postId", post._id))
+    .collect();
+  const revision = existing.reduce((max, row) => Math.max(max, row.revision), 0) + 1;
+  await ctx.db.insert("postVersions", {
+    postId: post._id,
+    ownerId: post.ownerId,
+    revision,
+    fileName: post.fileName,
+    mime: post.mime,
+    caption: post.caption,
+    originalSize: post.originalSize,
+    compressedSize: post.compressedSize,
+    thumb: post.thumb,
+    storageId: post.storageId,
+    payload: post.payload,
+    pinHash: post.pinHash,
+    reserved: post.reserved,
+    tags: post.tags,
+    onDeviceOnly: post.onDeviceOnly,
+    reason,
+    createdAt: Date.now(),
+  });
+}
 
 /**
  * The Web Push fan-out action lives in `pushNode.ts`, which carries the
@@ -42,6 +99,7 @@ export const createDrop = mutation({
     storageId: v.optional(v.id("_storage")),
     pinHash: v.optional(v.string()),
     reserved: v.boolean(),
+    tags: v.optional(v.array(v.string())),
     onDeviceOnly: v.boolean(),
   },
   handler: async (ctx, args) => {
@@ -71,6 +129,7 @@ export const createDrop = mutation({
       storageId: args.storageId,
       pinHash: args.pinHash,
       reserved: args.reserved,
+      tags: normalizeTags(args.tags),
       onDeviceOnly: args.onDeviceOnly,
       createdAt: Date.now(),
     });
@@ -101,7 +160,7 @@ export const getByIdPublic = query({
   handler: async (ctx, { id }) => {
     const post = await ctx.db.get(id);
     if (!post) return null;
-    if (post.reserved) return null;
+    if (post.reserved || post.deletedAt) return null;
 
     return { ...post, mine: false };
   },
@@ -114,6 +173,8 @@ export const getById = query({
     const { userId } = await requireUser(ctx);
     const post = await ctx.db.get(id);
     if (!post) return null;
+    // A tranished drop is only reachable from the Recycle Bin, never by id.
+    if (post.deletedAt) return null;
 
     // Respect the same block matrix the feed uses.
     const owner = await ctx.db.get(post.ownerId);
@@ -151,7 +212,7 @@ export const listFeed = query({
       .take(150);
 
     return rows
-      .filter((p) => !p.reserved)
+      .filter((p) => !p.reserved && !p.deletedAt)
       .slice(0, 60)
       .map((p) => ({ ...p, mine: false }));
   },
@@ -171,6 +232,7 @@ export const listByTag = query({
       .collect();
 
     return rows
+      .filter((p) => !p.deletedAt)
       .sort((a, b) => b.createdAt - a.createdAt)
       .map((p) => ({ ...p, mine: false }));
   },
@@ -186,7 +248,10 @@ export const listMyDrops = query({
       .withIndex("by_owner", (q) => q.eq("ownerId", userId))
       .order("desc")
       .collect();
-    return rows.map((p) => ({ ...p, mine: true }));
+    // The Recycle Bin keeps trashed drops out of every live surface.
+    return rows
+      .filter((p) => !p.deletedAt)
+      .map((p) => ({ ...p, mine: true }));
   },
 });
 
@@ -213,14 +278,162 @@ export const verifyMessagePin = mutation({
   },
 });
 
+/**
+ * Soft delete — move a drop to the Recycle Bin instead of destroying it.
+ *
+ * The row, its versions and its bytes all survive, so an accidental delete is
+ * fully recoverable (`restoreDrop`). Only `purgeDrop` or a Master purge
+ * physically removes anything.
+ */
 export const deleteDrop = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
     const { userId } = await requireUser(ctx);
     const post = await ctx.db.get(postId);
-    if (!post) return;
+    if (!post) return { trashed: false, deletedAt: null as number | null };
     if (post.ownerId !== userId) throw new Error("Not your drop");
+    if (post.deletedAt) return { trashed: true, deletedAt: post.deletedAt };
+    const deletedAt = Date.now();
+    await ctx.db.patch(postId, { deletedAt });
+    return { trashed: true, deletedAt };
+  },
+});
+
+/** Everything in the current user's Recycle Bin, newest first. */
+export const listTrash = query({
+  args: {},
+  handler: async (ctx) => {
+    const { userId } = await requireUser(ctx);
+    const rows = await ctx.db
+      .query("posts")
+      .withIndex("by_owner", (q) => q.eq("ownerId", userId))
+      .order("desc")
+      .collect();
+    return rows
+      .filter((p) => !!p.deletedAt)
+      .map((p) => ({ ...p, mine: true }));
+  },
+});
+
+/** Recover a drop from the Recycle Bin, restoring it to wherever it lived. */
+export const restoreDrop = mutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const { userId } = await requireUser(ctx);
+    const post = await ctx.db.get(postId);
+    if (!post) throw new Error("Drop not found");
+    if (post.ownerId !== userId) throw new Error("Not your drop");
+    await ctx.db.patch(postId, { deletedAt: undefined });
+    return { restored: true };
+  },
+});
+
+/** Permanently destroy a trashed drop and its version history. */
+export const purgeDrop = mutation({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const { userId } = await requireUser(ctx);
+    const post = await ctx.db.get(postId);
+    if (!post) return { purged: false };
+    if (post.ownerId !== userId) throw new Error("Not your drop");
+    const versions = await ctx.db
+      .query("postVersions")
+      .withIndex("by_post", (q) => q.eq("postId", postId))
+      .collect();
+    for (const version of versions) await ctx.db.delete(version._id);
     await ctx.db.delete(postId);
+    return { purged: true };
+  },
+});
+
+// ── Metadata edits + version history (Module 2) ───────────────────────────
+
+/**
+ * Edit a drop's mutable metadata. The pre-edit state is snapshotted into the
+ * version history first, so every edit can be rolled back.
+ */
+export const updateDrop = mutation({
+  args: {
+    postId: v.id("posts"),
+    fileName: v.optional(v.string()),
+    caption: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    reserved: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { postId, ...patch }) => {
+    const { userId } = await requireUser(ctx);
+    const post = await ctx.db.get(postId);
+    if (!post) throw new Error("Drop not found");
+    if (post.ownerId !== userId) throw new Error("Not your drop");
+
+    const next: {
+      fileName?: string;
+      caption?: string;
+      tags?: string[];
+      reserved?: boolean;
+    } = {};
+    if (patch.fileName !== undefined) {
+      const name = patch.fileName.trim();
+      if (!name) throw new Error("File name cannot be empty");
+      next.fileName = name.slice(0, 200);
+    }
+    if (patch.caption !== undefined) next.caption = patch.caption.slice(0, 1000);
+    if (patch.tags !== undefined) next.tags = normalizeTags(patch.tags);
+    if (patch.reserved !== undefined) next.reserved = patch.reserved;
+
+    if (Object.keys(next).length === 0) return { updated: false, revision: null };
+
+    await snapshotVersion(ctx, post, "edit");
+    await ctx.db.patch(postId, next);
+    return { updated: true, revision: null };
+  },
+});
+
+/** Newest-first version history for one of the caller's drops. */
+export const listVersions = query({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }) => {
+    const { userId } = await requireUser(ctx);
+    const post = await ctx.db.get(postId);
+    if (!post || post.ownerId !== userId) return [];
+    const versions = await ctx.db
+      .query("postVersions")
+      .withIndex("by_post", (q) => q.eq("postId", postId))
+      .collect();
+    return versions.sort((a, b) => b.revision - a.revision);
+  },
+});
+
+/**
+ * Roll a drop back to an earlier revision. The current state is snapshotted
+ * first, so a rollback is itself reversible — nothing is ever lost.
+ */
+export const rollbackVersion = mutation({
+  args: { postId: v.id("posts"), versionId: v.id("postVersions") },
+  handler: async (ctx, { postId, versionId }) => {
+    const { userId } = await requireUser(ctx);
+    const post = await ctx.db.get(postId);
+    if (!post) throw new Error("Drop not found");
+    if (post.ownerId !== userId) throw new Error("Not your drop");
+    const version = await ctx.db.get(versionId);
+    if (!version || version.postId !== postId) throw new Error("Version not found");
+
+    await snapshotVersion(ctx, post, "pre-rollback");
+    await ctx.db.patch(postId, {
+      fileName: version.fileName,
+      mime: version.mime,
+      caption: version.caption,
+      originalSize: version.originalSize,
+      compressedSize: version.compressedSize,
+      thumb: version.thumb,
+      storageId: version.storageId,
+      payload: version.payload,
+      pinHash: version.pinHash,
+      reserved: version.reserved,
+      tags: version.tags,
+      onDeviceOnly: version.onDeviceOnly,
+    });
+    return { rolledBack: true, revision: version.revision };
   },
 });
 
@@ -249,6 +462,11 @@ export const ownerDeleteDrop = mutation({
     if (!isOwner(user)) throw new Error("Master owner privileges required");
     const post = await ctx.db.get(postId);
     if (!post) return { deleted: false, ownerTag: null as string | null };
+    const versions = await ctx.db
+      .query("postVersions")
+      .withIndex("by_post", (q) => q.eq("postId", postId))
+      .collect();
+    for (const version of versions) await ctx.db.delete(version._id);
     await ctx.db.delete(postId);
     return { deleted: true, ownerTag: post.ownerTag };
   },

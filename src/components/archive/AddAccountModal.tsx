@@ -1,3 +1,4 @@
+import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { Plus, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -43,6 +44,9 @@ export function AddAccountModal() {
       return () => clearTimeout(timer);
     }
   }, [addOpen, setTag, setLabel, setAvatar, setCustomUrl, setUseCustom]);
+
+  // Lock background scroll while the sheet is open (touch bleed-through guard).
+  useBodyScrollLock(addOpen);
 
   if (!addOpen) return null;
 

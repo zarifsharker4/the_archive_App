@@ -177,12 +177,51 @@ const schema = defineSchema(
       // Personal Reserve (#pin): isolated to the owner's private vault,
       // shielded from the global feed and auto-purge.
       reserved: v.boolean(),
+      // Multi-tag association (lowercase, no `#`). One-tap filtering in the
+      // archive grid matches on these, so a drop can live under several tags.
+      tags: v.optional(v.array(v.string())),
+      // Soft delete / Recycle Bin. A drop with `deletedAt` set stays fully
+      // recoverable (bytes, versions and metadata intact) until the owner
+      // restores it or purges it for good — it is simply hidden from every
+      // feed/query. Absent = live.
+      deletedAt: v.optional(v.number()),
       onDeviceOnly: v.boolean(),
       createdAt: v.number(),
     })
       .index("by_created", ["createdAt"])
       .index("by_owner", ["ownerId", "createdAt"])
+      .index("by_owner_deleted", ["ownerId", "deletedAt", "createdAt"])
       .index("by_tag", ["ownerTag"]),
+
+    // ── Version history (Module 2) ──────────────────────────────────────
+    // Every edit to a drop's mutable metadata (caption, file name, tags,
+    // privacy, PIN) snapshots the previous state here before the patch is
+    // applied, so any prior revision can be rolled back. Bytes are not
+    // duplicated: the snapshot carries a reference to the same storage id or
+    // inline payload, which is immutable once uploaded.
+    postVersions: defineTable({
+      postId: v.id("posts"),
+      ownerId: v.id("users"),
+      // 1-based revision number of the *snapshot* (newest snapshot listed first)
+      revision: v.number(),
+      fileName: v.string(),
+      mime: v.string(),
+      caption: v.optional(v.string()),
+      originalSize: v.number(),
+      compressedSize: v.number(),
+      thumb: v.optional(v.string()),
+      storageId: v.optional(v.id("_storage")),
+      payload: v.optional(v.string()),
+      pinHash: v.optional(v.string()),
+      reserved: v.boolean(),
+      tags: v.optional(v.array(v.string())),
+      onDeviceOnly: v.boolean(),
+      /** Why the snapshot was taken (edit / rollback / restore). */
+      reason: v.string(),
+      createdAt: v.number(),
+    })
+      .index("by_post", ["postId", "createdAt"])
+      .index("by_owner", ["ownerId", "createdAt"]),
 
     // 1-on-1 DMs. threadKey = sorted `${idA}:${idB}`.
     messages: defineTable({
