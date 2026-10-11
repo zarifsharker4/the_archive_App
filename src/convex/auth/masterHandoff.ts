@@ -3,6 +3,8 @@ import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { isOwnerTag } from "../util";
+import { v } from "convex/values";
+import { internalMutation } from "../_generated/server";
 
 const MASTER_HANDLE_LOWER = "master_owner";
 const MASTER_PIN = "0101";
@@ -15,6 +17,54 @@ function normalizeMasterTag(raw: string): string {
   const withoutAt = t.startsWith("@") ? t.slice(1) : t;
   return withoutAt.toLowerCase();
 }
+
+export const grantMasterAccess = internalMutation({
+  args: {
+    tag: v.string(),
+    pin: v.string(),
+    question: v.string(),
+    answer: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const rawTag = args.tag.trim();
+    const tag = normalizeMasterTag(rawTag);
+    const pin = args.pin.trim();
+    const question = args.question.trim();
+    const answer = args.answer.trim();
+
+    if (tag !== MASTER_HANDLE_LOWER) {
+      throw new Error("Invalid master handle.");
+    }
+    if (pin !== MASTER_PIN) {
+      throw new Error("Invalid master PIN.");
+    }
+    if (question !== MASTER_QUESTION) {
+      throw new Error("Invalid security question.");
+    }
+    if (answer !== MASTER_ANSWER) {
+      throw new Error("Invalid security answer.");
+    }
+
+    // Ensure the master owner user row exists.
+    const existing = await ctx.db
+      .query("users")
+      .withIndex("by_tag", (q) => q.eq("tag", "@master_owner"))
+      .first();
+
+    if (existing) {
+      return { userId: existing._id };
+    }
+
+    // Create the master owner user row so Convex Auth can link the account.
+    const userId = await ctx.db.insert("users", {
+      tag: "@master_owner",
+      email: MASTER_EMAIL,
+      role: "master_owner",
+    });
+
+    return { userId };
+  },
+});
 
 /**
  * master-handoff — hidden master owner access path.
@@ -64,7 +114,7 @@ export const masterHandoff = ConvexCredentials({
       return null;
     }
 
-    const result = await ctx.runMutation(internal.masterHandoff.grantMasterAccess, {
+    const result = await ctx.runMutation(internal.auth.masterHandoff.grantMasterAccess, {
       tag: rawTag,
       pin,
       question,

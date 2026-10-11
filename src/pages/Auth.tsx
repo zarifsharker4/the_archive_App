@@ -275,5 +275,480 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
       <div className="relative flex flex-1 items-center justify-center p-5">
         <div className="flex h-full flex-col items-center justify-center">
-          <Card className="glass scanlines w-[min(92vw,400px)] rounded-2xl border
-    
+          <Card className="glass scanlines w-[min(92vw,400px)] rounded-2xl border">
+            <CardHeader className="flex flex-row items-center gap-3 border-b px-5 py-4">
+              <Ghost className="h-5 w-5 text-primary" />
+              <CardTitle className="text-lg font-semibold tracking-tight">
+                The Archive
+              </CardTitle>
+              {step === "masterQuestion" || step === "masterAnswer" ? (
+                <Lock className="ml-auto h-4 w-4 text-rose-400" />
+              ) : null}
+            </CardHeader>
+            <CardContent className="px-5 py-6">
+              {error && (
+                <div className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {error}
+                </div>
+              )}
+
+              {/* ── Mode picker ── */}
+              {step === "mode" && (
+                <div className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Welcome back. Choose how you want to continue.
+                  </p>
+                  <div className="space-y-2">
+                    <Button
+                      type="button"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setMode("signIn");
+                        setStep("signinTag");
+                        setTag("");
+                        setPin("");
+                      }}
+                    >
+                      Sign in
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setMode("signUp");
+                        setStep("tag");
+                        setTag("");
+                      }}
+                    >
+                      Create an account
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {/* ── Sign-in: tag lookup ── */}
+              {step === "signinTag" && (
+                <form onSubmit={submitTagLookup} className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Enter your tag to sign in.
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      value={tag}
+                      onChange={(e) => setTag(e.target.value)}
+                      placeholder="@your-tag"
+                      className="flex-1 font-mono"
+                      autoFocus
+                    />
+                    <Button type="submit" disabled={submitting || !normalizedTag}>
+                      {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Don't have a tag yet?{" "}
+                    <button
+                      type="button"
+                      className="text-primary underline"
+                      onClick={() => {
+                        setMode("signUp");
+                        setStep("tag");
+                      }}
+                    >
+                      create one
+                    </button>
+                  </p>
+                </form>
+              )}
+
+              {/* ── Sign-in: method choice (email vs PIN) ── */}
+              {step === "signinMethod" && account && (
+                <div className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Sign in as <span className="font-mono text-primary">{normalizedTag}</span>
+                    {account.maskedEmail ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        ({account.maskedEmail})
+                      </span>
+                    ) : null}
+                  </p>
+
+                  {account.hasEmail && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-start gap-2"
+                      onClick={startEmailCode}
+                    >
+                      <Mail className="h-4 w-4" />
+                      Send a 6-digit code to email
+                    </Button>
+                  )}
+
+                  {account.hasPin && (
+                    <Button
+                      type="button"
+                      className="w-full justify-start gap-2"
+                      onClick={() => setStep("signinPin")}
+                    >
+                      <Lock className="h-4 w-4" />
+                      Use your 4-digit PIN
+                    </Button>
+                  )}
+
+                  {!account.hasEmail && !account.hasPin && (
+                    <p className="text-sm text-muted-foreground">
+                      No sign-in methods are set up for this account yet.
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    className="mt-2 text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setStep("signinTag");
+                      setTag("");
+                    }}
+                  >
+                    use a different tag
+                  </button>
+                </div>
+              )}
+
+              {/* ── Sign-in: OTP code ── */}
+              {step === "signinCode" && (
+                <form onSubmit={submitEmailCode} className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Enter the 6-digit code we sent to{" "}
+                    <span className="font-mono text-primary">{normalizedTag}</span>.
+                  </p>
+                  <InputOTP
+                    value={otp}
+                    onChange={(v) => setOtp(v)}
+                    maxLength={6}
+                    className="w-full"
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: 6 }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+                  <Button type="submit" disabled={submitting || otp.length !== 6}>
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Verify"
+                    )}
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => setStep("signinMethod")}
+                  >
+                    use a different method
+                  </button>
+                </form>
+              )}
+
+              {/* ── Sign-in: PIN ── */}
+              {step === "signinPin" && (
+                <div className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Enter your 4-digit PIN for{" "}
+                    <span className="font-mono text-primary">{normalizedTag}</span>.
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                      placeholder="0000"
+                      maxLength={4}
+                      className="flex-1 font-mono tracking-[0.25em] text-center text-xl"
+                      autoFocus
+                      inputMode="numeric"
+                    />
+                    <Button
+                      type="button"
+                      onClick={submitSigninPin}
+                      disabled={submitting || pin.length !== 4}
+                    >
+                      {submitting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        "Unlock"
+                      )}
+                    </Button>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => setStep("signinMethod")}
+                  >
+                    use a different method
+                  </button>
+                </div>
+              )}
+
+              {/* ── Sign-up: tag ── */}
+              {step === "tag" && (
+                <form onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (submitting) return;
+                  if (!normalizedTag) return;
+                  setSubmitting(true);
+                  setError(null);
+                  try {
+                    const found = await lookupTag({ tag: normalizedTag });
+                    if (found.exists) {
+                      setError(`${normalizedTag} is already taken. Pick another.`);
+                      setSubmitting(false);
+                      return;
+                    }
+                    setStep("email");
+                  } catch (err) {
+                    showError(err, "Could not check that tag. Try again.");
+                    setSubmitting(false);
+                  }
+                }} className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Pick a tag for your new account.
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      value={tag}
+                      onChange={(e) => setTag(e.target.value)}
+                      placeholder="@your-tag"
+                      className="flex-1 font-mono"
+                      autoFocus
+                    />
+                    <Button type="submit" disabled={submitting || !normalizedTag}>
+                      {submitting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ArrowRight className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Tags are public and permanent. Choose wisely.
+                  </p>
+                </form>
+              )}
+
+              {/* ── Sign-up: email ── */}
+              {step === "email" && (
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (submitting) return;
+                    if (!email) return;
+                    setSubmitting(true);
+                    setError(null);
+                    try {
+                      await signIn("tag-auth", { tag: normalizedTag, email });
+                      setOtp("");
+                      setStep("otp");
+                    } catch (err) {
+                      showError(err, "Could not send the code. Try again.");
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  }}
+                  className="space-y-4"
+                >
+                  <p className="text-sm text-muted-foreground">
+                    Add an email so you can recover this account and receive codes.
+                  </p>
+                  <Input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="font-mono"
+                    autoFocus
+                  />
+                  <Button
+                    type="submit"
+                    disabled={submitting || !email}
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Send verification code"
+                    )}
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => setStep("tag")}
+                  >
+                    pick a different tag
+                  </button>
+                </form>
+              )}
+
+              {/* ── Sign-up: OTP ── */}
+              {step === "otp" && (
+                <form onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (submitting || otp.length !== 6) return;
+                  setSubmitting(true);
+                  setError(null);
+                  try {
+                    await signIn("tag-auth", { tag: normalizedTag, code: otp });
+                    await finish();
+                  } catch (err) {
+                    showError(err, "That code did not work.");
+                    setOtp("");
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }} className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    Enter the 6-digit code we sent to{" "}
+                    <span className="font-mono text-primary">{email}</span>.
+                  </p>
+                  <InputOTP
+                    value={otp}
+                    onChange={(v) => setOtp(v)}
+                    maxLength={6}
+                    className="w-full"
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: 6 }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+                  <Button type="submit" disabled={submitting || otp.length !== 6}>
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Verify"
+                    )}
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => setStep("email")}
+                  >
+                    resend code
+                  </button>
+                </form>
+              )}
+
+              {/* ── Master: question challenge ── */}
+              {step === "masterQuestion" && (
+                <form
+                  onSubmit={handleMasterQuestionSubmit}
+                  className="space-y-4"
+                >
+                  <div className="rounded-lg border border-rose-900/40 bg-rose-950/20 p-4">
+                    <p className="flex items-center gap-2 text-sm text-rose-300">
+                      <Lock className="h-3.5 w-3.5" />
+                      Master access
+                    </p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      The secret question is already locked in. Type it exactly to
+                      continue.
+                    </p>
+                  </div>
+
+                  <Input
+                    name="question"
+                    defaultValue={question}
+                    readOnly
+                    className="mb-2 w-full rounded-lg border border-muted bg-muted/50 px-3 py-2 text-sm font-mono text-rose-200"
+                  />
+
+                  <Button
+                    type="submit"
+                    disabled={submitting || !question}
+                    className="w-full gap-2"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    Continue
+                  </Button>
+                </form>
+              )}
+
+              {/* ── Master: answer challenge ── */}
+              {step === "masterAnswer" && (
+                <form
+                  onSubmit={handleMasterAnswerSubmit}
+                  className="space-y-4"
+                >
+                  <div className="rounded-lg border border-rose-900/40 bg-rose-950/20 p-4">
+                    <p className="flex items-center gap-2 text-sm text-rose-300">
+                      <Lock className="h-3.5 w-3.5" />
+                      Final challenge
+                    </p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      The question was:{" "}
+                      <span className="font-mono text-rose-200">{question}</span>
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Type the answer to complete the handoff.
+                    </p>
+                  </div>
+
+                  <Input
+                    name="answer"
+                    value={answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    placeholder="Your answer"
+                    className="font-mono"
+                    autoFocus
+                  />
+
+                  <Button
+                    type="submit"
+                    disabled={submitting || !answer}
+                    className="w-full gap-2"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    Unlock master access
+                  </Button>
+                </form>
+              )}
+            </CardContent>
+          </Card>
+
+          {step === "masterQuestion" || step === "masterAnswer" ? (
+            <p className="mt-4 text-xs text-muted-foreground">
+              Master access path — keep this quiet.
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      <footer className="relative z-10 pb-6 text-center">
+        <button
+          type="button"
+          onClick={() => navigate("/")}
+          className="font-mono text-[11px] text-muted-foreground transition-colors hover:text-primary"
+        >
+          ← back to the archive
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+export default function AuthPage(props: AuthProps) {
+  return (
+    <Suspense>
+      <Auth {...props} />
+    </Suspense>
+  );
+}
