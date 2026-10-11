@@ -1,5 +1,6 @@
 import { api } from "@/convex/_generated/api";
-import { makePinHash } from "@/lib/pin";
+import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { makePinHash, makePinLookup } from "@/lib/pin";
 import { useMutation, useQuery } from "convex/react";
 import { KeyRound, Loader2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
@@ -27,9 +28,17 @@ export function LoginPinGate() {
   const [error, setError] = useState<string | null>(null);
   const [skipped, setSkipped] = useState(false);
 
-  if (status === undefined || status.hasPin) return null;
-  if (status.isAnonymous) return null;
-  if (!status.canUsePin && skipped) return null;
+  // Computed before the early returns so the scroll lock can be declared
+  // unconditionally (hooks may not run after a conditional return).
+  const visible =
+    status !== undefined &&
+    !status.hasPin &&
+    !status.isAnonymous &&
+    !(!status.canUsePin && skipped);
+
+  useBodyScrollLock(visible);
+
+  if (!visible) return null;
 
   const mismatch = confirm.length === 4 && confirm !== pin;
   const ready = pin.length === 4 && confirm === pin;
@@ -39,7 +48,7 @@ export function LoginPinGate() {
     setBusy(true);
     setError(null);
     try {
-      await savePin({ pinHash: makePinHash(pin) });
+      await savePin({ pinHash: makePinHash(pin), lookup: makePinLookup(pin) });
       toast.success("Your 4-digit PIN is set", {
         description: "You can now sign in with this PIN or with your email.",
       });

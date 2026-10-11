@@ -82,6 +82,14 @@ const schema = defineSchema(
       loginPinHash: v.optional(v.string()),
       // Epoch ms the login PIN was last created or rotated.
       loginPinSetAt: v.optional(v.number()),
+      // Indexed, unsalted digest of the 4-digit PIN (`util.pinLookup`).
+      //
+      // A salted hash cannot be searched (the salt differs per row), so PIN
+      // sign-in used to scan 5,000 user rows on every attempt. This digest is
+      // the same for a given PIN across all rows, which makes the lookup an
+      // index hit; the salted `loginPinHash` still does the actual verification
+      // and no secret is recovered from the digest alone.
+      loginPinLookup: v.optional(v.string()),
       // ── Daily rotating broadcast PIN (Section: Premium Access) ────────
       // The 4-digit PIN that rotates every 24h for mass sharing. Stored as
       // `salt$sha256(salt+pin)` — never plaintext at rest.
@@ -138,7 +146,8 @@ const schema = defineSchema(
     })
       .index("by_quarantined", ["quarantined"])
       .index("email", ["email"])
-      .index("by_tag", ["tag"]),
+      .index("by_tag", ["tag"])
+      .index("by_loginPinLookup", ["loginPinLookup"]),
 
     // Lighthouse beacon broadcast log.
     lighthouse: defineTable({

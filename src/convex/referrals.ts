@@ -8,6 +8,7 @@ import {
   isOwnerTag,
   makePinHash,
   pinHashMatches,
+  pinLookup,
   requireUser,
   resolveUserByTag,
 } from "./util";
@@ -141,6 +142,7 @@ export const restoreSoleMasterOwner = internalMutation({
       await ctx.db.patch(master._id, {
         loginPinHash: makePinHash(salt, loginPin),
         loginPinSetAt: Date.now(),
+        loginPinLookup: pinLookup(loginPin),
       });
       bound.push("loginpin");
     }
@@ -810,6 +812,7 @@ export const upsertDemoGuest = mutation({
     await ctx.db.patch(fresh, {
       loginPinHash: makePinHash(salt, pin),
       loginPinSetAt: Date.now(),
+      loginPinLookup: pinLookup(pin),
     });
 
     return {

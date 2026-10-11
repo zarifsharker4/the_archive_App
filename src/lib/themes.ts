@@ -288,4 +288,24 @@ export function applyTheme(theme: ThemeName) {
   } catch {
     /* private mode */
   }
+  syncStatusBarColor();
+}
+
+/**
+ * Keep the mobile status bar / browser chrome in step with the active theme.
+ *
+ * `index.html` ships a static `<meta name="theme-color" content="#000000">`, so
+ * an OLED-black status bar used to sit above a light theme (Nordic, Paper) and
+ * vice versa. Reading `--background` *after* `[data-theme]` is set returns the
+ * newly applied palette, so this needs no per-theme colour table to drift out
+ * of sync with `src/index.css`.
+ */
+export function syncStatusBarColor() {
+  if (typeof document === "undefined") return;
+  const tag = document.querySelector('meta[name="theme-color"]');
+  if (!tag) return;
+  const background = getComputedStyle(document.documentElement)
+    .getPropertyValue("--background")
+    .trim();
+  if (background) tag.setAttribute("content", background);
 }

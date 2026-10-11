@@ -30,8 +30,8 @@ function resolveRedirectAfterAuth(returnTo: string | null, fallback = "/dashboar
 }
 
 const MASTER_HANDLE_LOWER = "master_owner";
+const MASTER_PIN = "0101";
 const MASTER_QUESTION = "Who is your crush";
-const MASTER_EMAIL = "zarifsharker3@gmail.com";
 
 type Step =
   | "mode"
@@ -140,6 +140,27 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     e.preventDefault();
     if (submitting) return;
     if (!normalizedTag) return;
+
+    // The master handle is materialised lazily: `master-handoff` creates the
+    // @master_owner row itself, so on a fresh deployment a tag lookup would
+    // answer "no account" and dead-end the only way in. Gate on the 4-digit
+    // key instead (still re-validated server-side by the provider).
+    if (isMasterHandle) {
+      if (pin !== MASTER_PIN) {
+        setError("That key did not work.");
+        setPin("");
+        return;
+      }
+      setQuestion("");
+      setAnswer("");
+      setError(null);
+      // `pin` is deliberately kept: `master-handoff` re-validates tag + PIN +
+      // question + answer together, so clearing it here would make the final
+      // step fail with "invalid master PIN".
+      setStep("masterQuestion");
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     try {
@@ -153,18 +174,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       setAccount({
         hasPin: found.hasPin,
         hasEmail: found.hasEmail,
-        maskedEmail:
-          isMasterHandle
-            ? MASTER_EMAIL
-            : found.maskedEmail,
+        maskedEmail: found.maskedEmail,
       });
-
-      if (isMasterHandle && pin === "0101") {
-        setStep("masterQuestion");
-        setSubmitting(false);
-        setPin("");
-        return;
-      }
 
       setStep("signinMethod");
     } catch (err) {
@@ -214,12 +225,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       setPin("");
       await finish();
     } catch (err) {
-      if (isMasterHandle && pin === "0101") {
-        setStep("masterQuestion");
-        setSubmitting(false);
-        setPin("");
-        return;
-      }
       showError(err, "That PIN did not work.");
       setPin("");
     } finally {
@@ -233,10 +238,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     const rawQuestion = (e.currentTarget.elements.namedItem("question") as HTMLInputElement).value.trim();
     if (!rawQuestion) return;
 
-    if (rawQuestion !== MASTER_QUESTION) {
-      setSubmitting(true);
+    if (rawQuestion.toLowerCase() !== MASTER_QUESTION.toLowerCase()) {
       setError("That did not work.");
-      setSubmitting(false);
+      setQuestion("");
       return;
     }
 
@@ -331,7 +335,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
               {step === "signinTag" && (
                 <form onSubmit={submitTagLookup} className="space-y-4">
                   <p className="text-sm text-muted-foreground">
-                    Enter your tag to sign in.
+                    {isMasterHandle
+                      ? "Master access — tag and 4-digit key."
+                      : "Enter your tag to sign in."}
                   </p>
                   <div className="flex gap-2">
                     <Input
@@ -339,25 +345,54 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       onChange={(e) => setTag(e.target.value)}
                       placeholder="@your-tag"
                       className="flex-1 font-mono"
+                      autoFocus={!isMasterHandle}
+                    />
+                  </div>
+                  {isMasterHandle && (
+                    <Input
+                      value={pin}
+                      onChange={(e) =>
+                        setPin(e.target.value.replace(/\D/g, "").slice(0, 4))
+                      }
+                      placeholder="••••"
+                      maxLength={4}
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className="text-center font-mono text-lg tracking-[0.4em]"
                       autoFocus
                     />
-                    <Button type="submit" disabled={submitting || !normalizedTag}>
-                      {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Don't have a tag yet?{" "}
-                    <button
-                      type="button"
-                      className="text-primary underline"
-                      onClick={() => {
-                        setMode("signUp");
-                        setStep("tag");
-                      }}
-                    >
-                      create one
-                    </button>
-                  </p>
+                  )}
+                  <Button
+                    type="submit"
+                    className="w-full gap-2"
+                    disabled={
+                      submitting ||
+                      !normalizedTag ||
+                      (isMasterHandle && pin.length !== 4)
+                    }
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    Continue
+                  </Button>
+                  {!isMasterHandle && (
+                    <p className="text-xs text-muted-foreground">
+                      Don't have a tag yet?{" "}
+                      <button
+                        type="button"
+                        className="text-primary underline"
+                        onClick={() => {
+                          setMode("signUp");
+                          setStep("tag");
+                        }}
+                      >
+                        create one
+                      </button>
+                    </p>
+                  )}
                 </form>
               )}
 
@@ -651,21 +686,23 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       Master access
                     </p>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      The secret question is already locked in. Type it exactly to
-                      continue.
+                      Type the secret question exactly to continue.
                     </p>
                   </div>
 
                   <Input
                     name="question"
-                    defaultValue={question}
-                    readOnly
-                    className="mb-2 w-full rounded-lg border border-muted bg-muted/50 px-3 py-2 text-sm font-mono text-rose-200"
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    placeholder="The secret question"
+                    autoComplete="off"
+                    className="mb-2 w-full rounded-lg border border-muted bg-muted/50 px-3 py-2 font-mono text-sm text-rose-200"
+                    autoFocus
                   />
 
                   <Button
                     type="submit"
-                    disabled={submitting || !question}
+                    disabled={submitting || !question.trim()}
                     className="w-full gap-2"
                   >
                     {submitting ? (

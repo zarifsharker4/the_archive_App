@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
-import { isOwnerTag, pinHashMatches, requireUser } from "./util";
+import { isOwnerTag, pinHashMatches, pinLookup, requireUser } from "./util";
 
 /**
  * The account's 4-digit *login* PIN — the second way into an account.
@@ -38,18 +38,45 @@ export const loginPinStatus = query({
  * Internal-only lookup used by the `pin-auth` Convex Auth provider.
  *
  * NEVER expose this to clients: it turns a 4-digit PIN into an account
- * identity, which is exactly the credential PIN sign-in trades on. Salted
- * hashes cannot be indexed, so the match is a bounded scan; this only runs on
- * a PIN sign-in attempt.
+ * identity, which is exactly the credential PIN sign-in trades on.
+ *
+ * Lookup order:
+ *  1. `by_loginPinLookup` — one index hit on the unsalted digest the client
+ *     sends with the PIN. This is the hot path and skips the table scan
+ *     entirely for every account whose PIN was set after the digest shipped.
+ *  2. A single bounded scan, only when the index found nothing, so accounts
+ *     carrying a PIN from before the digest existed still sign in.
+ * The salted `loginPinHash` verifies in both paths; the digest only narrows
+ * the candidate set.
  */
 export const findAccountByPin = internalQuery({
   args: { pin: v.string() },
   handler: async (ctx, { pin }) => {
     if (!/^\d{4}$/.test(pin)) return null;
-    const users = await ctx.db.query("users").take(5000);
-    const matches = users.filter(
-      (u) => !!u.loginPinHash && !u.quarantined && pinHashMatches(u.loginPinHash, pin),
-    );
+
+    const verified = <T extends { loginPinHash?: string; quarantined?: boolean }>(
+      rows: T[],
+    ): T[] =>
+      rows.filter(
+        (u) =>
+          !!u.loginPinHash &&
+          !u.quarantined &&
+          pinHashMatches(u.loginPinHash, pin),
+      );
+
+    const indexed = await ctx.db
+      .query("users")
+      .withIndex("by_loginPinLookup", (q) =>
+        q.eq("loginPinLookup", pinLookup(pin)),
+      )
+      .take(25);
+
+    let matches = verified(indexed);
+    if (matches.length === 0) {
+      // Legacy rows only: no digest was ever written for them.
+      const users = await ctx.db.query("users").take(5000);
+      matches = verified(users);
+    }
     if (matches.length === 0) return null;
     // Salts are per-account, so two accounts can legitimately hold the same
     // digits. The master owner always wins a collision, which is what makes
@@ -66,11 +93,19 @@ export const findAccountByPin = internalQuery({
 
 /** Create or rotate the account's 4-digit login PIN. */
 export const setLoginPin = mutation({
-  args: { pinHash: v.string() },
-  handler: async (ctx, { pinHash }) => {
+  args: {
+    pinHash: v.string(),
+    // Unsalted index digest (`lib/pin.ts#makePinLookup`). Optional so an older
+    // client still works — the account then just falls back to the scan path.
+    lookup: v.optional(v.string()),
+  },
+  handler: async (ctx, { pinHash, lookup }) => {
     const { userId, user } = await requireUser(ctx);
     if (!/^[0-9a-f]{8}\$[0-9a-f]{64}$/.test(pinHash)) {
       throw new Error("Malformed PIN hash");
+    }
+    if (lookup !== undefined && !/^[0-9a-f]{64}$/.test(lookup)) {
+      throw new Error("Malformed PIN lookup");
     }
     if (!user.email) {
       throw new Error(
@@ -80,6 +115,7 @@ export const setLoginPin = mutation({
     await ctx.db.patch(userId, {
       loginPinHash: pinHash,
       loginPinSetAt: Date.now(),
+      loginPinLookup: lookup,
     });
     return { ok: true, setAt: Date.now() };
   },
