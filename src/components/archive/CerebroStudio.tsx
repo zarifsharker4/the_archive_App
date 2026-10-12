@@ -1,3 +1,4 @@
+import { CerebroAI, type CerebroAiClipSpec, type CerebroAiPatchSpec } from "./CerebroAI";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { formatBytes } from "@/lib/format";
@@ -706,6 +707,38 @@ export function CerebroStudio() {
     setSelectedId(clip.id);
   };
 
+  /**
+   * Translate the AI Copilot's clip specs into real timeline clips.
+   *
+   * Specs arrive in frames already clamped to the 30s timeline, so this only
+   * maps them onto the studio's `Clip` shape and registers the media elements
+   * the render loop expects. Returns how many were actually added so the panel
+   * can report it accurately.
+   */
+  const addAiClips = (specs: CerebroAiClipSpec[]): number => {
+    if (specs.length === 0) return 0;
+    const created = specs.map((spec) =>
+      baseClip({
+        track: spec.track,
+        name: spec.name,
+        text: spec.text ?? "",
+        start: spec.start ?? 0,
+        duration: spec.duration ?? 60,
+        speed: spec.speed ?? 1,
+        volume: spec.volume ?? 1,
+        vfx: spec.vfx ?? [],
+      }),
+    );
+    setClips((cs) => [...cs, ...created]);
+    setSelectedId(created[created.length - 1].id);
+    return created.length;
+  };
+
+  /** Apply Copilot edits to existing clips (already ranged by the panel). */
+  const applyAiPatch = (id: string, patch: CerebroAiPatchSpec) => {
+    patchClip(id, patch as Partial<Clip>);
+  };
+
   const addOverlayClip = (fx: string) => {
     const existing = clips.find((c) => c.track === "overlay" && c.vfx.includes(fx));
     if (existing) {
@@ -1263,6 +1296,20 @@ export function CerebroStudio() {
               })}
             </div>
           </div>
+
+          {/* AI Copilot — streamed Gemini / OpenRouter authoring */}
+          <CerebroAI
+            clips={clips}
+            selected={
+              inspector
+                ? { id: inspector.id, name: inspector.name, track: inspector.track }
+                : null
+            }
+            totalFrames={TOTAL_FRAMES}
+            fps={FPS}
+            onAddClips={addAiClips}
+            onPatchClip={applyAiPatch}
+          />
         </div>
 
         {/* Inspector */}

@@ -80,3 +80,20 @@ export const HAS_EXPLICIT_CONVEX_URL: boolean = Boolean(fromEnv);
 export const CONVEX_URL_SOURCE: "env" | "pinned" = fromEnv ? "env" : "pinned";
 
 export { PINNED_CONVEX_URL };
+
+/**
+ * The deployment's HTTP-actions origin (`https://<name>.convex.site`).
+ *
+ * `CONVEX_URL` points at the RPC origin (`.convex.cloud`), which only serves
+ * the query/mutation/action protocol. HTTP actions — including the AI Studio
+ * streaming endpoint at `/ai/stream` — live on the sibling `.convex.site`
+ * host, so it is derived here rather than being a second hardcoded value that
+ * could drift from the pinned deployment.
+ */
+export function toConvexSiteUrl(deploymentUrl: string): string {
+  return deploymentUrl
+    .replace(/\.convex\.cloud\/?$/, ".convex.site")
+    .replace(/\/+$/, "");
+}
+
+export const CONVEX_HTTP_URL: string = toConvexSiteUrl(CONVEX_URL);

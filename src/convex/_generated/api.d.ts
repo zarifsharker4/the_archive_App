@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as aiStudio from "../aiStudio.js";
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as auth_emailOtp from "../auth/emailOtp.js";
@@ -47,6 +48,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  aiStudio: typeof aiStudio;
   attachments: typeof attachments;
   auth: typeof auth;
   "auth/emailOtp": typeof auth_emailOtp;

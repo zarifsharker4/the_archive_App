@@ -1,7 +1,9 @@
 import { useState, type ComponentType } from "react";
 import { useAction } from "convex/react";
-import { Copy, Check, Bot, Archive, User } from "lucide-react";
+import { Bot, Archive, User } from "lucide-react";
 import { api } from "@/convex/_generated/api";
+import { useAiStream } from "@/hooks/use-ai-stream";
+import type { AiProvider } from "@/lib/ai-stream";
 
 /**
  * Local, in-memory chat store for the two themed panels.
@@ -10,11 +12,16 @@ import { api } from "@/convex/_generated/api";
  * branded chat UIs, not a full chat database. Messages therefore live in
  * React state per panel.
  *
- * Both Archive AI and Henderson AI talk to OpenRouter through the server-side
- * `chat:send` action. Their API keys live only in the Convex deployment
- * environment — they used to be string literals in this file, which shipped
- * the owner's credentials to every visitor inside the JS bundle. No key ever
- * reaches this component, and the action returns only the assistant's reply.
+ * Both Archive AI and Henderson AI stream from the deployment through the AI
+ * Studio endpoint (`/ai/stream`, see `src/convex/aiStudio.ts`), so replies
+ * render token by token instead of arriving as one late block. Their API keys
+ * live only in the Convex deployment environment — they used to be string
+ * literals in this file, which shipped the owner's credentials to every visitor
+ * inside the JS bundle. No key ever reaches this component.
+ *
+ * The non-streaming `chat:send` action is kept as a fallback: if the streaming
+ * transport is unavailable (an old deployment, a proxy that buffers SSE) the
+ * panel still answers instead of showing a dead spinner.
  *
  * There are no credits, usage caps, conversation limits, topic limits, or
  * restrictions: the panels are fully free and unlimited for all users, with
@@ -46,6 +53,7 @@ export function ChatPanel({
 }) {
   // The model call runs on the server; this component never sees an API key.
   const askAssistant = useAction(api.chat.send);
+  const stream = useAiStream();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: crypto.randomUUID(),
@@ -58,6 +66,12 @@ export function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const [sentCount, setSentCount] = useState(0);
 
+  const provider: AiProvider = id === "Archive_ai" ? "archive" : "henderson";
+  // The reply being streamed right now. It is committed into `messages` once
+  // the stream ends, so the live bubble and the stored message never double up
+  // on screen.
+  const streamingMessage = stream.text;
+
   const send = async (text: string) => {
     if (!text.trim() || busy) return;
     const userText = text.trim();
@@ -68,29 +82,50 @@ export function ChatPanel({
     setInput("");
     setBusy(true);
     setError(null);
+    stream.reset();
     try {
-      const { text: assistantReply } = await askAssistant({
-        bot: id,
-        text: userText,
-        role,
-      });
+      // Stream first: the reply renders as it is generated.
+      const reply = (
+        await stream.run({
+          provider,
+          prompt: userText,
+          system: `You are ${label}, ${role}. Answer in character and stay concise.`,
+        })
+      ).trim();
+      if (!reply) throw new Error("The assistant returned an empty reply.");
+      // Persist what was streamed — it is the one and only rendering of it.
       setMessages((m) => [
         ...m,
-        { id: crypto.randomUUID(), role: "assistant", text: assistantReply },
+        { id: crypto.randomUUID(), role: "assistant", text: reply },
       ]);
       setSentCount((s) => s + 1);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Could not reach the AI.",
-      );
-      setMessages((m) => [
-        ...m,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          text: err instanceof Error ? err.message : "Could not reach the AI.",
-        },
-      ]);
+      // Fallback to the buffered action so a blocked stream is not a dead end.
+      try {
+        const { text: assistantReply } = await askAssistant({
+          bot: id,
+          text: userText,
+          role,
+        });
+        setMessages((m) => [
+          ...m,
+          { id: crypto.randomUUID(), role: "assistant", text: assistantReply },
+        ]);
+        setSentCount((s) => s + 1);
+        setError(null);
+      } catch (fallbackErr) {
+        const message =
+          fallbackErr instanceof Error
+            ? fallbackErr.message
+            : err instanceof Error
+              ? err.message
+              : "Could not reach the AI.";
+        setError(message);
+        setMessages((m) => [
+          ...m,
+          { id: crypto.randomUUID(), role: "assistant", text: message },
+        ]);
+      }
     } finally {
       setBusy(false);
     }
@@ -151,12 +186,22 @@ export function ChatPanel({
         ))}
         {busy && (
           <div className="flex justify-start">
-            <div className="flex items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
-              <span className="h-3 w-3 animate-pulse rounded-full bg-primary" />
-              Thinking…
+            <div className="max-w-[80%] rounded-xl rounded-bl-sm bg-muted px-3 py-2 text-sm whitespace-pre-wrap text-foreground">
+              {streamingMessage ? (
+                <>
+                  {streamingMessage}
+                  <span className="text-primary">▍</span>
+                </>
+              ) : (
+                <span className="flex items-center gap-2 text-muted-foreground">
+                  <span className="h-3 w-3 animate-pulse rounded-full bg-primary" />
+                  Thinking…
+                </span>
+              )}
             </div>
           </div>
         )}
+
       </div>
 
       {/* Input */}

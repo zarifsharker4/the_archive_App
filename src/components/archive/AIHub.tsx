@@ -4,14 +4,16 @@ import { Archive_ai, Henderson } from "./Chatbots";
 import { cn } from "@/lib/utils";
 
 /**
- * The core AI modules, mounted in one place.
+ * AI STUDIO — the core AI engine, mounted in one place.
  *
  *  - Henderson AI — General conversational & reasoning assistant (dialogue,
  *    coding, homework, general queries).
  *  - Archive AI   — Platform knowledge & support for The Archive itself.
  *
- * The panels themselves live in `Chatbots.tsx`; this module only chooses
- * between them, so the definitions stay single-sourced.
+ * Both stream token-by-token from the deployment's `/ai/stream` endpoint (see
+ * `src/convex/aiStudio.ts`), which is also the engine behind Cerebro Studio's
+ * AI Copilot. The panels themselves live in `Chatbots.tsx`; this module only
+ * chooses between them, so the definitions stay single-sourced.
  */
 export type AiBotId = "henderson" | "archive";
 
@@ -25,14 +27,14 @@ const BOTS: {
   {
     id: "henderson",
     label: "Henderson AI",
-    blurb: "General conversation, reasoning, code and homework help.",
+    blurb: "General conversation, reasoning, code and homework help — streamed live.",
     icon: Sparkles,
     accent: "cyan",
   },
   {
     id: "archive",
     label: "Archive AI",
-    blurb: "Everything about The Archive: features, docs and support.",
+    blurb: "Everything about The Archive: features, docs and support — streamed live.",
     icon: Archive,
     accent: "cyan",
   },
@@ -44,9 +46,9 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5 px-3 pb-8 pt-4">
       <header>
-        <h1 className="text-2xl font-bold tracking-tight">AI Modules</h1>
+        <h1 className="text-2xl font-bold tracking-tight">AI Studio</h1>
         <p className="font-mono text-xs text-muted-foreground">
-          Henderson · Archive — two assistants, one console
+          Henderson · Archive — live streaming · one console
         </p>
       </header>
 

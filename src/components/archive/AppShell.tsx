@@ -45,7 +45,7 @@ import { getFxEngine } from "@/lib/audio-fx";
 const NAV = [
   { to: "/dashboard", label: "The Grid", icon: Grid3X3, end: true },
   { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true },
-  { to: "/dashboard/ai", label: "AI Modules", icon: Bot, end: true },
+  { to: "/dashboard/ai", label: "AI Studio", icon: Bot, end: true },
   { to: "/dashboard/nina", label: "Nina Project", icon: Ghost, end: true },
   { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true },
   { to: "/dashboard/community", label: "Community", icon: Users, end: true },
@@ -60,7 +60,7 @@ const NAV = [
 
 /** Secondary mobile destinations (header icons cover Ghost + Settings). */
 const MOBILE_CHIPS = [
-  { to: "/dashboard/ai", label: "AI Modules" },
+  { to: "/dashboard/ai", label: "AI Studio" },
   { to: "/dashboard/themes", label: "Themes" },
   { to: "/dashboard/forums", label: "Forums" },
   { to: "/dashboard/community", label: "Community" },

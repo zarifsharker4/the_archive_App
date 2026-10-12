@@ -50,10 +50,18 @@ for (const symbol of [
   "installSessionRelayListener",
   "captureActiveSession",
   "relaySessionToTarget",
-  "stashSessionExport",
 ]) {
   ok(`exports ${symbol}`, session.includes(`export function ${symbol}`));
 }
+// `stashSessionExport()` was removed on purpose: it wrote a second, permanent
+// copy of the live JWT *and refresh token* to localStorage, which sign-out
+// never cleared. Its absence is the shipped behaviour, so it is asserted as
+// such rather than left as a stale "must exist" expectation.
+ok(
+  "the token-leaking stashSessionExport is gone",
+  !session.includes("export function stashSessionExport") &&
+    session.includes("Removed deliberately: `stashSessionExport()`"),
+);
 ok(
   "session travels in a URL fragment",
   session.includes("HANDOFF_HASH_PREFIX") && session.includes("#archive-session="),
@@ -182,8 +190,11 @@ ok(
 );
 ok(
   "the From header is built from that constant",
-  emailOtp.includes("const AUTH_EMAIL_FROM = `${AUTH_EMAIL_SENDER_NAME} <${AUTH_EMAIL_FROM_ADDRESS}>`;") &&
-    emailOtp.includes("from: AUTH_EMAIL_FROM"),
+  // Composed by `senderHeader()` and used for the actual send, so the display
+  // name can never diverge from the constant.
+  /function senderHeader\(\): string \{\s*\n\s*return `\$\{AUTH_EMAIL_SENDER_NAME\} </.test(
+    emailOtp,
+  ) && emailOtp.includes("from: senderHeader()"),
 );
 ok(
   "every branding field is sent to the gateway",
@@ -193,7 +204,11 @@ ok(
 );
 ok(
   "a strict gateway still gets a valid code (minimal fallback)",
-  emailOtp.includes("await axios.post(url, { to: email, otp: token }, { headers });"),
+  // A gateway that rejects the branding fields still receives the documented
+  // minimal shape. Sent with `fetch`, not axios: axios needs Node's http/tls
+  // stack and fails in the default Convex runtime.
+  emailOtp.includes("postJson(url, { to: email, otp: token }, headers)") &&
+    !/\baxios\.post\b/.test(emailOtp),
 );
 // Strip comments so the doc comment that *names* the avoided identifiers is
 // not mistaken for code that uses them.
