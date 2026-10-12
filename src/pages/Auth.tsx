@@ -15,7 +15,9 @@ import { ArrowRight, Ghost, Loader2, Lock, Mail } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { addAccount } from "@/lib/accounts";
+import { markGuestSessionActive } from "@/lib/guest-session";
 import { isOwnerTag } from "@/lib/owner";
 import { makePinHash } from "@/lib/pin";
 import { normalizeTagInput } from "@/lib/tags";
@@ -75,6 +77,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [guestBusy, setGuestBusy] = useState(false);
 
   const [account, setAccount] = useState<{
     hasPin: boolean;
@@ -93,6 +96,17 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
   const isMasterHandle =
     normalizedMasterless.length > 0 && normalizedMasterless === MASTER_HANDLE_LOWER;
+
+  // Live availability for the Create Account step. Index-only on the server and
+  // debounced at 300 ms here, so typing a handle never fires a query per
+  // keystroke and never scans the users table.
+  const debouncedTag = useDebouncedValue(normalizedTag, 300);
+  const signUpAvailability = useQuery(
+    api.profile.tagAvailable,
+    mode === "signUp" && normalizedTag && debouncedTag === normalizedTag
+      ? { tag: normalizedTag }
+      : "skip",
+  );
 
   const finish = async () => {
     let role = "free";
@@ -134,6 +148,41 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         .replace(/^(ConvexError|Error):\s*/i, "")
         .trim() || fallback,
     );
+  };
+
+  /**
+   * Guest mode — an anonymous session plus a server-allocated `@guest_N`
+   * handle.
+   *
+   * The visitor never types, chooses or edits anything: the server hands out
+   * the next number in its sequence. The account is not added to the local
+   * account switcher, because a guest session must leave nothing behind —
+   * `GuestSessionGuard` signs it out and purges every local trace as soon as
+   * the tab is closed or reloaded.
+   */
+  const startGuestSession = async () => {
+    if (guestBusy) return;
+    setGuestBusy(true);
+    setError(null);
+    try {
+      await signIn("anonymous");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await claimGuestTag({});
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+      }
+      // Records that THIS document load created the session, so the guard does
+      // not tear down the session it was just given.
+      markGuestSessionActive();
+      navigate("/dashboard", { replace: true });
+    } catch (err) {
+      showError(err, "Could not start a guest session. Try again.");
+    } finally {
+      setGuestBusy(false);
+    }
   };
 
   const submitTagLookup = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -327,6 +376,25 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     >
                       Create an account
                     </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-full justify-start gap-2"
+                      disabled={guestBusy}
+                      onClick={() => void startGuestSession()}
+                    >
+                      {guestBusy ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Ghost className="size-4" />
+                      )}
+                      Continue as guest
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                      Guest sessions are temporary and session-based. Your
+                      handle is assigned automatically and everything is
+                      cleared when you close this tab.
+                    </p>
                   </div>
                 </div>
               )}
@@ -528,24 +596,23 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
               {/* ── Sign-up: tag ── */}
               {step === "tag" && (
-                <form onSubmit={async (e) => {
+                <form onSubmit={(e) => {
                   e.preventDefault();
                   if (submitting) return;
                   if (!normalizedTag) return;
                   setSubmitting(true);
                   setError(null);
-                  try {
-                    const found = await lookupTag({ tag: normalizedTag });
-                    if (found.exists) {
-                      setError(`${normalizedTag} is already taken. Pick another.`);
-                      setSubmitting(false);
-                      return;
-                    }
-                    setStep("email");
-                  } catch (err) {
-                    showError(err, "Could not check that tag. Try again.");
+                  // Live pre-check only. `authTag.authenticate` re-validates and
+                  // COMMITS the handle server-side before any session exists,
+                  // so a stale answer here can neither reserve a taken tag nor
+                  // block a free one.
+                  if (signUpAvailability?.available === false) {
+                    setError(`${normalizedTag} is already taken. Pick another.`);
                     setSubmitting(false);
+                    return;
                   }
+                  setSubmitting(false);
+                  setStep("email");
                 }} className="space-y-4">
                   <p className="text-sm text-muted-foreground">
                     Pick a tag for your new account.
@@ -569,6 +636,21 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   <p className="text-xs text-muted-foreground">
                     Tags are public and permanent. Choose wisely.
                   </p>
+                  {normalizedTag && signUpAvailability && (
+                    <p
+                      className={`text-xs ${
+                        signUpAvailability.available
+                          ? "text-primary"
+                          : "text-destructive"
+                      }`}
+                    >
+                      {signUpAvailability.available
+                        ? `${normalizedTag} is available`
+                        : signUpAvailability.reason === "reserved"
+                          ? "Handles starting with @guest_ are reserved for guest sessions"
+                          : `${normalizedTag} is already taken`}
+                    </p>
+                  )}
                 </form>
               )}
 
@@ -582,7 +664,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     setSubmitting(true);
                     setError(null);
                     try {
-                      await signIn("tag-auth", { tag: normalizedTag, email });
+                      await signIn("tag-auth", {
+                        tag: normalizedTag,
+                        email,
+                        intent: "register",
+                      });
                       setOtp("");
                       setStep("otp");
                     } catch (err) {
@@ -632,7 +718,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   setSubmitting(true);
                   setError(null);
                   try {
-                    await signIn("tag-auth", { tag: normalizedTag, code: otp });
+                    await signIn("tag-auth", {
+                      tag: normalizedTag,
+                      code: otp,
+                      intent: "register",
+                    });
                     await finish();
                   } catch (err) {
                     showError(err, "That code did not work.");

@@ -1,49 +1,98 @@
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
-import { mutation, query } from "./_generated/server";
+import { MutationCtx, mutation, query } from "./_generated/server";
 import {
+  GUEST_TAG_PREFIX,
   NOT_QUARANTINED,
+  TAG_RE,
+  findUserByTagIndexed,
+  isGuestUser,
   isQuarantined,
+  isStaleReservation,
+  normalizeTag,
   requireUser,
   resolveUserByTag,
 } from "./util";
 
-// Digits are allowed so handles like @Zarif_sarker11 work (guest tags below
-// stay letters-only).
-const TAG_RE = /^@[a-zA-Z0-9_]+$/;
 const BIO_MAX = 280;
 
-/** Letters only, to satisfy TAG_RE — guests get `@guest_<6 letters>`. */
-const GUEST_LETTERS = "abcdefghijklmnopqrstuvwxyz";
+/** Key of the monotonic guest-tag sequence in the `counters` table. */
+const GUEST_TAG_COUNTER = "guestTagSeq";
+
+/** Next value of the guest-tag sequence (`Guest 1`, `Guest 2`, ...). */
+async function nextGuestNumber(ctx: MutationCtx): Promise<number> {
+  const row = await ctx.db
+    .query("counters")
+    .withIndex("by_name", (q) => q.eq("name", GUEST_TAG_COUNTER))
+    .first();
+  const value = (row?.value ?? 0) + 1;
+  if (row) await ctx.db.patch(row._id, { value });
+  else await ctx.db.insert("counters", { name: GUEST_TAG_COUNTER, value });
+  return value;
+}
 
 /**
- * Grant the current (typically anonymous) session a real `@guest_*` handle.
+ * Grant the current (anonymous) session its server-assigned `@guest_N` handle.
  *
- * "Continue as @guest" signs the visitor in anonymously, but every session
- * still needs a unique @tag before the Archive shell opens. This allocates one
- * on the spot so guests land straight on the dashboard with full read/upload
- * permissions instead of being stopped at the onboarding gate. Idempotent: a
- * session that already has a tag keeps it.
+ * Guest mode is the throwaway demo path, so the visitor never types or chooses
+ * anything: the server hands out the next number in the sequence (`Guest 1`,
+ * `Guest 2`, ...) the instant they enter. Idempotent — a session that already
+ * holds a guest handle keeps exactly that handle, so a retried call can never
+ * burn a second number or rename the account.
  */
 export const claimGuestTag = mutation({
   args: {},
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
-    if (user.tag) return { tag: user.tag, created: false };
+    const existing = (user.tag ?? "").toLowerCase();
+    if (existing.startsWith(GUEST_TAG_PREFIX)) {
+      return { tag: user.tag ?? existing, name: user.name ?? null, created: false };
+    }
+    if (user.tag) {
+      // A registered account must never be silently re-labelled as a guest.
+      throw new Error("This account already has a permanent @tag.");
+    }
 
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const suffix = Array.from(crypto.getRandomValues(new Uint8Array(6)))
-        .map((b) => GUEST_LETTERS[b % GUEST_LETTERS.length])
-        .join("");
-      const candidate = `@guest_${suffix}`;
-      const taken = await resolveUserByTag(ctx.db, candidate);
-      if (!taken) {
-        await ctx.db.patch(userId, { tag: candidate });
-        return { tag: candidate, created: true };
-      }
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const n = await nextGuestNumber(ctx);
+      const candidate = `${GUEST_TAG_PREFIX}${n}`;
+      if (await resolveUserByTag(ctx.db, candidate)) continue;
+      const name = `Guest ${n}`;
+      await ctx.db.patch(userId, { tag: candidate, name });
+      return { tag: candidate, name, created: true };
     }
 
     throw new Error("Could not allocate a guest tag — please try again");
+  },
+});
+
+/**
+ * Instant @tag availability check for the registration gate.
+ *
+ * A plain `query` (not a mutation) resolved entirely through the `by_tag`
+ * index, so the "is this handle free?" answer the sign-up screen needs is a
+ * cheap reactive read the client can debounce instead of a transaction.
+ */
+export const tagAvailable = query({
+  args: { tag: v.string() },
+  handler: async (ctx, { tag }) => {
+    const normalized = normalizeTag(tag).toLowerCase();
+    if (!normalized || !TAG_RE.test(normalized)) {
+      return { valid: false, available: false, reason: "invalid" as const };
+    }
+    if (normalized.startsWith(GUEST_TAG_PREFIX)) {
+      return { valid: true, available: false, reason: "reserved" as const };
+    }
+    // Index-only: the answer must arrive instantly on every keystroke.
+    const found = await findUserByTagIndexed(ctx.db, normalized);
+    if (isStaleReservation(found)) {
+      return { valid: true, available: true, reason: "expired" as const };
+    }
+    return {
+      valid: true,
+      available: !found,
+      reason: found ? ("taken" as const) : ("free" as const),
+    };
   },
 });
 
@@ -52,20 +101,40 @@ export const updateProfile = mutation({
   handler: async (ctx, { tag, bio }) => {
     const { userId, user } = await requireUser(ctx);
 
-    if (tag !== undefined && tag !== user.tag) {
-      if (!TAG_RE.test(tag)) {
+    if (tag !== undefined) {
+      // Guest handles are allocated by the server and are strictly read-only:
+      // they must not be typed, customized or renamed by the visitor.
+      if (isGuestUser(user)) {
         throw new Error(
-          "Tags start with @ and use letters or underscores only (no spaces or digits)",
+          "Guest handles are assigned automatically and cannot be changed. Register a full account to choose your own @tag.",
         );
       }
-      const existing = await resolveUserByTag(ctx.db, tag);
-      if (existing && existing._id !== userId) {
-        throw new Error("That tag is already taken");
+
+      const normalized = normalizeTag(tag).toLowerCase();
+      if (normalized !== user.tag) {
+        if (!TAG_RE.test(normalized)) {
+          throw new Error(
+            "Tags start with @ and use letters or digits (no spaces)",
+          );
+        }
+        if (normalized.startsWith(GUEST_TAG_PREFIX)) {
+          throw new Error("That handle style is reserved for guest accounts.");
+        }
+        const existing = await resolveUserByTag(ctx.db, normalized);
+        if (
+          existing &&
+          existing._id !== userId &&
+          !isStaleReservation(existing)
+        ) {
+          throw new Error("That tag is already taken");
+        }
       }
     }
 
     const patch: { tag?: string; bio?: string } = {};
-    if (tag !== undefined) patch.tag = tag;
+    // Always stored lowercase, so the `by_tag` index resolves any casing a
+    // visitor types without falling back to a scan.
+    if (tag !== undefined) patch.tag = normalizeTag(tag).toLowerCase();
     if (bio !== undefined) {
       patch.bio = bio.trim().slice(0, BIO_MAX);
     }

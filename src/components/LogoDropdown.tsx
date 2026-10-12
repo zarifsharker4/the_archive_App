@@ -34,7 +34,7 @@ export function LogoDropdown() {
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="h-10 w-10">            <img
             src="/the-archive-badge.svg"
-            alt="The Archive PWA"
+            alt="The Archive"
             width={32}
             height={32}
             className="rounded-lg"

@@ -34,7 +34,7 @@ import { httpAction, query } from "./_generated/server";
 const MAX_PROMPT_CHARS = 24000;
 const MAX_SYSTEM_CHARS = 8000;
 
-type Provider = "gemini" | "archive" | "henderson";
+export type Provider = "gemini" | "archive" | "henderson";
 
 interface ProviderConfig {
   /** OpenAI-compatible chat-completions endpoint. */
@@ -57,7 +57,7 @@ interface ProviderConfig {
   allowMasterFallback: boolean;
 }
 
-const PROVIDERS: Record<Provider, ProviderConfig> = {
+export const PROVIDERS: Record<Provider, ProviderConfig> = {
   gemini: {
     url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     envKeys: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
@@ -126,7 +126,7 @@ function readEnv(name: string): string | undefined {
  * a trailing newline, so this sanitisation is load-bearing rather than
  * defensive.
  */
-function sanitizeKey(raw: string): string {
+export function sanitizeKey(raw: string): string {
   let value = raw.trim();
   if (
     (value.startsWith('"') && value.endsWith('"')) ||
@@ -141,7 +141,7 @@ function sanitizeKey(raw: string): string {
 }
 
 /** First bound env key for a provider, sanitised. Never leaves the server. */
-function resolveProviderKey(provider: Provider): string | undefined {
+export function resolveProviderKey(provider: Provider): string | undefined {
   for (const name of PROVIDERS[provider].envKeys) {
     const key = readEnv(name);
     if (key) {

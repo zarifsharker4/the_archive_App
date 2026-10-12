@@ -35,6 +35,50 @@ export function isQuarantined(user: {
 /** Filter expression that hides quarantined accounts from a directory query. */
 export const NOT_QUARANTINED = (q: any) => q.neq(q.field("quarantined"), true);
 
+/**
+ * Guest handles are server-allocated, sequential and read-only.
+ *
+ * `@guest_1`, `@guest_2`, ... — never typed by the visitor, and never
+ * renameable: `profile.updateProfile` refuses a tag change on a guest account
+ * so a throwaway session cannot squat or impersonate a real handle.
+ */
+export const GUEST_TAG_PREFIX = "@guest_";
+
+const GUEST_TAG_RE = /^@guest_\d+$/;
+
+/** How long an unverified sign-up reservation may hold its @tag. */
+export const REGISTRATION_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * Has this row been sitting on a @tag reserved by an abandoned sign-up?
+ *
+ * A reservation that was never verified must not block the handle forever,
+ * otherwise a mistyped email would permanently consume someone's @tag.
+ */
+export function isStaleReservation(
+  user: { registrationPending?: boolean; _creationTime?: number } | null | undefined,
+): boolean {
+  if (!user?.registrationPending) return false;
+  return Date.now() - (user._creationTime ?? 0) > REGISTRATION_TTL_MS;
+}
+
+/** Is this @tag a guest handle? */
+export function isGuestTag(tag: string | null | undefined): boolean {
+  return GUEST_TAG_RE.test((tag ?? "").trim().toLowerCase());
+}
+
+/**
+ * A guest account: an anonymous Convex Auth session, or a `@guest_N` handle.
+ * Either signal is enough, so the lock still applies while a session is being
+ * allocated a handle.
+ */
+export function isGuestUser(
+  user: { tag?: string | null; isAnonymous?: boolean } | null | undefined,
+): boolean {
+  if (!user) return false;
+  return !!user.isAnonymous || isGuestTag(user.tag);
+}
+
 export const PIN_HASH_RE = /^[0-9a-f]{8}\$[0-9a-f]{64}$/;
 
 /**
@@ -159,6 +203,55 @@ export function normalizeTag(tag: string): string {
   return trimmed ? `@${trimmed}` : "";
 }
 
+/**
+ * Indexed spellings tried in order, so a normal lookup is index hits only.
+ *
+ * Tags are stored lowercase (see `profile.updateProfile`), so `@Neo` typed by
+ * a visitor has to reach the `@neo` row through the index rather than a scan.
+ * The bare (no `@`) forms cover legacy rows written before tags were
+ * normalized at the write site.
+ */
+export function tagLookupKeys(tag: string): string[] {
+  const normalized = normalizeTag(tag);
+  if (!normalized) return [];
+  const bare = normalized.slice(1);
+  return [...new Set([normalized, normalized.toLowerCase(), bare, bare.toLowerCase()])];
+}
+
+/**
+ * Resolve a user by @tag with index hits first.
+ *
+ * The previous implementation fell straight from two index probes to a
+ * 500-row unfiltered scan on every *new* tag, which is exactly the hot path
+ * during registration (the answer is almost always "not taken") and the reason
+ * claiming a tag felt slow. All four spellings are now resolved through the
+ * `by_tag` index; the bounded scan survives only as a last resort for a row
+ * stored in some other casing entirely.
+ */
+/** Canonical shape of a claimable @tag. Shared so every entry point agrees. */
+export const TAG_RE = /^@[a-zA-Z0-9_]+$/;
+
+/**
+ * Index-only @tag lookup.
+ *
+ * Four probes against the `by_tag` index and nothing else — no fallback scan.
+ * This is what the registration gate and the availability check use, so
+ * answering "is this handle free?" never touches more than a handful of rows.
+ */
+export async function findUserByTagIndexed(
+  db: DatabaseReader,
+  tag: string,
+): Promise<Doc<"users"> | null> {
+  for (const key of tagLookupKeys(tag)) {
+    const hit = await db
+      .query("users")
+      .withIndex("by_tag", (q) => q.eq("tag", key))
+      .first();
+    if (hit) return hit;
+  }
+  return null;
+}
+
 export async function resolveUserByTag(
   db: DatabaseReader,
   tag: string,
@@ -167,20 +260,7 @@ export async function resolveUserByTag(
   const normalized = normalizeTag(tag);
   if (!normalized) return null;
 
-  // Case-sensitive exact hit first (indexed), then a case-insensitive sweep so
-  // @Zarif_Sarker still resolves when someone types @zarif_sarker.
-  let found = await db
-    .query("users")
-    .withIndex("by_tag", (q) => q.eq("tag", normalized))
-    .first();
-
-  // Legacy rows may have been written without the leading "@".
-  if (!found) {
-    found = await db
-      .query("users")
-      .withIndex("by_tag", (q) => q.eq("tag", normalized.slice(1)))
-      .first();
-  }
+  let found: Doc<"users"> | null = await findUserByTagIndexed(db, tag);
 
   if (!found) {
     // Bounded, unfiltered scan: comparing a field against `undefined` inside a

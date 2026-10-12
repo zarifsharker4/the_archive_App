@@ -6,6 +6,11 @@ export const brand: {
     "app-short": string;
   };
   author: string;
+  /**
+   * Display name every outbound system email is sent under. It must stay
+   * byte-identical to `AUTH_EMAIL_SENDER_NAME` in `src/convex/auth/emailOtp.ts`,
+   * which is the constant the mailer actually puts in the `From` header.
+   */
   emailSender: {
     name: string;
     address: string;
@@ -15,16 +20,16 @@ export const brand: {
   badge: string;
 } = {
   titles: {
-    app: "The Archive PWA",
-    "app-short": "The Archive PWA",
+    app: "The Archive",
+    "app-short": "The Archive",
   },
-  author: "The Archive PWA",
+  author: "The Archive",
   emailSender: {
-    name: "The Archive PWA",
+    name: "Hawkins Lab The Archive",
     address: process.env.CONVEX_EMAIL_FROM ?? "noreply@thearchive.app",
     replyTo: process.env.CONVEX_EMAIL_FROM ?? "noreply@thearchive.app",
     footer:
-      "This message was sent by The Archive PWA on behalf of the account that triggered it.\nIf you did not request this code, ignore it.",
+      "This message was sent by Hawkins Lab The Archive on behalf of the account that triggered it.\nIf you did not request this code, ignore it.",
   },
   badge: "/the-archive-badge.svg",
 };

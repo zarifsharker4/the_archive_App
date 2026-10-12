@@ -182,11 +182,21 @@ ok(
 );
 ok("landing labels the feature \"Nina Project\"", landing.includes("Nina Project"));
 
-console.log("\n[6] Auth email sender identity is \"The Archive App\"");
+console.log('\n[6] Auth email sender identity is "Hawkins Lab The Archive"');
 
 ok(
   "sender name is a hardcoded constant",
-  emailOtp.includes('export const AUTH_EMAIL_SENDER_NAME = "The Archive App";'),
+  emailOtp.includes(
+    'export const AUTH_EMAIL_SENDER_NAME = "Hawkins Lab The Archive";',
+  ),
+);
+ok(
+  "the branded generic send is preferred over the OTP letterhead",
+  // The gateway's `/v1/email/otp` endpoint renders a letterhead of its own,
+  // which is how an unrelated platform project name reached the From header.
+  // The generic send takes our `from` header, so it must be tried first.
+  emailOtp.indexOf("/v1/email/send") !== -1 &&
+    emailOtp.indexOf("/v1/email/send") < emailOtp.indexOf("/v1/email/otp"),
 );
 ok(
   "the From header is built from that constant",
@@ -207,7 +217,7 @@ ok(
   // A gateway that rejects the branding fields still receives the documented
   // minimal shape. Sent with `fetch`, not axios: axios needs Node's http/tls
   // stack and fails in the default Convex runtime.
-  emailOtp.includes("postJson(url, { to: email, otp: token }, headers)") &&
+  /\{ to: email, otp: token \}/.test(emailOtp) &&
     !/\baxios\.post\b/.test(emailOtp),
 );
 // Strip comments so the doc comment that *names* the avoided identifiers is

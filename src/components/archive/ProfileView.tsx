@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 
+import { isGuestTag } from "@/lib/guest-session";
 import { isValidTag, sanitizeTagInput } from "@/lib/tags";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -233,6 +234,7 @@ export function ProfileView({ tag }: { tag: string }) {
         onOpenChange={setEditing}
         currentTag={profile.tag ?? tag}
         currentBio={profile.bio ?? ""}
+        lockedTag={isGuestTag(profile.tag ?? tag)}
       />
     </div>
   );
@@ -243,10 +245,13 @@ function EditProfileDialog({
   onOpenChange,
   currentTag,
   currentBio,
+  lockedTag,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   currentTag: string;
+  /** Guest handles are server-assigned and cannot be renamed. */
+  lockedTag?: boolean;
   currentBio: string;
 }) {
   const updateProfile = useMutation(api.profile.updateProfile);
@@ -267,7 +272,9 @@ function EditProfileDialog({
   const save = async () => {
     setBusy(true);
     try {
-      await updateProfile({ tag: normalized, bio });
+      // A locked (guest) handle is never sent: the server refuses a guest tag
+      // change outright, and the field is read-only in the UI.
+      await updateProfile(lockedTag ? { bio } : { tag: normalized, bio });
       toast.success("Profile updated");
       onOpenChange(false);
     } catch (err) {
@@ -295,9 +302,15 @@ function EditProfileDialog({
               onChange={(e) => setTag(sanitizeTagInput(e.target.value))}
               className="font-mono"
               spellCheck={false}
+              readOnly={lockedTag}
+              disabled={lockedTag}
             />
             <p className={`mt-1 text-[11px] ${valid ? "text-muted-foreground" : "text-destructive"}`}>
-              {valid ? normalized : "letters and underscores only, starts with @"}
+              {lockedTag
+                ? "Guest handles are assigned automatically and cannot be changed."
+                : valid
+                  ? normalized
+                  : "letters and underscores only, starts with @"}
             </p>
           </div>
           <div>
@@ -315,7 +328,11 @@ function EditProfileDialog({
               {bio.length}/280
             </p>
           </div>
-          <Button className="w-full font-semibold" disabled={!valid || busy} onClick={() => void save()}>
+          <Button
+            className="w-full font-semibold"
+            disabled={(!valid && !lockedTag) || busy}
+            onClick={() => void save()}
+          >
             {busy ? <Loader2 className="size-4 animate-spin" /> : "Save"}
           </Button>
         </div>

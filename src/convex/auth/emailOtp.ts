@@ -6,32 +6,37 @@ import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
  * Authentication mail — sender identity (permanent).
  *
  * Every code, verification link and magic link leaves this deployment with one
- * fixed sender display name: `The Archive App`.
+ * fixed sender display name: `Hawkins Lab The Archive`.
  *
  * The name is a hard constant. It is never derived from a project slug, a
  * deployment name, an environment variable or a gateway default, so a mail
- * client can never render an erratic identifier such as "warm-carpets-relax"
- * or "TagDrop PWA". The only thing the environment may change is the envelope
- * *address* (`EMAIL_FROM`), never the name shown next to it.
+ * client can never render an erratic identifier such as an unrelated platform
+ * project name or slug. The only thing the environment may
+ * change is the envelope *address* (`EMAIL_FROM`), never the name shown next
+ * to it. `VLY_APP_NAME` is kept in sync with this constant on the deployment
+ * so every letterhead a gateway builds for us agrees with it.
  *
  * Delivery order:
  *   1. Resend (`RESEND_API_KEY`) — full control of the `From` header:
- *      `The Archive App <address>`. This is the permanent, branded path. If
- *      Resend rejects the sender (the `EMAIL_FROM` domain must be verified in
- *      Resend before it accepts mail from it) the code is re-sent through
- *      path 2 rather than failing the sign-in attempt.
+ *      `Hawkins Lab The Archive <address>`. This is the permanent, branded
+ *      path. If Resend rejects the sender (the `EMAIL_FROM` domain must be
+ *      verified in Resend before it accepts mail from it) the code is re-sent
+ *      through the gateway rather than failing the sign-in attempt.
  *   2. Freebuff integrations email gateway (`VLY_INTEGRATION_KEY`) — the
- *      gateway builds its own letterhead, so we send it the same explicit
- *      branding fields plus a branded body; if the gateway rejects the richer
- *      payload we retry with the minimal `{ to, otp }` shape so a sign-in is
- *      never blocked by branding metadata.
+ *      gateway's own one-time-code endpoint renders a letterhead of its own
+ *      (which is where an unrelated project name could leak into the From
+ *      header), so we first post our fully branded message through its generic
+ *      `/v1/email/send` endpoint, which honours the `from` header we supply.
+ *      Only if that is unavailable do we fall back to `/v1/email/otp`, and then
+ *      to its minimal `{ to, otp }` shape, so a sign-in is never blocked by
+ *      branding metadata.
  *
  * Both paths use `fetch`, which the Convex action runtime provides natively.
  * (axios needs Node's http/tls stack and would fail in the default runtime.)
  */
 
 /** The one and only sender display name. Never read from the environment. */
-export const AUTH_EMAIL_SENDER_NAME = "The Archive App";
+export const AUTH_EMAIL_SENDER_NAME = "Hawkins Lab The Archive";
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
@@ -139,7 +144,7 @@ export const emailOtp = Email({
 export async function sendAuthCode(email: string, token: string): Promise<void> {
   // 1) Resend — full control over the sender header.
   const resendKey = env("RESEND_API_KEY");
-  if (resendKey) {
+  if (resendKey && Date.now() >= resendRetryAfter) {
     try {
       await sendViaResend(email, token, resendKey);
       return;
@@ -151,6 +156,7 @@ export async function sendAuthCode(email: string, token: string): Promise<void> 
       // display name, and the reason is logged. Falling back is strictly
       // better than a dead auth flow.
       if (!env("VLY_INTEGRATION_KEY")) throw error;
+      resendRetryAfter = Date.now() + RESEND_BACKOFF_MS;
       console.error(
         `[auth-email] Resend rejected ${senderAddress()}; falling back to the gateway. ${
           error instanceof Error ? error.message : String(error)
@@ -201,10 +207,11 @@ async function sendViaResend(
   }
 }
 
-function gatewayUrl(): string {
+/** Gateway origin, without a trailing slash. */
+function gatewayBase(): string {
   const base =
     env("VLY_INTEGRATION_BASE_URL") || "https://integrations.vly.ai";
-  return `${base.replace(/\/+$/, "")}/v1/email/otp`;
+  return base.replace(/\/+$/, "");
 }
 
 function gatewayHeaders(): Record<string, string> {
@@ -219,32 +226,70 @@ function gatewayHeaders(): Record<string, string> {
 
 async function sendViaGateway(email: string, token: string): Promise<void> {
   const headers = gatewayHeaders();
-  const url = gatewayUrl();
+  const base = gatewayBase();
 
-  // Branded payload: explicit sender name/address, subject and a branded body.
-  const branded = await postJson(url, {
-    to: email,
-    otp: token,
-    from: senderHeader(),
-    senderName: AUTH_EMAIL_SENDER_NAME,
-    sender: AUTH_EMAIL_SENDER_NAME,
-    brandName: AUTH_EMAIL_SENDER_NAME,
-    appName: AUTH_EMAIL_SENDER_NAME,
-    subject: AUTH_EMAIL_SUBJECT,
-    text: codeEmailText(token),
-    html: codeEmailHtml(token),
-  }, headers);
-
+  // 1) Generic send endpoint. It takes the `from` header and the body from us,
+  //    so the display name is exactly `AUTH_EMAIL_SENDER_NAME` and no gateway
+  //    default (such as the platform's project name) can rename the sender.
+  const branded = await postJson(
+    `${base}/v1/email/send`,
+    {
+      to: [email],
+      from: senderHeader(),
+      replyTo: senderAddress(),
+      subject: AUTH_EMAIL_SUBJECT,
+      senderName: AUTH_EMAIL_SENDER_NAME,
+      brandName: AUTH_EMAIL_SENDER_NAME,
+      appName: AUTH_EMAIL_SENDER_NAME,
+      text: codeEmailText(token),
+      html: codeEmailHtml(token),
+      // The OTP field is harmless for a generic send and lets a gateway that
+      // special-cases it still render a code block.
+      otp: token,
+    },
+    headers,
+  );
   if (branded.ok) return;
 
-  // A gateway that validates its body strictly may reject the branding
-  // fields. Falls back to the documented minimal shape so authentication
-  // never depends on the gateway accepting mail-client metadata.
-  if (branded.status !== 400 && branded.status !== 422) {
-    throw await providerError(branded);
-  }
+  // A gateway without the generic route (404/405), or one that validates its
+  // body strictly (400/422), falls through to the purpose-built OTP endpoint
+  // rather than failing the sign-in.
+  const retriable =
+    branded.status === 400 ||
+    branded.status === 404 ||
+    branded.status === 405 ||
+    branded.status === 422;
+  if (!retriable) throw await providerError(branded);
 
-  const minimal = await postJson(url, { to: email, otp: token }, headers);
+  // 2) Purpose-built OTP endpoint, with the explicit branding fields.
+  const otp = await postJson(
+    `${base}/v1/email/otp`,
+    {
+      to: email,
+      otp: token,
+      from: senderHeader(),
+      senderName: AUTH_EMAIL_SENDER_NAME,
+      sender: AUTH_EMAIL_SENDER_NAME,
+      brandName: AUTH_EMAIL_SENDER_NAME,
+      appName: AUTH_EMAIL_SENDER_NAME,
+      subject: AUTH_EMAIL_SUBJECT,
+      text: codeEmailText(token),
+      html: codeEmailHtml(token),
+    },
+    headers,
+  );
+  if (otp.ok) return;
+
+  // 3) The documented minimal shape, so a strict validator on branding
+  //    metadata can never block a sign-in.
+  const retriableOtp = otp.status === 400 || otp.status === 422;
+  if (!retriableOtp) throw await providerError(otp);
+
+  const minimal = await postJson(
+    `${base}/v1/email/otp`,
+    { to: email, otp: token },
+    headers,
+  );
   if (!minimal.ok) throw await providerError(minimal);
 }
 
@@ -307,6 +352,20 @@ async function providerError(response: Response): Promise<Error> {
 }
 
 /**
+ * Set when Resend refuses the sender address, so the next sends skip it.
+ *
+ * On this deployment `EMAIL_FROM` is not verified in Resend, so every send
+ * spends a full round trip being rejected with HTTP 403 before falling back to
+ * the gateway. Remembering that answer for a short window takes that round trip
+ * out of the sign-in critical path while still retrying later, so a newly
+ * verified domain is picked up automatically.
+ */
+let resendRetryAfter = 0;
+
+/** How long a rejected Resend sender is skipped before it is retried. */
+const RESEND_BACKOFF_MS = 10 * 60 * 1000;
+
+/**
  * Diagnostic action — reports which transport is wired up and the exact
  * `Display Name <address>` header auth mail will use. Never sends mail and
  * never returns a secret, so it is safe to run against production:
@@ -321,6 +380,8 @@ export const emailTransportInfo = internalAction({
     return {
       senderName: AUTH_EMAIL_SENDER_NAME,
       from: senderHeader(),
+      subject: AUTH_EMAIL_SUBJECT,
+      appNameEnv: env("VLY_APP_NAME") ?? null,
       transport: resendConfigured
         ? "resend"
         : gatewayConfigured

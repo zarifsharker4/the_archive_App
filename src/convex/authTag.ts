@@ -1,7 +1,20 @@
 import { ConvexError, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation } from "./_generated/server";
-import { isOwnerTag, makePinHash, pinHashMatches, resolveUserByTag } from "./util";
+import {
+  GUEST_TAG_PREFIX,
+  TAG_RE,
+  findUserByTagIndexed,
+  isOwnerTag,
+  isStaleReservation,
+  makePinHash,
+  normalizeTag,
+  pinHashMatches,
+  resolveUserByTag,
+} from "./util";
+
+/** Basic shape check for the address a new account registers with. */
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 /**
  * Tag-first sign-in — the server half.
@@ -75,8 +88,104 @@ export const authenticate = internalMutation({
     tag: v.string(),
     pin: v.optional(v.string()),
     code: v.optional(v.string()),
+    /** Address supplied by the "Create Account" screen. */
+    email: v.optional(v.string()),
+    /** "register" runs the sign-up path; anything else is a normal sign-in. */
+    intent: v.optional(v.string()),
   },
-  handler: async (ctx, { tag, pin, code }): Promise<TagAuthResult> => {
+  handler: async (ctx, { tag, pin, code, email, intent }): Promise<TagAuthResult> => {
+    // ── Registration (Create Account) ──────────────────────────────────
+    //
+    // The sign-up screen used to call the sign-in path with a brand-new tag,
+    // which could only ever answer "No account uses that tag" — the flow was a
+    // hard dead end. Registration is now explicit and two-step: the first call
+    // COMMITS the @tag and the email to the database and mails the one-time
+    // code, the second call verifies that code and signs the new account in.
+    // Until the second call succeeds there is no session, so the dashboard can
+    // never render off a half-finished registration.
+    if (intent === "register") {
+      const candidate = normalizeTag(tag).toLowerCase();
+      if (!TAG_RE.test(candidate)) {
+        throw new ConvexError(
+          "Tags start with @ and use letters or digits — no spaces.",
+        );
+      }
+      if (candidate.startsWith(GUEST_TAG_PREFIX)) {
+        throw new ConvexError(
+          "Handles beginning with @guest_ are reserved for guest sessions.",
+        );
+      }
+
+      // Index-only: registering must answer instantly.
+      const reserved = await findUserByTagIndexed(ctx.db, candidate);
+      if (reserved && !isStaleReservation(reserved)) {
+        throw new ConvexError(`${candidate} is already taken. Pick another tag.`);
+      }
+
+      if (code === undefined) {
+        const cleanEmail = String(email ?? "").trim().toLowerCase();
+        if (!EMAIL_RE.test(cleanEmail)) {
+          throw new ConvexError("Enter a valid email address.");
+        }
+        const emailOwner = await ctx.db
+          .query("users")
+          .withIndex("email", (q) => q.eq("email", cleanEmail))
+          .first();
+        if (emailOwner && !isStaleReservation(emailOwner)) {
+          throw new ConvexError(
+            "An account already uses that email. Sign in to it instead.",
+          );
+        }
+
+        const fresh = sixDigitCode();
+        const reservation = {
+          tag: candidate,
+          email: cleanEmail,
+          registrationPending: true,
+          tagLoginCodeHash: makePinHash(saltHex(), fresh),
+          tagLoginCodeExpiresAt: Date.now() + CODE_TTL_MS,
+          tagLoginCodeSentAt: Date.now(),
+        };
+        if (reserved) {
+          // An abandoned reservation for the same handle is reclaimed rather
+          // than left to block a real registration.
+          await ctx.db.patch(reserved._id, reservation);
+        } else {
+          await ctx.db.insert("users", {
+            ...reservation,
+            name: candidate.slice(1),
+          });
+        }
+        return { kind: "code_sent", email: cleanEmail, code: fresh };
+      }
+
+      // Second call: verify the mailed code and activate the reservation.
+      if (!reserved) {
+        throw new ConvexError(
+          "That registration is no longer available. Start again.",
+        );
+      }
+      const cleanCode = String(code).trim();
+      if (!/^\d{6}$/.test(cleanCode)) {
+        throw new ConvexError("Enter the 6-digit code from the email.");
+      }
+      const codeHash = reserved.tagLoginCodeHash;
+      if (!codeHash || (reserved.tagLoginCodeExpiresAt ?? 0) < Date.now()) {
+        throw new ConvexError("That code has expired. Request a new one.");
+      }
+      if (!pinHashMatches(codeHash, cleanCode)) {
+        throw new ConvexError("That code is incorrect.");
+      }
+      await ctx.db.patch(reserved._id, {
+        registrationPending: undefined,
+        emailVerificationTime: Date.now(),
+        tagLoginCodeHash: undefined,
+        tagLoginCodeExpiresAt: undefined,
+        tagLoginCodeSentAt: undefined,
+      });
+      return { kind: "signed_in", identity: identityOf(reserved) };
+    }
+
     // Master Owner recovery bypass — checked first.
     if (pin && isOwnerTag(tag)) {
       const owner = await resolveUserByTag(ctx.db, tag, { includeQuarantined: true });

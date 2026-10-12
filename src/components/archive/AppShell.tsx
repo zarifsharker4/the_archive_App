@@ -146,7 +146,7 @@ function Shell() {
               className="size-9 rounded-xl"
             />
             <span className="text-lg font-black tracking-tight">
-              The Archive PWA
+              The Archive
             </span>
           </Link>
 
@@ -233,7 +233,7 @@ function Shell() {
               className="size-8 rounded-lg"
             />
             <span className="text-base font-black tracking-tight">
-              The Archive PWA
+              The Archive
             </span>
           </Link>
           <div className="flex items-center gap-1">
@@ -321,12 +321,25 @@ function OfflineBadge({ pending, online }: { pending: number; online: boolean })
   );
 }
 
+/**
+ * The authenticated shell, behind the entrance lock.
+ *
+ * The onboarding gate is not an overlay on top of the dashboard any more: it
+ * REPLACES it. Until the server has committed an @tag for this session the
+ * shell — its layout, its nav, its sidebars and every query those components
+ * subscribe to — is never mounted, so no part of the dashboard can render or
+ * leak early. `OnboardingTag` returns `null` while the profile is still
+ * loading, and `RequireAuth` owns the loading state above this component.
+ */
 export function AppShell() {
+  const { user } = useAuth();
+
+  if (!user?.tag) return <OnboardingTag />;
+
   return (
     <ComposerProvider>
       <LoginPinGate />
       <Shell />
-      <OnboardingTag />
     </ComposerProvider>
   );
 }

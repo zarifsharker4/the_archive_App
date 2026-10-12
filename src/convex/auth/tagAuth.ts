@@ -46,6 +46,12 @@ export const tagAuth = ConvexCredentials({
       typeof credentials.pin === "string" ? credentials.pin.trim() : undefined;
     const code =
       typeof credentials.code === "string" ? credentials.code.trim() : undefined;
+    // "Create Account" reuses this provider with an email and an explicit
+    // register intent; a normal sign-in sends neither.
+    const email =
+      typeof credentials.email === "string" ? credentials.email.trim() : undefined;
+    const intent =
+      credentials.intent === "register" ? ("register" as const) : undefined;
 
     let result:
       | { kind: "signed_in"; identity: import("../authTag").TagIdentity }
@@ -55,6 +61,8 @@ export const tagAuth = ConvexCredentials({
         tag,
         pin,
         code,
+        email,
+        intent,
       });
     } catch (err) {
       throw new Error(

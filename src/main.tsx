@@ -6,6 +6,7 @@ import { AccountProvider } from "@/lib/account-context";
 import { AddAccountModal } from "@/components/archive/AddAccountModal";
 import { PanicLockGate } from "@/components/archive/PanicLock";
 import { WipedGuard } from "@/components/archive/WipedGuard";
+import { GuestSessionGuard } from "@/components/archive/GuestSessionGuard";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { CONVEX_URL } from "@/lib/convex-url";
@@ -292,6 +293,9 @@ createRoot(document.getElementById("root")!).render(
           <PanicLockGate />
           {/* Section 1d: force-logout + local purge if this account was wiped. */}
           <WipedGuard />
+          {/* Guest sessions are session-bound: wipe on unload and on the next
+              document load. */}
+          <GuestSessionGuard />
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<AutoHome />} />

@@ -22,6 +22,7 @@ import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
+import { markGuestSessionActive } from "@/lib/guest-session";
 import { useTheme } from "@/lib/theme-provider";
 import { useState, useCallback } from "react";
 
@@ -154,12 +155,18 @@ export default function Landing() {
       await signIn("anonymous");
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
+          // The server picks the handle (`@guest_1`, `@guest_2`, …) — guest
+          // mode never asks the visitor to type or choose a @tag.
           await claimGuestTag({});
           break;
         } catch {
           await new Promise((resolve) => setTimeout(resolve, 300));
         }
       }
+      // Marks the session as created by THIS document load, so the guest
+      // guard does not tear down the session it just started. If all three
+      // allocation attempts failed, the entrance gate allocates one instead.
+      markGuestSessionActive();
       handOffSession();
       navigate("/dashboard", { replace: true });
     } catch {
@@ -211,7 +218,7 @@ export default function Landing() {
             transition={{ delay: 0.05 }}
             className="mb-5 w-fit rounded-full border border-primary/30 bg-primary/5 px-3 py-1 font-mono text-[11px] uppercase tracking-[0.25em] text-primary"
           >
-            local-first · zero-cost · PWA
+            local-first · zero-cost · installable
           </motion.p>
 
           <motion.h1
@@ -306,7 +313,10 @@ export default function Landing() {
                 <span className="font-bold">
                   Guest accounts are temporary and session-based.
                 </span>{" "}
-                Default Guest PIN: <span className="font-mono font-bold">5555</span>
+                Your handle is assigned automatically ({" "}
+                <span className="font-mono font-bold">@guest_1</span>,{" "}
+                <span className="font-mono font-bold">@guest_2</span>, …) and
+                nothing is kept once you close the tab.
               </p>
             </div>
 
@@ -374,7 +384,7 @@ export default function Landing() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <Info className="size-5 text-primary" />
-              <h3 className="text-sm font-bold">Welcome to The Archive PWA</h3>
+              <h3 className="text-sm font-bold">Welcome to The Archive</h3>
             </div>
             <Button
               type="button"
@@ -535,8 +545,8 @@ export default function Landing() {
               Touch-first bottom navigation on phones, a three-column dashboard
               with drag-and-drop on desktop, and D-pad friendly{" "}
               <span className="font-mono text-primary">:focus-visible</span>{" "}
-              neon rings for TV remotes. One PWA, every viewport — and PWABuilder
-              wraps it into a zero-cost APK.
+              neon rings for TV remotes. One codebase, every viewport — and
+              PWABuilder wraps it into a zero-cost APK.
             </p>
           </motion.div>
         </div>
@@ -642,7 +652,7 @@ export default function Landing() {
             The Archive — local-first drops on pure OLED black
           </p>
           <p className="font-mono text-[11px] text-muted-foreground">
-            IndexedDB · JSZip · Convex relay · PWA
+            IndexedDB · JSZip · Convex relay · offline-ready
           </p>
         </div>
         <div className="border-t border-border/40 px-5 py-7">

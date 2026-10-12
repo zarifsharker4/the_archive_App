@@ -2,17 +2,36 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action, ActionCtx } from "./_generated/server";
+import { PROVIDERS, resolveProviderKey, type Provider } from "./aiStudio";
 
 /**
- * Server-side AI proxy.
+ * Server-side AI proxy — the buffered half of AI Studio.
  *
  * The two chatbot panels used to carry their OpenRouter keys as string
  * literals in `src/components/archive/Chatbots.tsx`. Anything in a client
- * component is shipped to every visitor in the JS bundle, so those keys were
- * readable by anyone with devtools — a full credential leak on the owner's
- * paid account. They now live only in the Convex deployment environment
+ * component ships to every visitor in the JS bundle, so those keys were
+ * readable by anyone with devtools — a full credential leak on the owner's paid
+ * account. They now live only in the Convex deployment environment
  * (`ARCHIVE_AI_OPENROUTER_KEY`, `HENDERSON_AI_OPENROUTER_KEY`) and the model
  * call happens here.
+ *
+ * `Chatbots.tsx` streams through `/ai/stream` first and only lands here when
+ * the streaming transport is unavailable, so this action must be the *same*
+ * request the stream would have made. It therefore shares `aiStudio.ts`'s
+ * provider table verbatim — one URL, one key resolution, one model list, one
+ * `sanitizeKey` — instead of keeping a second, drifting copy. That copy is what
+ * broke Henderson AI:
+ *
+ *   - it hard-coded a single model, so a retired slug was a hard failure with
+ *     no fallback;
+ *   - it trimmed keys but never stripped the surrounding quotes, internal
+ *     whitespace or a copied `Bearer ` prefix the deployment's keys carry, and
+ *     a key with a newline in it makes `fetch` reject the `Authorization`
+ *     header outright;
+ *   - only `response.ok` was guarded, so a provider answering 200 with a
+ *     non-JSON body threw a raw `SyntaxError`. A bare exception in an action is
+ *     redacted to the client as the opaque "Server Error / Called by client" —
+ *     exactly the crash reported against Henderson AI.
  *
  * Guarantees this file keeps:
  *   - No key is ever returned to a caller, in any shape, under any argument.
@@ -21,50 +40,35 @@ import { action, ActionCtx } from "./_generated/server";
  *   - Input is length-capped before it reaches the provider.
  *   - The provider's response body is not echoed back verbatim; only a short
  *     status is surfaced, so a provider error cannot reflect request headers.
+ *   - Every failure path throws a `ConvexError`, so the panel always shows a
+ *     readable reason instead of a generic server error.
  */
 
-const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-const MODEL = "openai/gpt-4o-mini";
 const MAX_TEXT_CHARS = 4000;
 const MAX_ROLE_CHARS = 300;
 
+/** Panel id → the provider it is wired to in the shared table. */
 const BOTS = {
-  Archive_ai: {
-    envKey: "ARCHIVE_AI_OPENROUTER_KEY",
-    persona: (role: string) =>
-      `You are Archive AI, ${role}. Answer in character and stay concise.`,
-  },
-  Henderson: {
-    envKey: "HENDERSON_AI_OPENROUTER_KEY",
-    persona: (role: string) =>
-      `You are Henderson AI, ${role}. Answer in character and stay concise.`,
-  },
-} as const;
+  Archive_ai: { provider: "archive", label: "Archive AI" },
+  Henderson: { provider: "henderson", label: "Henderson AI" },
+} as const satisfies Record<string, { provider: Provider; label: string }>;
 
 const BOT_IDS = ["Archive_ai", "Henderson"] as const;
 type BotId = (typeof BOT_IDS)[number];
 
-function envKey(name: string): string | undefined {
-  const value = process.env[name];
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
 /**
- * Resolve the key for a bot, server-side only.
+ * Resolve the key for a provider, server-side only.
  *
- * Order: the bot's own deployment env var, then the system-wide key the
- * Master Owner saved from Settings → Owner Controls (read through an internal
- * query, so it is never exposed as a public function). `null` means the
- * provider call must be refused rather than attempted with an empty bearer.
+ * Order: the provider's own deployment env vars (through the shared, sanitised
+ * resolver), then the system-wide key the Master Owner saved from Settings →
+ * Owner Controls, read through an internal query so it is never exposed as a
+ * public function. `null` means the call must be refused rather than attempted
+ * with an empty bearer.
  */
-async function resolveBotKey(
-  ctx: ActionCtx,
-  bot: BotId,
-): Promise<string | null> {
-  const fromEnv = envKey(BOTS[bot].envKey);
+async function resolveKey(ctx: ActionCtx, provider: Provider): Promise<string | null> {
+  const fromEnv = resolveProviderKey(provider);
   if (fromEnv) return fromEnv;
+  if (!PROVIDERS[provider].allowMasterFallback) return null;
   return await ctx.runQuery(internal.masterApiKey.readSystemKey, {});
 }
 
@@ -87,48 +91,81 @@ export const send = action({
     }
     const personaRole = role.trim().slice(0, MAX_ROLE_CHARS);
 
-    const key = await resolveBotKey(ctx, bot);
+    const config = BOTS[bot];
+    const provider = PROVIDERS[config.provider];
+
+    const key = await resolveKey(ctx, config.provider);
     if (!key) {
       throw new ConvexError(
         "No AI key is configured for this assistant yet.",
       );
     }
 
-    let response: Response;
-    try {
-      response = await fetch(OPENROUTER_ENDPOINT, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${key}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: MODEL,
-          messages: [
-            { role: "system", content: BOTS[bot].persona(personaRole) },
-            { role: "user", content: prompt },
-          ],
-        }),
-      });
-    } catch {
-      throw new ConvexError(
-        "Could not reach the AI provider. Check the connection and try again.",
-      );
+    const system = `You are ${config.label}, ${personaRole}. Answer in character and stay concise.`;
+
+    // Same escalation as the streaming endpoint: a provider 404/400s on an
+    // unknown model, so the first slug that answers wins and a retried model
+    // never leaves the panel dead.
+    let lastStatus = 0;
+    for (const model of provider.models) {
+      let response: Response;
+      try {
+        response = await fetch(provider.url, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: prompt },
+            ],
+          }),
+        });
+      } catch {
+        throw new ConvexError(
+          "Could not reach the AI provider. Check the connection and try again.",
+        );
+      }
+
+      if (!response.ok) {
+        lastStatus = response.status;
+        // Release the socket before the next attempt.
+        await response.body?.cancel().catch(() => undefined);
+        continue;
+      }
+
+      // A 200 with a non-JSON body must not become an unhandled `SyntaxError`
+      // (which the client only ever sees as "Server Error / Called by client").
+      let data: {
+        choices?: { message?: { content?: string } }[];
+        error?: { message?: string };
+      };
+      try {
+        data = (await response.json()) as typeof data;
+      } catch {
+        lastStatus = response.status;
+        continue;
+      }
+
+      const reply = data.choices?.[0]?.message?.content?.trim();
+      if (reply) return { text: reply };
+
+      // An empty completion with no error field: try the next model rather than
+      // failing the whole request.
+      if (data.error?.message) lastStatus = 502;
     }
 
-    if (!response.ok) {
-      // Deliberately not echoing the provider body: it can quote the request.
-      throw new ConvexError(
-        `The AI provider rejected the request (HTTP ${response.status}).`,
-      );
-    }
-
-    const data = (await response.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const reply = data.choices?.[0]?.message?.content?.trim();
-    if (!reply) throw new ConvexError("The assistant returned an empty reply.");
-
-    return { text: reply };
+    throw new ConvexError(
+      lastStatus === 401 || lastStatus === 403
+        ? "The AI provider rejected the configured key."
+        : lastStatus === 429
+          ? "The AI provider is rate limiting right now. Try again shortly."
+          : lastStatus
+            ? `The AI provider rejected the request (HTTP ${lastStatus}).`
+            : "The assistant returned an empty reply.",
+    );
   },
 });

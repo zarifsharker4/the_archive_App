@@ -211,41 +211,78 @@ function AnalyticsPanel() {
   );
 }
 
-/** API Integrations: real provider-key status + link to the manager. */
+/**
+ * API Integrations: real provider-key status + link to the manager.
+ *
+ * This page used to report "no system key" for OpenRouter even when the
+ * assistant's key WAS bound, because it only ever looked at the Master Owner's
+ * saved fallback key and never at the deployment environment. Every assistant
+ * is now reported from its own binding (`aiStudio.keyStatus`, booleans only — a
+ * key value never crosses the wire), with the saved key shown purely as the
+ * fallback it actually is.
+ */
 function ApiIntegrationPanel() {
-  const key = useQuery(api.masterApiKey.getOpenRouterKey);
-  const configured = typeof key === "string" && key.length > 0;
+  const bound = useQuery(api.aiStudio.keyStatus);
+  const savedKey = useQuery(api.masterApiKey.getOpenRouterKey);
+  const systemFallback = typeof savedKey === "string" && savedKey.length > 0;
+
+  const rows = [
+    { id: "henderson", label: "OpenRouter — Henderson AI", env: bound?.henderson },
+    { id: "archive", label: "OpenRouter — Archive AI", env: bound?.archive },
+    { id: "gemini", label: "Google Gemini — Cerebro AI", env: bound?.gemini },
+  ] as const;
 
   return (
     <>
-      <section className="glass flex flex-wrap items-center gap-4 rounded-2xl p-4">
-        <span className="glow-cyan flex size-10 items-center justify-center rounded-xl bg-primary/10">
-          <KeyRound className="size-5 text-primary" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">OpenRouter (Henderson AI)</p>
-          <p className="font-mono text-[11px] text-muted-foreground">
-            {key === undefined
-              ? "checking…"
-              : configured
-                ? "system key configured"
-                : "no system key — users must bring their own"}
-          </p>
-        </div>
-        <span
-          className={
-            configured
-              ? "rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[10px] text-primary"
-              : "rounded-full bg-muted px-2.5 py-1 font-mono text-[10px] text-muted-foreground"
-          }
-        >
-          {configured ? "CONNECTED" : "NOT SET"}
-        </span>
-      </section>
+      {rows.map((row) => {
+        const pending = row.env === undefined;
+        const connected = row.env === true;
+        const status = pending
+          ? "checking…"
+          : connected
+            ? "deployment key bound"
+            : systemFallback
+              ? "falls back to the system-wide key"
+              : "no key bound — this assistant is offline";
+        const badge = pending
+          ? "…"
+          : connected
+            ? "CONNECTED"
+            : systemFallback
+              ? "FALLBACK"
+              : "NOT SET";
+        return (
+          <section
+            key={row.id}
+            className="glass flex flex-wrap items-center gap-4 rounded-2xl p-4"
+          >
+            <span className="glow-cyan flex size-10 items-center justify-center rounded-xl bg-primary/10">
+              <KeyRound className="size-5 text-primary" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold">{row.label}</p>
+              <p className="font-mono text-[11px] text-muted-foreground">{status}</p>
+            </div>
+            <span
+              className={
+                connected || (!pending && systemFallback)
+                  ? "rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[10px] text-primary"
+                  : "rounded-full bg-muted px-2.5 py-1 font-mono text-[10px] text-muted-foreground"
+              }
+            >
+              {badge}
+            </span>
+          </section>
+        );
+      })}
       <section className="glass rounded-2xl p-4">
         <p className="text-xs text-muted-foreground">
-          Provider keys are managed from Settings → Owner Controls. Only the
-          Master Owner can read, set or remove the system-wide key.
+          The primary keys are read from the deployment environment
+          (GEMINI_API_KEY, HENDERSON_AI_OPENROUTER_KEY,
+          ARCHIVE_AI_OPENROUTER_KEY) and are never exposed to a browser. The
+          optional system-wide OpenRouter key below is a fallback for any
+          assistant without its own binding, and only the Master Owner can read,
+          set or remove it.
         </p>
         <Button asChild variant="outline" className="mt-3 font-semibold">
           <Link to="/dashboard/settings">Open the key manager</Link>

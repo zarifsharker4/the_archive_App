@@ -143,6 +143,14 @@ const schema = defineSchema(
       // When the owner revokes premium, the account is demoted and this timestamp
       // records when the revocation happened (for audit / UI purposes).
       premiumRevokedAt: v.optional(v.number()),
+
+      // ── Reserved-but-unverified registration ─────────────────────────
+      // A new account reserves its @tag and email when the sign-up screen
+      // asks for the one-time code, so the handle is already committed and
+      // unique before the visitor proves they own the inbox. The flag is
+      // cleared when the code is verified. An abandoned reservation older than
+      // 30 minutes stops blocking the handle (see `profile.tagAvailable`).
+      registrationPending: v.optional(v.boolean()),
     })
       .index("by_quarantined", ["quarantined"])
       .index("email", ["email"])
@@ -498,6 +506,14 @@ const schema = defineSchema(
       activatedAt: v.optional(v.number()),
     })
       .index("by_date", ["date"]),
+
+    // Monotonic counters. Today this is only the guest-tag sequence, so every
+    // guest entry gets the next `@guest_N` handle without scanning the whole
+    // users table to find the highest number in use.
+    counters: defineTable({
+      name: v.string(),
+      value: v.number(),
+    }).index("by_name", ["name"]),
   },
   {
     schemaValidation: false,

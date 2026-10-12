@@ -1,5 +1,5 @@
 /**
- * Silent local ambient fallback for The Archive PWA.
+ * Silent local ambient fallback for The Archive.
  *
  * A ~12-second 44.1 kHz / mono / MP3 file filled with a low-level synthesized
  * drone (no external CORS dependency, no network request). The ambient engine

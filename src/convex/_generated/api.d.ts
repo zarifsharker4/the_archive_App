@@ -28,6 +28,7 @@ import type * as http from "../http.js";
 import type * as lighthouse from "../lighthouse.js";
 import type * as loginPin from "../loginPin.js";
 import type * as masterApiKey from "../masterApiKey.js";
+import type * as masterPurge from "../masterPurge.js";
 import type * as messages from "../messages.js";
 import type * as notes from "../notes.js";
 import type * as posts from "../posts.js";
@@ -68,6 +69,7 @@ declare const fullApi: ApiFromModules<{
   lighthouse: typeof lighthouse;
   loginPin: typeof loginPin;
   masterApiKey: typeof masterApiKey;
+  masterPurge: typeof masterPurge;
   messages: typeof messages;
   notes: typeof notes;
   posts: typeof posts;
