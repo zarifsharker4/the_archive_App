@@ -89,7 +89,6 @@ function Shell() {
 
   const conversations = useQuery(api.messages.listConversations);
   const unread = (conversations ?? []).reduce((s, c) => s + c.unread, 0);
-  const ghostUnread = useQuery(api.ghost.unreadCount);
 
   // PWA shortcut: /dashboard?compose=1 opens the drop composer immediately.
   useEffect(() => {
@@ -100,14 +99,9 @@ function Shell() {
   }, [openComposer]);
 
   const profileTo = user?.tag ? `/dashboard/u/${encodeURIComponent(user.tag)}` : "/dashboard";
-  const isMessages = location.pathname.startsWith("/dashboard/messages");
   const chatMatch = location.pathname.match(/^\/dashboard\/messages\/(.+)$/);
   const chatTag = chatMatch ? decodeURIComponent(chatMatch[1]) : null;
   const isChatDeepLink = chatMatch !== null;
-  const mobilePrimary = NAV.find(
-    (n) =>
-      n.end && n.to === (location.pathname === "/dashboard" ? "/dashboard" : location.pathname),
-  );
 
   // Audio: start the ambient engine on the first real gesture (browsers block
   // audio before one) and wire the global interactive-FX listener. Both are

@@ -1,34 +1,15 @@
 import { Music4, Radio, Volume2, VolumeX, Zap } from "lucide-react";
 import { useState } from "react";
-import { resolveTrackSpec, DEFAULT_TRACK_URL, type ResolvedTrack, type AmbientEngine } from "@/lib/audio";
+import { resolveTrackSpec, type AmbientEngine } from "@/lib/audio";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { useAmbientAudio } from "@/hooks/use-ambient";
 import { cn } from "@/lib/utils";
 
-/** Small inline helper that turns the engine's resolved source into a human
- * label, so the "currently playing" line mirrors the engine's real source after
- * restore from storage.
- */
-function displayedTrack(track: string): string {
-  if (!track || track === DEFAULT_TRACK_URL) return "YouTube background track (default)";
-  const resolved = resolveTrackSpec(track);
-  if (resolved.kind === "local") {
-    if (track === "/audio/stranger-kids.mp3") return "Stranger Kids theme (local)";
-    if (track === "/audio/ambient-drone.mp3") return "Ambee ambient drone (local)";
-    return track;
-  }
-  if (resolved.kind === "youtube") return "YouTube background track";
-  if (resolved.kind === "custom") return track;
-  return track;
-}
-
 /** Background Audio settings (Section 2). */
 export function AudioSettings() {
   const engine = getAmbientEngine();
   const currentTrack = engine.currentTrack;
-  const displayed = currentTrack || "built-in ambient drone";
-  const [track, setTrack] = useState(() => currentTrack);
   const [draft, setDraft] = useState(() => currentTrack);
   const { muted } = useAmbientAudio();
   const [fxOn, setFxOn] = useState(() => getFxEngine().isEnabled);
@@ -125,7 +106,7 @@ export function AudioSettings() {
       )}
       <p className="mt-2 text-[11px] text-muted-foreground/80">
         Currently playing:{" "}
-        <span className="font-mono">{displayed}</span>
+        <span className="font-mono">{currentTrack || "built-in ambient drone"}</span>
       </p>
 
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">

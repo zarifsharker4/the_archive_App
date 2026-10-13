@@ -56,7 +56,6 @@ async function save(store: CommunityStore, file: File) {
     createdAt: Date.now(),
   });
   const progress: number[] = [];
-  const total = Math.ceil(file.size / CHUNK_BYTES);
   let seq = 0;
   let written = 0;
   for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {

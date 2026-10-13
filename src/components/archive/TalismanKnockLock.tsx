@@ -35,23 +35,6 @@ function pointsToSegments(points: Point[]): [Point, Point][] {
   return out;
 }
 
-function computeNodeColor(
-  points: Point[],
-  segments: [Point, Point][],
-  row: number,
-  col: number,
-): "default" | "glow" {
-  const idx = points.findIndex((p) => p.row === row && p.col === col);
-  if (idx === -1) return "default";
-  if (idx === 0) return "default";
-  // Check if this node is the endpoint of any segment
-  for (const [a, b] of segments) {
-    if (a.row === row && a.col === col) return "glow";
-    if (b.row === row && b.col === col) return "glow";
-  }
-  return "default";
-}
-
 function renderPatternOverlay(
   points: Point[],
   segments: [Point, Point][],
@@ -321,7 +304,7 @@ export function TalismanKnockLockGate() {
       window.removeEventListener("storage", sync);
       window.removeEventListener("focus", sync);
     };
-  }, []);
+  }, [state]);
 
   // The knock lock is a full-screen overlay: freeze the page behind it.
   useBodyScrollLock(!!state);

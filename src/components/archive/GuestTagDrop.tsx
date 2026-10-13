@@ -8,7 +8,7 @@ import { stripImageMetadata } from "@/lib/thumb";
 import { useMutation, useQuery } from "convex/react";
 import { CloudOff, Ghost, Loader2, Paperclip, Send, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { Link } from "react-router";
+
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 

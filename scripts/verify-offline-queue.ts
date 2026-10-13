@@ -17,11 +17,6 @@ const store = new Map<string, string>();
   setItem: (k: string, v: string) => void store.set(k, v),
   removeItem: (k: string) => void store.delete(k),
 };
-const listeners = new Set<() => void>();
-(globalThis as Record<string, unknown>).window = {
-  addEventListener: () => {},
-  removeEventListener: () => {},
-};
 (globalThis as Record<string, unknown>).document = {
   visibilityState: "visible",
   addEventListener: () => {},
