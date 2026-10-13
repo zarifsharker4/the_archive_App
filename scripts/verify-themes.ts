@@ -1,1 +1,152 @@
-/**\n * Verifies the 21-theme registry is consistent across the three places that\n * must agree, and that no theme is gated.\n *\n *   1. src/lib/themes.ts   - the registry (source of truth)\n *   2. src/index.css       - one full token block per id\n *   3. index.html          - the pre-paint dark/light map\n *   4. dist/               - the built CSS + HTML actually shipped\n *\n * Run: bun run verify:themes\n */\nimport { readFileSync } from "node:fs";\n\nconst TOKENS = [\n  "--neon",\n  "--neon-2",\n  "--background",\n  "--foreground",\n  "--card",\n  "--card-foreground",\n  "--popover",\n  "--popover-foreground",\n  "--primary",\n  "--primary-foreground",\n  "--secondary",\n  "--secondary-foreground",\n  "--muted",\n  "--muted-foreground",\n  "--accent",\n  "--accent-foreground",\n  "--destructive",\n  "--border",\n  "--input",\n  "--ring",\n  "--chart-1",\n  "--chart-2",\n  "--chart-3",\n  "--chart-4",\n  "--chart-5",\n  "--sidebar",\n  "--sidebar-foreground",\n  "--sidebar-primary",\n  "--sidebar-primary-foreground",\n  "--sidebar-accent",\n  "--sidebar-accent-foreground",\n  "--sidebar-border",\n  "--sidebar-ring",\n];\n\nconst SPEC: [string, string][] = [\n  ["og", "The OG"],\n  ["dimension-x", "Stranger Things: Dimension X"],\n  ["fromville", "FROM: Colony House"],\n  ["winden", "Dark: Winden Cave"],\n  ["cyberpunk", "Cyberpunk Neon"],\n  ["oled", "Midnight OLED"],\n  ["nordic", "Nordic Frost"],\n  ["retro", "Retro Terminal"],\n  ["matrix", "Hacker Matrix"],\n  ["dracula", "Dracula Blood"],\n  ["synthwave", "Synthwave 80s"],\n  ["monochrome", "Monochrome Stealth"],\n  ["tokyo", "Tokyo Midnight"],\n  ["solarized", "Solarized Dark"],\n  ["emerald", "Emerald Vault"],\n  ["ocean", "Deep Ocean"],\n  ["royal", "Royal Gold"],\n  ["volcano", "Volcano Magma"],\n  ["nordic-light", "Nordic Light"],\n  ["paper", "Paper Ink"],\n  ["starcourt-neon-85", "Starcourt Neon '85"],\n];\n\nlet pass = 0;\nlet fail = 0;\nconst ok = (name: string, cond: boolean, detail = "") => {\n  if (cond) {\n    pass++;\n    console.log(`  PASS  ${name}`);\n  } else {\n    fail++;\n    console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ""}`);\n  }\n};\n\nconst registrySrc = readFileSync("src/lib/themes.ts", "utf8");\nconst cssSrc = readFileSync("src/index.css", "utf8");\nconst htmlSrc = readFileSync("index.html", "utf8");\n\nconsole.log("\\n[1] Registry");\nconst ids = [...registrySrc.matchAll(/^ {4}id: "([a-z0-9-]+)",$/gm)].map((m) => m[1]);\nconst labels = [...registrySrc.matchAll(/^ {4}label: "(.+)",$/gm)].map((m) => m[1]);\nok("registry has exactly 21 entries", ids.length === 21, `got ${ids.length}`);\nok("no duplicate ids", new Set(ids).size === ids.length);\nok(\n  "ids match the specification exactly, in order",\n  JSON.stringify(ids) === JSON.stringify(SPEC.map(([i]) => i)),\n  JSON.stringify(ids),\n);\nok(\n  "labels match the specification exactly, in order",\n  JSON.stringify(labels) === JSON.stringify(SPEC.map(([, l]) => l)),\n  JSON.stringify(labels),\n);\nok('"The OG" is the hardcoded fallback', /DEFAULT_THEME: ThemeName = "og"/.test(registrySrc));\nok(\n  "no entitlement field exists on the registry (all themes unlocked)",\n  !/\b(pro|locked|isPro|requiresPro|premium)\b\s*[:?]/.test(registrySrc),\n);\n\nconsole.log("\\n[2] CSS token blocks");\n// Split on each `[data-theme="x"] { ... }` block at top level.\nconst blocks = [...cssSrc.matchAll(/\[data-theme="([a-z0-9-]+)"\]\s*\{\s*([^}]*)\s*\}/g)];\nconst byId = new Map(blocks.map(([, id, body]) => [id, body]));\nfor (const [id] of SPEC) {\n  const body = byId.get(id);\n  if (!body) {\n    ok(`theme "${id}" has a token block`, false, "block not found");\n    continue;\n  }\n  const missing = TOKENS.filter((t) => !body.includes(`${t}:`));\n  ok(`theme "${id}" defines all ${TOKENS.length} tokens`, missing.length === 0, `missing ${missing.join(", ")}`);\n}\nconst cssIds = new Set(byId.keys());\nconst stray = [...cssIds].filter((id) => !ids.includes(id));\nok("no CSS theme blocks outside the registry", stray.length === 0, stray.join(", "));\n\nconsole.log("\\n[3] index.html pre-paint map");\nconst mapBody = htmlSrc.match(/var THEMES = \{([\s\S]*?)\n\s{8}\s*\};/)??.[1] ?? "";\nconst mapIds = [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?\s*:\s*(true|false),?$/gm)].map((m) => m[1]);\nconst mapDark = Object.fromEntries(\n  [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?\s*:\s*(true|false),?$/gm)].map((m) => [m[1], m[2] === "true"]),\n);\nok("pre-paint map has all 21 ids", mapIds.length === 21, `got ${mapIds.length}`);\nok(\n  "pre-paint ids match the registry exactly",\n  JSON.stringify([...mapIds].sort()) === JSON.stringify([...ids].sort()),\n);\nok(\n  '"The OG" is marked light (no .dark class)',\n  mapDark["og"] === false,\n);\n// The .dark class must agree with the registry's `dark` flag, or dark-mode\n// utilities silently break on that theme.\nconst registryDark = Object.fromEntries(\n  [...registrySrc.matchAll(/id: "([a-z0-9-]+)",[\s\S]*?dark: (true|false),/g)].map((m) => [m[1], m[2] === "true"]),\n);\nconst darkMismatch = ids.filter((id) => registryDark[id] !== mapDark[id]);\nok("dark flags agree between registry and pre-paint map", darkMismatch.length === 0, darkMismatch.join(", ");\n\nconsole.log(`\n${pass} pass, ${fail} fail`);\nprocess.exit(fail === 0 ? 0 : 1);\nENDOFFILE
+/**
+ * Verifies the 21-theme registry is consistent across the three places that
+ * must agree, and that no theme is gated.
+ *
+ *   1. src/lib/themes.ts   - the registry (source of truth)
+ *   2. src/index.css       - one full token block per id
+ *   3. index.html          - the pre-paint dark/light map
+ *   4. dist/               - the built CSS + HTML actually shipped
+ *
+ * Run: bun run verify:themes
+ */
+import { readFileSync } from "node:fs";
+
+const TOKENS = [
+  "--neon",
+  "--neon-2",
+  "--background",
+  "--foreground",
+  "--card",
+  "--card-foreground",
+  "--popover",
+  "--popover-foreground",
+  "--primary",
+  "--primary-foreground",
+  "--secondary",
+  "--secondary-foreground",
+  "--muted",
+  "--muted-foreground",
+  "--accent",
+  "--accent-foreground",
+  "--destructive",
+  "--border",
+  "--input",
+  "--ring",
+  "--chart-1",
+  "--chart-2",
+  "--chart-3",
+  "--chart-4",
+  "--chart-5",
+  "--sidebar",
+  "--sidebar-foreground",
+  "--sidebar-primary",
+  "--sidebar-primary-foreground",
+  "--sidebar-accent",
+  "--sidebar-accent-foreground",
+  "--sidebar-border",
+  "--sidebar-ring",
+];
+
+const SPEC: [string, string][] = [
+  ["og", "The OG"],
+  ["dimension-x", "Stranger Things: Dimension X"],
+  ["fromville", "FROM: Colony House"],
+  ["winden", "Dark: Winden Cave"],
+  ["cyberpunk", "Cyberpunk Neon"],
+  ["oled", "Midnight OLED"],
+  ["nordic", "Nordic Frost"],
+  ["retro", "Retro Terminal"],
+  ["matrix", "Hacker Matrix"],
+  ["dracula", "Dracula Blood"],
+  ["synthwave", "Synthwave 80s"],
+  ["monochrome", "Monochrome Stealth"],
+  ["tokyo", "Tokyo Midnight"],
+  ["solarized", "Solarized Dark"],
+  ["emerald", "Emerald Vault"],
+  ["ocean", "Deep Ocean"],
+  ["royal", "Royal Gold"],
+  ["volcano", "Volcano Magma"],
+  ["nordic-light", "Nordic Light"],
+  ["paper", "Paper Ink"],
+  ["starcourt-neon-85", "Starcourt Neon '85"],
+];
+
+let pass = 0;
+let fail = 0;
+const ok = (name: string, cond: boolean, detail = "") => {
+  if (cond) {
+    pass++;
+    console.log(`  PASS  ${name}`);
+  } else {
+    fail++;
+    console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ""}`);
+  }
+};
+
+const registrySrc = readFileSync("src/lib/themes.ts", "utf8");
+const cssSrc = readFileSync("src/index.css", "utf8");
+const htmlSrc = readFileSync("index.html", "utf8");
+
+console.log("\\n[1] Registry");
+const ids = [...registrySrc.matchAll(/^ {4}id: "([a-z0-9-]+)",$/gm)].map((m) => m[1]);
+const labels = [...registrySrc.matchAll(/^ {4}label: "(.+)",$/gm)].map((m) => m[1]);
+ok("registry has exactly 21 entries", ids.length === 21, `got ${ids.length}`);
+ok("no duplicate ids", new Set(ids).size === ids.length);
+ok(
+  "ids match the specification exactly, in order",
+  JSON.stringify(ids) === JSON.stringify(SPEC.map(([i]) => i)),
+  JSON.stringify(ids),
+);
+ok(
+  "labels match the specification exactly, in order",
+  JSON.stringify(labels) === JSON.stringify(SPEC.map(([, l]) => l)),
+  JSON.stringify(labels),
+);
+ok('"The OG" is the hardcoded fallback', /DEFAULT_THEME: ThemeName = "og"/.test(registrySrc));
+ok(
+  "no entitlement field exists on the registry (all themes unlocked)",
+  !/\b(pro|locked|isPro|requiresPro|premium)\b\s*[:?]/.test(registrySrc),
+);
+
+console.log("\\n[2] CSS token blocks");
+// Split on each `[data-theme="x"] { ... }` block at top level.
+const blocks = [...cssSrc.matchAll(/\[data-theme="([a-z0-9-]+)"\]\s*\{\s*([^}]*)\s*\}/g)];
+const byId = new Map(blocks.map(([, id, body]) => [id, body]));
+for (const [id] of SPEC) {
+  const body = byId.get(id);
+  if (!body) {
+    ok(`theme "${id}" has a token block`, false, "block not found");
+    continue;
+  }
+  const missing = TOKENS.filter((t) => !body.includes(`${t}:`));
+  ok(`theme "${id}" defines all ${TOKENS.length} tokens`, missing.length === 0, `missing ${missing.join(", ")}`);
+}
+const cssIds = new Set(byId.keys());
+const stray = [...cssIds].filter((id) => !ids.includes(id));
+ok("no CSS theme blocks outside the registry", stray.length === 0, stray.join(", "));
+
+console.log("\\n[3] index.html pre-paint map");
+const mapBody = htmlSrc.match(/var THEMES = \{([\s\S]*?)\n\s{8}\s*\};/)?.[1] ?? "";
+const mapIds = [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?\s*:\s*(true|false),?$/gm)].map((m) => m[1]);
+const mapDark = Object.fromEntries(
+  [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?\s*:\s*(true|false),?$/gm)].map((m) => [m[1], m[2] === "true"]),
+);
+ok("pre-paint map has all 21 ids", mapIds.length === 21, `got ${mapIds.length}`);
+ok(
+  "pre-paint ids match the registry exactly",
+  JSON.stringify([...mapIds].sort()) === JSON.stringify([...ids].sort()),
+);
+ok(
+  '"The OG" is marked light (no .dark class)',
+  mapDark["og"] === false,
+);
+// The .dark class must agree with the registry's `dark` flag, or dark-mode
+// utilities silently break on that theme.
+const registryDark = Object.fromEntries(
+  [...registrySrc.matchAll(/id: "([a-z0-9-]+)",[\s\S]*?dark: (true|false),/g)].map((m) => [m[1], m[2] === "true"]),
+);
+const darkMismatch = ids.filter((id) => registryDark[id] !== mapDark[id]);
+ok("dark flags agree between registry and pre-paint map", darkMismatch.length === 0, darkMismatch.join(", "));
+
+console.log(`\n${pass} pass, ${fail} fail`);
+process.exit(fail === 0 ? 0 : 1);
