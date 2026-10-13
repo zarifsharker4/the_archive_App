@@ -142,17 +142,35 @@ class RootErrorBoundary extends React.Component<
   }
   render() {
     if (this.state.hasError) {
+      // A calm, on-theme recovery screen — never a raw red stack trace in the
+      // user's face. The technical detail stays collapsed for debugging.
       return (
         <div className="min-h-screen flex items-center justify-center bg-background text-foreground p-6">
-          <div className="max-w-lg text-center">
-            <p className="text-sm font-semibold">Preview runtime error</p>
-            <p className="mt-2 text-xs text-muted-foreground break-words">
-              {this.state.message}
+          <div className="max-w-md text-center">
+            <p className="text-sm font-semibold tracking-tight">
+              The Archive hit a snag
             </p>
-            {this.state.stack && (
-              <pre className="mt-3 text-left text-[10px] leading-4 text-muted-foreground/80 max-h-40 overflow-auto rounded border border-border/60 p-2">
-                {this.state.stack}
-              </pre>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              Something interrupted that screen. Reloading usually clears it —
+              your session and drops are untouched.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-lg border border-border bg-primary/10 px-4 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+            >
+              Reload
+            </button>
+            {(this.state.message || this.state.stack) && (
+              <details className="mt-4 text-left">
+                <summary className="cursor-pointer text-[10px] uppercase tracking-[0.2em] text-muted-foreground/70">
+                  Technical details
+                </summary>
+                <pre className="mt-2 max-h-40 overflow-auto rounded border border-border/60 p-2 text-[10px] leading-4 text-muted-foreground/80 whitespace-pre-wrap">
+                  {this.state.message}
+                  {this.state.stack ? `\n\n${this.state.stack}` : ""}
+                </pre>
+              </details>
             )}
           </div>
         </div>

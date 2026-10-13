@@ -75,6 +75,26 @@ function senderHeader(): string {
  *  Derived from sender constant. */
 const AUTH_EMAIL_SUBJECT = `${AUTH_EMAIL_SENDER_NAME} sign-in code`;
 
+/**
+ * Public origin the badge image is served from.
+ *
+ * Every mail client (and every webmail proxy) refuses to resolve a relative
+ * path in an `<img src>`, so the letterhead logo has to be absolute or it
+ * renders as a broken-image placeholder next to the sender name. Override with
+ * `ARCHIVE_PUBLIC_URL` when the app is served from a different origin.
+ */
+function publicOrigin(): string {
+  return (env("ARCHIVE_PUBLIC_URL") ?? "https://thearchiveapp.vercel.app").replace(
+    /\/+$/,
+    "",
+  );
+}
+
+/** Absolute badge URL for the HTML letterhead (`brand.logoUrl` is the path). */
+function logoUrl(): string {
+  return `${publicOrigin()}${brand.logoUrl}`;
+}
+
 function codeEmailText(token: string): string {
   return [
     `Your ${AUTH_EMAIL_SENDER_NAME} sign-in code is ${token}`,
@@ -85,12 +105,12 @@ function codeEmailText(token: string): string {
   ].join("\n");
 }
 
-function codeEmailHtml(token: string, logoUrl: string): string {
+function codeEmailHtml(token: string, badge: string): string {
   return `<!doctype html>
 <html>
   <body style="margin:0;background:#05070b;color:#e7e9ee;font-family:Arial,Helvetica,sans-serif">
     <div style="max-width:480px;margin:0 auto;padding:32px 24px">
-      <img src="${logoUrl}" alt="${AUTH_EMAIL_SENDER_NAME}" style="display:block;width:56px;height:56px;border-radius:12px;margin-bottom:18px" />
+      <img src="${badge}" alt="${AUTH_EMAIL_SENDER_NAME}" width="56" height="56" style="display:block;width:56px;height:56px;border-radius:12px;margin-bottom:18px;border:0;outline:none;text-decoration:none" />
       <p style="margin:0 0 20px;font-size:13px;letter-spacing:.28em;text-transform:uppercase;color:#9aa3b2">
         ${AUTH_EMAIL_SENDER_NAME}
       </p>
@@ -154,7 +174,7 @@ async function sendViaResend(
     to: [email],
     subject: AUTH_EMAIL_SUBJECT,
     text: codeEmailText(token),
-    html: codeEmailHtml(token, brand.logoUrl),
+    html: codeEmailHtml(token, logoUrl()),
     reply_to: env("EMAIL_REPLY_TO") ?? undefined,
   };
 
@@ -260,7 +280,7 @@ async function sendViaGateway(email: string, token: string): Promise<void> {
       brandName: AUTH_EMAIL_SENDER_NAME,
       appName: AUTH_EMAIL_SENDER_NAME,
       text: codeEmailText(token),
-      html: codeEmailHtml(token, brand.logoUrl),
+      html: codeEmailHtml(token, logoUrl()),
       // The OTP field is harmless for a generic send and lets a gateway that
       // special-cases it still render a code block.
       otp: token,
@@ -292,7 +312,7 @@ async function sendViaGateway(email: string, token: string): Promise<void> {
       appName: AUTH_EMAIL_SENDER_NAME,
       subject: AUTH_EMAIL_SUBJECT,
       text: codeEmailText(token),
-      html: codeEmailHtml(token, brand.logoUrl),
+      html: codeEmailHtml(token, logoUrl()),
     },
     headers,
   );
@@ -385,6 +405,8 @@ export const emailTransportInfo = internalAction({
       senderName: AUTH_EMAIL_SENDER_NAME,
       from: senderHeader(),
       subject: AUTH_EMAIL_SUBJECT,
+      logoUrl: logoUrl(),
+      publicOrigin: publicOrigin(),
       appNameEnv: env("VLY_APP_NAME") ?? null,
       transport: resendConfigured
         ? "resend"

@@ -11,17 +11,13 @@ import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useConvex, useMutation } from "convex/react";
 import { ArrowRight, Ghost, Loader2, Lock } from "lucide-react";
-import { Suspense, useState, useTransition } from "react";
+import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
-import { markGuestSessionActive } from "@/lib/guest-session";
 import { isOwnerTag } from "@/lib/owner";
-import { normalizeTagInput } from "@/lib/tags";
-import { brand } from "@/lib/brand";
+import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { isValidEmail } from "@/lib/email";
-
-const BRAND_LOGO_URL = brand.logoUrl;
 
 interface AuthProps {
   redirectAfterAuth?: string;
@@ -29,7 +25,7 @@ interface AuthProps {
 
 function resolveRedirectAfterAuth(
   returnTo: string | null,
-  fallback = "/dashboard"
+  fallback = "/dashboard",
 ): string {
   if (returnTo?.startsWith("/") && !returnTo.startsWith("//")) return returnTo;
   return fallback;
@@ -40,7 +36,6 @@ const MASTER_PIN = "0101";
 const MASTER_QUESTION = "Who is your crush";
 
 type Step =
-  | "mode"
   | "signinEmail"
   | "signinCode"
   | "masterQuestion"
@@ -50,24 +45,36 @@ type Step =
   | "newTag";
 
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
-  const { isLoading: authLoading, signIn } = useAuth();
+  const { signIn } = useAuth();
   const convex = useConvex();
+
+  // ── Hooks: every one of these is called unconditionally, at the top level
+  // of the component, on every render. A hook invoked from inside a submit
+  // handler (the old `await useMutation(...)({ tag })`) is an invalid hook
+  // call — that is what surfaced as `Minified React error #321`.
+  const updateProfile = useMutation(api.profile.updateProfile);
   const ensureMasterOwner = useMutation(api.referrals.ensureMasterOwner);
+
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { refresh } = useAccounts();
 
   const redirect = resolveRedirectAfterAuth(
     searchParams.get("returnTo"),
-    redirectAfterAuth
+    redirectAfterAuth,
   );
 
   const modeParam = searchParams.get("mode");
-  const [mode, setMode] = useState<"signIn" | "signUp">(
-    modeParam === "signUp" ? "signUp" : "signIn"
-  );
-  const [step, setStep] = useState<Step>(
-    modeParam === "signUp" ? ("newEmail" as Step) : "signinEmail"
-  );
+  const stepParam = searchParams.get("step");
+
+  const initialStep: Step =
+    stepParam === "newTag"
+      ? "newTag"
+      : modeParam === "signUp"
+        ? "newEmail"
+        : "signinEmail";
+
+  const [step, setStep] = useState<Step>(initialStep);
 
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
@@ -75,15 +82,35 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [answer, setAnswer] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [guestBusy, setGuestBusy] = useState(false);
   const [newTag, setNewTag] = useState("");
   const [newEmail, setNewEmail] = useState("");
-  const [, startTransition] = useTransition();
-
-  const { accounts, refresh } = useAccounts();
 
   const normalizedEmail = email.trim().toLowerCase();
   const isMasterEmail = normalizedEmail === MASTER_EMAIL;
+  // Lowercased and stripped of anything a @tag may not contain, so the submit
+  // can never be rejected for characters the visitor cannot see.
+  const normalizedNewTag = normalizeTagInput(sanitizeTagInput(newTag)).toLowerCase();
+  const newTagValid = isValidTag(normalizedNewTag);
+
+  const showError = (err: unknown, fallback: string) => {
+    const message = err instanceof Error ? err.message : String(err ?? "");
+    setError(
+      message
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(
+          (line) =>
+            line.length > 0 &&
+            !/^\[Request ID/i.test(line) &&
+            !/^Server Error/i.test(line) &&
+            !/^Called by client$/i.test(line) &&
+            !line.startsWith("at "),
+        )
+        .join(" ")
+        .replace(/^(ConvexError|Error):\s*/i, "")
+        .trim() || fallback,
+    );
+  };
 
   const finish = async () => {
     let role = "free";
@@ -111,65 +138,32 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     } else if (resolvedTag) {
       navigate(redirect, { replace: true });
     } else {
-      navigate("/auth?step=newTag", { replace: true });
-    }
-  };
-
-  const showError = (err: unknown, fallback: string) => {
-    const message = err instanceof Error ? err.message : String(err ?? "");
-    setError(
-      message
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(
-          (line) =>
-            line.length > 0 &&
-            !/^\[Request ID/i.test(line) &&
-            !/^Server Error/i.test(line) &&
-            !/^Called by client$/i.test(line) &&
-            !line.startsWith("at ")
-        )
-        .join(" ")
-        .replace(/^(ConvexError|Error):\s*/i, "")
-        .trim() || fallback
-    );
-  };
-
-  const startGuestSession = async () => {
-    if (guestBusy) return;
-    setGuestBusy(true);
-    setError(null);
-    try {
-      await signIn("anonymous");
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          await claimGuestTag({});
-          break;
-        } catch {
-          await new Promise((resolve) => setTimeout(resolve, 300));
-        }
-      }
-      markGuestSessionActive();
-      navigate("/dashboard", { replace: true });
-    } catch (err) {
-      showError(err, "Could not start a guest session. Try again.");
-    } finally {
-      setGuestBusy(false);
+      setStep("newTag");
     }
   };
 
   const requestEmailCode = async (targetEmail: string) => {
+    await signIn("email-otp", { email: targetEmail });
+    setOtp("");
+  };
+
+  /** Send a code for sign-in, with the message mapped to a friendly line. */
+  const sendSignInCode = async (targetEmail: string) => {
     if (submitting) return;
     setSubmitting(true);
     setError(null);
     try {
-      await signIn("email-otp", { email: targetEmail });
-      setOtp("");
+      await requestEmailCode(targetEmail);
+      setStep("signinCode");
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : String(err ?? "Could not send the code. Try again.");
+        err instanceof Error
+          ? err.message
+          : String(err ?? "Could not send the code. Try again.");
       if (/invalid|does not match any account/i.test(message)) {
-        setError("No account uses that email. Check the address, or create a new account.");
+        setError(
+          "No account uses that email. Check the address, or create a new account.",
+        );
       } else if (/rate limit|too many|temporarily/i.test(message)) {
         setError("Too many attempts right now. Please wait a moment and try again.");
       } else {
@@ -180,7 +174,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  const submitEmailCode = async () => {
+  /** Verify the sign-in code, then hand off to `finish()`. */
+  const verifySignInCode = async () => {
     if (submitting || otp.length !== 6) return;
     setSubmitting(true);
     setError(null);
@@ -203,15 +198,65 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  const submitMasterQuestion = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  /** Create-account step 1: request a code for a brand-new email. */
+  const sendNewAccountCode = async (value: string) => {
     if (submitting) return;
-    const field = (e.currentTarget.elements.namedItem(
-      "question"
-    ) as HTMLInputElement) ?? null;
-    const raw = field?.value.trim() ?? "";
-    if (!raw) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await signIn("email-otp", { email: value });
+      setOtp("");
+      setStep("newOtp");
+    } catch (err) {
+      showError(err, "Could not send the code. Try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
+  /** Create-account step 2: verify the code, then offer the tag picker. */
+  const verifyNewAccountCode = async (value: string) => {
+    if (submitting || otp.length !== 6) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await signIn("email-otp", { email: value, code: otp });
+      setOtp("");
+      setStep("newTag");
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : String(err ?? "That code did not work.");
+      if (/expired/i.test(message)) {
+        setError("That code has expired. Request a new one.");
+      } else if (/incorrect|does not match/i.test(message)) {
+        setError("That code did not work. Check it and try again.");
+      } else {
+        setError("That code did not work.");
+      }
+      setOtp("");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** Create-account step 3: commit the chosen @tag. */
+  const claimTag = async () => {
+    if (submitting || !newTagValid) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await updateProfile({ tag: normalizedNewTag });
+      await finish();
+    } catch (err) {
+      showError(err, "Could not claim that tag.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitMasterQuestion = (raw: string) => {
+    if (submitting) return;
+    if (!raw) return;
     if (raw.toLowerCase() !== MASTER_QUESTION.toLowerCase()) {
       setError("That did not work.");
       setQuestion("");
@@ -222,15 +267,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep("masterAnswer");
   };
 
-  const submitMasterAnswer = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (submitting) return;
-    const field = (e.currentTarget.elements.namedItem(
-      "answer"
-    ) as HTMLInputElement) ?? null;
-    const raw = field?.value.trim() ?? "";
-    if (!raw) return;
-
+  const submitMasterAnswer = async (raw: string) => {
+    if (submitting || !raw) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -248,6 +286,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
+  const isMasterPath = step === "masterQuestion" || step === "masterAnswer";
+
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-background">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-60" />
@@ -261,7 +301,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
               <CardTitle className="text-lg font-semibold tracking-tight">
                 The Archive
               </CardTitle>
-              {step === "masterQuestion" || step === "masterAnswer" ? (
+              {isMasterPath ? (
                 <Lock className="ml-auto h-4 w-4 text-rose-400" />
               ) : null}
             </CardHeader>
@@ -272,81 +312,18 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </div>
               )}
 
-              {/* ── Mode picker ── */}
-              {step === "mode" && (
-                <div className="space-y-4">
-                  <p className="text-sm text-muted-foreground">
-                    Welcome back. Choose how you want to continue.
-                  </p>
-                  <div className="space-y-2">
-                    <Button
-                      type="button"
-                      className="w-full justify-start"
-                      onClick={() => {
-                        setMode("signIn");
-                        setStep("signinEmail");
-                        setEmail("");
-                      }}
-                    >
-                      Sign in
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full justify-start"
-                      onClick={() => {
-                        setMode("signUp");
-                        setStep("newEmail");
-                        setNewEmail("");
-                        setNewTag("");
-                      }}
-                    >
-                      Create an account
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="w-full justify-start gap-2"
-                      disabled={guestBusy}
-                      onClick={() => void startGuestSession()}
-                    >
-                      {guestBusy ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Ghost className="size-4" />
-                      )}
-                      Continue as guest
-                    </Button>
-                    <p className="text-xs text-muted-foreground">
-                      Guest sessions are temporary and session-based. Your
-                      handle is assigned automatically and everything is
-                      cleared when you close this tab.
-                    </p>
-                  </div>
-                </div>
-              )}
-
               {/* ── Sign-in: email ── */}
               {step === "signinEmail" && (
                 <form
-                  onSubmit={async (e) => {
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    if (submitting) return;
-                    if (!normalizedEmail) return;
-                    setSubmitting(true);
-                    setError(null);
-                    try {
-                      if (isMasterEmail) {
-                        setStep("masterQuestion");
-                        return;
-                      }
-                      await requestEmailCode(normalizedEmail);
-                      setStep("signinCode");
-                    } catch (err) {
-                      showError(err, "Could not send the code. Try again.");
-                    } finally {
-                      setSubmitting(false);
+                    if (submitting || !normalizedEmail) return;
+                    if (isMasterEmail) {
+                      setError(null);
+                      setStep("masterQuestion");
+                      return;
                     }
+                    void sendSignInCode(normalizedEmail);
                   }}
                   className="space-y-4"
                 >
@@ -365,7 +342,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   />
                   <Button
                     type="submit"
-                    disabled={submitting || !normalizedEmail || !isValidEmail(normalizedEmail)}
+                    disabled={
+                      submitting || !normalizedEmail || !isValidEmail(normalizedEmail)
+                    }
                   >
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -380,7 +359,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       type="button"
                       className="text-primary underline"
                       onClick={() => {
-                        setMode("signUp");
                         setStep("newEmail");
                         setNewEmail("");
                         setNewTag("");
@@ -389,25 +367,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       create one
                     </button>
                   </p>
-                </form >
+                </form>
               )}
 
               {/* ── Sign-in: OTP code ── */}
               {step === "signinCode" && (
                 <form
-                  onSubmit={async (e) => {
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    if (submitting || otp.length !== 6) return;
-                    setSubmitting(true);
-                    setError(null);
-                    try {
-                      await submitEmailCode();
-                    } catch (err) {
-                      showError(err, "That code did not work.");
-                      setOtp("");
-                    } finally {
-                      setSubmitting(false);
-                    }
+                    void verifySignInCode();
                   }}
                   className="space-y-4"
                 >
@@ -427,10 +395,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       ))}
                     </InputOTPGroup>
                   </InputOTP>
-                  <Button
-                    type="submit"
-                    disabled={submitting || otp.length !== 6}
-                  >
+                  <Button type="submit" disabled={submitting || otp.length !== 6}>
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
@@ -443,17 +408,24 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     onClick={() => {
                       setStep("signinEmail");
                       setOtp("");
+                      setError(null);
                     }}
                   >
                     use a different email
                   </button>
-                </form >
+                </form>
               )}
 
               {/* ── Master: question challenge ── */}
               {step === "masterQuestion" && (
                 <form
-                  onSubmit={submitMasterQuestion}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const field = e.currentTarget.elements.namedItem(
+                      "question",
+                    ) as HTMLInputElement | null;
+                    submitMasterQuestion(field?.value.trim() ?? "");
+                  }}
                   className="space-y-4"
                 >
                   <div className="rounded-lg border border-rose-900/40 bg-rose-950/20 p-4">
@@ -488,13 +460,19 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     )}
                     Continue
                   </Button>
-                </form >
+                </form>
               )}
 
               {/* ── Master: answer challenge ── */}
               {step === "masterAnswer" && (
                 <form
-                  onSubmit={submitMasterAnswer}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const field = e.currentTarget.elements.namedItem(
+                      "answer",
+                    ) as HTMLInputElement | null;
+                    void submitMasterAnswer(field?.value.trim() ?? "");
+                  }}
                   className="space-y-4"
                 >
                   <div className="rounded-lg border border-rose-900/40 bg-rose-950/20 p-4">
@@ -517,6 +495,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     onChange={(e) => setAnswer(e.target.value)}
                     placeholder="Your answer"
                     className="font-mono"
+                    autoComplete="off"
                     autoFocus
                   />
 
@@ -532,28 +511,17 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     )}
                     Unlock master access
                   </Button>
-                </form >
+                </form>
               )}
 
               {/* ── New account: email ── */}
               {step === "newEmail" && (
                 <form
-                  onSubmit={async (e) => {
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    if (submitting) return;
                     const value = newEmail.trim().toLowerCase();
                     if (!value || !isValidEmail(value)) return;
-                    setSubmitting(true);
-                    setError(null);
-                    try {
-                      await signIn("email-otp", { email: value });
-                      setOtp("");
-                      setStep("newOtp");
-                    } catch (err) {
-                      showError(err, "Could not send the code. Try again.");
-                    } finally {
-                      setSubmitting(false);
-                    }
+                    void sendNewAccountCode(value);
                   }}
                   className="space-y-4"
                 >
@@ -572,7 +540,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   />
                   <Button
                     type="submit"
-                    disabled={submitting || !newEmail.trim() || !isValidEmail(newEmail.trim().toLowerCase())}
+                    disabled={
+                      submitting ||
+                      !newEmail.trim() ||
+                      !isValidEmail(newEmail.trim().toLowerCase())
+                    }
                   >
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -581,38 +553,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     )}
                     Send verification code
                   </Button>
-                </form >
+                </form>
               )}
 
               {/* ── New account: OTP ── */}
               {step === "newOtp" && (
                 <form
-                  onSubmit={async (e) => {
+                  onSubmit={(e) => {
                     e.preventDefault();
-                    if (submitting || otp.length !== 6) return;
-                    setSubmitting(true);
-                    setError(null);
-                    try {
-                      await signIn("email-otp", {
-                        email: newEmail.trim().toLowerCase(),
-                        code: otp,
-                      });
-                      setOtp("");
-                      setStep("newTag");
-                    } catch (err) {
-                      const message =
-                        err instanceof Error ? err.message : String(err ?? "That code did not work.");
-                      if (/expired/i.test(message)) {
-                        setError("That code has expired. Request a new one.");
-                      } else if (/incorrect|does not match/i.test(message)) {
-                        setError("That code did not work. Check it and try again.");
-                      } else {
-                        setError("That code did not work.");
-                      }
-                      setOtp("");
-                    } finally {
-                      setSubmitting(false);
-                    }
+                    void verifyNewAccountCode(newEmail.trim().toLowerCase());
                   }}
                   className="space-y-4"
                 >
@@ -632,10 +581,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       ))}
                     </InputOTPGroup>
                   </InputOTP>
-                  <Button
-                    type="submit"
-                    disabled={submitting || otp.length !== 6}
-                  >
+                  <Button type="submit" disabled={submitting || otp.length !== 6}>
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
@@ -648,88 +594,57 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     onClick={() => {
                       setStep("newEmail");
                       setOtp("");
+                      setError(null);
                     }}
                   >
                     resend code
                   </button>
-                </form >
+                </form>
               )}
 
               {/* ── New account: tag picker (only after OTP verified) ── */}
               {step === "newTag" && (
-                <NewTagPicker
-                  newTag={newTag}
-                  setNewTag={setNewTag}
-                  submitting={submitting}
-                  setSubmitting={setSubmitting}
-                  error={error}
-                  setError={setError}
-                  finish={finish}
-                />
-              )}const NewTagPicker = (
-  props: {
-    newTag: string;
-    setNewTag: (value: string) => void;
-    submitting: boolean;
-    setSubmitting: (value: boolean) => void;
-    error: string | null;
-    setError: (value: string | null) => void;
-    finish: () => Promise<void>;
-  },
-) => {
-  const { newTag, setNewTag, submitting, setSubmitting, error, setError, finish } =
-    props;
-  const normalized = normalizeTagInput(newTag);
-
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (submitting || !normalized) return;
-
-    setSubmitting(true);
-    setError(null);
-    try {
-      await finish();
-    } catch (submitErr) {
-      showError(submitErr, "Could not claim that tag.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <p className="text-sm text-muted-foreground">Pick a tag for your new account.</p>
-      {error && (
-        <div className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-      <div className="flex gap-2">
-        <Input
-          value={newTag}
-          onChange={(e) => setNewTag(e.target.value)}
-          placeholder="@your-tag"
-          className="flex-1 font-mono"
-          autoFocus
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <Button type="submit" disabled={submitting || !normalized}>
-          {submitting ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <ArrowRight className="h-4 w-4" />
-          )}
-        </Button>
-      </div>
-      <p className="text-xs text-muted-foreground">Tags are public and permanent. Choose wisely.</p>
-    </form>
-  );
-};
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void claimTag();
+                  }}
+                  className="space-y-4"
+                >
+                  <p className="text-sm text-muted-foreground">
+                    Pick a tag for your new account.
+                  </p>
+                  <div className="flex gap-2">
+                    <Input
+                      value={newTag}
+                      onChange={(e) => setNewTag(e.target.value)}
+                      placeholder="@your-tag"
+                      className="flex-1 font-mono"
+                      autoFocus
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <Button
+                      type="submit"
+                      disabled={submitting || !newTagValid}
+                    >
+                      {submitting ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ArrowRight className="h-4 w-4" />
+                      )}
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Tags are public and permanent. Letters, digits and
+                    underscores only.
+                  </p>
+                </form>
+              )}
             </CardContent>
           </Card>
 
-          {step === "masterQuestion" || step === "masterAnswer" ? (
+          {isMasterPath ? (
             <p className="mt-4 text-xs text-muted-foreground">
               Master access path — keep this quiet.
             </p>

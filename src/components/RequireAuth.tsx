@@ -1,11 +1,9 @@
-import { useNavigate, useSearchParams } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
-import { Suspense, useState } from "react";
 
 export function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading } = useAuth();
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
 
   if (isLoading) {
     return (
@@ -16,9 +14,14 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   }
 
   if (!isAuthenticated) {
-    const returnTo = searchParams.get("returnTo") ?? "/";
-    navigate(`/auth?returnTo=${encodeURIComponent(returnTo)}`, { replace: true });
-    return null;
+    // Preserve the exact requested path (plus any query/hash) so a signed-out
+    // visitor lands back where they were headed after signing in. Rendered as
+    // a `<Navigate>` element: navigating imperatively from inside render is a
+    // state update during render, which React 19 flags and can discard.
+    const returnTo = `${location.pathname}${location.search}${location.hash}`;
+    return (
+      <Navigate to={`/auth?returnTo=${encodeURIComponent(returnTo)}`} replace />
+    );
   }
 
   return <>{children}</>;
