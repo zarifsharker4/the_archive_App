@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 /** Background Audio settings (Section 2). */
 export function AudioSettings() {
   const engine = getAmbientEngine();
-  const currentTrack = engine.currentTrack;
+  const [currentTrack, setTrack] = useState(() => engine.currentTrack);
   const [draft, setDraft] = useState(() => currentTrack);
   const { muted } = useAmbientAudio();
   const [fxOn, setFxOn] = useState(() => getFxEngine().isEnabled);
