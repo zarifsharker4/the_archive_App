@@ -93,21 +93,34 @@ export default function Composer({
   const [publishing, setPublishing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Fresh session each time the dialog opens; ingest a preloaded file (e.g.
-  // slide-to-PDF output) automatically.
-  useEffect(() => {
-    if (!open) return;
+  // Fresh session each time the dialog opens. The reset is a render-time
+  // state adjustment (sanctioned alternative to a synchronous setState in an
+  // effect), so opening the dialog never commits a pass with the previous
+  // session's queue, caption or PIN still visible.
+  const [sessionNonce, setSessionNonce] = useState<number | null>(
+    open ? nonce : null,
+  );
+  if (open && nonce !== sessionNonce) {
+    setSessionNonce(nonce);
     setQueue([]);
     setCaption("");
     setPinOn(false);
     setPin("");
     setReserve(false);
     setTagsInput("");
-    if (preloadFile) void addFiles([preloadFile], true);
+  }
+
+  // Ingesting a preloaded file (e.g. slide-to-PDF output) is an async action,
+  // so it stays in an effect — once per newly-opened session.
+  const ingestedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!open || ingestedRef.current === nonce) return;
+    ingestedRef.current = nonce;
+    if (preloadFile) void addFiles([preloadFile]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, nonce, preloadFile]);
 
-  async function addFiles(files: FileList | File[], _?: boolean) {
+  async function addFiles(files: FileList | File[]) {
     const incoming = Array.from(files);
     for (const file of incoming) {
       if (file.size > SOFT_SIZE_WARN) {

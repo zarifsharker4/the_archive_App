@@ -1,7 +1,7 @@
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { ShieldAlert, AlertTriangle } from "lucide-react";
-import { readKnockState, writeKnockState, PANIC_COOLDOWN_MS } from "@/lib/panic";
+import { readKnockState, PANIC_COOLDOWN_MS } from "@/lib/panic";
 import type { KnockState } from "@/lib/panic";
 
 /**
@@ -25,20 +25,6 @@ interface Point {
 
 function pointKey(p: Point): string {
   return `${p.row},${p.col}`;
-}
-
-function pointsToKey(points: Point[]): string {
-  return points.map(pointKey).join(":");
-}
-
-function keyToPoints(key: string): Point[] {
-  return key
-    .split(":")
-    .map((part) => {
-      const [row, col] = part.split(",").map(Number);
-      return { row, col };
-    })
-    .filter((p): p is Point => Number.isFinite(p.row) && Number.isFinite(p.col));
 }
 
 function pointsToSegments(points: Point[]): [Point, Point][] {
@@ -66,81 +52,6 @@ function computeNodeColor(
   return "default";
 }
 
-function computeSegmentColor(
-  points: Point[],
-  segments: [Point, Point][],
-  row0: number,
-  col0: number,
-  row1: number,
-  col1: number,
-): "default" | "glow" {
-  for (const [a, b] of segments) {
-    if (
-      (a.row === row0 && a.col === col0 && b.row === row1 && b.col === col1) ||
-      (a.row === row1 && a.col === col1 && b.row === row0 && b.col === col0)
-    ) {
-      return "glow";
-    }
-  }
-  return "default";
-}
-
-function isBetween(a: number, b: number, v: number): boolean {
-  const lo = Math.min(a, b);
-  const hi = Math.max(a, b);
-  return v >= lo && v <= hi;
-}
-
-function computeIntermediatePoints(
-  row0: number,
-  col0: number,
-  row1: number,
-  col1: number,
-): Point[] {
-  const mids: Point[] = [];
-  if (row0 === row1 && Math.abs(col1 - col0) === 2) {
-    mids.push({ row: row0, col: col0 + (col1 > col0 ? 1 : -1) });
-  } else if (col0 === col1 && Math.abs(row1 - row0) === 2) {
-    mids.push({ row: row0 + (row1 > row0 ? 1 : -1), col: col0 });
-  } else if (Math.abs(row1 - row0) === 2 && Math.abs(col1 - col0) === 2) {
-    mids.push({ row: row0 + (row1 > row0 ? 1 : -1), col: col0 + (col1 > col0 ? 1 : -1) });
-  }
-  return mids;
-}
-
-function renderGrid(
-  points: Point[],
-  segments: [Point, Point][],
-  hover: Point | null,
-): string {
-  let html = `<div class="grid grid-cols-3 gap-1.5 w-full max-w-[220px] aspect-square">`;
-  for (let row = 0; row < GRID_SIZE; row++) {
-    for (let col = 0; col < GRID_SIZE; col++) {
-      const key = pointKey({ row, col });
-      const nodeColor = computeNodeColor(points, segments, row, col);
-      const isCompleted =
-        points.some((p) => p.row === row && p.col === col) ||
-        segments.some(
-          ([a, b]) =>
-            (a.row === row && a.col === col) || (b.row === row && b.col === col),
-        );
-      html += `<button
-        class="flex items-center justify-center rounded-full text-2xl transition-all ${
-          isCompleted
-            ? "bg-[var(--neon-amber)]/20 text-[#ff9a3c] ring-2 ring-[var(--neon-amber)]/50"
-            : nodeColor === "glow"
-            ? "bg-[var(--neon-amber)]/20 text-[#ff9a3c] ring-2 ring-[var(--neon-amber)]/50"
-            : "bg-white/5 text-transparent hover:bg-white/10 hover:text-white"
-        }"
-      >
-        ${row * 3 + col + 1}
-      </button>`;
-    }
-  }
-  html += `</div>`;
-  return html;
-}
-
 function renderPatternOverlay(
   points: Point[],
   segments: [Point, Point][],
@@ -166,17 +77,16 @@ export function TalismanKnockLock() {
   const [attempt, setAttempt] = useState<Point[]>([]);
   const [cooldownLeft, setCooldownLeft] = useState(0);
   const [inputProgress, setInputProgress] = useState(0);
-  const [showInput, setShowInput] = useState(false);
+  const [showInput] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const clearScheduledTimeout = () => {
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-  };
-
-  const resetError = useCallback(() => setError(null), []);
+  // Cancel any pending settle timer on unmount so it can never setState into
+  // a dead component.
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
+  }, []);
 
   // Cooldown timer
   useEffect(() => {
@@ -185,11 +95,13 @@ export function TalismanKnockLock() {
     return () => clearInterval(id);
   }, [cooldownLeft]);
 
-  // Re-arm cooldown on unlock
-  useEffect(() => {
-    if (!inputLocked) return;
-    setCooldownLeft(PANIC_COOLDOWN_MS);
-  }, [inputLocked]);
+  // Re-arm cooldown on unlock — adjusted during render (state changes when
+  // `inputLocked` flips) instead of a synchronous setState in an effect.
+  const [wasLocked, setWasLocked] = useState(inputLocked);
+  if (inputLocked !== wasLocked) {
+    setWasLocked(inputLocked);
+    if (inputLocked) setCooldownLeft(PANIC_COOLDOWN_MS);
+  }
 
   const handlePointerDown = (row: number, col: number) => {
     if (inputLocked) return;
@@ -250,7 +162,7 @@ export function TalismanKnockLock() {
       const computed = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
       if (computed === hash) {
         setInputProgress(100);
-        setTimeout(() => {
+        timeoutRef.current = setTimeout(() => {
           setInputLocked(false);
           setPattern([]);
           setAttempt([]);
@@ -265,21 +177,19 @@ export function TalismanKnockLock() {
         // Cooldown
         setCooldownLeft(PANIC_COOLDOWN_MS);
       }
-    } catch (err) {
+    } catch {
       setError("Knock verification failed.");
       setInputLocked(false);
     }
   };
 
   const renderNode = (row: number, col: number) => {
-    const key = pointKey({ row, col });
     const isCompleted =
       pattern.some((p) => p.row === row && p.col === col) ||
       attempt.some((p) => p.row === row && p.col === col) ||
       hover?.row === row && hover?.col === col;
     const isHover = hover?.row === row && hover?.col === col;
     const isAttempt = attempt.some((p) => p.row === row && p.col === col);
-    const isInput = isCompleted && (pattern.length > 0 || isAttempt);
     const bg = isAttempt
       ? "bg-[var(--neon-amber)]/40 text-[#ff9a3c]"
       : isCompleted
@@ -288,7 +198,6 @@ export function TalismanKnockLock() {
       ? "bg-white/10 text-white"
       : "bg-white/5 text-transparent";
     const ring = isCompleted ? "ring-2 ring-[var(--neon-amber)]/50" : "";
-    const opacity = isCompleted ? 1 : 0.4;
     return (
       <button
         id={`node-${row}-${col}`}

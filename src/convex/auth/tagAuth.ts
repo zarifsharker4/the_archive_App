@@ -3,7 +3,6 @@ import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { sendAuthCode } from "./emailOtp";
-import type { TagIdentity } from "../authTag";
 
 /**
  * tag-auth — sign in with the account's @tag plus one proof.

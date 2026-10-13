@@ -60,10 +60,14 @@ function env(name: string): string | undefined {
 
 function senderAddress(): string {
   const raw = env("EMAIL_FROM") ?? env("RESEND_FROM");
-  if (!raw) return "";
+  // No configured sender: fall back to Resend's shared sandbox address rather
+  // than emitting an invalid `Display Name <>` From header (which Resend
+  // rejects with a 422 and which is what happened whenever RESEND_API_KEY was
+  // set without EMAIL_FROM). Verified-domain senders override this via env.
+  if (!raw) return RESEND_SANDBOX_FROM;
   const bracketed = /<([^>]+)>/.exec(raw);
   const address = (bracketed ? (bracketed[1] ?? "") : raw).trim();
-  return address.length > 0 ? address : "";
+  return address.length > 0 ? address : RESEND_SANDBOX_FROM;
 }
 
 /** The full `Display Name <address>` sender header shown in mail clients. */

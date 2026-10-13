@@ -1,7 +1,12 @@
 import { sha256 } from "@oslojs/crypto/sha2";
 import { v } from "convex/values";
-import { Doc } from "./_generated/dataModel";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { Doc, TableNames } from "./_generated/dataModel";
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+} from "./_generated/server";
 import {
   OWNER_TAG,
   findOwnerUser,
@@ -10,7 +15,6 @@ import {
   pinHashMatches,
   pinLookup,
   requireUser,
-  resolveUserByTag,
 } from "./util";
 
 /**
@@ -35,7 +39,7 @@ export const OWNER_EMAIL = "zarifsharker3@gmail.com";
  * the tag that was taken away, if any, so callers can report it.
  */
 async function takeOwnerTag(
-  ctx: { db: any },
+  ctx: MutationCtx,
   userId: Doc<"users">["_id"],
 ): Promise<string | null> {
   // Case-insensitive scan rather than an exact index lookup: the owner's row is
@@ -163,10 +167,10 @@ export const restoreSoleMasterOwner = internalMutation({
       if (victim) {
         const ownerId = victim._id;
         let rowsDeleted = 0;
-        const sweep = async (table: any, field: string) => {
+        const sweep = async (table: TableNames, field: string) => {
           const rows = await ctx.db.query(table).collect();
           for (const row of rows) {
-            if (row[field] === ownerId) {
+            if ((row as Record<string, unknown>)[field] === ownerId) {
               await ctx.db.delete(row._id);
               rowsDeleted++;
             }
@@ -772,7 +776,7 @@ export const upsertDemoGuest = mutation({
     pin: v.string(),
   },
   handler: async (ctx, { tag, name, pin }) => {
-    const { userId: ownerId, user: owner } = await requireUser(ctx);
+    const { user: owner } = await requireUser(ctx);
     if (!isOwner(owner)) {
       throw new Error(`Only the master owner (${OWNER_TAG}) can provision the demo guest`);
     }

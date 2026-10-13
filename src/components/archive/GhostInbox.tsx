@@ -79,15 +79,8 @@ async function buildGhostAttachment(
 export function GhostInbox() {
   const { user } = useAuth();
   const isGuest = user?.tag?.startsWith("@guest_");
-  const inbox = useQuery(api.ghost.listInbox);
-  const markRead = useMutation(api.ghost.markRead);
-  const removeGhost = useMutation(api.ghost.remove);
   // Hooks run unconditionally, including the guest (send-only) path below.
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
-
-  const [selected, setSelected] = useState<Doc<"ghostMessages"> | null>(null);
-
-  void markRead;
 
   // Guest accounts cannot view an inbox - they can only send outbound drops.
   if (isGuest) {

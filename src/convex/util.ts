@@ -1,7 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { sha256 } from "@oslojs/crypto/sha2";
-import type { Auth } from "convex/server";
-import { Doc, Id } from "./_generated/dataModel";
+import type { Auth, FilterBuilder } from "convex/server";
+import { DataModel, Doc, Id } from "./_generated/dataModel";
 import { DatabaseReader } from "./_generated/server";
 
 export type AuthedCtx = { auth: Auth; db: DatabaseReader };
@@ -33,7 +33,9 @@ export function isQuarantined(user: {
 }
 
 /** Filter expression that hides quarantined accounts from a directory query. */
-export const NOT_QUARANTINED = (q: any) => q.neq(q.field("quarantined"), true);
+export const NOT_QUARANTINED = (
+  q: FilterBuilder<DataModel["users"]>,
+) => q.neq(q.field("quarantined"), true);
 
 /**
  * Guest handles are server-allocated, sequential and read-only.

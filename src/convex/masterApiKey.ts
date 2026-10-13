@@ -1,6 +1,6 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
-import { internalQuery, mutation, query } from "./_generated/server";
+import { internalQuery, mutation, query, type MutationCtx } from "./_generated/server";
 import { findOwnerUser, isOwnerTag } from "./util";
 
 /**
@@ -17,7 +17,7 @@ function isMaster(user: { tag?: string } | null): boolean {
   return isOwnerTag(user?.tag);
 }
 
-async function requireMasterOwner(ctx: any) {
+async function requireMasterOwner(ctx: MutationCtx) {
   const userId = await getAuthUserId(ctx);
   if (!userId) {
     throw new Error("You must be signed in to manage API keys.");

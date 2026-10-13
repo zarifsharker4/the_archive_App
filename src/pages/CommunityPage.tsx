@@ -13,7 +13,7 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createElement, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { TagAvatar } from "@/components/archive/bits";
 import { base64ToBytes, bufToBase64, bytesToBlob } from "@/lib/codec";
@@ -430,10 +430,14 @@ function CommunityRow({
   onDownload: () => void;
   onRemove: () => void;
 }) {
-  const Icon =
+  // Pre-built element, not a component value: a component created during
+  // render would remount (losing state) on every re-render of the row.
+  const iconEl = createElement(
     row.kind === "file"
       ? kindIconOf(row.mime ?? "", row.fileName ?? "")
-      : FileQuestion;
+      : FileQuestion,
+    { className: "size-3" },
+  );
   const [left, setLeft] = useState(() => row.purgeAt - Date.now());
   // Whether *this* device still holds the bytes.
   const [local, setLocal] = useState<boolean | null>(null);
@@ -483,7 +487,7 @@ function CommunityRow({
           {row.kind === "file" ? (
             <>
               <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5">
-                <Icon className="size-3" />
+                {iconEl}
                 {row.fileName}
               </span>
               <span>{formatBytes(row.size ?? 0)}</span>

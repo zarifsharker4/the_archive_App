@@ -1,5 +1,5 @@
-import { useCallback, useState, useRef, useEffect } from "react";
-import { Lock, Unlock, Play, Square, Plus, Trash2, Type, Sticker, Volume2, VolumeX, Layers, Maximize, Check } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { Lock, Play, Square, Plus, Trash2, Sticker, Volume2, VolumeX, Maximize } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 
 /**
@@ -81,7 +81,8 @@ export function ProVideoEditor() {
       // Compose the frame: one clear + one full-screen pass per overlay layer.
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      for (const _eff of overlayEffects) {
+      // One full-screen pass per active overlay layer.
+      for (let i = 0; i < overlayEffects.length; i++) {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
       frames += 1;

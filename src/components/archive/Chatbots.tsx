@@ -41,14 +41,12 @@ export function ChatPanel({
   label,
   role,
   prompt,
-  avatar,
   icon,
 }: {
   id: ChatbotId;
   label: string;
   role: string;
   prompt: string[];
-  avatar: string;
   icon: ComponentType<{ className?: string }>;
 }) {
   // The model call runs on the server; this component never sees an API key.
@@ -63,8 +61,6 @@ export function ChatPanel({
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sentCount, setSentCount] = useState(0);
 
   const provider: AiProvider = id === "Archive_ai" ? "archive" : "henderson";
   // The reply being streamed right now. It is committed into `messages` once
@@ -81,7 +77,6 @@ export function ChatPanel({
     ]);
     setInput("");
     setBusy(true);
-    setError(null);
     stream.reset();
     try {
       // Stream first: the reply renders as it is generated.
@@ -98,7 +93,6 @@ export function ChatPanel({
         ...m,
         { id: crypto.randomUUID(), role: "assistant", text: reply },
       ]);
-      setSentCount((s) => s + 1);
     } catch (err) {
       // Fallback to the buffered action so a blocked stream is not a dead end.
       try {
@@ -111,16 +105,15 @@ export function ChatPanel({
           ...m,
           { id: crypto.randomUUID(), role: "assistant", text: assistantReply },
         ]);
-        setSentCount((s) => s + 1);
-        setError(null);
       } catch (fallbackErr) {
+        // Both transports failed: surface the reason inline as the reply, so
+        // the panel never sits on a dead spinner with no explanation.
         const message =
           fallbackErr instanceof Error
             ? fallbackErr.message
             : err instanceof Error
               ? err.message
               : "Could not reach the AI.";
-        setError(message);
         setMessages((m) => [
           ...m,
           { id: crypto.randomUUID(), role: "assistant", text: message },
@@ -246,7 +239,6 @@ export function Archive_ai() {
         "How do I report a user?",
         "What is the Owner purge rule?",
       ]}
-      avatar="A"
       icon={Archive}
     />
   );
@@ -265,7 +257,6 @@ export function Henderson() {
         "Write a function that reverses a string.",
         "Help me solve this quadratic equation.",
       ]}
-      avatar="H"
       icon={User}
     />
   );

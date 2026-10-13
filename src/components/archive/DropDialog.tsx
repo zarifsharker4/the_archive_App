@@ -29,7 +29,7 @@ import {
   savingsPercent,
   timeAgo,
 } from "@/lib/format";
-import { useAction, useConvex, useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Download,
   HardDrive,
@@ -58,7 +58,6 @@ export function DropDialog({
   post: Post | null;
   onClose: () => void;
 }) {
-  const convex = useConvex();
   const online = useIsOnline();
   const verifyPin = useMutation(api.posts.verifyPin);
   const deleteDrop = useMutation(api.posts.deleteDrop);
@@ -85,12 +84,21 @@ export function DropDialog({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isOwner = post?.mine ?? false;
+  // Reset the unlock UI whenever a different drop is opened. This adjusts
+  // state during render (the sanctioned alternative to a synchronous setState
+  // inside an effect), so no committed pass ever shows the previous drop's
+  // PIN state under the new one.
+  const [prevKey, setPrevKey] = useState(key);
+  if (key !== prevKey) {
+    setPrevKey(key);
+    setError(null);
+    setPin("");
+    setUnlocked(true);
+    setVerifying(false);
+  }
 
   useEffect(() => {
     let alive = true;
-    setError(null);
-    setPin("");
     if (!key) return;
     (async () => {
       const ok = await checkUnlocked(key, post?.pinHash);
@@ -256,7 +264,6 @@ export function DropDialog({
         {/* Preview */}
         <div className="scanlines relative aspect-square w-full overflow-hidden rounded-t-2xl bg-black">
           {post.thumb ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={post.thumb}
               alt={post.fileName}
@@ -500,9 +507,13 @@ function TagEditor({ post }: { post: Post }) {
   const parsed = parseTags(value);
   const dirty = parsed.join(" ") !== (post.tags ?? []).join(" ");
 
-  useEffect(() => {
+  // Re-seed the editor when a different drop is opened. Render-time state
+  // adjustment instead of a synchronous setState inside an effect.
+  const [prevId, setPrevId] = useState(post._id);
+  if (post._id !== prevId) {
+    setPrevId(post._id);
     setValue((post.tags ?? []).join(", "));
-  }, [post._id, post.tags]);
+  }
 
   const save = async () => {
     if (busy || !dirty) return;

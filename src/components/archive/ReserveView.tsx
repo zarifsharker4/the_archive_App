@@ -12,7 +12,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { formatBytes } from "@/lib/format";
 import { deleteVaultFile, getVaultFileByPostId } from "@/lib/vault";
 import { useMutation, useQuery } from "convex/react";
-import { Cloud, Loader2, ShieldCheck, Trash2 } from "lucide-react";
+import { Cloud, Loader2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { getFxEngine } from "@/lib/audio-fx";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -56,7 +57,7 @@ export function MasterDashboard() {
     setError(null);
     setRevoked(null);
     try {
-      await revokePremium({ userId: userId as any });
+      await revokePremium({ userId: userId as Id<"users"> });
       setRevoked(tag);
       getFxEngine().play("danger");
     } catch (e) {

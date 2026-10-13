@@ -50,9 +50,22 @@ export function UpsideDownView() {
     setBytes(await udStorageBytes());
   }, []);
 
+  // Load the sealed timeline when the view opens. The state commits happen
+  // inside promise callbacks — never synchronously in the effect body — so
+  // opening the view cannot trigger a cascading render pass.
   useEffect(() => {
-    if (open) void refresh();
-  }, [open, refresh]);
+    if (!open) return;
+    let alive = true;
+    void listUdFiles().then((list) => {
+      if (alive) setFiles(list);
+    });
+    void udStorageBytes().then((b) => {
+      if (alive) setBytes(b);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open]);
 
   const handlePin = useCallback(
     async (pin: string) => {

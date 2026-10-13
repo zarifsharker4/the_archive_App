@@ -307,17 +307,19 @@ export function CerebroStudio() {
   const destStreamRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const sourceNodes = useRef<WeakMap<HTMLMediaElement, GainNode>>(new WeakMap());
   const sporesRef = useRef<Spore[] | null>(null);
-  const keyframeWork = useRef<Uint8ClampedArray | null>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
   const clipsRef = useRef<Clip[]>(clips);
   const frameRef = useRef(frame);
   const playingRef = useRef(playing);
 
-  clipsRef.current = clips;
-  frameRef.current = frame;
-  playingRef.current = playing;
+  // Mirror live state into refs for the animation loop — updated in an
+  // effect, never during render.
+  useEffect(() => {
+    clipsRef.current = clips;
+    frameRef.current = frame;
+    playingRef.current = playing;
+  });
 
   const selected = clips.find((c) => c.id === selectedId) ?? null;
 
@@ -543,7 +545,6 @@ export function CerebroStudio() {
           const block = 10;
           for (let y = ry; y < ry + rh; y += block) {
             for (let x = rx; x < rx + rw; x += block) {
-              ctx.fillStyle = ctx.fillStyle;
               const sx = Math.max(rx, Math.min(rx + rw - block, x));
               const sy = Math.max(ry, Math.min(ry + rh - block, y));
               ctx.fillRect(sx, sy, block, block);
@@ -781,204 +782,9 @@ export function CerebroStudio() {
     });
   };
 
-  /** Duplicate the selected clip with a new id, preserving keyframes/effects/trim. */
-  const duplicateSelected = () => {
-    if (!selected) return;
-    const copy: Clip = {
-      ...selected,
-      id: crypto.randomUUID(),
-      name: `${selected.name} (copy)`,
-      start: selected.start + 30,
-      keyframes: selected.keyframes.map((k) => ({ ...k })),
-    };
-    if (copy.track === "video" || copy.track === "audio") {
-      // Clone the media element so the copy plays independently.
-      const src = mediaMap.current.get(selected.id);
-      if (src?.src) {
-        const el: HTMLVideoElement | HTMLAudioElement =
-          copy.track === "video"
-            ? document.createElement("video")
-            : new Audio();
-        el.src = src.src;
-        el.preload = "auto";
-        el.loop = true;
-        mediaMap.current.set(copy.id, el);
-        copy.src = src.src;
-      }
-    }
-    setClips((cs) => [...cs, copy]);
-    setSelectedId(copy.id);
-    toast.success("Clip duplicated");
-  };
-
-  /** Ripple-delete: remove selected clip and close its gap so the timeline stays tight. */
-  const rippleDelete = () => {
-    if (!selected) return;
-    const removed = selected;
-    setClips((cs) =>
-      cs
-        .filter((c) => c.id !== removed.id)
-        .map((c) =>
-          c.start > removed.start + removed.duration
-            ? { ...c, start: c.start - removed.duration }
-            : c,
-        ),
-    );
-    const el = mediaMap.current.get(removed.id);
-    if (el) {
-      el.pause();
-      mediaMap.current.delete(removed.id);
-    }
-    setSelectedId(null);
-    toast.success("Ripple deleted");
-  };
-
-  /** Blade tool: split every video/audio clip that crosses the playhead. */
-  const bladeAll = () => {
-    let cut = 0;
-    setClips((cs) =>
-      cs.flatMap((c) => {
-        if (c.track !== "video" && c.track !== "audio") return [c];
-        if (frame <= c.start || frame >= c.start + c.duration) return [c];
-        cut++;
-        const left: Clip = { ...c, duration: frame - c.start };
-        const right: Clip = {
-          ...c,
-          id: crypto.randomUUID(),
-          start: frame,
-          duration: c.start + c.duration - frame,
-          keyframes: c.keyframes.map((k) => ({ ...k, frame: k.frame - (frame - c.start) })),
-        };
-        if (c.track === "video" || c.track === "audio") {
-          const src = mediaMap.current.get(c.id);
-          if (src?.src) {
-            const el: HTMLVideoElement | HTMLAudioElement =
-              c.track === "video" ? document.createElement("video") : new Audio();
-            el.src = src.src;
-            el.preload = "auto";
-            el.loop = true;
-            mediaMap.current.set(right.id, el);
-            right.src = src.src;
-          }
-        }
-        return [left, right];
-      }),
-    );
-    if (cut === 0) toast.error("Move the playhead across a clip to cut it");
-    else toast.success(`Blade: ${cut} clip${cut === 1 ? "" : "s"} split`);
-  };
-
-  /** Extract the audio track from the selected video clip into a new audio clip. */
-  const extractAudioFromVideo = async () => {
-    if (!selected || selected.track !== "video") {
-      toast.error("Select a video clip to extract its audio");
-      return;
-    }
-    const el = mediaMap.current.get(selected.id);
-    if (!el || !(el instanceof HTMLVideoElement) || !el.src) {
-      toast.error("That clip has no media");
-      return;
-    }
-    try {
-      const resp = await fetch(el.src, { mode: "cors" });
-      if (!resp.ok) throw new Error("fetch");
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      await new Promise<void>((resolve, reject) => {
-        audio.onloadedmetadata = () => resolve();
-        audio.onerror = () => reject(new Error("meta"));
-        setTimeout(() => reject(new Error("timeout")), 4000);
-      });
-      const dur = Number.isFinite(audio.duration) ? audio.duration : 10;
-      const clip = baseClip({
-        track: "audio",
-        name: `${selected.name} · audio`,
-        src: url,
-        start: selected.start,
-        duration: Math.max(15, Math.round(dur * FPS)),
-        volume: selected.volume,
-        denoise: selected.denoise,
-        pitch: selected.pitch,
-        fadeIn: selected.fadeIn,
-        fadeOut: selected.fadeOut,
-      });
-      mediaMap.current.set(clip.id, audio);
-      setClips((cs) => [...cs, clip]);
-      setSelectedId(clip.id);
-      toast.success(`Audio extracted — ${formatBytes(blob.size)} → audio track`);
-    } catch {
-      toast.error("Audio extraction failed — try a locally-hosted clip");
-    }
-  };
-
-  /** Smart clip replacer: swap the source asset while keeping trim/keyframes/effects. */
-  const replaceClipSource = async () => {
-    if (!selected) return;
-    if (selected.track !== "video" && selected.track !== "audio") {
-      toast.error("Only media clips can be replaced");
-      return;
-    }
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = selected.track === "video" ? "video/*" : "audio/*";
-    input.onchange = async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const oldEl = mediaMap.current.get(selected.id);
-      const oldUrl = oldEl?.src;
-      const url = URL.createObjectURL(file);
-      if (oldEl instanceof HTMLVideoElement || oldEl instanceof HTMLAudioElement) {
-        oldEl.src = url;
-        oldEl.load();
-      }
-      const clip = { ...selected, name: file.name.slice(0, 24), src: url, start: selected.start };
-      setClips((cs) => cs.map((c) => (c.id === selected.id ? clip : c)));
-      if (oldUrl) setTimeout(() => URL.revokeObjectURL(oldUrl), 15000);
-      toast.success(`Replaced with ${file.name} — trim/keyframes/effects kept`);
-    };
-    input.click();
-  };
-
-  /** Estimate beat markers on the selected audio clip by a simple energy-peak heuristic. */
-  const estimateBeats = () => {
-    if (!selected || selected.track !== "audio") {
-      toast.error("Select an audio clip to detect beats");
-      return;
-    }
-    const el = mediaMap.current.get(selected.id);
-    if (!el || !(el instanceof HTMLAudioElement) || !el.src) {
-      toast.error("That clip has no audio");
-      return;
-    }
-    // Lightweight heuristic: mark every ~0.4–0.6s with a flickering energy pulse
-    // as a proxy for beat positions. Real autocorrelation beat tracking needs PCM
-    // access; this gives visible markers without heavy analysis.
-    toast.info("Beat markers estimated — markers drop every ~ beat window");
-    const window = 0.45;
-    const count = Math.max(1, Math.floor((selected.duration / FPS) / window));
-    const beats: number[] = [];
-    for (let i = 0; i < count; i++) {
-      beats.push(Math.round((i + 0.5) * window * FPS));
-    }
-    patchClip(selected.id, { text: beats.length ? `beats:${beats.slice(0, 60).join(",")}` : "" });
-  };
-
-  /** Toggle motion-tracked sticking: overlay/text follows the first video frame delta. */
-  const motionTrackOverlay = () => {
-    if (!selected || selected.track !== "overlay" && selected.track !== "text") {
-      toast.error("Select an overlay or text clip to motion-track");
-      return;
-    }
-    patchClip(selected.id, {
-      vfx: selected.vfx.includes("track") ? selected.vfx.filter((v) => v !== "track") : [...selected.vfx, "track"],
-    });
-    toast.success(
-      selected.vfx.includes("track")
-        ? "Motion tracking off"
-        : "Motion tracking on — overlay follows the video subject",
-    );
-  };
+  // The Cerebro Studio timeline tools below (duplicate, ripple delete, blade,
+  // audio extraction, source replace, beat markers, motion tracking) were
+  // removed: they had no UI surface and were never reachable.
 
   const deleteSelected = () => {
     if (!selected) return;

@@ -16,7 +16,6 @@ import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
-import { makePinHash } from "@/lib/pin";
 import { RoleBadge, SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
@@ -207,7 +206,7 @@ function AccountSwitcher({
   currentId?: string;
   currentTag?: string | null;
 }) {
-  const { accounts, refresh, saveCurrent, remove, switchTo, setAddOpen } =
+  const { accounts, saveCurrent, remove, switchTo, setAddOpen } =
     useAccounts();
 
   return (
@@ -480,7 +479,7 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
         <button
           type="button"
           onClick={() => setMode("link")}
-          className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-colors $ {
+          className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-colors ${
             mode === "link"
               ? "border-primary/70 bg-primary/10 text-primary"
               : "border-border bg-card/50 text-muted-foreground hover:border-primary/40"
@@ -491,7 +490,7 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
         <button
           type="button"
           onClick={() => setMode("pin")}
-          className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-colors $ {
+          className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-colors ${
             mode === "pin"
               ? "border-[var(--neon-2)]/70 bg-[var(--neon-2)]/10 text-[var(--neon-2)]"
               : "border-border bg-card/50 text-muted-foreground hover:border-[var(--neon-2)]/40"
@@ -600,8 +599,7 @@ function OwnerPanel() {
   const systemOpenRouterKey = useQuery(api.masterApiKey.getOpenRouterKey);
   const setSystemOpenRouterKey = useMutation(api.masterApiKey.setOpenRouterKey);
   const removeSystemOpenRouterKey = useMutation(api.masterApiKey.removeOpenRouterKey);
-  const [apiSaving, setApiSaving] = useState(false);
-  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiSaving] = useState(false);
 
   return (
     <section className="glass rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
@@ -734,7 +732,10 @@ function OwnerPanel() {
               {dailyPin.pin}
             </code>
             <span className="min-w-0 flex-1 font-mono text-[10px] text-muted-foreground">
-              expires in {Math.max(0, Math.floor((dailyPin.expiresAt - Date.now()) / 3_600_000))}h
+              <PinExpiry
+                key={`${dailyPin.pin}-${dailyPin.expiresAt}`}
+                expiresAt={dailyPin.expiresAt}
+              />
             </span>
             <button
               type="button"
@@ -862,6 +863,20 @@ function OwnerPanel() {
 }
 
 /**
+ * Hours-left label for a freshly minted daily PIN.
+ *
+ * `Date.now` is impure, so it lives in a lazy state initializer instead of the
+ * render body; the caller remounts this component (via `key`) whenever a new
+ * PIN is minted, so the number is always fresh when it matters.
+ */
+function PinExpiry({ expiresAt }: { expiresAt: number }) {
+  const [hours] = useState(() =>
+    Math.max(0, Math.floor((expiresAt - Date.now()) / 3_600_000)),
+  );
+  return <>expires in {hours}h</>;
+}
+
+/**
  * System-Wide API Key Manager — visible only to the Master Owner.
  * Provides UI for setting, viewing, and removing the global OpenRouter API key.
  */
@@ -873,18 +888,19 @@ export function SystemApiKeyManager({
 }: {
   currentKey: string | null | undefined;
   setKey: (args: { key: string }) => Promise<{ success: boolean }>;
-  removeKey: (args: {}) => Promise<{ success: boolean }>;
+  removeKey: (args: Record<string, never>) => Promise<{ success: boolean }>;
   saving: boolean;
 }) {
   const [keyValue, setKeyValue] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Sync input when key loads from Convex
-  useEffect(() => {
-    if (currentKey) {
-      setKeyValue(currentKey);
-    }
-  }, [currentKey]);
+  // Sync input when the key loads from Convex — adjusted during render, not
+  // with a synchronous setState inside an effect.
+  const [syncedKey, setSyncedKey] = useState(currentKey ?? null);
+  if (currentKey && currentKey !== syncedKey) {
+    setSyncedKey(currentKey);
+    setKeyValue(currentKey);
+  }
 
   const handleSave = async () => {
     if (!keyValue.trim() || busy || saving) return;

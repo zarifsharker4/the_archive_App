@@ -22,7 +22,7 @@ import {
   Send,
   ShieldAlert,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { useComposer } from "./composer-context";
@@ -429,7 +429,13 @@ function Bubble({ message: m, mine }: { message: Message; mine: boolean }) {
     }
   };
 
-  const Icon = a ? kindIconOf(a.mime, a.fileName) : null;
+  // Pre-built element, not a component value: a component created during
+  // render would remount (and re-run the unlock check) on every keystroke.
+  const iconEl = a
+    ? createElement(kindIconOf(a.mime, a.fileName), {
+        className: "size-8 text-muted-foreground",
+      })
+    : null;
 
   return (
     <div className={cn("flex max-w-[88%] flex-col", mine ? "self-end items-end" : "self-start items-start")}>
@@ -457,11 +463,10 @@ function Bubble({ message: m, mine }: { message: Message; mine: boolean }) {
         <div className="mt-1 w-56 overflow-hidden rounded-2xl border border-border bg-card">
           <div className="relative aspect-video bg-black/40">
             {a.thumb ? (
-              // eslint-disable-next-line @next/next/no-img-element
               <img src={a.thumb} alt={a.fileName} className="size-full object-cover" />
             ) : (
               <div className="flex size-full items-center justify-center">
-                {Icon && <Icon className="size-8 text-muted-foreground" />}
+                {iconEl}
               </div>
             )}
             {a.pinHash && (

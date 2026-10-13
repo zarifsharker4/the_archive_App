@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ScanSearch, AlertTriangle, Activity, RotateCcw, X } from "lucide-react";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
+import { ScanSearch, AlertTriangle, Activity, RotateCcw } from "lucide-react";
 import { getFxEngine } from "@/lib/audio-fx";
 
 /**
@@ -65,9 +63,12 @@ export function DemogorgonRadar() {
   // cleanup was a no-op) and started another animation loop — an exponential
   // runaway that locked the browser up within a second.
   const sectorsRef = useRef(sectors);
-  sectorsRef.current = sectors;
   const alertRef = useRef(alert);
-  alertRef.current = alert;
+  // Mirror state into the refs from an effect — never during render.
+  useEffect(() => {
+    sectorsRef.current = sectors;
+    alertRef.current = alert;
+  });
 
   // Rotating radar draw — one loop for the lifetime of the widget.
   useEffect(() => {

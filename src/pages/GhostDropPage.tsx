@@ -26,7 +26,7 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { createElement, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -216,11 +216,15 @@ export default function GhostDropPage() {
 
   // ── Compose ───────────────────────────────────────────────────────────────
   const ready = prepared?.status === "ready";
-  // `prepared` can legitimately be null in the compose view (no attachment),
-  // so resolve the type icon defensively instead of dereferencing it.
-  const FileIcon = prepared
-    ? kindIconOf(prepared.file.type, prepared.file.name)
-    : Paperclip;
+  // Build the per-type icon as a plain element instead of a component value:
+  // a component created during render would remount (and lose state) on every
+  // keystroke in the message box.
+  const fileIconEl = prepared
+    ? createElement(
+        kindIconOf(prepared.file.type, prepared.file.name),
+        { className: "size-5 shrink-0 text-muted-foreground" },
+      )
+    : <Paperclip className="size-5 shrink-0 text-muted-foreground" />;
 
   return (
     <Shell>
@@ -259,11 +263,11 @@ export default function GhostDropPage() {
         {/* attachment */}
         {prepared ? (
           <div className="mt-3 flex items-center gap-3 rounded-xl border border-border bg-card/60 p-2.5">
-            {prepared.thumb ? (              // eslint-disable-next-line @next/next/no-img-element
+            {prepared.thumb ? (
               <img src={prepared.thumb} alt="" className="size-10 rounded-lg object-cover" />
             ) : (
-              <FileIcon className="size-5 shrink-0 text-muted-foreground" />
-            )}  
+              fileIconEl
+            )}
             <div className="min-w-0 flex-1">
               <p className="truncate font-mono text-xs font-medium">{prepared.file.name}</p>
               {prepared.status === "compressing" && (

@@ -19,11 +19,9 @@ import { useState, type FormEvent } from "react";
  */
 export function AuthModal({
   open,
-  onClose,
   mode,
   setMode,
   onSubmitted,
-  returnTo,
 }: {
   open: boolean;
   onClose: () => void;
@@ -47,6 +45,25 @@ export function AuthModal({
     (step === "pin" && pin.length === 4) ||
     (step === "email" && email.includes("@"));
 
+  // Await the caller's auth work with the spinner actually wired up: the
+  // buttons used to fire-and-forget, so a rejected sign-in left the form
+  // silent. Errors now surface inline under the form.
+  const submitAuth = async (input: {
+    mode: "signIn" | "signUp";
+    tag: string;
+    pin: string;
+    email?: string;
+  }) => {
+    setIsLoading(true);
+    try {
+      await onSubmitted(input);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (isLoading || !canProceed()) return;
@@ -55,12 +72,12 @@ export function AuthModal({
       setStep("pin");
     } else if (step === "pin") {
       if (mode === "signIn") {
-        void onSubmitted({ mode, tag: tag.trim(), pin });
+        void submitAuth({ mode, tag: tag.trim(), pin });
       } else {
         setStep("email");
       }
     } else if (step === "email") {
-      void onSubmitted({ mode, tag: tag.trim(), pin, email: email.trim() });
+      void submitAuth({ mode, tag: tag.trim(), pin, email: email.trim() });
     }
   };
 

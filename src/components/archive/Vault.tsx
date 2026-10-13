@@ -55,7 +55,6 @@ export function Vault() {
   // Co-Owner minting goes through the Co-Owner mutation, which verifies the
   // Owner Access PIN and generates + hashes the token server-side.
   const secondaryMint = useMutation(api.vault.secondaryMintPro);
-  const generate = useMutation(api.referrals.generateReferral);
 
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");

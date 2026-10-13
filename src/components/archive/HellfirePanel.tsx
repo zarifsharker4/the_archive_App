@@ -14,7 +14,6 @@ import { makePinHash } from "@/lib/pin";
  */
 export function HellfirePanel() {
   const status = useQuery(api.hellfire.hellfireStatus);
-  const preview = useQuery(api.hellfire.hellfirePreview, "skip");
   const setPin = useMutation(api.hellfire.setHellfirePin);
   const wipe = useAction(api.hellfire.hellfireWipe);
 

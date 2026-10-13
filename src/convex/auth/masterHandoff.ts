@@ -2,7 +2,6 @@ import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials"
 import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { isOwnerTag } from "../util";
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
 

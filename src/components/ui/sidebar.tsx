@@ -607,17 +607,19 @@ function SidebarMenuSkeleton({
   showIcon?: boolean
 }) {
   // Random width between 50 to 90%.
-  const width = React.useMemo(() => {
+  // Lazy state initializer (not useMemo): reading `Date.now` inside render is
+  // impure, and this only needs to be computed once per mount anyway.
+  const [width] = React.useState(() => {
     const store = (typeof localStorage !== "undefined" ? localStorage : null)
     const key = "archive.sidebar.width"
     const cached = store?.getItem(key)
     if (cached !== null) return cached ?? "60%"
-    // Use a simple per-second bucket so repeated re-renders keep a fixed width.
+    // Use a simple per-second bucket so repeated mounts keep a fixed width.
     const bucket = Math.floor(Date.now() / 1000) % 40
     const value = `${Math.floor(bucket + 50)}%`
     if (store) store.setItem(key, value)
     return value
-  }, [])
+  })
 
   return (
     <div

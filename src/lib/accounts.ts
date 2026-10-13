@@ -137,8 +137,19 @@ export function currentJwt(): string | null {
 }
 
 export function listAccounts(): SwitchAccount[] {
+  // Strip the snapshotted tokens: this list is rendered in the settings UI,
+  // and credentials never belong on screen. Fields are picked explicitly so
+  // the omission stays lint-clean without rest-sibling destructuring.
   return readRegistry()
-    .map(({ jwt: _jwt, refresh: _refresh, ...rest }) => rest)
+    .map((acct) => ({
+      id: acct.id,
+      tag: acct.tag,
+      label: acct.label,
+      avatar: acct.avatar,
+      addedAt: acct.addedAt,
+      lastUsedAt: acct.lastUsedAt,
+      role: acct.role,
+    }))
     .sort((a, b) => b.lastUsedAt - a.lastUsedAt);
 }
 

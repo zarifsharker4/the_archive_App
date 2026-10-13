@@ -51,7 +51,7 @@ export const listBroadcasts = query({
 export const clearBroadcasts = mutation({
   args: {},
   handler: async (ctx) => {
-    const { userId, user } = await requireUser(ctx);
+    const { userId } = await requireUser(ctx);
     const rows = await ctx.db
       .query("lighthouse")
       .withIndex("by_owner", (q) => q.eq("ownerId", userId))

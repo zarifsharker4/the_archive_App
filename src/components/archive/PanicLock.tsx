@@ -112,10 +112,16 @@ export function PanicLockGate() {
   const [flicker, setFlicker] = useState(false);
 
   // Wrong PIN: a grandfather-clock flicker passes over the screen, then the
-  // next attempt starts a clean countdown.
+  // next attempt starts a clean countdown. The flicker is armed while
+  // rendering (state adjusted when `error` changes); the effect only
+  // schedules the fade-out, so nothing setStates synchronously inside it.
+  const [lastError, setLastError] = useState(error);
+  if (error !== lastError) {
+    setLastError(error);
+    if (error) setFlicker(true);
+  }
   useEffect(() => {
     if (!error) return;
-    setFlicker(true);
     const id = window.setTimeout(() => setFlicker(false), 4500);
     return () => window.clearTimeout(id);
   }, [error]);
@@ -144,8 +150,6 @@ export function PanicLockGate() {
 
   const remaining = state ? panicRemaining(state, now) : 0;
   const cooldownDone = !!state && remaining <= 0;
-  // Exact banner, fired once, at the 90-second mark.
-  const showCooldownBanner = cooldownDone;
 
   const unlock = useCallback(() => {
     if (!state) return;

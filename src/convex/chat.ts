@@ -53,9 +53,6 @@ const BOTS = {
   Henderson: { provider: "henderson", label: "Henderson AI" },
 } as const satisfies Record<string, { provider: Provider; label: string }>;
 
-const BOT_IDS = ["Archive_ai", "Henderson"] as const;
-type BotId = (typeof BOT_IDS)[number];
-
 /**
  * Resolve the key for a provider, server-side only.
  *

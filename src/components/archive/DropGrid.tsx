@@ -97,7 +97,6 @@ function Tile({
   return (
     <div className="group relative aspect-square overflow-hidden rounded-xl border border-border bg-card transition-all duration-200 group-hover:border-primary/40">
       {post.thumb ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={post.thumb}
           alt={post.fileName}
@@ -183,7 +182,6 @@ export function DropListRow({
       className="glass glass-hover flex w-full items-center gap-3 rounded-xl p-3 text-left"
     >
       {post.thumb ? (
-        // eslint-disable-next-line @next/next/no-img-element
         <img
           src={post.thumb}
           alt=""

@@ -97,7 +97,6 @@ export function TagAvatar({
 }) {
   if (image) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
       <img
         src={image}
         alt={tag}
@@ -183,7 +182,6 @@ export function SlotAvatar({
 
   if (isUrl) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
       <img
         src={avatar}
         alt={label ? `${label} — ${tag}` : tag}

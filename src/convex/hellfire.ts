@@ -3,8 +3,8 @@ import { v } from "convex/values";
 import type { Auth } from "convex/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { isOwner, OWNER_TAG } from "./referrals";
+import { action, internalMutation, internalQuery, mutation, query, type DatabaseReader } from "./_generated/server";
+import { isOwner } from "./referrals";
 import {
   isOwnerTag,
   pinHashMatches,
@@ -49,6 +49,37 @@ export interface HellfireReport {
 
 type CountMap = Omit<HellfireReport, "targetTag" | "sessions" | "userDeleted">;
 
+/**
+ * Narrow structural view over `ctx.db` for the dynamic sweeps below.
+ *
+ * Convex Auth's system tables (`authSessions`, `authAccounts`, ...) are not
+ * part of this deployment's generated DataModel, and the social-graph sweep
+ * addresses its tables by runtime string, so those reads go through this
+ * minimal interface instead of a blanket `any`.
+ */
+interface SystemTableDb {
+  query(table: string): {
+    /** Full-table scan (used only inside the auth-token sweep's try/catch). */
+    collect(): Promise<SystemRow[]>;
+    withIndex(
+      name: string,
+      range: (q: { eq: (field: string, value: Id<"users">) => unknown }) => unknown,
+    ): { collect(): Promise<SystemRow[]> };
+    filter(
+      predicate: (q: {
+        field(name: string): unknown;
+        eq(a: unknown, b: unknown): unknown;
+        or(a: unknown, b: unknown): unknown;
+      }) => unknown,
+    ): { collect(): Promise<SystemRow[]> };
+  };
+}
+
+interface SystemRow {
+  _id: Id<"users">;
+  [key: string]: unknown;
+}
+
 async function requireMaster(ctx: { auth: Auth; db: { get: (id: Id<"users">) => Promise<Doc<"users"> | null> } }) {
   const userId = await getAuthUserId(ctx);
   if (!userId) throw new Error("Sign in required");
@@ -71,18 +102,6 @@ function isSecondary(user: {
     !!user.isSecondaryOwner ||
     user.role === "secondary_owner"
   );
-}
-
-async function requireCoOwner(ctx: { auth: Auth; db: { get: (id: Id<"users">) => Promise<Doc<"users"> | null> } }) {
-  const userId = await getAuthUserId(ctx);
-  if (!userId) throw new Error("Sign in required");
-  const me = await ctx.db.get(userId);
-  if (!me) throw new Error("Sign in required");
-  if (isQuarantined(me)) throw new Error("This account has been quarantined");
-  if (!isSecondary(me)) {
-    throw new Error("Master or Secondary Owner privileges required");
-  }
-  return me;
 }
 
 // ── Authorization ─────────────────────────────────────────────────────────
@@ -113,7 +132,7 @@ export const setHellfirePin = mutation({
 // ── Target resolution + counting (internal) ────────────────────────────────
 
 /** Normalises "@tag" / "tag" and resolves the account row. Never the master. */
-async function resolveTarget(db: any, tag: string): Promise<Doc<"users">> {
+async function resolveTarget(db: DatabaseReader, tag: string): Promise<Doc<"users">> {
   const clean = (tag ?? "").trim();
   if (!clean) throw new Error("Enter the target account tag");
   const candidates = [clean, clean.startsWith("@") ? clean : `@${clean}`];
@@ -134,7 +153,8 @@ export const _targetReport = internalQuery({
   args: { tag: v.string() },
   handler: async (ctx, { tag }): Promise<HellfireReport> => {
     const target = await resolveTarget(ctx.db, tag);
-    const db = ctx.db as any;
+    // System-table reads go through the narrow facade; see `SystemTableDb`.
+    const db = ctx.db as unknown as SystemTableDb;
     const id = target._id;
     const count = async (rows: Promise<unknown[]>) => (await rows).length;
 
@@ -143,7 +163,7 @@ export const _targetReport = internalQuery({
       sessions = await count(
         db
           .query("authSessions")
-          .withIndex("by_user", (q: any) => q.eq("userId", id))
+          .withIndex("by_user", (q) => q.eq("userId", id))
           .collect(),
       );
     } catch {
@@ -153,39 +173,39 @@ export const _targetReport = internalQuery({
     return {
       targetTag: target.tag ?? tag,
       targetId: id as unknown as string,
-      posts: await count(db.query("posts").withIndex("by_owner", (q: any) => q.eq("ownerId", id)).collect()),
+      posts: await count(db.query("posts").withIndex("by_owner", (q) => q.eq("ownerId", id)).collect()),
       messages:
-        (await count(db.query("messages").withIndex("by_to_time", (q: any) => q.eq("toId", id)).collect())) +
-        (await count(db.query("messages").withIndex("by_from_time", (q: any) => q.eq("fromId", id)).collect())),
+        (await count(db.query("messages").withIndex("by_to_time", (q) => q.eq("toId", id)).collect())) +
+        (await count(db.query("messages").withIndex("by_from_time", (q) => q.eq("fromId", id)).collect())),
       ghostMessages: await count(
-        db.query("ghostMessages").withIndex("by_to_time", (q: any) => q.eq("toId", id)).collect(),
+        db.query("ghostMessages").withIndex("by_to_time", (q) => q.eq("toId", id)).collect(),
       ),
       communityFiles: await count(
-        db.query("communityFiles").withIndex("by_owner", (q: any) => q.eq("ownerId", id)).collect(),
+        db.query("communityFiles").withIndex("by_owner", (q) => q.eq("ownerId", id)).collect(),
       ),
-      burnNotes: await count(db.query("burnNotes").withIndex("by_owner", (q: any) => q.eq("ownerId", id)).collect()),
-      voiceNotes: await count(db.query("voiceNotes").withIndex("by_owner", (q: any) => q.eq("ownerId", id)).collect()),
+      burnNotes: await count(db.query("burnNotes").withIndex("by_owner", (q) => q.eq("ownerId", id)).collect()),
+      voiceNotes: await count(db.query("voiceNotes").withIndex("by_owner", (q) => q.eq("ownerId", id)).collect()),
       follows:
-        (await count(db.query("follows").withIndex("by_follower", (q: any) => q.eq("followerId", id)).collect())) +
-        (await count(db.query("follows").withIndex("by_following", (q: any) => q.eq("followingId", id)).collect())),
+        (await count(db.query("follows").withIndex("by_follower", (q) => q.eq("followerId", id)).collect())) +
+        (await count(db.query("follows").withIndex("by_following", (q) => q.eq("followingId", id)).collect())),
       blocks:
-        (await count(db.query("blocks").withIndex("by_blocker", (q: any) => q.eq("blockerId", id)).collect())) +
-        (await count(db.query("blocks").withIndex("by_blocked", (q: any) => q.eq("blockedId", id)).collect())),
+        (await count(db.query("blocks").withIndex("by_blocker", (q) => q.eq("blockerId", id)).collect())) +
+        (await count(db.query("blocks").withIndex("by_blocked", (q) => q.eq("blockedId", id)).collect())),
       restrictions:
         (await count(
-          db.query("restrictions").withIndex("by_restricter", (q: any) => q.eq("restricterId", id)).collect(),
+          db.query("restrictions").withIndex("by_restricter", (q) => q.eq("restricterId", id)).collect(),
         )) +
         (await count(
-          db.query("restrictions").withIndex("by_restricted", (q: any) => q.eq("restrictedId", id)).collect(),
+          db.query("restrictions").withIndex("by_restricted", (q) => q.eq("restrictedId", id)).collect(),
         )),
       referrals: await count(
         db
           .query("referrals")
-          .filter((q: any) => q.or(q.eq(q.field("redeemedBy"), id), q.eq(q.field("createdBy"), id)))
+          .filter((q) => q.or(q.eq(q.field("redeemedBy"), id), q.eq(q.field("createdBy"), id)))
           .collect(),
       ),
       pushSubscriptions: await count(
-        db.query("pushSubscriptions").withIndex("by_user", (q: any) => q.eq("userId", id)).collect(),
+        db.query("pushSubscriptions").withIndex("by_user", (q) => q.eq("userId", id)).collect(),
       ),
       sessions,
       userDeleted: false,
@@ -204,6 +224,8 @@ export const _sweepTarget = internalMutation({
   args: { userId: v.id("users") },
   handler: async (ctx, { userId }): Promise<CountMap> => {
     const db = ctx.db;
+    // Dynamic/system-table sweeps go through the narrow facade (see above).
+    const sys = ctx.db as unknown as SystemTableDb;
     const out: CountMap = {
       posts: 0,
       messages: 0,
@@ -294,9 +316,9 @@ export const _sweepTarget = internalMutation({
       ["restrictions", "by_restricter", "restricterId"],
       ["restrictions", "by_restricted", "restrictedId"],
     ] as const) {
-      const rows = await (db as any)
+      const rows = await sys
         .query(table)
-        .withIndex(index, (q: any) => q.eq(field, userId))
+        .withIndex(index, (q) => q.eq(field, userId))
         .collect();
       for (const r of rows) await db.delete(r._id);
       if (table === "follows") out.follows += rows.length;
@@ -305,9 +327,9 @@ export const _sweepTarget = internalMutation({
     }
 
     // Referral rows: the target can neither mint nor hold a live link.
-    for (const r of await (db as any)
+    for (const r of await sys
       .query("referrals")
-      .filter((q: any) => q.or(q.eq(q.field("createdBy"), userId), q.eq(q.field("redeemedBy"), userId)))
+      .filter((q) => q.or(q.eq(q.field("createdBy"), userId), q.eq(q.field("redeemedBy"), userId)))
       .collect()) {
       await db.delete(r._id);
       out.referrals += 1;
@@ -331,9 +353,9 @@ export const _sweepTarget = internalMutation({
     ];
     const sessionIds = new Set<string>();
     try {
-      for (const s of await (db as any)
+      for (const s of await sys
         .query("authSessions")
-        .withIndex("by_user", (q: any) => q.eq("userId", userId))
+        .withIndex("by_user", (q) => q.eq("userId", userId))
         .collect()) {
         sessionIds.add(s._id);
         await db.delete(s._id);
@@ -343,9 +365,9 @@ export const _sweepTarget = internalMutation({
     }
     for (const [table, field] of authTables.slice(1)) {
       try {
-        for (const row of await (db as any)
+        for (const row of await sys
           .query(table)
-          .withIndex("by_user", (q: any) => q.eq(field, userId))
+          .withIndex("by_user", (q) => q.eq(field, userId))
           .collect()) {
           await db.delete(row._id);
         }
@@ -354,8 +376,10 @@ export const _sweepTarget = internalMutation({
       }
     }
     try {
-      for (const rt of await (db as any).query("authRefreshTokens").collect()) {
-        if (sessionIds.has(rt.sessionId)) await db.delete(rt._id);
+      for (const rt of await sys.query("authRefreshTokens").collect()) {
+        if (typeof rt.sessionId === "string" && sessionIds.has(rt.sessionId)) {
+          await db.delete(rt._id);
+        }
       }
     } catch {
       /* no refresh tokens to purge */

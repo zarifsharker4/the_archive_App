@@ -15,25 +15,15 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { TagAvatar } from "@/components/archive/bits";
 import { base64ToBytes, bufToBase64, bytesToBlob } from "@/lib/codec";
 import { saveBlob } from "@/lib/zip";
-import { formatBytes, kindIconOf, timeAgo } from "@/lib/format";
+import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isThursday } from "@/lib/thursday";
-import {
-  CATEGORIES,
-  createReply,
-  createThread,
-  getThread,
-  listThreads,
-  listThursdaysState,
-  pinThread,
-  removeReply,
-  removeThread,
-} from "@/convex/forums";
+import { CATEGORIES } from "@/convex/forums";
 import type { ForumCategory } from "@/convex/forums";
 
 type ThreadSummary = {
@@ -111,15 +101,11 @@ function escapeHtml(s: string): string {
 }
 
 function codeCount(text: string): number {
-  let n = 0;
-  for (const _ of text.matchAll(CODE_RE)) n++;
-  return n;
+  return [...text.matchAll(CODE_RE)].length;
 }
 
 function linkCount(text: string): number {
-  let n = 0;
-  for (const _ of text.matchAll(LINK_RE)) n++;
-  return n;
+  return [...text.matchAll(LINK_RE)].length;
 }
 
 // ── Thread composer ──────────────────────────────────────────────────────────
@@ -271,7 +257,7 @@ function ThreadComposer({ category, onCreated }: { category: ForumCategory; onCr
 
 // ── Thread list row ──────────────────────────────────────────────────────────
 
-function ThreadRow({ thread, isOwner, onOpen }: { thread: ThreadSummary; isOwner: boolean; onOpen: () => void }) {
+function ThreadRow({ thread, onOpen }: { thread: ThreadSummary; isOwner: boolean; onOpen: () => void }) {
   return (
     <button
       type="button"

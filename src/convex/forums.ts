@@ -124,7 +124,7 @@ export const createThread = mutation({
     if (body.length < 3) throw new Error("Add some content (3+ chars)");
     if (body.length > BODY_MAX) throw new Error(`Body must be under ${BODY_MAX} chars`);
 
-    let payload = args.payload;
+    const payload = args.payload;
     if (args.size !== undefined) {
       if (args.size <= 0) throw new Error("Empty file");
       if (args.size > MAX_FILE_BYTES) throw new Error("That file is over the 200 MB limit");
@@ -192,7 +192,7 @@ export const createReply = mutation({
 export const removeThread = mutation({
   args: { threadId: v.id("forumThreads") },
   handler: async (ctx, { threadId }) => {
-    const { userId, user } = await requireUser(ctx);
+    const { user } = await requireUser(ctx);
     const thread = await ctx.db.get(threadId);
     if (!thread) return;
     if (thread.ownerTag !== user.tag && !isOwnerTag(user.tag)) {
@@ -205,7 +205,7 @@ export const removeThread = mutation({
 export const removeReply = mutation({
   args: { replyId: v.id("forumReplies") },
   handler: async (ctx, { replyId }) => {
-    const { userId, user } = await requireUser(ctx);
+    const { user } = await requireUser(ctx);
     const reply = await ctx.db.get(replyId);
     if (!reply) return;
     if (reply.ownerTag !== user.tag && !isOwnerTag(user.tag)) {
@@ -218,7 +218,7 @@ export const removeReply = mutation({
 export const pinThread = mutation({
   args: { threadId: v.id("forumThreads"), locked: v.boolean() },
   handler: async (ctx, { threadId, locked }) => {
-    const { userId, user } = await requireUser(ctx);
+    const { user } = await requireUser(ctx);
     const thread = await ctx.db.get(threadId);
     if (!thread) throw new Error("Thread not found");
     if (thread.ownerTag !== user.tag && !isOwnerTag(user.tag)) {

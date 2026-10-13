@@ -35,7 +35,7 @@ import {
   UserMinus,
   UserPlus,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 export function ProfileView({ tag }: { tag: string }) {
@@ -259,12 +259,24 @@ function EditProfileDialog({
   const [bio, setBio] = useState(currentBio);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  // Seed the form when the dialog opens and whenever the underlying profile
+  // changes — adjusted during render instead of a synchronous setState in an
+  // effect, so no committed pass shows a previous session's draft.
+  const seed = `${currentTag}\u0000${currentBio}`;
+  const [seeded, setSeeded] = useState(open ? seed : null);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (open) {
+      setSeeded(seed);
       setTag(currentTag);
       setBio(currentBio);
     }
-  }, [open, currentTag, currentBio]);
+  } else if (open && seeded !== seed) {
+    setSeeded(seed);
+    setTag(currentTag);
+    setBio(currentBio);
+  }
 
   const normalized = tag ? (tag.startsWith("@") ? tag : `@${tag}`).replace(/[^@a-zA-Z_]/g, "") : "";
   const valid = isValidTag(normalized) && normalized !== "";

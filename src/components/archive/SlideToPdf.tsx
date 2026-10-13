@@ -138,7 +138,6 @@ export function SlideToPdf({
                       {String(i + 1).padStart(2, "0")}
                     </span>
                     {s.type.startsWith("image/") ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={URL.createObjectURL(s)}
                         alt=""

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MessageSquare, RotateCcw, Hash, Dot } from "lucide-react";
+import { MessageSquare, RotateCcw } from "lucide-react";
 
 /**
  * Transmogrifier — Morse code encryptor/decryptor for Direct Messages (DMs).

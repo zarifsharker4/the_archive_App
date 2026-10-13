@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { isOwner } from "./referrals";
-import { requireUser } from "./util";
+import { requireUser, type AuthedCtx } from "./util";
 
 /**
  * Voice Notebook transcripts (Specification Section 7).
@@ -19,7 +19,7 @@ export const LANGUAGES = [
 ] as const;
 
 /** Access gate: Pro-unlocked accounts and the master owner only. */
-async function requirePro(ctx: any) {
+async function requirePro(ctx: AuthedCtx) {
   const { userId, user } = await requireUser(ctx);
   const pro = !!user.proUnlocked || isOwner(user);
   if (!pro) {

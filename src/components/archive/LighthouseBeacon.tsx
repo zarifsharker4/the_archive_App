@@ -3,7 +3,6 @@ import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useState } from "react";
 import { AlertTriangle, Play, Trash2, Copy, Check } from "lucide-react";
-import { cn } from "@/lib/utils";
 
 /** Lighthouse Beacon — admin broadcast banner. Owner-only toggle: post a
  *  scrolling centered neon alert that all signed-in sessions read on the
@@ -101,8 +100,20 @@ export function LighthouseBeacon() {
           maxLength={MAX_LENGTH}
           className="w-full resize-y rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm text-foreground outline-none focus:border-primary/60"
         />
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          {latest && (
+            <button
+              type="button"
+              onClick={handleClear}
+              disabled={busy}
+              className="inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 font-mono text-xs text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive disabled:opacity-40"
+            >
+              <Trash2 className="size-3.5" />
+              Clear beacon
+            </button>
+          )}
           <button
+            type="button"
             onClick={handleSend}
             disabled={!message.trim() || busy}
             className="inline-flex items-center gap-2 rounded-lg border border-primary/50 bg-primary/10 px-4 py-2 font-mono text-xs text-primary transition-opacity hover:opacity-90 disabled:opacity-40"

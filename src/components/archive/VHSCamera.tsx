@@ -1,5 +1,5 @@
-import { useRef, useState, useCallback } from "react";
-import { Camera, Film, Download, Video, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Camera, Download, Film, Video } from "lucide-react";
 
 /**
  * Retro VHS Camera Capture Widget (workstream 4d).
@@ -21,12 +21,31 @@ export function VHSCamera() {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [timestamp, setTimestamp] = useState(VHS_TIMESTAMP);
+  const [timestamp] = useState(VHS_TIMESTAMP);
+
+  // Attach the live camera stream to the <video> element as soon as both
+  // exist, and release the tracks whenever the stream is replaced or the
+  // widget unmounts. Without this the Capture button silently produced
+  // nothing — `videoRef.current` was always null because no <video> was ever
+  // rendered or fed.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) video.srcObject = stream;
+    return () => {
+      stream?.getTracks().forEach((t) => t.stop());
+      if (video) video.srcObject = null;
+    };
+  }, [stream]);
 
   const start = useCallback(async () => {
     try {
       const res = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-      setStream(res);
+      // Replace any previous stream so the camera light never stays on for a
+      // ghost track.
+      setStream((prev) => {
+        prev?.getTracks().forEach((t) => t.stop());
+        return res;
+      });
       setError(null);
       setReady(true);
     } catch (err) {
@@ -45,7 +64,7 @@ export function VHSCamera() {
   const snapshot = useCallback(() => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas) return null;
+    if (!video || !canvas || !video.videoWidth) return null;
     canvas.width = video.videoWidth || 640;
     canvas.height = video.videoHeight || 480;
     const ctx = canvas.getContext("2d");
@@ -78,7 +97,13 @@ export function VHSCamera() {
     grad.addColorStop(1, "rgba(0,0,0,0.55)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/png");
+    const dataUrl = canvas.toDataURL("image/png");
+    // Hand the capture to the user — the button used to render nothing.
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = `vhs-capture-${Date.now()}.png`;
+    a.click();
+    return dataUrl;
   }, []);
 
   return (
@@ -115,30 +140,30 @@ export function VHSCamera() {
 
         {ready && (
           <div className="relative flex flex-1 flex-col items-center justify-center">
-            <canvas
-              ref={canvasRef}
-              className="h-auto w-full max-w-md rounded-xl border border-border"
+            <video
+              ref={videoRef}
+              autoPlay
+              muted
+              playsInline
+              className="scanlines h-auto w-full max-w-md rounded-xl border border-border"
+              style={{ filter: "contrast(1.08) saturate(0.85) sepia(0.18)" }}
               aria-label="VHS camera capture feed"
             />
+            {/* Offscreen render target for the pixel-processing pass. */}
+            <canvas ref={canvasRef} className="hidden" />
             <div className="absolute bottom-2 left-2 flex gap-1.5">
               <span className="rounded bg-black/60 px-2 py-0.5 font-mono text-[11px] text-white/70">
-                {/* Overlay: video element is the real track */}
-                <VideoOverlay
-                  video={videoRef.current}
-                  timestamp={timestamp}
-                  x={12}
-                  y={12}
-                />
+                <VideoOverlay timestamp={timestamp} />
               </span>
             </div>
-            <div className="flex gap-2">
+            <div className="mt-2 flex gap-2">
               <button
                 type="button"
                 onClick={start}
                 className="flex-1 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
               >
                 <Camera className="size-3.5" />
-                Start
+                Restart
               </button>
               <button
                 type="button"
@@ -147,6 +172,13 @@ export function VHSCamera() {
               >
                 <Download className="size-3.5" />
                 Capture
+              </button>
+              <button
+                type="button"
+                onClick={stop}
+                className="flex-1 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-destructive"
+              >
+                Stop
               </button>
             </div>
           </div>
@@ -164,17 +196,7 @@ export function VHSCamera() {
   );
 }
 
-function VideoOverlay({
-  video,
-  timestamp,
-  x,
-  y,
-}: {
-  video: HTMLVideoElement | null;
-  timestamp: string;
-  x: number;
-  y: number;
-}) {
+function VideoOverlay({ timestamp }: { timestamp: string }) {
   return (
     <div className="flex items-center gap-2">
       <Film className="size-3 shrink-0 text-white/60" />

@@ -4,7 +4,6 @@ import { convexAuth } from "@convex-dev/auth/server";
 import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import GoogleCore from "@auth/core/providers/google";
 import { emailOtp } from "./auth/emailOtp";
-import { sendAuthCode } from "./auth/emailOtp";
 import { pinAuth } from "./auth/pinAuth";
 import { tagAuth } from "./auth/tagAuth";
 import { masterHandoff } from "./auth/masterHandoff";

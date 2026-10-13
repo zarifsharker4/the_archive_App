@@ -36,11 +36,13 @@ export function QrShare({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setError(null);
     const opts: QrOptions = { size: size * 2, dark, light };
     qrDataUrl(href, opts)
       .then((url) => {
-        if (!cancelled) setDataUrl(url);
+        if (!cancelled) {
+          setError(null);
+          setDataUrl(url);
+        }
       })
       .catch((e: unknown) => {
         if (!cancelled) setError(e instanceof Error ? e.message : "Could not build QR code");
