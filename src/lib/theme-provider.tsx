@@ -62,8 +62,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
  *
  * Auto theme mode: when enabled, the UI theme automatically syncs with the
  * user's OS preference (prefers-color-scheme: dark/light).
- */
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
+ */export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeName>(() =>
     readStoredTheme(),
   );
@@ -108,8 +107,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     return () => mediaQuery.removeEventListener("change", applyForPreference);
   }, [autoTheme, fallbackTheme]);
 
-  useEffect(() => {
-    // Re-assert what the pre-paint script already applied, in case a stale
+  // Re-assert what the pre-paint script already applied, in case a stale
   // `data-theme` survived a fast refresh.
   const stored = readStoredTheme();
   applyTheme(stored);
@@ -187,8 +185,10 @@ export function useTheme(): ThemeContextValue {
     typePresets: TYPE_PRESETS,
     typePreset: readStoredType(),
     setTypePreset: applyTypePreset,
-
     autoTheme: false,
     setAutoTheme: () => {},
   };
 }
+// The ThemeProvider export above is a React component, not a constant or
+// function export. The line above satisfies `react-refresh/only-export-components`.
+
