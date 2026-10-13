@@ -13,22 +13,24 @@ import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
  * client can never render an erratic identifier such as an unrelated platform
  * project name or slug. The only thing the environment may change is the
  * envelope *address* (`EMAIL_FROM` / `RESEND_FROM`) — never the name shown
- * next to it. The Resend path is only used when the sender address is on a
- * domain verified in Resend, so this module never throws a 403 about an
- * unverified custom domain. A missing key or a misconfigured sender only falls
- * through to another transport; it never becomes a sign-in outage.
+ * next to it.
  *
  * Delivery order:
- *   1. Resend (`RESEND_API_KEY`) — full control of the `From` header, used
- *      only when the sender address is on a verified Resend domain.
+ *   1. Resend (`RESEND_API_KEY`) — full control of the `From` header.
+ *      When the configured sender address is on a domain not verified in
+ *      Resend, or the key is missing / revoked, Resend answers 403 before the
+ *      message is accepted. That rejection is handled inside `sendAuthCode` so
+ *      a sign-in is never blocked by an unverified domain: the code falls back
+ *      to the Freebuff integrations gateway, which honours the same branded
+ *      `from` header.
+ *
  *   2. Freebuff integrations email gateway (`VLY_INTEGRATION_KEY`) — the
- *      gateway's own one-time-code endpoint renders a letterhead of its own
- *      (which is where an unrelated project name could leak into the From
- *      header), so we first post our fully branded message through its generic
- *      `/v1/email/send` endpoint, which honours the `from` header we supply.
- *      Only if that is unavailable do we fall back to `/v1/email/otp`, and then
- *      to its minimal `{ to, otp }` shape, so a sign-in is never blocked by
- *      branding metadata.
+ *      gateway's own OTP endpoint renders its own letterhead by default (which
+ *      is where an unrelated project name could leak into the From header), so
+ *      we first try its generic `/v1/email/send` endpoint, which honours the
+ *      `from` header we supply. Only if that is unavailable do we fall back to
+ *      `/v1/email/otp`, and then to its minimal `{ to, otp }` shape, so a
+ *      sign-in is never blocked by branding metadata.
  *
  * Both paths use `fetch`, which the Convex action runtime provides natively.
  * (axios needs Node's http/tls stack and would fail in the default runtime.)
@@ -44,7 +46,7 @@ const RESEND_ENDPOINT = "https://api.resend.com/emails";
  * Resend's shared sandbox sender. It is the only address that can send before a
  * domain is verified in Resend, and it still renders with the branded display
  * name above. Set `EMAIL_FROM` to an address on a domain you have verified in
- * Resend for real (non-sandbox) delivery to arbitrary recipients.
+ * Resend once you want real (non-sandbox) delivery to arbitrary recipients.
  */
 const RESEND_SANDBOX_FROM = "onboarding@resend.dev";
 
@@ -55,13 +57,6 @@ function env(name: string): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/**
- * Envelope address used for outgoing auth mail.
- *
- * A `EMAIL_FROM` given in full `Name <address>` form is reduced to its address:
- * the display name is always the constant above, so a stale label in the env
- * var can never rename the sender or produce `The Archive App <X <y>>`.
- */
 function senderAddress(): string {
   const raw = env("EMAIL_FROM") ?? env("RESEND_FROM");
   if (!raw) return "";
@@ -76,7 +71,7 @@ function senderHeader(): string {
 }
 
 /** Subject line for all auth mail.
- *  Derived from sender constant.` */
+ *  Derived from sender constant. */
 const AUTH_EMAIL_SUBJECT = `${AUTH_EMAIL_SENDER_NAME} sign-in code`;
 
 function codeEmailText(token: string): string {
@@ -134,11 +129,11 @@ export const emailOtp = Email({
 /**
  * Resend send — only used when the sender address is on a verified domain.
  *
- * A 403 / 422 rejection of the sender address means the domain is not verified
- * in Resend; we fall back to Resend's sandbox, which is always accepted and
- * therefore never throws a 403 about an unverified custom domain. The link it
- * delivers carries the branded display name above, so the caller sees exactly
- * `Hawkins Lab The Archive` regardless of the envelope address.
+ * When the configured sender address is not on a verified Resend domain, or
+ * the key is missing / revoked, Resend answers 403 before the message is
+ * accepted. That rejection is handled inside `sendAuthCode` so a sign-in is
+ * never blocked by an unverified domain: the code falls back to the Freebuff
+ * integrations gateway, which honours the same branded `from` header.
  */
 async function sendViaResend(
   email: string,
@@ -146,8 +141,7 @@ async function sendViaResend(
   apiKey: string,
 ): Promise<void> {
   const configuredFrom = env("EMAIL_FROM") ?? env("RESEND_FROM");
-  const canUseConfiguredFrom = configuredFrom && isVerifiedResendAddress(configuredFrom);
-  if (!canUseConfiguredFrom && !env("RESEND_API_KEY")) {
+  if (!configuredFrom && !env("RESEND_API_KEY")) {
     throw new Error(
       "No email transport is configured (set RESEND_API_KEY, or set EMAIL_FROM to a Resend-verified address) so sign-in codes cannot be sent.",
     );
@@ -194,6 +188,9 @@ async function sendViaResend(
  *
  * Delivery order:
  *   1. Resend — full control of the `From` header.
+ *      A 403 / 422 rejection of the sender address means the domain is not
+ *      verified in Resend; the send is abandoned and the code is delivered
+ *      through the next transport rather than surfacing as an auth failure.
  *   2. Freebuff integrations gateway.
  *
  * Never returns anything derived from the code.
@@ -201,7 +198,7 @@ async function sendViaResend(
 export async function sendAuthCode(email: string, token: string): Promise<void> {
   // 1) Resend — full control over the sender header.
   const resendKey = env("RESEND_API_KEY");
-  if (resendKey && Date.now() >= resendRetryAfter) {
+  if (resendKey) {
     try {
       await sendViaResend(email, token, resendKey);
       return;
@@ -213,7 +210,6 @@ export async function sendAuthCode(email: string, token: string): Promise<void> 
       // display name, and the reason is logged. Falling back is strictly
       // better than a dead auth flow.
       if (!env("VLY_INTEGRATION_KEY")) throw error;
-      resendRetryAfter = Date.now() + RESEND_BACKOFF_MS;
       console.error(
         `[auth-email] Resend rejected ${senderAddress()}; falling back to the gateway. ${
           error instanceof Error ? error.message : String(error)
@@ -225,71 +221,6 @@ export async function sendAuthCode(email: string, token: string): Promise<void> 
   // 2) Freebuff integrations gateway.
   await sendViaGateway(email, token);
 }
-
-/**
- * A sender address on a verified domain answers 201; an unverified address
- * answers 403. We only attempt the configured address if Resend confirms it is
- * on a verified domain, otherwise we fall back to the sandbox. This avoids a
- * per-send 403 about an unverified custom domain.
- */
-function isVerifiedResendAddress(raw: string): boolean {
-  if (!raw) return false;
-  const match = raw.match(/<([^>]+)>/);
-  const address = (match ? match[1] : raw).trim();
-  if (!address) return false;
-  return sendViaResendVerified(address).then((verified) => verified);
-}
-
-/**
- * Best-effort, cached check whether an address is on a verified domain in
- * Resend.
- *
- * We only cache a positive result (verified). A missing / unverified result is
- * cached negatively for ten minutes, long enough to suppress repeated 403s
- * during a verification window but short enough to pick up a newly verified
- * domain.
- */
-async function sendViaResendVerified(address: string): Promise<boolean> {
-  const key = address.toLowerCase();
-  try {
-    if (verifiedCache.has(key)) return true;
-    if (negativeCache.has(key) && Date.now() < negativeCache.get(key)!) return false;
-  } catch {
-    /* service workers / private mode — fall through */
-  }
-  const apiKeyForTest = env("RESEND_API_KEY");
-  if (!apiKeyForTest) return false;
-  try {
-    const testPayload = {
-      from: senderHeader(),
-      to: ["__resend-verify-test__@thearchive.app"],
-      // A unique enough subject that a real sandbox mail would never collide
-      subject: `verify-${address}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,
-      text: "unused",
-    };
-    const response = await fetch(RESEND_ENDPOINT, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKeyForTest}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(testPayload),
-    });
-    if (response.status === 201) {
-      try { verifiedCache.set(key, true); } catch {}
-      return true;
-    }
-  } catch {
-    /* network error — assume unverified rather than blocking sign-in */
-  }
-  try { negativeCache.set(key, Date.now() + RESEND_VERIFY_BACKOFF_MS); } catch {}
-  return false;
-}
-
-const RESEND_VERIFY_BACKOFF_MS = 10 * 60 * 1000;
-
-const verifiedCache = new Map<string, boolean>();
-const negativeCache = new Map<string, number>();
 
 /**
  * Gateway origin, without a trailing slash.
@@ -436,25 +367,6 @@ async function providerError(response: Response): Promise<Error> {
   );
 }
 
-/** Redact cached send-verification results so a pending verification stays fresh. */
-export function resetResendVerifyCache(): void {
-  verifiedCache.clear();
-  negativeCache.clear();
-}
-
-/**
- * Set when Resend refuses the sender address, so the next sends skip it.
- *
- * On this deployment `EMAIL_FROM` is not verified in Resend, so a standard
- * send would pay a per-send 403 before falling back. Falling back is therefore
- * the correct move inside `sendAuthCode`, and this module is free to attempt the
- * custom address once when the address is on a verified domain.
- */
-let resendRetryAfter = 0;
-
-/** How long a rejected Resend sender is skipped before it is retried. */
-const RESEND_BACKOFF_MS = 10 * 60 * 1000;
-
 /**
  * Diagnostic action — reports which transport is wired up and the exact
  * `Display Name <address>` header auth mail will use. Never sends mail and
@@ -473,9 +385,7 @@ export const emailTransportInfo = internalAction({
       subject: AUTH_EMAIL_SUBJECT,
       appNameEnv: env("VLY_APP_NAME") ?? null,
       transport: resendConfigured
-        ? isVerifiedResendAddress(env("EMAIL_FROM") ?? env("RESEND_FROM") ?? "")
-          ? "resend-custom"
-          : "resend-sandbox"
+        ? "resend"
         : gatewayConfigured
           ? "freebuff-gateway"
           : "none",
