@@ -1,6 +1,7 @@
 import { Email } from "@convex-dev/auth/providers/Email";
 import { internalAction } from "../_generated/server";
 import { RandomReader, generateRandomString } from "@oslojs/crypto/random";
+import { brand } from "../../lib/brand";
 
 /**
  * Authentication mail — sender identity (permanent).
@@ -84,11 +85,12 @@ function codeEmailText(token: string): string {
   ].join("\n");
 }
 
-function codeEmailHtml(token: string): string {
+function codeEmailHtml(token: string, logoUrl: string): string {
   return `<!doctype html>
 <html>
   <body style="margin:0;background:#05070b;color:#e7e9ee;font-family:Arial,Helvetica,sans-serif">
     <div style="max-width:480px;margin:0 auto;padding:32px 24px">
+      <img src="${logoUrl}" alt="${AUTH_EMAIL_SENDER_NAME}" style="display:block;width:56px;height:56px;border-radius:12px;margin-bottom:18px" />
       <p style="margin:0 0 20px;font-size:13px;letter-spacing:.28em;text-transform:uppercase;color:#9aa3b2">
         ${AUTH_EMAIL_SENDER_NAME}
       </p>
@@ -152,7 +154,7 @@ async function sendViaResend(
     to: [email],
     subject: AUTH_EMAIL_SUBJECT,
     text: codeEmailText(token),
-    html: codeEmailHtml(token),
+    html: codeEmailHtml(token, brand.logoUrl),
     reply_to: env("EMAIL_REPLY_TO") ?? undefined,
   };
 
@@ -258,7 +260,7 @@ async function sendViaGateway(email: string, token: string): Promise<void> {
       brandName: AUTH_EMAIL_SENDER_NAME,
       appName: AUTH_EMAIL_SENDER_NAME,
       text: codeEmailText(token),
-      html: codeEmailHtml(token),
+      html: codeEmailHtml(token, brand.logoUrl),
       // The OTP field is harmless for a generic send and lets a gateway that
       // special-cases it still render a code block.
       otp: token,
@@ -290,7 +292,7 @@ async function sendViaGateway(email: string, token: string): Promise<void> {
       appName: AUTH_EMAIL_SENDER_NAME,
       subject: AUTH_EMAIL_SUBJECT,
       text: codeEmailText(token),
-      html: codeEmailHtml(token),
+      html: codeEmailHtml(token, brand.logoUrl),
     },
     headers,
   );

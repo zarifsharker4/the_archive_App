@@ -18,6 +18,7 @@ export const brand: {
     footer: string;
   };
   badge: string;
+  logoUrl: string;
 } = {
   titles: {
     app: "The Archive",
@@ -32,4 +33,5 @@ export const brand: {
       "This message was sent by Hawkins Lab The Archive on behalf of the account that triggered it.\nIf you did not request this code, ignore it.",
   },
   badge: "/the-archive-badge.svg",
+  logoUrl: "/the-archive-badge.svg",
 };
