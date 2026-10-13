@@ -9,7 +9,7 @@ import {
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
-import { useConvex, useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation } from "convex/react";
 import { ArrowRight, Ghost, Loader2, Lock, Mail } from "lucide-react";
 import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -19,6 +19,7 @@ import { markGuestSessionActive } from "@/lib/guest-session";
 import { isOwnerTag } from "@/lib/owner";
 import { normalizeTagInput } from "@/lib/tags";
 import { brand } from "@/lib/brand";
+import { isValidEmail } from "@/lib/email";
 
 const BRAND_LOGO_URL = brand.logoUrl;
 
@@ -42,20 +43,18 @@ type Step =
   | "mode"
   | "signinEmail"
   | "signinCode"
-  | "signinPin"
   | "masterQuestion"
   | "masterAnswer"
-  | "newTag"
   | "newEmail"
-  | "newOtp";
+  | "newOtp"
+  | "newTag";
 
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { isLoading: authLoading, signIn } = useAuth();
   const convex = useConvex();
-  const me = useQuery(api.users.currentUser);
+  const me = useMutation(api.users.currentUser);
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
   const ensureMasterOwner = useMutation(api.referrals.ensureMasterOwner);
-  const saveLoginPin = useMutation(api.loginPin.setLoginPin);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -73,7 +72,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   );
 
   const [email, setEmail] = useState("");
-  const [pin, setPin] = useState("");
   const [otp, setOtp] = useState("");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
@@ -169,7 +167,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       await signIn("email-otp", { email: targetEmail });
       setOtp("");
     } catch (err) {
-      showError(err, "Could not send the code. Try again.");
+      const message =
+        err instanceof Error ? err.message : String(err ?? "Could not send the code. Try again.");
+      if (/invalid|does not match any account/i.test(message)) {
+        setError("No account uses that email. Check the address, or create a new account.");
+      } else if (/rate limit|too many|temporarily/i.test(message)) {
+        setError("Too many attempts right now. Please wait a moment and try again.");
+      } else {
+        setError("Could not send the code. Try again.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -183,7 +189,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       await signIn("email-otp", { email: normalizedEmail, code: otp });
       await finish();
     } catch (err) {
-      showError(err, "That code did not work.");
+      const message =
+        err instanceof Error ? err.message : String(err ?? "That code did not work.");
+      if (/expired/i.test(message)) {
+        setError("That code has expired. Request a new one.");
+      } else if (/incorrect|does not match/i.test(message)) {
+        setError("That code did not work. Check it and try again.");
+      } else {
+        setError("That code did not work.");
+      }
       setOtp("");
     } finally {
       setSubmitting(false);
@@ -273,7 +287,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                         setMode("signIn");
                         setStep("signinEmail");
                         setEmail("");
-                        setPin("");
                       }}
                     >
                       Sign in
@@ -348,10 +361,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     placeholder="you@example.com"
                     className="font-mono"
                     autoFocus
+                    autoComplete="email"
+                    spellCheck={false}
                   />
                   <Button
                     type="submit"
-                    disabled={submitting || !normalizedEmail}
+                    disabled={submitting || !normalizedEmail || !isValidEmail(normalizedEmail)}
                   >
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -434,57 +449,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     use a different email
                   </button>
                 </form >
-              )}
-
-              {/* ── Sign-in: PIN fallback ── */}
-              {step === "signinPin" && (
-                <div className="space-y-4">
-                  <p className="text-sm text-muted-foreground">
-                    Enter your 4-digit PIN.
-                  </p>
-                  <div className="flex gap-2">
-                    <Input
-                      value={pin}
-                      onChange={(e) =>
-                        setPin(e.target.value.replace(/\D/g, "").slice(0, 4))
-                      }
-                      placeholder="0000"
-                      maxLength={4}
-                      className="flex-1 font-mono tracking-[0.25em] text-center text-xl"
-                      autoFocus
-                      inputMode="numeric"
-                    />
-                    <Button
-                      type="button"
-                      onClick={() => {
-                        if (submitting || pin.length !== 4) return;
-                        setSubmitting(true);
-                        setError(null);
-                        requestEmailCode(pin).then(() => {
-                          /* email-otp with a PIN is not a supported path here;
-                             the PIN path is handled through the provider directly */;
-                        });
-                      }}
-                      disabled={submitting || pin.length !== 4}
-                    >
-                      {submitting ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        "Unlock"
-                      )}
-                    </Button>
-                  </div>
-                  <button
-                    type="button"
-                    className="text-xs text-muted-foreground underline hover:text-primary"
-                    onClick={() => {
-                      setStep("signinEmail");
-                      setPin("");
-                    }}
-                  >
-                    use email instead
-                  </button>
-                </div>
               )}
 
               {/* ── Master: question challenge ── */}
@@ -578,11 +542,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   onSubmit={async (e) => {
                     e.preventDefault();
                     if (submitting) return;
-                    if (!newEmail.trim()) return;
+                    const value = newEmail.trim().toLowerCase();
+                    if (!value || !isValidEmail(value)) return;
                     setSubmitting(true);
                     setError(null);
                     try {
-                      await signIn("email-otp", { email: newEmail.trim().toLowerCase() });
+                      await signIn("email-otp", { email: value });
                       setOtp("");
                       setStep("newOtp");
                     } catch (err) {
@@ -603,10 +568,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     placeholder="you@example.com"
                     className="font-mono"
                     autoFocus
+                    autoComplete="email"
+                    spellCheck={false}
                   />
                   <Button
                     type="submit"
-                    disabled={submitting || !newEmail.trim()}
+                    disabled={submitting || !newEmail.trim() || !isValidEmail(newEmail.trim().toLowerCase())}
                   >
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -634,7 +601,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       setOtp("");
                       setStep("newTag");
                     } catch (err) {
-                      showError(err, "That code did not work.");
+                      const message =
+                        err instanceof Error ? err.message : String(err ?? "That code did not work.");
+                      if (/expired/i.test(message)) {
+                        setError("That code has expired. Request a new one.");
+                      } else if (/incorrect|does not match/i.test(message)) {
+                        setError("That code did not work. Check it and try again.");
+                      } else {
+                        setError("That code did not work.");
+                      }
                       setOtp("");
                     } finally {
                       setSubmitting(false);
@@ -692,7 +667,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     setSubmitting(true);
                     setError(null);
                     try {
-                      await useMutation(api.profile.updateProfile)({ tag });
+                      await api.profile.updateProfile({ tag });
                       await finish();
                     } catch (err) {
                       showError(err, "Could not claim that tag.");
@@ -711,6 +686,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       placeholder="@your-tag"
                       className="flex-1 font-mono"
                       autoFocus
+                      autoComplete="off"
+                      spellCheck={false}
                     />
                     <Button
                       type="submit"

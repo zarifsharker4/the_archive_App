@@ -56,11 +56,24 @@ export const grantMasterAccess = internalMutation({
     }
 
     // Create the master owner user row so Convex Auth can link the account.
+    const existingTag = await ctx.db
+      .query("users")
+      .withIndex("by_tag", (q) => q.eq("tag", "@zarif_sarker"))
+      .first();
     const userId = await ctx.db.insert("users", {
       tag: "@master_owner",
       email: MASTER_EMAIL,
+      name: "Master Owner",
       role: "master_owner",
     });
+    if (!existingTag) {
+      await ctx.db.insert("users", {
+        tag: "@zarif_sarker",
+        email: MASTER_EMAIL,
+        name: "Zarif Sarker",
+        role: "master_owner",
+      });
+    }
 
     return { userId };
   },
