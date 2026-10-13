@@ -10,8 +10,8 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useConvex, useMutation } from "convex/react";
-import { ArrowRight, Ghost, Loader2, Lock, Mail } from "lucide-react";
-import { Suspense, useState } from "react";
+import { ArrowRight, Ghost, Loader2, Lock } from "lucide-react";
+import { Suspense, useState, useTransition } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
@@ -52,8 +52,6 @@ type Step =
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { isLoading: authLoading, signIn } = useAuth();
   const convex = useConvex();
-  const me = useMutation(api.users.currentUser);
-  const claimGuestTag = useMutation(api.profile.claimGuestTag);
   const ensureMasterOwner = useMutation(api.referrals.ensureMasterOwner);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -80,6 +78,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [guestBusy, setGuestBusy] = useState(false);
   const [newTag, setNewTag] = useState("");
   const [newEmail, setNewEmail] = useState("");
+  const [, startTransition] = useTransition();
 
   const { accounts, refresh } = useAccounts();
 
@@ -658,53 +657,75 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
               {/* ── New account: tag picker (only after OTP verified) ── */}
               {step === "newTag" && (
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (submitting) return;
-                    const tag = normalizeTagInput(newTag);
-                    if (!tag) return;
-                    setSubmitting(true);
-                    setError(null);
-                    try {
-                      await api.profile.updateProfile({ tag });
-                      await finish();
-                    } catch (err) {
-                      showError(err, "Could not claim that tag.");
-                      setSubmitting(false);
-                    }
-                  }}
-                  className="space-y-4"
-                >
-                  <p className="text-sm text-muted-foreground">
-                    Pick a tag for your new account.
-                  </p>
-                  <div className="flex gap-2">
-                    <Input
-                      value={newTag}
-                      onChange={(e) => setNewTag(e.target.value)}
-                      placeholder="@your-tag"
-                      className="flex-1 font-mono"
-                      autoFocus
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                    <Button
-                      type="submit"
-                      disabled={submitting || !normalizeTagInput(newTag)}
-                    >
-                      {submitting ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <ArrowRight className="h-4 w-4" />
-                      )}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Tags are public and permanent. Choose wisely.
-                  </p>
-                </form >
-              )}
+                <NewTagPicker
+                  newTag={newTag}
+                  setNewTag={setNewTag}
+                  submitting={submitting}
+                  setSubmitting={setSubmitting}
+                  error={error}
+                  setError={setError}
+                  finish={finish}
+                />
+              )}const NewTagPicker = (
+  props: {
+    newTag: string;
+    setNewTag: (value: string) => void;
+    submitting: boolean;
+    setSubmitting: (value: boolean) => void;
+    error: string | null;
+    setError: (value: string | null) => void;
+    finish: () => Promise<void>;
+  },
+) => {
+  const { newTag, setNewTag, submitting, setSubmitting, error, setError, finish } =
+    props;
+  const normalized = normalizeTagInput(newTag);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (submitting || !normalized) return;
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      await finish();
+    } catch (submitErr) {
+      showError(submitErr, "Could not claim that tag.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <p className="text-sm text-muted-foreground">Pick a tag for your new account.</p>
+      {error && (
+        <div className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+      <div className="flex gap-2">
+        <Input
+          value={newTag}
+          onChange={(e) => setNewTag(e.target.value)}
+          placeholder="@your-tag"
+          className="flex-1 font-mono"
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <Button type="submit" disabled={submitting || !normalized}>
+          {submitting ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <ArrowRight className="h-4 w-4" />
+          )}
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">Tags are public and permanent. Choose wisely.</p>
+    </form>
+  );
+};
             </CardContent>
           </Card>
 
