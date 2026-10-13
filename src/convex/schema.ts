@@ -514,6 +514,17 @@ const schema = defineSchema(
       name: v.string(),
       value: v.number(),
     }).index("by_name", ["name"]),
+
+    // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
+    // reset in place when its window elapses, so the table stays as small as
+    // the number of distinct subjects hitting a limited endpoint.
+    rateLimits: defineTable({
+      key: v.string(),
+      /** Start of the current window (ms epoch). */
+      windowStart: v.number(),
+      /** Requests seen in the current window. */
+      count: v.number(),
+    }).index("by_key", ["key"]),
   },
   {
     schemaValidation: false,

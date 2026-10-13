@@ -1,7 +1,12 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { query } from "./_generated/server";
 import { mutation } from "./_generated/server";
-import { isQuarantined, maskEmail, resolveUserByTag } from "./util";
+import {
+  isQuarantined,
+  isStaleReservation,
+  maskEmail,
+  resolveUserByTag,
+} from "./util";
 import { v } from "convex/values";
 
 /**
@@ -58,7 +63,12 @@ export const findByTag = mutation({
   handler: async (ctx, args) => {
     if (!args.tag.trim()) return null;
     const existing = await resolveUserByTag(ctx.db, args.tag);
-    if (existing) {
+    // A live holder owns the handle; an abandoned sign-up reservation or a
+    // quarantined (wiped) row does not. `profile.tagAvailable` and
+    // `profile.updateProfile` already treat those two as free, so without this
+    // the same handle could read "available" on the sign-up screen and still be
+    // rejected here — the false "already taken" a mistyped email used to cause.
+    if (existing && !isStaleReservation(existing) && !isQuarantined(existing)) {
       throw new Error("Tag already claimed. Choose a unique account tag.");
     }
     return null;

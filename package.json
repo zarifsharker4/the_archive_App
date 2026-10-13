@@ -18,6 +18,7 @@
     "verify:purge": "bun scripts/verify-purge.ts",
     "verify:share-links": "bun scripts/verify-share-links.ts",
     "verify:roles": "bun scripts/verify-roles.ts",
+    "verify:hooks": "bun scripts/verify-react-hooks.ts",
     "verify:session-migration": "bun scripts/verify-session-migration.ts"
   },
   "dependencies": {

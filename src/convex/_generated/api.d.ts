@@ -35,6 +35,7 @@ import type * as posts from "../posts.js";
 import type * as profile from "../profile.js";
 import type * as push from "../push.js";
 import type * as pushNode from "../pushNode.js";
+import type * as rateLimit from "../rateLimit.js";
 import type * as referrals from "../referrals.js";
 import type * as social from "../social.js";
 import type * as users from "../users.js";
@@ -76,6 +77,7 @@ declare const fullApi: ApiFromModules<{
   profile: typeof profile;
   push: typeof push;
   pushNode: typeof pushNode;
+  rateLimit: typeof rateLimit;
   referrals: typeof referrals;
   social: typeof social;
   users: typeof users;

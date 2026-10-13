@@ -152,6 +152,10 @@ export function resolveProviderKey(provider: Provider): string | undefined {
   return undefined;
 }
 
+/** AI streaming allowance per signed-in session (fixed 60s window). */
+const AI_STREAM_LIMIT = 20;
+const AI_STREAM_WINDOW_MS = 60_000;
+
 const isProvider = (value: unknown): value is Provider =>
   value === "gemini" || value === "archive" || value === "henderson";
 
@@ -203,6 +207,32 @@ export const streamAi = httpAction(async (ctx, request) => {
       JSON.stringify({ error: "Sign in to use AI Studio." }),
       { status: 401, headers: jsonHeaders(origin) },
     );
+  }
+
+  // Per-session throttle: this endpoint spends the deployment's upstream API
+  // key, so a single looping client must not be able to drain it. The limiter
+  // fails open (see `rateLimit.ts`), so it can only ever slow a caller down —
+  // it can never 500 the endpoint itself.
+  try {
+    const limited = await ctx.runMutation(internal.rateLimit.consume, {
+      key: `ai-stream:${identity.subject}`,
+      limit: AI_STREAM_LIMIT,
+      windowMs: AI_STREAM_WINDOW_MS,
+    });
+    if (!limited.allowed) {
+      const retryAfter = Math.max(1, Math.ceil(limited.retryAfterMs / 1000));
+      return new Response(
+        JSON.stringify({
+          error: `Too many AI requests. Try again in ${retryAfter}s.`,
+        }),
+        {
+          status: 429,
+          headers: { ...jsonHeaders(origin), "Retry-After": String(retryAfter) },
+        },
+      );
+    }
+  } catch {
+    /* fail open — a limiter outage must not become an endpoint outage */
   }
 
   let body: { provider?: unknown; prompt?: unknown; system?: unknown };

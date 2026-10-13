@@ -138,15 +138,6 @@ export function PanicLockGate() {
     };
   }, []);
 
-  // Wrong PIN: a grandfather-clock flicker passes over the screen, then the
-  // next attempt starts a clean countdown.
-  useEffect(() => {
-    if (!error) return;
-    setFlicker(true);
-    const id = window.setTimeout(() => setFlicker(false), 4500);
-    return () => window.clearTimeout(id);
-  }, [error]);
-
   // While locked: hard-lock scrolling (both <html> and <body>) so nothing
   // behind the overlay can be dragged on a touch device.
   useBodyScrollLock(!!state);

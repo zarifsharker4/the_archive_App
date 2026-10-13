@@ -68,6 +68,11 @@ export function DropDialog({
   const ownerDelete = useMutation(api.posts.ownerDeleteDrop);
   const ownerSetPin = useMutation(api.posts.ownerSetDropPin);
   const ownerSetPrivacy = useMutation(api.posts.ownerSetDropPrivacy);
+  // Declared here, with the other hooks: this used to sit *below* the
+  // `if (!post) return null` guard, so the hook count changed the moment a drop
+  // was selected (or cleared) — React rejects that as a conditional hook call
+  // and takes the whole view down with it.
+  const downloadApi = useAction(api.files.download);
   const [ownerPin, setOwnerPin] = useState("");
   const isMaster = isOwnerTag(me?.tag);
 
@@ -122,8 +127,6 @@ export function DropDialog({
       setVerifying(false);
     }
   };
-
-  const downloadApi = useAction(api.files.download);
 
   const download = async () => {
     setDownloading(true);
