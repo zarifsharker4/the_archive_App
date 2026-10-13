@@ -57,10 +57,6 @@ export const findByTag = mutation({
   },
   handler: async (ctx, args) => {
     if (!args.tag.trim()) return null;
-    // Resolved through the shared case-insensitive lookup rather than an exact
-    // `by_tag` match. The index compared the caller's raw string against the
-    // stored value, so claiming `@Zarif_Sarker` while `@zarif_sarker` already
-    // existed slipped past the duplicate check entirely.
     const existing = await resolveUserByTag(ctx.db, args.tag);
     if (existing) {
       throw new Error("Tag already claimed. Choose a unique account tag.");
@@ -82,6 +78,9 @@ export const lookupTag = mutation({
   handler: async (ctx, { tag }) => {
     const user = await resolveUserByTag(ctx.db, tag);
     if (!user) {
+      return { exists: false, hasPin: false, hasEmail: false, maskedEmail: null };
+    }
+    if (isQuarantined(user)) {
       return { exists: false, hasPin: false, hasEmail: false, maskedEmail: null };
     }
     return {

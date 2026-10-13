@@ -56,7 +56,14 @@ export const claimGuestTag = mutation({
     for (let attempt = 0; attempt < 25; attempt++) {
       const n = await nextGuestNumber(ctx);
       const candidate = `${GUEST_TAG_PREFIX}${n}`;
-      if (await resolveUserByTag(ctx.db, candidate)) continue;
+      const hit = await resolveUserByTag(ctx.db, candidate, { includeQuarantined: true });
+      if (hit && !isQuarantined(hit)) continue;
+      if (hit) {
+        // Reuse any quarantined guest row instead of burning a fresh number.
+        const guestName = `Guest ${n}`;
+        await ctx.db.patch(userId, { tag: candidate, name: guestName });
+        return { tag: candidate, name: guestName, created: false };
+      }
       const name = `Guest ${n}`;
       await ctx.db.patch(userId, { tag: candidate, name });
       return { tag: candidate, name, created: true };
@@ -87,6 +94,9 @@ export const tagAvailable = query({
     const found = await findUserByTagIndexed(ctx.db, normalized);
     if (isStaleReservation(found)) {
       return { valid: true, available: true, reason: "expired" as const };
+    }
+    if (isQuarantined(found)) {
+      return { valid: true, available: true, reason: "quarantined" as const };
     }
     return {
       valid: true,
@@ -124,7 +134,8 @@ export const updateProfile = mutation({
         if (
           existing &&
           existing._id !== userId &&
-          !isStaleReservation(existing)
+          !isStaleReservation(existing) &&
+          !isQuarantined(existing)
         ) {
           throw new Error("That tag is already taken");
         }
@@ -148,9 +159,8 @@ export const updateProfile = mutation({
 export const getByTag = query({
   args: { tag: v.string() },
   handler: async (ctx, { tag }) => {
-    // Quarantined accounts are unreachable by tag (resolveUserByTag filters them).
     const found = await resolveUserByTag(ctx.db, tag);
-    return isQuarantined(found) ? null : found;
+    return found && !isQuarantined(found) ? found : null;
   },
 });
 

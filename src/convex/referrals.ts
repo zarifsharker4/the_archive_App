@@ -67,12 +67,14 @@ export const ensureMasterOwner = mutation({
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
     const email = (user.email ?? "").trim().toLowerCase();
-    if (email !== OWNER_EMAIL) return { granted: false, released: null };
-    if (isOwnerTag(user.tag) && user.role === "master_owner") {
-      return { granted: true, released: null };
+    if (email === OWNER_EMAIL) {
+      if (isOwnerTag(user.tag) && user.role === "master_owner") {
+        return { granted: true, released: null };
+      }
+      const released = await takeOwnerTag(ctx, userId);
+      return { granted: true, released };
     }
-    const released = await takeOwnerTag(ctx, userId);
-    return { granted: true, released };
+    return { granted: false, released: null };
   },
 });
 
