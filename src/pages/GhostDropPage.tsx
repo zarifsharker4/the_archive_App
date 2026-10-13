@@ -216,7 +216,11 @@ export default function GhostDropPage() {
 
   // ── Compose ───────────────────────────────────────────────────────────────
   const ready = prepared?.status === "ready";
-  const fileIcon = kindIconOf(prepared.file.type, prepared.file.name);
+  // `prepared` can legitimately be null in the compose view (no attachment),
+  // so resolve the type icon defensively instead of dereferencing it.
+  const FileIcon = prepared
+    ? kindIconOf(prepared.file.type, prepared.file.name)
+    : Paperclip;
 
   return (
     <Shell>
@@ -258,7 +262,7 @@ export default function GhostDropPage() {
             {prepared.thumb ? (              // eslint-disable-next-line @next/next/no-img-element
               <img src={prepared.thumb} alt="" className="size-10 rounded-lg object-cover" />
             ) : (
-              <AttIcon className="size-5 shrink-0 text-muted-foreground" />
+              <FileIcon className="size-5 shrink-0 text-muted-foreground" />
             )}  
             <div className="min-w-0 flex-1">
               <p className="truncate font-mono text-xs font-medium">{prepared.file.name}</p>

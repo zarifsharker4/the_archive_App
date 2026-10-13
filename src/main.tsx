@@ -13,7 +13,7 @@ import { CONVEX_URL } from "@/lib/convex-url";
 import { useConvexAuth, useQuery } from "convex/react";
 import { ConvexReactClient } from "convex/react";
 import { api } from "./convex/_generated/api";
-import React, { StrictMode, useEffect, lazy, Suspense } from "react";
+import React, { StrictMode, useEffect, lazy, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
 import "./index.css";
