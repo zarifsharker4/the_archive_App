@@ -3,7 +3,6 @@ import {
   addAccount,
   forgetAccount,
   listAccounts,
-  rememberSession,
   switchAccount,
   updateAccountMeta,
   setAccountRole,
@@ -89,4 +88,7 @@ export function useAccounts(): AccountContextValue {
   return ctx;
 }
 
-export { rememberSession };
+// Keep this file's exports component-only (AccountProvider, useAccounts).
+// `rememberSession` is re-exported here as a convenience but it is defined in
+// src/lib/accounts.ts; consumers that need it should import from there.
+export { rememberSession } from "@/lib/accounts";

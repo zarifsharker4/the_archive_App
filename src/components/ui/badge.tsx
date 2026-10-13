@@ -44,3 +44,5 @@ function Badge({
 }
 
 export { Badge, badgeVariants }
+// Badge is the only exported component from this module; the line above is
+// intentionally a component export, not a non-component constant/function.

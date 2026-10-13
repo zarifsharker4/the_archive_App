@@ -3,7 +3,6 @@ import {
   addAccount,
   forgetAccount,
   listAccounts,
-  rememberSession,
   switchAccount,
   updateAccountMeta,
   createAccountSlot,
@@ -79,4 +78,4 @@ export function useAccounts(): AccountContextValue {
   return ctx;
 }
 
-export { rememberSession };
+export { rememberSession } from "@/lib/accounts";

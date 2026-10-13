@@ -110,11 +110,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // Re-assert what the pre-paint script already applied, in case a stale
-    // `data-theme` survived a fast refresh.
-    const stored = readStoredTheme();
-    applyTheme(stored);
-    applyTypePreset(readStoredType());
+  // `data-theme` survived a fast refresh.
+  const stored = readStoredTheme();
+  applyTheme(stored);
+  applyTypePreset(readStoredType());
 
+  useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === "archive.theme") setThemeState(readStoredTheme());
       if (e.key === "archive.type") setTypePresetState(readStoredType());
@@ -122,7 +123,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [setThemeState, setTypePresetState]);
 
   // Paint the theme on <html> synchronously (instant visual feedback) and let
   // the React re-render of the consumer tree happen in a transition, so the
@@ -186,6 +187,7 @@ export function useTheme(): ThemeContextValue {
     typePresets: TYPE_PRESETS,
     typePreset: readStoredType(),
     setTypePreset: applyTypePreset,
+
     autoTheme: false,
     setAutoTheme: () => {},
   };

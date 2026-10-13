@@ -1,5 +1,5 @@
 import { type ComponentType } from "react";
-import {} from "lucide-react";
+
 
 /** Key/value shape for the chatbot row rendered in Settings.tsx. */
 export interface ChatbotOption {
