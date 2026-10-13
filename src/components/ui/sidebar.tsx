@@ -612,7 +612,9 @@ function SidebarMenuSkeleton({
     const key = "archive.sidebar.width"
     const cached = store?.getItem(key)
     if (cached !== null) return cached ?? "60%"
-    const value = `${Math.floor((Math.random() * 40) + 50)}%`
+    // Use a simple per-second bucket so repeated re-renders keep a fixed width.
+    const bucket = Math.floor(Date.now() / 1000) % 40
+    const value = `${Math.floor(bucket + 50)}%`
     if (store) store.setItem(key, value)
     return value
   }, [])

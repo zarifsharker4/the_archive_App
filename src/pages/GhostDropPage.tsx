@@ -216,7 +216,7 @@ export default function GhostDropPage() {
 
   // ── Compose ───────────────────────────────────────────────────────────────
   const ready = prepared?.status === "ready";
-  const AttIcon = kindIconOf(prepared.file.type, prepared.file.name);
+  const fileIcon = kindIconOf(prepared.file.type, prepared.file.name);
 
   return (
     <Shell>
