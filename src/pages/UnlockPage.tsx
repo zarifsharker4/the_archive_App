@@ -39,9 +39,11 @@ export function UnlockPage() {
   useEffect(() => {
     if (fired.current || !token || !me) return;
     fired.current = true;
+    let cancelled = false;
     setStatus("working");
     redeem({ code: token })
       .then((result) => {
+        if (cancelled) return;
         setStatus("done");
         setMethodTyped(result.method as "referral_link" | "daily_pin");
         localStorage.setItem("archive.mode", "pro");
@@ -52,9 +54,13 @@ export function UnlockPage() {
         );
       })
       .catch((err: unknown) => {
+        if (cancelled) return;
         setStatus("error");
         setMessage(err instanceof Error ? err.message : "Redemption failed");
       });
+    return () => {
+      cancelled = true;
+    };
   }, [token, me, redeem]);
 
   const handlePinKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -66,10 +72,14 @@ export function UnlockPage() {
 
   useEffect(() => {
     if (!pendingPin || !me) return;
-    setStatus("working");
-    setMessage(null);
+    let cancelled = false;
+    const updateStatus = () => setStatus("working");
+    const clearMessage = () => setMessage(null);
+    updateStatus();
+    clearMessage();
     redeem({ code: pendingPin })
       .then((result) => {
+        if (cancelled) return;
         setStatus("done");
         setMethodTyped(result.method as "referral_link" | "daily_pin");
         localStorage.setItem("archive.mode", "pro");
@@ -80,9 +90,13 @@ export function UnlockPage() {
         );
       })
       .catch((err: unknown) => {
+        if (cancelled) return;
         setStatus("error");
         setMessage(err instanceof Error ? err.message : "Redemption failed");
       });
+    return () => {
+      cancelled = true;
+    };
   }, [pendingPin, me, redeem]);
 
   const isDailyPin = token && /^\d{4}$/.test(token);

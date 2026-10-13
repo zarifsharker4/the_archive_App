@@ -5,7 +5,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import {
@@ -83,8 +82,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // effect only re-subscribes when auto-sync is toggled — never because of a
   // theme change it caused itself. That removes the apply → state → apply
   // feedback loop that made rapid theme swapping feel stuck.
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
+  const fallbackTheme = theme;
 
   // Auto theme sync with OS preference
   useEffect(() => {
@@ -93,7 +91,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const applyForPreference = () => {
       const preferredDark = mediaQuery.matches;
-      const currentMeta = themeMeta(themeRef.current);
+      const currentMeta = themeMeta(fallbackTheme);
       if (preferredDark === currentMeta.dark) return;
 
       const next = preferredDark
@@ -101,7 +99,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         : THEMES.find((t) => t.id === "og") ?? THEMES.find((t) => !t.dark);
       if (!next) return;
       applyTheme(next.id);
-      themeRef.current = next.id;
       startTransition(() => setThemeState(next.id));
     };
 
@@ -109,14 +106,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     applyForPreference();
     mediaQuery.addEventListener("change", applyForPreference);
     return () => mediaQuery.removeEventListener("change", applyForPreference);
-  }, [autoTheme]);
+  }, [autoTheme, fallbackTheme]);
 
   useEffect(() => {
     // Re-assert what the pre-paint script already applied, in case a stale
     // `data-theme` survived a fast refresh.
     const stored = readStoredTheme();
     applyTheme(stored);
-    themeRef.current = stored;
     applyTypePreset(readStoredType());
 
     const onStorage = (e: StorageEvent) => {
@@ -133,7 +129,6 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // header and bottom nav keep responding while a heavy screen repaints.
   const setTheme = useCallback((id: ThemeName) => {
     applyTheme(id);
-    themeRef.current = id;
     startTransition(() => setThemeState(id));
   }, []);
 

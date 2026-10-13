@@ -93,11 +93,18 @@ function Carousel({
 
   React.useEffect(() => {
     if (!api) return
-    onSelect(api)
+    let cancelled = false
+    const apply = () => {
+      if (cancelled) return
+      setCanScrollPrev(api.canScrollPrev())
+      setCanScrollNext(api.canScrollNext())
+    }
+    apply()
     api.on("reInit", onSelect)
     api.on("select", onSelect)
 
     return () => {
+      cancelled = true
       api?.off("select", onSelect)
     }
   }, [api, onSelect])

@@ -40,7 +40,7 @@ const BACKOFF_MAX_MS = 60_000;
 // ── Store ───────────────────────────────────────────────────────────────────
 
 const handlers = new Map<string, OpHandler>();
-let listeners = new Set<() => void>();
+const listeners = new Set<() => void>();
 // `useSyncExternalStore` needs a stable snapshot reference; we only rebuild it
 // when the queue actually changes, so React bails out of identical renders.
 let snapshot: PendingOp[] = [];
@@ -62,6 +62,7 @@ function read(): PendingOp[] {
     return [];
   }
 }
+
 
 function commit(ops: PendingOp[]): void {
   snapshot = ops;

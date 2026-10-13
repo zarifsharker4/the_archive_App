@@ -27,8 +27,8 @@ class ArchiveVault extends Dexie {
   constructor() {
     super("archive-vault");
     this.version(1).stores({
-      files: "id, createdAt, reserved, postId",
-      unlocked: "postId",
+      files: "id, createdAt, reserved, postId, [postId]",
+      unlocked: "++postId",
     });
   }
 }
@@ -81,6 +81,7 @@ export async function isPostUnlocked(postId: string): Promise<boolean> {
 }
 
 export async function markPostUnlocked(postId: string): Promise<void> {
+  if (await isPostUnlocked(postId)) return;
   await vault.unlocked.put({ postId, at: Date.now() });
 }
 
@@ -104,7 +105,7 @@ export async function vaultUsage(): Promise<VaultUsage> {
   return {
     usedBytes,
     systemUsage: est.usage,
-    systemQuota: est.quota,
+    systemQuota: est.quota ?? 0,
   };
 }
 

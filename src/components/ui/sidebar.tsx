@@ -608,7 +608,13 @@ function SidebarMenuSkeleton({
 }) {
   // Random width between 50 to 90%.
   const width = React.useMemo(() => {
-    return `${Math.floor(Math.random() * 40) + 50}%`
+    const store = (typeof localStorage !== "undefined" ? localStorage : null)
+    const key = "archive.sidebar.width"
+    const cached = store?.getItem(key)
+    if (cached !== null) return cached ?? "60%"
+    const value = `${Math.floor((Math.random() * 40) + 50)}%`
+    if (store) store.setItem(key, value)
+    return value
   }, [])
 
   return (

@@ -1,5 +1,5 @@
 import { type ComponentType } from "react";
-import { Archive, Camera, User } from "lucide-react";
+import {} from "lucide-react";
 
 /** Key/value shape for the chatbot row rendered in Settings.tsx. */
 export interface ChatbotOption {
@@ -83,20 +83,18 @@ export function build008Url(prompt: string): string {
   );
 }
 
-export function ChatbotButton({
-  id,
-  label,
-  role,
-  avatar,
-  icon,
-}: {
+type ChatbotButtonProps = {
   id: string;
   label: string;
   role: string;
   prompt: string;
   avatar: string;
   icon: ComponentType<{ className?: string }>;
-}) {
+};
+
+export function ChatbotButton(props: ChatbotButtonProps) {
+  const { id, label, role, avatar, icon } = props;
+  
   const is008 = id === "008.ai";
   const borderClass = is008
     ? "border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]"

@@ -1,14 +1,15 @@
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Link, useParams, useSearchParams } from "react-router";
-import { ArrowLeft, CircleHelp, Loader2 } from "lucide-react";
+import { CircleHelp, Loader2 } from "lucide-react";
 import { DropGrid } from "@/components/archive/DropGrid";
 import { DropDialog } from "@/components/archive/DropDialog";
-import { GuestDrop, downloadGuestDrop } from "@/lib/drops";
+import { GuestDrop } from "@/lib/drops";
 import { type Post } from "@/components/archive/DropGrid";
 import { Id } from "@/convex/_generated/dataModel";
-import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
+import { Link as RouterLink } from "react-router";
+
 
 // Public guest drops are not real Convex `posts` rows, but we render them
 // through the same grid/dialog components. We build a compatible Post shape
@@ -78,13 +79,12 @@ export default function PublicTagPage() {
           <span className="text-lg font-black tracking-tight">
             The <span className="neon-cyan text-primary">Archive</span>
           </span>
-        </Link>
-        <Link
-          to="/"
-          className="font-mono text-xs text-muted-foreground transition-colors hover:text-primary"
-        >
-          back to the drop zone →
-        </Link>
+        </Link>              <RouterLink
+                to="/"
+                className="font-mono text-xs text-muted-foreground transition-colors hover:text-primary"
+              >
+                back to the drop zone →
+              </RouterLink>
       </header>
 
       <section className="relative z-10 mx-auto max-w-6xl px-5 pb-20 pt-14">
@@ -129,12 +129,12 @@ export default function PublicTagPage() {
                 className="min-w-0 flex-1 bg-transparent outline-none font-mono text-sm placeholder:text-muted-foreground"
               />
               <div className="mt-0.5 flex items-center justify-end gap-2">
-                <Link
+                <RouterLink
                   to={`/public/${encodeURIComponent(normalized)}`}
                   className="font-mono text-[10px] text-muted-foreground hover:text-primary"
                 >
                   clear
-                </Link>
+                </RouterLink>
               </div>
             </div>
             <p className="text-center font-mono text-[10px] text-muted-foreground">
@@ -155,12 +155,12 @@ export default function PublicTagPage() {
             <p className="max-w-xs text-xs text-muted-foreground">
               This tag hasn't received any public drops, or it doesn't have a
               Nina inbox yet. Try the{" "}
-              <Link
+              <RouterLink
                 to="/"
                 className="text-primary hover:underline"
               >
                 drop zone
-              </Link>{" "}
+              </RouterLink>{" "}
               to send the first one.
             </p>
           </div>

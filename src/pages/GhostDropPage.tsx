@@ -216,7 +216,7 @@ export default function GhostDropPage() {
 
   // ── Compose ───────────────────────────────────────────────────────────────
   const ready = prepared?.status === "ready";
-  const AttIcon = prepared ? kindIconOf(prepared.file.type, prepared.file.name) : FileText;
+  const AttIcon = kindIconOf(prepared.file.type, prepared.file.name);
 
   return (
     <Shell>
@@ -255,12 +255,11 @@ export default function GhostDropPage() {
         {/* attachment */}
         {prepared ? (
           <div className="mt-3 flex items-center gap-3 rounded-xl border border-border bg-card/60 p-2.5">
-            {prepared.thumb ? (
-              // eslint-disable-next-line @next/next/no-img-element
+            {prepared.thumb ? (              // eslint-disable-next-line @next/next/no-img-element
               <img src={prepared.thumb} alt="" className="size-10 rounded-lg object-cover" />
             ) : (
               <AttIcon className="size-5 shrink-0 text-muted-foreground" />
-            )}
+            )}  
             <div className="min-w-0 flex-1">
               <p className="truncate font-mono text-xs font-medium">{prepared.file.name}</p>
               {prepared.status === "compressing" && (
