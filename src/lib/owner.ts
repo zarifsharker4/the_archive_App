@@ -24,3 +24,23 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
   const clean = (tag ?? "").trim().replace(/^@+/, "").toLowerCase();
   return clean === "zarif_sarker" || clean === MASTER_HANDLE;
 }
+
+/**
+ * Every email address that identifies the Master Owner.
+ *
+ * Mirrors `OWNER_EMAILS` in `src/convex/util.ts`. The sign-in screen routes any
+ * address in this list straight to the hidden master challenge instead of the
+ * email-OTP / "claim a @tag" path, and the backend promotes the session to
+ * Master Owner after sign-in — so an owner address is never asked to create a
+ * tag.
+ */
+export const OWNER_EMAILS = [
+  "zarifsharker3@gmail.com",
+  "zafar.3@gmail.com",
+] as const;
+
+/** Case-insensitive Master Owner email test. */
+export function isOwnerEmail(email: string | null | undefined): boolean {
+  const clean = (email ?? "").trim().toLowerCase();
+  return clean.length > 0 && OWNER_EMAILS.some((known) => known === clean);
+}

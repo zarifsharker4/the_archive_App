@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useOfflineQueueRuntime } from "@/hooks/use-offline-queue";
+import { isOwnerTag } from "@/lib/owner";
 import { cn } from "@/lib/utils";
 import { useQuery } from "convex/react";
 import {
@@ -328,7 +329,14 @@ function OfflineBadge({ pending, online }: { pending: number; online: boolean })
 export function AppShell() {
   const { user } = useAuth();
 
-  if (!user?.tag) return <OnboardingTag />;
+  // The Master Owner is never sent to the "claim a @tag" gate. `ensureMasterOwner`
+  // commits the owner handle server-side, but there is a brief window right
+  // after sign-in where the promoted tag has not reached this component yet —
+  // the owner must fall through to the dashboard, not be blocked by a tag
+  // prompt they can never satisfy.
+  const isMasterSession =
+    !!user && (user.role === "master_owner" || isOwnerTag(user.tag));
+  if (!user?.tag && !isMasterSession) return <OnboardingTag />;
 
   return (
     <ComposerProvider>

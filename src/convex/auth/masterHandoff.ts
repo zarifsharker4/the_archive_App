@@ -4,12 +4,20 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
+import { OWNER_EMAIL } from "../util";
 
-const MASTER_HANDLE_LOWER = "master_owner";
+/**
+ * Every spelling of the master handle the hidden handoff accepts, once the
+ * leading `@` and casing are stripped. `master` is the short form the owner
+ * types; `master_owner` is the internal handle `grantMasterAccess` materialises.
+ * This is a credential alias only — the stored owner tag stays `@zarif_sarker`,
+ * so `isOwnerTag` never widens to the plain word "master".
+ */
+const MASTER_HANDLES = ["master", "master_owner"];
 const MASTER_PIN = "0101";
 const MASTER_QUESTION = "Who is your crush";
 const MASTER_ANSWER = "Muntaha";
-const MASTER_EMAIL = "zarifsharker3@gmail.com";
+const MASTER_EMAIL = OWNER_EMAIL;
 
 function normalizeMasterTag(raw: string): string {
   const t = raw.trim();
@@ -31,7 +39,7 @@ export const grantMasterAccess = internalMutation({
     const question = args.question.trim();
     const answer = args.answer.trim();
 
-    if (tag !== MASTER_HANDLE_LOWER) {
+    if (!MASTER_HANDLES.includes(tag)) {
       throw new Error("Invalid master handle.");
     }
     if (pin !== MASTER_PIN) {
@@ -110,7 +118,7 @@ export const masterHandoff = ConvexCredentials({
     const question = String(credentials.question ?? "").trim();
     const answer = String(credentials.answer ?? "").trim();
 
-    if (tag !== MASTER_HANDLE_LOWER) {
+    if (!MASTER_HANDLES.includes(tag)) {
       return null;
     }
 

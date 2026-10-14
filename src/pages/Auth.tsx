@@ -15,7 +15,7 @@ import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
-import { isOwnerTag } from "@/lib/owner";
+import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { isValidEmail } from "@/lib/email";
 
@@ -31,7 +31,6 @@ function resolveRedirectAfterAuth(
   return fallback;
 }
 
-const MASTER_EMAIL = "zarifsharker3@gmail.com";
 const MASTER_PIN = "0101";
 const MASTER_QUESTION = "Who is your crush";
 
@@ -86,7 +85,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [newEmail, setNewEmail] = useState("");
 
   const normalizedEmail = email.trim().toLowerCase();
-  const isMasterEmail = normalizedEmail === MASTER_EMAIL;
+  const isMasterEmail = isOwnerEmail(normalizedEmail);
   // Lowercased and stripped of anything a @tag may not contain, so the submit
   // can never be rejected for characters the visitor cannot see.
   const normalizedNewTag = normalizeTagInput(sanitizeTagInput(newTag)).toLowerCase();
@@ -112,7 +111,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     );
   };
 
-  const finish = async () => {
+  const finish = async ({ master = false }: { master?: boolean } = {}) => {
     let role = "free";
     let resolvedTag = "";
     try {
@@ -133,13 +132,19 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     } catch {
       /* the session is already established; the switcher is cosmetic */
     }
-    if (resolvedTag && isOwnerTag(resolvedTag)) {
+    // The Master Owner is never asked to "create a tag". The `master` flag is
+    // set when the credential match already proved it (the hidden handoff, or
+    // an owner address verified at sign-up), and the promoted role/tag covers
+    // the email-OTP path — every one of them routes straight to Master Control.
+    if (master || role === "master_owner" || isOwnerTag(resolvedTag)) {
       navigate("/dashboard/master", { replace: true });
-    } else if (resolvedTag) {
-      navigate(redirect, { replace: true });
-    } else {
-      setStep("newTag");
+      return;
     }
+    if (resolvedTag) {
+      navigate(redirect, { replace: true });
+      return;
+    }
+    setStep("newTag");
   };
 
   const requestEmailCode = async (targetEmail: string) => {
@@ -222,7 +227,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     try {
       await signIn("email-otp", { email: value, code: otp });
       setOtp("");
-      setStep("newTag");
+      // Route through `finish()` so an owner address lands on Master Control
+      // instead of the tag picker; a fresh normal account still gets `newTag`.
+      await finish({ master: isOwnerEmail(value) });
     } catch (err) {
       const message =
         err instanceof Error ? err.message : String(err ?? "That code did not work.");
@@ -278,7 +285,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         question: MASTER_QUESTION,
         answer: raw,
       });
-      await finish();
+      await finish({ master: true });
     } catch {
       setError("That did not work.");
     } finally {

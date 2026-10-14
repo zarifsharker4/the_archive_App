@@ -123,6 +123,36 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
 }
 
 /**
+ * The Master Owner's primary email — the address the owner account is bound to.
+ *
+ * Kept here (beside `isOwnerTag`) so it is the single source of truth for the
+ * backend: `referrals.ensureMasterOwner` and the hidden `master-handoff`
+ * provider both key off `OWNER_EMAILS`, and `src/lib/owner.ts` mirrors the same
+ * list for the client.
+ */
+export const OWNER_EMAIL = "zarifsharker3@gmail.com";
+
+/**
+ * Every address that identifies the Master Owner.
+ *
+ * Signing in with any of these requires nothing extra to be promoted: the
+ * session is granted the owner handle + `role: "master_owner"` by
+ * `ensureMasterOwner`, so no "claim a @tag" step is ever shown. The list is
+ * deliberately small and explicit — an address only becomes an owner address by
+ * being added here.
+ */
+export const OWNER_EMAILS: readonly string[] = [
+  OWNER_EMAIL,
+  "zafar.3@gmail.com",
+];
+
+/** Case-insensitive Master Owner email test. */
+export function isOwnerEmail(email: string | null | undefined): boolean {
+  const clean = (email ?? "").trim().toLowerCase();
+  return clean.length > 0 && OWNER_EMAILS.includes(clean);
+}
+
+/**
  * Resolve the Master Owner's user row regardless of tag casing.
  *
  * Tries the indexed exact spellings first (the common case) and only then

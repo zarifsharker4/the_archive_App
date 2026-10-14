@@ -8,8 +8,10 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import {
+  OWNER_EMAIL,
   OWNER_TAG,
   findOwnerUser,
+  isOwnerEmail,
   isOwnerTag,
   makePinHash,
   pinHashMatches,
@@ -24,14 +26,16 @@ import {
  * module every backend file already imports, and re-exported here because most
  * call sites import the tag from this module.
  */
-export { OWNER_TAG };
+export { OWNER_EMAIL, OWNER_TAG };
 
 /**
- * The master owner's email. A session that verifies this address through the
+ * The Master Owner's addresses live in `util.ts` (`OWNER_EMAILS`) beside
+ * `isOwnerTag`, so the client mirror (`src/lib/owner.ts`) and every backend
+ * promotion path agree on one list. A session that verifies any of them via the
  * normal email-OTP flow is promoted to Master Owner automatically, so the owner
- * can always sign in with plain email authentication.
+ * can always sign in with plain email authentication and is never asked to
+ * claim a @tag.
  */
-export const OWNER_EMAIL = "zarifsharker3@gmail.com";
 
 /**
  * Hand the @Zarif_Sarker tag to `userId`, releasing it from any other row that
@@ -70,8 +74,7 @@ export const ensureMasterOwner = mutation({
   args: {},
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
-    const email = (user.email ?? "").trim().toLowerCase();
-    if (email === OWNER_EMAIL) {
+    if (isOwnerEmail(user.email)) {
       if (isOwnerTag(user.tag) && user.role === "master_owner") {
         return { granted: true, released: null };
       }
