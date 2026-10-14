@@ -1,1 +1,0 @@
-async function i(o,a){try{const r=await a(),t=o instanceof Blob?o:new Blob([o],{type:"application/zip"}),e=await fetch(r,{method:"POST",headers:{"Content-Type":t.type||"application/octet-stream"},body:t});if(!e.ok)return;const n=await e.json();return n.storageId?n.storageId:void 0}catch{return}}export{i as u};
