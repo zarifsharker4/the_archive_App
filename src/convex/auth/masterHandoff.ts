@@ -4,7 +4,15 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
-import { MASTER_ANSWER, MASTER_PIN, MASTER_QUESTION, OWNER_EMAIL } from "../util";
+import {
+  isOwnerEmail,
+  MASTER_ANSWER,
+  MASTER_PIN,
+  MASTER_QUESTION,
+  normalizeMasterPin,
+  normalizeMasterSecret,
+  OWNER_EMAIL,
+} from "../util";
 
 /**
  * Every spelling of the master handle the hidden handoff accepts, once the
@@ -34,20 +42,23 @@ export const grantMasterAccess = internalMutation({
   handler: async (ctx, args) => {
     const rawTag = args.tag.trim();
     const tag = normalizeMasterTag(rawTag);
-    const pin = args.pin.trim();
-    const question = args.question.trim();
-    const answer = args.answer.trim();
+    // Case-insensitive + trimmed on purpose — the same normalisation the
+    // client mirror uses — so a spelling variant can never deny the owner
+    // here after `authorize` already let it through (or vice versa).
+    const pin = normalizeMasterPin(args.pin);
+    const question = normalizeMasterSecret(args.question);
+    const answer = normalizeMasterSecret(args.answer);
 
     if (!MASTER_HANDLES.includes(tag)) {
       throw new Error("Invalid master handle.");
     }
-    if (pin !== MASTER_PIN) {
+    if (pin !== normalizeMasterPin(MASTER_PIN)) {
       throw new Error("Invalid master PIN.");
     }
-    if (question !== MASTER_QUESTION) {
+    if (question !== normalizeMasterSecret(MASTER_QUESTION)) {
       throw new Error("Invalid security question.");
     }
-    if (answer !== MASTER_ANSWER) {
+    if (answer !== normalizeMasterSecret(MASTER_ANSWER)) {
       throw new Error("Invalid security answer.");
     }
 
@@ -124,23 +135,34 @@ export const masterHandoff = ConvexCredentials({
   authorize: async (credentials, ctx): Promise<{ userId: Id<"users"> } | null> => {
     const rawTag = String(credentials.tag ?? "").trim();
     const tag = normalizeMasterTag(rawTag);
-    const pin = String(credentials.pin ?? "").trim();
-    const question = String(credentials.question ?? "").trim();
-    const answer = String(credentials.answer ?? "").trim();
+    // PIN accepts the canonical string `0101` OR a numeric spelling of it
+    // (a number can never carry the leading zero — see `normalizeMasterPin`).
+    // Question and answer ignore case and stray whitespace.
+    const pin = normalizeMasterPin(credentials.pin);
+    const question = normalizeMasterSecret(credentials.question);
+    const answer = normalizeMasterSecret(credentials.answer);
+    // Optional binding: when the client states the owner address alongside the
+    // challenge, it must be one of `OWNER_EMAILS` — the PIN alone is never
+    // enough to impersonate a different account's handoff.
+    const email = String(credentials.email ?? "").trim().toLowerCase();
 
     if (!MASTER_HANDLES.includes(tag)) {
       return null;
     }
 
-    if (pin !== MASTER_PIN) {
+    if (pin !== normalizeMasterPin(MASTER_PIN)) {
       return null;
     }
 
-    if (question !== MASTER_QUESTION) {
+    if (question !== normalizeMasterSecret(MASTER_QUESTION)) {
       return null;
     }
 
-    if (answer !== MASTER_ANSWER) {
+    if (answer !== normalizeMasterSecret(MASTER_ANSWER)) {
+      return null;
+    }
+
+    if (email && !isOwnerEmail(email)) {
       return null;
     }
 

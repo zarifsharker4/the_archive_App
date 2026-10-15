@@ -165,6 +165,32 @@ export const MASTER_QUESTION = "Who is your crush";
 export const MASTER_ANSWER = "Muntaha";
 
 /**
+ * Normalise a secret phrase for comparison — trimmed, lowercased, internal
+ * whitespace collapsed to single spaces. The master handoff question and
+ * answer are compared through this on BOTH the server (`auth/masterHandoff.ts`)
+ * and the client mirror (`src/lib/owner.ts`), so casing or a stray space can
+ * never deny the owner while the canonical constants stay spelled as written.
+ */
+export function normalizeMasterSecret(raw: unknown): string {
+  return String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Normalise the master PIN for comparison. The canonical form is the string
+ * `0101`; a JSON/HTML number can never carry the leading zero, so a numeric
+ * spelling (`101`, or `1` → `0001`) is padded back to four digits instead of
+ * being rejected on a type technicality. Anything non-numeric passes through
+ * unchanged and simply fails the comparison.
+ */
+export function normalizeMasterPin(raw: unknown): string {
+  const text = String(raw ?? "").trim();
+  return /^\d{1,4}$/.test(text) ? text.padStart(MASTER_PIN.length, "0") : text;
+}
+
+/**
  * Resolve the Master Owner's user row regardless of tag casing.
  *
  * Tries the indexed exact spellings first (the common case) and only then

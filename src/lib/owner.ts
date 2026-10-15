@@ -57,3 +57,25 @@ export function isOwnerEmail(email: string | null | undefined): boolean {
 export const MASTER_PIN = "0101";
 export const MASTER_QUESTION = "Who is your crush";
 export const MASTER_ANSWER = "Muntaha";
+
+/**
+ * Client mirror of `normalizeMasterSecret` in `src/convex/util.ts` — trimmed,
+ * lowercased, internal whitespace collapsed — so the challenge screens accept
+ * casing/spelling variants exactly the way the server now does.
+ */
+export function normalizeMasterSecret(raw: unknown): string {
+  return String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * Client mirror of `normalizeMasterPin` in `src/convex/util.ts` — accepts the
+ * canonical string `0101` or a numeric spelling of it (numbers drop the
+ * leading zero, so `101` pads back to `0101`).
+ */
+export function normalizeMasterPin(raw: unknown): string {
+  const text = String(raw ?? "").trim();
+  return /^\d{1,4}$/.test(text) ? text.padStart(MASTER_PIN.length, "0") : text;
+}

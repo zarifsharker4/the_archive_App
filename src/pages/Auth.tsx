@@ -21,6 +21,8 @@ import {
   MASTER_ANSWER,
   MASTER_PIN,
   MASTER_QUESTION,
+  normalizeMasterPin,
+  normalizeMasterSecret,
 } from "@/lib/owner";
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { isValidEmail } from "@/lib/email";
@@ -292,7 +294,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const submitMasterQuestion = (raw: string) => {
     if (submitting) return;
     if (!raw) return;
-    if (raw.toLowerCase() !== MASTER_QUESTION.toLowerCase()) {
+    if (
+      normalizeMasterSecret(raw) !== normalizeMasterSecret(MASTER_QUESTION)
+    ) {
       setError("That did not work.");
       setQuestion("");
       return;
@@ -310,12 +314,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
    */
   const submitMasterAnswer = (raw: string) => {
     if (submitting || !raw) return;
-    if (raw !== MASTER_ANSWER) {
+    // Case-insensitive + whitespace-tolerant, matching the server exactly.
+    if (normalizeMasterSecret(raw) !== normalizeMasterSecret(MASTER_ANSWER)) {
       setError("That did not work.");
       setAnswer("");
       return;
     }
-    setAnswer(raw);
+    setAnswer(raw.trim());
     setError(null);
     setPin("");
     setStep("masterPin");
@@ -331,7 +336,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setSubmitting(true);
     setError(null);
     try {
-      if (raw !== MASTER_PIN) {
+      if (normalizeMasterPin(raw) !== normalizeMasterPin(MASTER_PIN)) {
         setError("That did not work.");
         setPin("");
         return;
@@ -341,9 +346,16 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         pin: MASTER_PIN,
         question: MASTER_QUESTION,
         answer,
+        // Bound server-side: the backend rejects the handoff outright when a
+        // stated email is not one of the owner addresses.
+        email: normalizedEmail,
       });
       await finish({ master: true });
-    } catch {
+    } catch (err) {
+      // The challenge itself stays silent by design, but the real server-side
+      // denial is surfaced to the owner's devtools console so a stale
+      // deployment or a rejected credential is diagnosable.
+      console.error("master-handoff sign-in failed:", err);
       setError("That did not work.");
     } finally {
       setSubmitting(false);
