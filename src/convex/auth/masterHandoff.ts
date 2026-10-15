@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
-import { OWNER_EMAIL } from "../util";
+import { MASTER_ANSWER, MASTER_PIN, MASTER_QUESTION, OWNER_EMAIL } from "../util";
 
 /**
  * Every spelling of the master handle the hidden handoff accepts, once the
@@ -14,9 +14,8 @@ import { OWNER_EMAIL } from "../util";
  * so `isOwnerTag` never widens to the plain word "master".
  */
 const MASTER_HANDLES = ["master", "master_owner"];
-const MASTER_PIN = "0101";
-const MASTER_QUESTION = "Who is your crush";
-const MASTER_ANSWER = "Muntaha";
+// Credentials live in `../util` beside `OWNER_EMAILS` so backend and the
+// client mirror (`src/lib/owner.ts`) can never drift apart.
 const MASTER_EMAIL = OWNER_EMAIL;
 
 function normalizeMasterTag(raw: string): string {
@@ -59,6 +58,17 @@ export const grantMasterAccess = internalMutation({
       .first();
 
     if (existing) {
+      // Deliver on the guarantee above: a row left demoted or quarantined
+      // would mint a session that `users.currentUser` refuses to return, and
+      // the owner would land in the "claim a @tag" gate (or be bounced back
+      // to /auth) immediately after signing in. Heal it here, server-side,
+      // before any session exists.
+      if (existing.role !== "master_owner" || existing.quarantined) {
+        await ctx.db.patch(existing._id, {
+          role: "master_owner",
+          quarantined: false,
+        });
+      }
       return { userId: existing._id };
     }
 

@@ -15,7 +15,13 @@ import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
-import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
+import {
+  isOwnerEmail,
+  isOwnerTag,
+  MASTER_ANSWER,
+  MASTER_PIN,
+  MASTER_QUESTION,
+} from "@/lib/owner";
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { isValidEmail } from "@/lib/email";
 
@@ -31,14 +37,12 @@ function resolveRedirectAfterAuth(
   return fallback;
 }
 
-const MASTER_PIN = "0101";
-const MASTER_QUESTION = "Who is your crush";
-
 type Step =
   | "signinEmail"
   | "signinCode"
   | "masterQuestion"
   | "masterAnswer"
+  | "masterPin"
   | "newEmail"
   | "newOtp"
   | "newTag";
@@ -79,6 +83,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [otp, setOtp] = useState("");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
+  const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [newTag, setNewTag] = useState("");
@@ -114,13 +119,36 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const finish = async ({ master = false }: { master?: boolean } = {}) => {
     let role = "free";
     let resolvedTag = "";
+
+    // A freshly-minted session can lag a beat behind the `signIn()` promise.
+    // When it does, `ensureMasterOwner` threw — so the promotion never ran —
+    // and `currentUser` came back null, which dropped the owner into the
+    // "claim a @tag" gate or let `RequireAuth` bounce the navigation straight
+    // back to /auth. Poll until the session is visible, promote, then read.
+    const loadUser = async () => {
+      try {
+        return await convex.query(api.users.currentUser, {});
+      } catch {
+        return null;
+      }
+    };
+    // ~30 × 100ms ≈ 3s of patience; a bounded loop (no wall-clock reads) so
+    // the render-purity rules stay happy and the wait can never run forever.
+    let sessionUser = await loadUser();
+    for (let attempt = 0; attempt < 30 && !sessionUser; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      sessionUser = await loadUser();
+    }
+
     try {
       await ensureMasterOwner({});
     } catch {
       /* not the master address — nothing to promote */
     }
     try {
-      const user = await convex.query(api.users.currentUser, {});
+      // Re-read after `ensureMasterOwner` so `role`/`tag` reflect the
+      // promotion, not the pre-promotion snapshot taken above.
+      const user = (await loadUser()) ?? sessionUser;
       if (user) {
         role = user.role ?? "free";
         resolvedTag = user.tag ?? "";
@@ -274,16 +302,45 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep("masterAnswer");
   };
 
-  const submitMasterAnswer = async (raw: string) => {
+  /**
+   * Step 3 of the handoff: the secret answer is verified HERE, locally, and
+   * the very next screen is the Secret PIN. No `signIn` runs on this step —
+   * authenticating before the PIN was entered is what bounced the flow back
+   * to /auth between the answer and the PIN.
+   */
+  const submitMasterAnswer = (raw: string) => {
     if (submitting || !raw) return;
+    if (raw !== MASTER_ANSWER) {
+      setError("That did not work.");
+      setAnswer("");
+      return;
+    }
+    setAnswer(raw);
+    setError(null);
+    setPin("");
+    setStep("masterPin");
+  };
+
+  /**
+   * Step 4: PIN `0101` is the only place this flow authenticates. On success
+   * `finish({ master: true })` goes straight to /dashboard/master — no email
+   * OTP, no tag picker, no return to /auth.
+   */
+  const submitMasterPin = async (raw: string) => {
+    if (submitting || !/^\d{4}$/.test(raw)) return;
     setSubmitting(true);
     setError(null);
     try {
+      if (raw !== MASTER_PIN) {
+        setError("That did not work.");
+        setPin("");
+        return;
+      }
       await signIn("master-handoff", {
         tag: "master_owner",
         pin: MASTER_PIN,
         question: MASTER_QUESTION,
-        answer: raw,
+        answer,
       });
       await finish({ master: true });
     } catch {
@@ -293,7 +350,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
-  const isMasterPath = step === "masterQuestion" || step === "masterAnswer";
+  const isMasterPath =
+    step === "masterQuestion" || step === "masterAnswer" || step === "masterPin";
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-background">
@@ -326,7 +384,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     e.preventDefault();
                     if (submitting || !normalizedEmail) return;
                     if (isMasterEmail) {
+                      // Step 1 → 2: the owner address enters the hidden
+                      // challenge. Clear any previous attempt so a stale
+                      // answer or PIN can never short-circuit the screens.
                       setError(null);
+                      setQuestion("");
+                      setAnswer("");
+                      setPin("");
                       setStep("masterQuestion");
                       return;
                     }
@@ -478,7 +542,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     const field = e.currentTarget.elements.namedItem(
                       "answer",
                     ) as HTMLInputElement | null;
-                    void submitMasterAnswer(field?.value.trim() ?? "");
+                    submitMasterAnswer(field?.value.trim() ?? "");
                   }}
                   className="space-y-4"
                 >
@@ -516,7 +580,60 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ) : (
                       <ArrowRight className="h-4 w-4" />
                     )}
-                    Unlock master access
+                    Continue
+                  </Button>
+                </form>
+              )}
+
+              {/* ── Master: secret PIN — the only authentication point ── */}
+              {step === "masterPin" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const field = e.currentTarget.elements.namedItem(
+                      "pin",
+                    ) as HTMLInputElement | null;
+                    void submitMasterPin(field?.value.trim() ?? "");
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="rounded-lg border border-rose-900/40 bg-rose-950/20 p-4">
+                    <p className="flex items-center gap-2 text-sm text-rose-300">
+                      <Lock className="h-3.5 w-3.5" />
+                      Secret PIN
+                    </p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Question and answer confirmed. Enter the 4-digit secret
+                      PIN to complete the handoff.
+                    </p>
+                  </div>
+
+                  <Input
+                    name="pin"
+                    value={pin}
+                    onChange={(e) =>
+                      setPin(e.target.value.replace(/\D/g, "").slice(0, 4))
+                    }
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={4}
+                    placeholder="••••"
+                    autoComplete="off"
+                    className="font-mono tracking-[0.6em]"
+                    autoFocus
+                  />
+
+                  <Button
+                    type="submit"
+                    disabled={submitting || pin.length !== 4}
+                    className="w-full gap-2"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    Authenticate
                   </Button>
                 </form>
               )}

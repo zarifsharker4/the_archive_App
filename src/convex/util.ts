@@ -153,6 +153,18 @@ export function isOwnerEmail(email: string | null | undefined): boolean {
 }
 
 /**
+ * The hidden master handoff credentials — the single backend source of truth.
+ *
+ * `auth/masterHandoff.ts` imports these and re-validates every value before a
+ * session is minted; `src/lib/owner.ts` mirrors them for the four challenge
+ * screens in `Auth.tsx` (email → question → answer → PIN `0101`). The client
+ * copies only drive the UI — a forged value still dies at the server.
+ */
+export const MASTER_PIN = "0101";
+export const MASTER_QUESTION = "Who is your crush";
+export const MASTER_ANSWER = "Muntaha";
+
+/**
  * Resolve the Master Owner's user row regardless of tag casing.
  *
  * Tries the indexed exact spellings first (the common case) and only then

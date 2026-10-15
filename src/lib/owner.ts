@@ -44,3 +44,16 @@ export function isOwnerEmail(email: string | null | undefined): boolean {
   const clean = (email ?? "").trim().toLowerCase();
   return clean.length > 0 && OWNER_EMAILS.some((known) => known === clean);
 }
+
+/**
+ * The hidden master handoff credentials, mirrored for the client.
+ *
+ * Matches `MASTER_PIN` / `MASTER_QUESTION` / `MASTER_ANSWER` in
+ * `src/convex/util.ts`, which `auth/masterHandoff.ts` re-validates server-side
+ * before any session is minted. `Auth.tsx` drives the four challenge screens
+ * with these: email → question → answer → PIN `0101`. A wrong value here can
+ * only fail the attempt — the server is still the authority.
+ */
+export const MASTER_PIN = "0101";
+export const MASTER_QUESTION = "Who is your crush";
+export const MASTER_ANSWER = "Muntaha";
