@@ -1074,10 +1074,15 @@
   /* ── Mobile overflow guards ─────────────────────────────────────────
    * A phone is the narrowest surface the app renders on, and the scaled type
    * (up to the "Ultra" preset) plus long labels is what pushed buttons past
-   * their containers. `clip` — rather than `hidden` — stops a stray
-   * over-wide child from starting a horizontal scroll WITHOUT creating a
-   * scroll container, so `position: sticky` headers and the fixed bottom bar
-   * keep working exactly as before. */
+   * their containers. `clip` — rather than `hidden` — stops a stray over-wide
+   * child from starting a horizontal scroll WITHOUT creating a scroll
+   * container, so `position: sticky` headers and the fixed bottom bar keep
+   * working exactly as before. Per the spec, `overflow-y` says `visible` while
+   * the other axis is `clip`, so vertical document scrolling is untouched.
+   *
+   * Both rules are narrower than they look: the clip is the last resort behind
+   * the structural fixes below (min-width, truncate, wrapping), because clipped
+   * content cannot be scrolled into view by any means. */
   html,
   body {
     max-width: 100%;
@@ -1093,6 +1098,17 @@
     .flex > *,
     .grid > * {
       min-width: 0;
+    }
+
+    /* The shared Button base is `whitespace-nowrap`, so on a phone a long label
+     * runs past the edge of its container rather than wrapping inside it.
+     * Wrapping is the correct behaviour at these widths; single-line chips and
+     * badges keep their own `whitespace-nowrap` because they are spans, not
+     * buttons. */
+    button,
+    [role="button"] {
+      white-space: normal;
+      overflow-wrap: break-word;
     }
   }
 
