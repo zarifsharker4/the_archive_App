@@ -59,18 +59,24 @@ const NAV = [
   { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true },
 ] as const;
 
-/** Secondary mobile destinations (header icons cover Ghost + Settings). */
+/**
+ * Secondary mobile destinations (header icons cover Ghost + Settings).
+ *
+ * Each chip carries its icon so the bottom bar renders real, visible tap
+ * targets — the previous version rendered only an `sr-only` label, which left
+ * an invisible, unusable nav strip on mobile.
+ */
 const MOBILE_CHIPS = [
-  { to: "/dashboard/ai", label: "AI Studio" },
-  { to: "/dashboard/themes", label: "Themes" },
-  { to: "/dashboard/forums", label: "Forums" },
-  { to: "/dashboard/community", label: "Community" },
-  { to: "/dashboard/reserve", label: "Reserve" },
-  { to: "/dashboard/tools/cerebro", label: "Cerebro" },
-  { to: "/dashboard/tools/pdf", label: "Studio" },
-  { to: "/dashboard/tools/radar", label: "Radar" },
-  { to: "/dashboard/tools/shield", label: "Shield" },
-  { to: "/dashboard/nina", label: "Nina Project" },
+  { to: "/dashboard", label: "The Grid", icon: Grid3X3 },
+  { to: "/dashboard/ai", label: "AI Studio", icon: Bot },
+  { to: "/dashboard/themes", label: "Themes", icon: Palette },
+  { to: "/dashboard/forums", label: "Forums", icon: Shield },
+  { to: "/dashboard/community", label: "Community", icon: Users },
+  { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck },
+  { to: "/dashboard/tools/cerebro", label: "Cerebro", icon: Sparkles },
+  { to: "/dashboard/tools/pdf", label: "Studio", icon: FileOutput },
+  { to: "/dashboard/tools/radar", label: "Radar", icon: Radar },
+  { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint },
 ] as const;
 
 /** Section 9.2: the decoy dashboard replaces the real app in Ghost Mode. */
@@ -267,20 +273,29 @@ function Shell() {
 
         {/* Mobile bottom nav */}
         <nav className="sticky bottom-0 z-30 flex items-center justify-around border-t border-border/70 bg-background/85 px-2 py-2 backdrop-blur-xl" aria-label="Mobile">
-          {MOBILE_CHIPS.map(({ to, label }) => (
-            <Link
-              key={to}
-              to={to}
-              className={cn(
-                "flex flex-col items-center gap-0.5 px-2 py-1 text-[10px] transition-colors",
-                location.pathname.startsWith(to)
-                  ? "text-primary"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              <span className="sr-only">{label}</span>
-            </Link>
-          ))}
+          {MOBILE_CHIPS.map(({ to, label, icon: Icon }) => {
+            const active =
+              to === "/dashboard"
+                ? location.pathname === to
+                : location.pathname.startsWith(to);
+            return (
+              <Link
+                key={to}
+                to={to}
+                aria-label={label}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[9px] transition-colors",
+                  active
+                    ? "text-primary"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Icon className="size-4" />
+                <span className="truncate">{label}</span>
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </div>

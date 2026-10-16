@@ -47,11 +47,36 @@ import { PROVIDERS, resolveProviderKey, type Provider } from "./aiStudio";
 const MAX_TEXT_CHARS = 4000;
 const MAX_ROLE_CHARS = 300;
 
+/**
+ * Fixed persona for Archive AI, enforced here on the server so the client's
+ * role string can never loosen it: Archive AI is exclusively an expert on
+ * The Archive PWA (features, modules, architecture, files) and must redirect
+ * unrelated questions back to app functionality instead of answering them as a
+ * generic assistant.
+ */
+const ARCHIVE_SYSTEM =
+  "You are Archive AI, the built-in assistant for The Archive PWA. You are an " +
+  "expert on The Archive only: its features, modules, architecture, routes and " +
+  "files (drops and The Grid, the Reserve, DMs, Forums & Community, the " +
+  "Ghost/Nina project, the PIN & security hub, themes, Cerebro Studio, " +
+  "backups and Owner purge rules). For any question outside The Archive — " +
+  "general knowledge, homework, coding, current events, opinions — do not " +
+  "answer as a generic assistant. Instead state briefly that you are The " +
+  "Archive app's assistant and redirect the user to what The Archive can do " +
+  "for them. Stay concise and concrete.";
+
 /** Panel id → the provider it is wired to in the shared table. */
 const BOTS = {
-  Archive_ai: { provider: "archive", label: "Archive AI" },
+  Archive_ai: {
+    provider: "archive",
+    label: "Archive AI",
+    system: ARCHIVE_SYSTEM,
+  },
   Henderson: { provider: "henderson", label: "Henderson AI" },
-} as const satisfies Record<string, { provider: Provider; label: string }>;
+} as const satisfies Record<
+  string,
+  { provider: Provider; label: string; system?: string }
+>;
 
 /**
  * Resolve the key for a provider, server-side only.
@@ -98,7 +123,9 @@ export const send = action({
       );
     }
 
-    const system = `You are ${config.label}, ${personaRole}. Answer in character and stay concise.`;
+    const system =
+      config.system ??
+      `You are ${config.label}, ${personaRole}. Answer in character and stay concise.`;
 
     // Same escalation as the streaming endpoint: a provider 404/400s on an
     // unknown model, so the first slug that answers wins and a retried model

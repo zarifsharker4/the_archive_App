@@ -39,6 +39,7 @@ type Step =
   | "signinCode"
   | "masterQuestion"
   | "masterAnswer"
+  | "masterPin"
   | "newEmail"
   | "newOtp"
   | "newTag";
@@ -79,6 +80,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [otp, setOtp] = useState("");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
+  const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [newTag, setNewTag] = useState("");
@@ -274,26 +276,48 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep("masterAnswer");
   };
 
-  const submitMasterAnswer = async (raw: string) => {
+  const submitMasterAnswer = (raw: string) => {
     if (submitting || !raw) return;
+    setAnswer(raw);
+    setError(null);
+    setPin("");
+    // No email code is dispatched anywhere in this path — the Secret PIN
+    // step that follows replaces the verification-code system entirely.
+    setStep("masterPin");
+  };
+
+  /**
+   * Final master step: the Secret PIN replaces the emailed verification code
+   * entirely. Email + question + answer + PIN are all validated (client check
+   * first, then the `master-handoff` provider on the server), and a correct
+   * PIN logs the owner straight in as Master Owner — no tag picker, no
+   * "create a tag" modal, no verification email.
+   */
+  const submitMasterPin = async (raw: string) => {
+    if (submitting || raw.length !== MASTER_PIN.length) return;
     setSubmitting(true);
     setError(null);
     try {
       await signIn("master-handoff", {
         tag: "master_owner",
-        pin: MASTER_PIN,
+        email: normalizedEmail,
+        pin: raw,
         question: MASTER_QUESTION,
-        answer: raw,
+        answer,
       });
+      // `master: true` routes straight to the authenticated Master Control
+      // session — the tag-creation step is never shown for the owner.
       await finish({ master: true });
     } catch {
       setError("That did not work.");
+      setPin("");
     } finally {
       setSubmitting(false);
     }
   };
 
-  const isMasterPath = step === "masterQuestion" || step === "masterAnswer";
+  const isMasterPath =
+    step === "masterQuestion" || step === "masterAnswer" || step === "masterPin";
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-background">
@@ -516,8 +540,71 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ) : (
                       <ArrowRight className="h-4 w-4" />
                     )}
-                    Unlock master access
+                    Continue — enter the Secret PIN
                   </Button>
+                </form>
+              )}
+
+              {/* ── Master: Secret PIN (replaces the emailed code) ── */}
+              {step === "masterPin" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submitMasterPin(pin);
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="rounded-lg border border-rose-900/40 bg-rose-950/20 p-4">
+                    <p className="flex items-center gap-2 text-sm text-rose-300">
+                      <Lock className="h-3.5 w-3.5" />
+                      Secret PIN
+                    </p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      No code was emailed. Enter the 4-digit Secret PIN to open
+                      the Master Owner session.
+                    </p>
+                  </div>
+
+                  <InputOTP
+                    value={pin}
+                    onChange={(v) => {
+                      setPin(v);
+                      if (error) setError(null);
+                    }}
+                    maxLength={4}
+                    className="w-full"
+                    autoFocus
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: 4 }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+
+                  <Button
+                    type="submit"
+                    disabled={submitting || pin.length !== MASTER_PIN.length}
+                    className="w-full gap-2"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    Unlock Master Owner
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setStep("masterAnswer");
+                      setPin("");
+                      setError(null);
+                    }}
+                  >
+                    back to the secret answer
+                  </button>
                 </form>
               )}
 

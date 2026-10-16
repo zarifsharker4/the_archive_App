@@ -19,7 +19,10 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 /**
- * AI COPILOT — the Gemini/OpenRouter brain wired into Cerebro Studio.
+ * CEREBRO AI — the Gemini-powered copilot wired into Cerebro Studio.
+ *
+ * One dedicated assistant on one engine (Gemini): the old generic
+ * "Gemini / Archive / Henderson" provider pane is gone.
  *
  * Five modes, all served by the streaming endpoint in `src/convex/aiStudio.ts`:
  *
@@ -132,11 +135,15 @@ const MODES: {
   },
 ];
 
-const PROVIDER_LABELS: Record<AiProvider, string> = {
-  gemini: "Gemini",
-  archive: "Archive AI",
-  henderson: "Henderson AI",
-};
+/**
+ * Cerebro AI is Gemini-backed, full stop.
+ *
+ * The studio used to expose a generic "Gemini · Archive · Henderson" provider
+ * pane — a leftover from the AI hub, not a studio tool. It is removed: the
+ * copilot is one dedicated assistant (Cerebro AI) on one engine (Gemini), so
+ * there is nothing left to pick.
+ */
+const CEREBRO_PROVIDER: AiProvider = "gemini";
 
 const VFX_IDS = ["spores", "flayer", "vhs", "runes"] as const;
 
@@ -156,7 +163,7 @@ function systemFor(mode: Mode, ctx: string): string {
       return `${base} The selected clip is: ${ctx}. Reply with ONLY minified JSON: {"patch":{"brightness":number,"contrast":number,"saturation":number,"chromaOn":boolean,"chromaColor":"#rrggbb","chromaTolerance":number,"denoise":boolean,"vfx":string[],"blurMask":boolean},"summary":string}. Include only fields worth changing. brightness -1 to 1, contrast 0.5-2, saturation 0-2, chromaTolerance 0-255. Allowed vfx ids: ${VFX_IDS.join(", ")}.`;
     case "chat":
     default:
-      return `${base} Answer as a working editor: specific, short and actionable.`;
+      return `${base} You are the studio's guide as well as its editor: answer as a working editor — specific, short and actionable — and steer users through Cerebro Studio's tools and The Archive's editing features (AI Captions, the multi-track timeline, splits and keyframes, the chroma matte, the VFX pack, the mixer, voiceover recording and WebM export). If a question is about a feature, say which tool does it and how to drive it. If it is unrelated to video editing or this app, briefly say you are Cerebro AI, the Cerebro Studio copilot, and point the user back to editing workflows and app features.`;
   }
 }
 
@@ -209,7 +216,6 @@ export function CerebroAI({
   onPatchClip,
 }: CerebroAiProps) {
   const [mode, setMode] = useState<Mode>("captions");
-  const [provider, setProvider] = useState<AiProvider>("gemini");
   const [input, setInput] = useState("");
   const [pendingEdits, setPendingEdits] = useState<
     { id: string; name: string; patch: CerebroAiPatchSpec }[] | null
@@ -345,7 +351,7 @@ export function CerebroAI({
     setPendingSummary(null);
     try {
       await run({
-        provider,
+        provider: CEREBRO_PROVIDER,
         prompt,
         system: systemFor(mode, buildContext()),
         onComplete: handleComplete,
@@ -355,34 +361,17 @@ export function CerebroAI({
     }
   };
 
-  const keyBound = keyStatus?.[provider];
+  const keyBound = keyStatus?.[CEREBRO_PROVIDER];
 
   return (
     <div className="glass rounded-2xl p-3">
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
         <span className="flex items-center gap-1.5 text-sm font-bold">
-          <Sparkles className="size-4 text-primary" /> AI Copilot
+          <Sparkles className="size-4 text-primary" /> Cerebro AI
         </span>
         <span className="font-mono text-[10px] text-muted-foreground">
-          Gemini · Archive · Henderson
+          Gemini-powered · video editing copilot
         </span>
-        <div className="ml-auto flex items-center gap-1">
-          {(Object.keys(PROVIDER_LABELS) as AiProvider[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setProvider(id)}
-              aria-pressed={provider === id}
-              className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition-colors ${
-                provider === id
-                  ? "border-primary/60 bg-primary/15 text-primary"
-                  : "border-border text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {PROVIDER_LABELS[id]}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* Mode picker */}
@@ -453,7 +442,7 @@ export function CerebroAI({
         )}
         {keyStatus && !keyBound && (
           <Badge variant="destructive" className="font-mono text-[10px]">
-            {PROVIDER_LABELS[provider]} key missing
+            Gemini key missing
           </Badge>
         )}
         <span className="ml-auto font-mono text-[10px] text-muted-foreground">

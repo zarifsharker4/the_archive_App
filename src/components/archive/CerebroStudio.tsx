@@ -1103,7 +1103,8 @@ export function CerebroStudio() {
             </div>
           </div>
 
-          {/* AI Copilot — streamed Gemini / OpenRouter authoring */}
+          {/* Cerebro AI — the Gemini-powered copilot (script, captions,
+              timeline, asset and chat modes) streamed live */}
           <CerebroAI
             clips={clips}
             selected={

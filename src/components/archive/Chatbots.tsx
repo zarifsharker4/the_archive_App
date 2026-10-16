@@ -226,15 +226,26 @@ export function ChatPanel({
   );
 }
 
-/** Chatbot 1 — Archive_ai */
+/**
+ * Chatbot 1 — Archive_ai.
+ *
+ * Exclusively an expert on The Archive PWA: features, modules, architecture
+ * and files. Anything unrelated is identified as out of scope and redirected
+ * back to app functionality — it never answers as a generic assistant.
+ */
 export function Archive_ai() {
   return (
     <ChatPanel
       id="Archive_ai"
       label="Archive AI"
-      role="App support & system moderation AI"
+      role={
+        "the exclusive assistant for The Archive PWA — its features, modules, " +
+        "architecture and files. For anything outside The Archive, say so and " +
+        "guide the user back to app functionality instead of answering " +
+        "generally."
+      }
       prompt={[
-        "Ask me anything about The Archive — its features, user reports, guidelines and Owner purge rules.",
+        "Ask me anything about The Archive — its features, modules, user reports, guidelines and Owner purge rules.",
         "What can I drop?",
         "How do I report a user?",
         "What is the Owner purge rule?",
@@ -250,7 +261,7 @@ export function Henderson() {
     <ChatPanel
       id="Henderson"
       label="Henderson AI"
-      role="All-in-one global assistant & homework solver (Dustin)"
+      role="All-in-one global assistant & homework solver"
       prompt={[
         "Ask me anything — homework, code, general questions, complex tasks.",
         "Explain how photosynthesis works.",

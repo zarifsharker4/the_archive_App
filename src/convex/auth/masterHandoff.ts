@@ -4,7 +4,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
-import { OWNER_EMAIL } from "../util";
+import { isOwnerEmail, OWNER_EMAIL } from "../util";
 
 /**
  * Every spelling of the master handle the hidden handoff accepts, once the
@@ -94,15 +94,17 @@ export const grantMasterAccess = internalMutation({
  * detected the master owner handle and PIN `0101`.
  *
  * Flow (all server-validated):
- *   1. Tag normalizes to `master_owner` (case-insensitive).
- *   2. PIN `0101` does NOT log in directly; it is accepted only as the trigger
- *      that advances the hidden challenge.
- *   3. Question must match exactly: `Who is your crush`.
- *   4. Answer must match exactly: `Muntaha`.
+ *   1. The submitted email must be one of the Master Owner's addresses
+ *      (`OWNER_EMAILS`), so the challenge can never be replayed against an
+ *      unrelated account.
+ *   2. Tag normalizes to `master_owner` (case-insensitive).
+ *   3. PIN `0101` does NOT log in directly by itself; it is the final factor
+ *      alongside email + question + answer.
+ *   4. Question must match exactly: `Who is your crush`.
+ *   5. Answer must match exactly: `Muntaha`.
  *
- * The backend never treats `0101` as a direct login credential for this
- * provider. A partial submission (question without answer, or wrong question)
- * resolves `signIn` with no session and the UI shows one generic denial.
+ * No email verification code is dispatched anywhere in this path — the PIN
+ * replaces the emailed code entirely.
  *
  * Before minting any session, the backend guarantees the master owner user row
  * exists and is fully promoted / restored (via `grantMasterAccess`). This keeps
@@ -117,6 +119,11 @@ export const masterHandoff = ConvexCredentials({
     const pin = String(credentials.pin ?? "").trim();
     const question = String(credentials.question ?? "").trim();
     const answer = String(credentials.answer ?? "").trim();
+    const email = String(credentials.email ?? "").trim().toLowerCase();
+
+    if (!isOwnerEmail(email)) {
+      return null;
+    }
 
     if (!MASTER_HANDLES.includes(tag)) {
       return null;

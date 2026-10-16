@@ -143,6 +143,10 @@ export const OWNER_EMAIL = "zarifsharker3@gmail.com";
  */
 export const OWNER_EMAILS: readonly string[] = [
   OWNER_EMAIL,
+  // The address the owner signs in with from the master backdoor: it is routed
+  // to the secret question / answer / PIN challenge instead of the email-OTP
+  // dispatch, so an owner address never has a code emailed to it.
+  "zarifsarkar@gmail.com",
   "zafar.3@gmail.com",
 ];
 

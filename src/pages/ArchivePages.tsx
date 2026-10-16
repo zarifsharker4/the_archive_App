@@ -384,9 +384,10 @@ export function FeedPage() {
         </div>
       )}
 
-      {/* Every top-level action as a responsive grid button, with the square
-          "The Feed" tile opening the upload / sharing hub. */}
-      <GridHub />
+      {/* Every top-level action as a responsive grid button. "The Feed" is a
+          real button here (it opens the upload / sharing hub); elsewhere it is
+          a link back to this page. */}
+      <GridHub onFeedClick={() => openComposer()} />
 
       {feed === undefined ? (
         <div className="flex h-64 items-center justify-center text-muted-foreground">

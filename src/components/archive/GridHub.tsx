@@ -60,7 +60,17 @@ const ICON_ACCENTS = {
   neutral: "border-border/60 bg-muted/40 text-muted-foreground",
 } as const;
 
-export function GridHub() {
+interface GridHubProps {
+  /**
+   * Wired up on The Grid page itself, where navigating to `/dashboard` would
+   * be a no-op (the tile's own route). With this handler the square "The Feed"
+   * tile becomes a real button that opens the upload / sharing hub instead of
+   * silently doing nothing under the user's cursor.
+   */
+  onFeedClick?: () => void;
+}
+
+export function GridHub({ onFeedClick }: GridHubProps = {}) {
   return (
     <div className="mx-auto w-full max-w-5xl px-0 pb-12 pt-2">
       <header className="mb-6 text-center">
@@ -75,15 +85,17 @@ export function GridHub() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {TILES.map((tile) => {
           const Icon = tile.icon;
-          return (
-            <Link
-              key={tile.tag}
-              to={tile.to}
-              className={cn(
-                "group relative flex flex-col items-center gap-2 rounded-2xl border p-4 text-center transition-all hover:border-primary/60",
-                ACCENTS[tile.accent],
-              )}
-            >
+          // "The Feed" tile on the live Grid page: a real event handler that
+          // triggers state (the composer opens) rather than a link to the page
+          // already on screen.
+          const asButton = tile.tag === "drop" && !!onFeedClick;
+          const classes = cn(
+            "group relative flex w-full flex-col items-center gap-2 rounded-2xl border p-4 text-center transition-all hover:border-primary/60",
+            "cursor-pointer",
+            ACCENTS[tile.accent],
+          );
+          const inner = (
+            <>
               <span
                 className={cn(
                   "flex size-10 items-center justify-center rounded-xl border",
@@ -98,6 +110,26 @@ export function GridHub() {
               <span className="font-mono text-[10px] text-muted-foreground">
                 {tile.tag}
               </span>
+            </>
+          );
+
+          if (asButton) {
+            return (
+              <button
+                key={tile.tag}
+                type="button"
+                onClick={onFeedClick}
+                aria-label="Open the upload and sharing hub"
+                className={classes}
+              >
+                {inner}
+              </button>
+            );
+          }
+
+          return (
+            <Link key={tile.tag} to={tile.to} className={classes}>
+              {inner}
             </Link>
           );
         })}

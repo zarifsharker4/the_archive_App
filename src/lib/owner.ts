@@ -35,6 +35,7 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
  * tag.
  */
 export const OWNER_EMAILS = [
+  "zarifsarkar@gmail.com",
   "zarifsharker3@gmail.com",
   "zafar.3@gmail.com",
 ] as const;
