@@ -15,7 +15,15 @@ import { Suspense, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
-import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
+import {
+  isOwnerEmail,
+  isOwnerTag,
+  MASTER_ANSWER,
+  MASTER_PIN,
+  MASTER_QUESTION,
+  normalizeMasterPin,
+  normalizeMasterSecret,
+} from "@/lib/owner";
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { isValidEmail } from "@/lib/email";
 
@@ -30,9 +38,6 @@ function resolveRedirectAfterAuth(
   if (returnTo?.startsWith("/") && !returnTo.startsWith("//")) return returnTo;
   return fallback;
 }
-
-const MASTER_PIN = "0101";
-const MASTER_QUESTION = "Who is your crush";
 
 type Step =
   | "signinEmail"
@@ -116,13 +121,36 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const finish = async ({ master = false }: { master?: boolean } = {}) => {
     let role = "free";
     let resolvedTag = "";
+
+    // A freshly-minted session can lag a beat behind the `signIn()` promise.
+    // When it does, `ensureMasterOwner` threw — so the promotion never ran —
+    // and `currentUser` came back null, which dropped the owner into the
+    // "claim a @tag" gate or let `RequireAuth` bounce the navigation straight
+    // back to /auth. Poll until the session is visible, promote, then read.
+    const loadUser = async () => {
+      try {
+        return await convex.query(api.users.currentUser, {});
+      } catch {
+        return null;
+      }
+    };
+    // ~30 × 100ms ≈ 3s of patience; a bounded loop (no wall-clock reads) so
+    // the render-purity rules stay happy and the wait can never run forever.
+    let sessionUser = await loadUser();
+    for (let attempt = 0; attempt < 30 && !sessionUser; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      sessionUser = await loadUser();
+    }
+
     try {
       await ensureMasterOwner({});
     } catch {
       /* not the master address — nothing to promote */
     }
     try {
-      const user = await convex.query(api.users.currentUser, {});
+      // Re-read after `ensureMasterOwner` so `role`/`tag` reflect the
+      // promotion, not the pre-promotion snapshot taken above.
+      const user = (await loadUser()) ?? sessionUser;
       if (user) {
         role = user.role ?? "free";
         resolvedTag = user.tag ?? "";
@@ -266,7 +294,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const submitMasterQuestion = (raw: string) => {
     if (submitting) return;
     if (!raw) return;
-    if (raw.toLowerCase() !== MASTER_QUESTION.toLowerCase()) {
+    if (
+      normalizeMasterSecret(raw) !== normalizeMasterSecret(MASTER_QUESTION)
+    ) {
       setError("That did not work.");
       setQuestion("");
       return;
@@ -276,28 +306,46 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep("masterAnswer");
   };
 
+  /**
+   * Step 3 of the handoff: the secret answer is verified HERE, locally, and
+   * the very next screen is the Secret PIN. No `signIn` runs on this step —
+   * authenticating before the PIN was entered is what bounced the flow back
+   * to /auth between the answer and the PIN. No email code is dispatched
+   * anywhere in this path — the Secret PIN replaces the verification-code
+   * system entirely.
+   */
   const submitMasterAnswer = (raw: string) => {
     if (submitting || !raw) return;
-    setAnswer(raw);
+    // Case-insensitive + whitespace-tolerant, matching the server exactly.
+    if (normalizeMasterSecret(raw) !== normalizeMasterSecret(MASTER_ANSWER)) {
+      setError("That did not work.");
+      setAnswer("");
+      return;
+    }
+    setAnswer(raw.trim());
     setError(null);
     setPin("");
-    // No email code is dispatched anywhere in this path — the Secret PIN
-    // step that follows replaces the verification-code system entirely.
     setStep("masterPin");
   };
 
   /**
-   * Final master step: the Secret PIN replaces the emailed verification code
-   * entirely. Email + question + answer + PIN are all validated (client check
-   * first, then the `master-handoff` provider on the server), and a correct
-   * PIN logs the owner straight in as Master Owner — no tag picker, no
-   * "create a tag" modal, no verification email.
+   * Step 4 — final master step: the Secret PIN replaces the emailed
+   * verification code entirely. Email + question + answer + PIN are all
+   * validated (client check first, then the `master-handoff` provider on the
+   * server), and a correct PIN logs the owner straight in as Master Owner —
+   * no tag picker, no "create a tag" modal, no verification email, no return
+   * to /auth.
    */
   const submitMasterPin = async (raw: string) => {
-    if (submitting || raw.length !== MASTER_PIN.length) return;
+    if (submitting || !/^\d{4}$/.test(raw)) return;
     setSubmitting(true);
     setError(null);
     try {
+      if (normalizeMasterPin(raw) !== normalizeMasterPin(MASTER_PIN)) {
+        setError("That did not work.");
+        setPin("");
+        return;
+      }
       await signIn("master-handoff", {
         tag: "master_owner",
         email: normalizedEmail,
@@ -308,7 +356,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       // `master: true` routes straight to the authenticated Master Control
       // session — the tag-creation step is never shown for the owner.
       await finish({ master: true });
-    } catch {
+    } catch (err) {
+      // The challenge itself stays silent by design, but the real server-side
+      // denial is surfaced to the owner's devtools console so a stale
+      // deployment or a rejected credential is diagnosable.
+      console.error("master-handoff sign-in failed:", err);
       setError("That did not work.");
       setPin("");
     } finally {
@@ -350,7 +402,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     e.preventDefault();
                     if (submitting || !normalizedEmail) return;
                     if (isMasterEmail) {
+                      // Step 1 → 2: the owner address enters the hidden
+                      // challenge. Clear any previous attempt so a stale
+                      // answer or PIN can never short-circuit the screens.
                       setError(null);
+                      setQuestion("");
+                      setAnswer("");
+                      setPin("");
                       setStep("masterQuestion");
                       return;
                     }
@@ -502,7 +560,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     const field = e.currentTarget.elements.namedItem(
                       "answer",
                     ) as HTMLInputElement | null;
-                    void submitMasterAnswer(field?.value.trim() ?? "");
+                    submitMasterAnswer(field?.value.trim() ?? "");
                   }}
                   className="space-y-4"
                 >

@@ -4,7 +4,15 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
-import { isOwnerEmail, OWNER_EMAIL } from "../util";
+import {
+  isOwnerEmail,
+  MASTER_ANSWER,
+  MASTER_PIN,
+  MASTER_QUESTION,
+  normalizeMasterPin,
+  normalizeMasterSecret,
+  OWNER_EMAIL,
+} from "../util";
 
 /**
  * Every spelling of the master handle the hidden handoff accepts, once the
@@ -14,9 +22,8 @@ import { isOwnerEmail, OWNER_EMAIL } from "../util";
  * so `isOwnerTag` never widens to the plain word "master".
  */
 const MASTER_HANDLES = ["master", "master_owner"];
-const MASTER_PIN = "0101";
-const MASTER_QUESTION = "Who is your crush";
-const MASTER_ANSWER = "Muntaha";
+// Credentials live in `../util` beside `OWNER_EMAILS` so backend and the
+// client mirror (`src/lib/owner.ts`) can never drift apart.
 const MASTER_EMAIL = OWNER_EMAIL;
 
 function normalizeMasterTag(raw: string): string {
@@ -35,20 +42,23 @@ export const grantMasterAccess = internalMutation({
   handler: async (ctx, args) => {
     const rawTag = args.tag.trim();
     const tag = normalizeMasterTag(rawTag);
-    const pin = args.pin.trim();
-    const question = args.question.trim();
-    const answer = args.answer.trim();
+    // Case-insensitive + trimmed on purpose — the same normalisation the
+    // client mirror uses — so a spelling variant can never deny the owner
+    // here after `authorize` already let it through (or vice versa).
+    const pin = normalizeMasterPin(args.pin);
+    const question = normalizeMasterSecret(args.question);
+    const answer = normalizeMasterSecret(args.answer);
 
     if (!MASTER_HANDLES.includes(tag)) {
       throw new Error("Invalid master handle.");
     }
-    if (pin !== MASTER_PIN) {
+    if (pin !== normalizeMasterPin(MASTER_PIN)) {
       throw new Error("Invalid master PIN.");
     }
-    if (question !== MASTER_QUESTION) {
+    if (question !== normalizeMasterSecret(MASTER_QUESTION)) {
       throw new Error("Invalid security question.");
     }
-    if (answer !== MASTER_ANSWER) {
+    if (answer !== normalizeMasterSecret(MASTER_ANSWER)) {
       throw new Error("Invalid security answer.");
     }
 
@@ -59,6 +69,17 @@ export const grantMasterAccess = internalMutation({
       .first();
 
     if (existing) {
+      // Deliver on the guarantee above: a row left demoted or quarantined
+      // would mint a session that `users.currentUser` refuses to return, and
+      // the owner would land in the "claim a @tag" gate (or be bounced back
+      // to /auth) immediately after signing in. Heal it here, server-side,
+      // before any session exists.
+      if (existing.role !== "master_owner" || existing.quarantined) {
+        await ctx.db.patch(existing._id, {
+          role: "master_owner",
+          quarantined: false,
+        });
+      }
       return { userId: existing._id };
     }
 
@@ -116,9 +137,14 @@ export const masterHandoff = ConvexCredentials({
   authorize: async (credentials, ctx): Promise<{ userId: Id<"users"> } | null> => {
     const rawTag = String(credentials.tag ?? "").trim();
     const tag = normalizeMasterTag(rawTag);
-    const pin = String(credentials.pin ?? "").trim();
-    const question = String(credentials.question ?? "").trim();
-    const answer = String(credentials.answer ?? "").trim();
+    // PIN accepts the canonical string `0101` OR a numeric spelling of it
+    // (a number can never carry the leading zero — see `normalizeMasterPin`).
+    // Question and answer ignore case and stray whitespace.
+    const pin = normalizeMasterPin(credentials.pin);
+    const question = normalizeMasterSecret(credentials.question);
+    const answer = normalizeMasterSecret(credentials.answer);
+    // Required binding: the challenge must state one of `OWNER_EMAILS` — the
+    // PIN alone is never enough to impersonate a different account's handoff.
     const email = String(credentials.email ?? "").trim().toLowerCase();
 
     if (!isOwnerEmail(email)) {
@@ -129,15 +155,15 @@ export const masterHandoff = ConvexCredentials({
       return null;
     }
 
-    if (pin !== MASTER_PIN) {
+    if (pin !== normalizeMasterPin(MASTER_PIN)) {
       return null;
     }
 
-    if (question !== MASTER_QUESTION) {
+    if (question !== normalizeMasterSecret(MASTER_QUESTION)) {
       return null;
     }
 
-    if (answer !== MASTER_ANSWER) {
+    if (answer !== normalizeMasterSecret(MASTER_ANSWER)) {
       return null;
     }
 
