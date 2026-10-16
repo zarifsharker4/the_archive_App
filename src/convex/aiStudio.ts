@@ -1,6 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import { httpAction, query } from "./_generated/server";
+import { aiFailureMessage, keyCandidates } from "./aiKeys";
 
 /**
  * AI STUDIO — the server-side streaming brain shared by Cerebro Studio and the
@@ -282,15 +283,19 @@ export const streamAi = httpAction(async (ctx, request) => {
   const provider = body.provider;
   const config = PROVIDERS[provider];
 
-  let key = resolveProviderKey(provider);
-  if (!key && config.allowMasterFallback) {
-    // The Master Owner's saved system key, read through an internal query so it
-    // is never exposed as a public function. Sanitised here as well because it
-    // arrives through a form field, where a stray space is easy to introduce.
+  // Deployment key first, then the Master Owner's saved key, so a key the
+  // provider refuses (401/403) can be replaced from inside the app. The saved
+  // key is read through an internal query so it is never exposed as a public
+  // function, and sanitised here too because it arrives through a form field
+  // where a stray space or a copied `Bearer ` prefix is easy to introduce.
+  let masterKey: string | null = null;
+  if (config.allowMasterFallback) {
     const saved = await ctx.runQuery(internal.masterApiKey.readSystemKey, {});
-    key = saved ? sanitizeKey(saved) || undefined : undefined;
+    masterKey = saved ? sanitizeKey(saved) || null : null;
   }
-  if (!key) {
+  const candidates = keyCandidates(resolveProviderKey(provider), masterKey);
+
+  if (candidates.length === 0) {
     return new Response(
       JSON.stringify({
         error:
@@ -322,43 +327,57 @@ export const streamAi = httpAction(async (ctx, request) => {
       try {
         let upstream: Response | null = null;
         let lastStatus = 0;
+        let attempts = 0;
 
-        for (const model of config.models) {
-          const attempt = await fetch(config.url, {
-            method: "POST",
-            signal: abort.signal,
-            headers: {
-              Authorization: `Bearer ${key}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model,
-              stream: true,
-              messages: [
-                { role: "system", content: system },
-                { role: "user", content: prompt },
-              ],
-            }),
-          });
+        // Every key against every model, in order. A provider that refuses the
+        // key itself (401/403/402) would refuse every model too, so the next key
+        // is tried immediately; any other failure advances the model list, since
+        // a renamed or retired slug is what usually causes it.
+        keyLoop: for (const candidate of candidates) {
+          for (const model of config.models) {
+            attempts += 1;
+            const attempt = await fetch(config.url, {
+              method: "POST",
+              signal: abort.signal,
+              headers: {
+                Authorization: `Bearer ${candidate.key}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                model,
+                stream: true,
+                messages: [
+                  { role: "system", content: system },
+                  { role: "user", content: prompt },
+                ],
+              }),
+            });
 
-          if (attempt.ok && attempt.body) {
-            upstream = attempt;
-            break;
+            if (attempt.ok && attempt.body) {
+              upstream = attempt;
+              break keyLoop;
+            }
+            // Consume/cancel the failed response so the socket is released
+            // before the next attempt.
+            lastStatus = attempt.status;
+            await attempt.body?.cancel().catch(() => {});
+            if (
+              attempt.status === 401 ||
+              attempt.status === 403 ||
+              attempt.status === 402
+            ) {
+              break;
+            }
           }
-          // Consume/cancel the failed response so the socket is released
-          // before the next model is attempted.
-          lastStatus = attempt.status;
-          await attempt.body?.cancel().catch(() => {});
         }
 
         if (!upstream?.body) {
           send({
-            error:
-              lastStatus === 401 || lastStatus === 403
-                ? "The AI provider rejected the configured key."
-                : lastStatus === 429
-                  ? "The AI provider is rate limiting right now. Try again shortly."
-                  : `The AI provider rejected the request (HTTP ${lastStatus || "unknown"}).`,
+            error: aiFailureMessage(
+              lastStatus,
+              attempts,
+              config.models.length,
+            ),
           });
           return;
         }

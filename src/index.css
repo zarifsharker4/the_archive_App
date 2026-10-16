@@ -1071,6 +1071,31 @@
     overflow-wrap: break-word;
   }
 
+  /* ── Mobile overflow guards ─────────────────────────────────────────
+   * A phone is the narrowest surface the app renders on, and the scaled type
+   * (up to the "Ultra" preset) plus long labels is what pushed buttons past
+   * their containers. `clip` — rather than `hidden` — stops a stray
+   * over-wide child from starting a horizontal scroll WITHOUT creating a
+   * scroll container, so `position: sticky` headers and the fixed bottom bar
+   * keep working exactly as before. */
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  /* Below `lg` the shell is a single column, so every flex/grid child has to
+   * be allowed to shrink (`min-width: 0`). Without it a flex item's automatic
+   * minimum size is its content, so a long label widens the row instead of
+   * truncating inside it — the "text escapes the container" failure on small
+   * screens. Desktop keeps its own column sizing untouched. */
+  @media (width < 64rem) {
+    .flex > *,
+    .grid > * {
+      min-width: 0;
+    }
+  }
+
   /* Form controls and buttons inherit the scaled rhythm so their labels are
    * not stuck at the browser default size. */
   input,

@@ -60,24 +60,23 @@ const NAV = [
 ] as const;
 
 /**
- * Secondary mobile destinations (header icons cover Ghost + Settings).
+ * The persistent mobile bottom bar — four primary destinations, in thumb
+ * order: DMs · Create · The Grid · Settings.
  *
- * Each chip carries its icon so the bottom bar renders real, visible tap
- * targets — the previous version rendered only an `sr-only` label, which left
- * an invisible, unusable nav strip on mobile.
+ * It replaced a ten-chip strip whose labels could not fit a phone's width, so
+ * every label was clipped and the row bled past its container. Four targets at
+ * a readable size is what a reachable bottom bar actually holds; the remaining
+ * destinations (AI Studio, Themes, Forums, Community, Reserve, Cerebro, Studio,
+ * Radar, Shield, Nina) stay reachable from the desktop rail and the module
+ * console, and "Create" is not a route at all — it opens the composer, exactly
+ * like the desktop rail's "New Drop".
+ *
+ * One class string for every tap target guarantees the same overflow
+ * constraints on all four: `min-w-0` so a flex/grid child may shrink, and a
+ * `truncate` label so nothing can push the bar wider than the device.
  */
-const MOBILE_CHIPS = [
-  { to: "/dashboard", label: "The Grid", icon: Grid3X3 },
-  { to: "/dashboard/ai", label: "AI Studio", icon: Bot },
-  { to: "/dashboard/themes", label: "Themes", icon: Palette },
-  { to: "/dashboard/forums", label: "Forums", icon: Shield },
-  { to: "/dashboard/community", label: "Community", icon: Users },
-  { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck },
-  { to: "/dashboard/tools/cerebro", label: "Cerebro", icon: Sparkles },
-  { to: "/dashboard/tools/pdf", label: "Studio", icon: FileOutput },
-  { to: "/dashboard/tools/radar", label: "Radar", icon: Radar },
-  { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint },
-] as const;
+const MOBILE_TAB_CLASS =
+  "relative flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-center text-[10px] leading-tight transition-colors";
 
 /** Section 9.2: the decoy dashboard replaces the real app in Ghost Mode. */
 function useGhostMode(): boolean {
@@ -225,19 +224,26 @@ function Shell() {
 
       {/* ── Mobile: touch-first with bottom nav + FAB ───────────────────── */}
       <div className="flex min-h-dvh flex-col lg:hidden">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border/70 bg-background/85 px-4 py-3 backdrop-blur-xl">
-          <Link to="/dashboard" className="flex items-center gap-2">
+        {/* Phones only: the wordmark is dropped below `sm` so the badge, the
+            offline/mute/lock controls and the Nina shortcut always fit inside
+            the header instead of overflowing it. */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-3 py-3 backdrop-blur-xl sm:px-4">
+          <Link
+            to="/dashboard"
+            aria-label="The Archive — home"
+            className="flex min-w-0 items-center gap-2"
+          >
             <img
               src="/the-archive-badge.svg"
               alt=""
               aria-hidden
-              className="size-8 rounded-lg"
+              className="size-8 shrink-0 rounded-lg"
             />
-            <span className="text-base font-black tracking-tight">
+            <span className="hidden truncate text-base font-black tracking-tight sm:inline">
               The Archive
             </span>
           </Link>
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-0.5">
             <OfflineBadge pending={pending} online={online} />
             <AmbientMuteButton />
             <PanicLockButton />
@@ -252,50 +258,92 @@ function Shell() {
                 <Ghost className="size-4" />
               </Link>
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              asChild
-              className="relative"
-              aria-label="Settings"
-            >
-              <Link to="/dashboard/settings">
-                <Settings className="size-4" />
-              </Link>
-            </Button>
           </div>
         </header>
 
-        {/* Mobile primary content area */}
-        <main className="flex-1 px-4 pb-24 pt-4">
+        {/* Mobile primary content area. The bottom padding clears the fixed
+            bar below plus any home-indicator inset, so the last row of any
+            page is never hidden behind the nav. */}
+        <main className="flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
           <Outlet />
         </main>
 
-        {/* Mobile bottom nav */}
-        <nav className="sticky bottom-0 z-30 flex items-center justify-around border-t border-border/70 bg-background/85 px-2 py-2 backdrop-blur-xl" aria-label="Mobile">
-          {MOBILE_CHIPS.map(({ to, label, icon: Icon }) => {
-            const active =
-              to === "/dashboard"
-                ? location.pathname === to
-                : location.pathname.startsWith(to);
-            return (
-              <Link
-                key={to}
-                to={to}
-                aria-label={label}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex flex-col items-center gap-0.5 rounded-lg px-2 py-1 text-[9px] transition-colors",
-                  active
-                    ? "text-primary"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Icon className="size-4" />
-                <span className="truncate">{label}</span>
-              </Link>
-            );
-          })}
+        {/* Mobile bottom nav — part of the shell on every dashboard screen, in
+            every state (signed in, guest, deep link). */}
+        <nav
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
+          aria-label="Mobile primary"
+        >
+          <Link
+            to="/dashboard/messages"
+            aria-label="DMs"
+            aria-current={
+              location.pathname.startsWith("/dashboard/messages")
+                ? "page"
+                : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/messages")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <MessageSquare className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">DMs</span>
+            {unread > 0 && (
+              <span className="absolute top-0.5 right-1.5 rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[9px] font-bold text-background">
+                {unread > 9 ? "9+" : unread}
+              </span>
+            )}
+          </Link>
+
+          <button
+            type="button"
+            onClick={() => openComposer()}
+            aria-label="Create a new drop"
+            className={cn(
+              MOBILE_TAB_CLASS,
+              "text-muted-foreground hover:text-primary",
+            )}
+          >
+            <Plus className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">Create</span>
+          </button>
+
+          <Link
+            to="/dashboard"
+            aria-label="The Grid"
+            aria-current={location.pathname === "/dashboard" ? "page" : undefined}
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname === "/dashboard"
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Grid3X3 className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">The Grid</span>
+          </Link>
+
+          <Link
+            to="/dashboard/settings"
+            aria-label="Settings"
+            aria-current={
+              location.pathname.startsWith("/dashboard/settings")
+                ? "page"
+                : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/settings")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Settings className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">Settings</span>
+          </Link>
         </nav>
       </div>
     </div>
@@ -314,7 +362,7 @@ function OfflineBadge({ pending, online }: { pending: number; online: boolean })
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px]",
+        "inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] whitespace-nowrap",
         online
           ? "border-primary/40 bg-primary/10 text-primary"
           : "border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]",

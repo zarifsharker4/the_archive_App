@@ -4,6 +4,7 @@ import { Bot, Archive, User } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { useAiStream } from "@/hooks/use-ai-stream";
 import type { AiProvider } from "@/lib/ai-stream";
+import { errorText } from "@/lib/convex-error";
 
 /**
  * Local, in-memory chat store for the two themed panels.
@@ -108,12 +109,16 @@ export function ChatPanel({
       } catch (fallbackErr) {
         // Both transports failed: surface the reason inline as the reply, so
         // the panel never sits on a dead spinner with no explanation.
+        //
+        // `errorText` reads the ConvexError payload, which is the only half of a
+        // production server error that is not redacted to the hybrid
+        // "[CONVEX A(chat:send)] Server Error — Called by client" trace. Using
+        // `err.message` here is what turned every deliberate, worded failure in
+        // `convex/chat.ts` — a refused provider key above all — into "Server
+        // Error" with no way to tell what had gone wrong. The stream's own
+        // failure is the fallback because it carries the provider's words.
         const message =
-          fallbackErr instanceof Error
-            ? fallbackErr.message
-            : err instanceof Error
-              ? err.message
-              : "Could not reach the AI.";
+          errorText(fallbackErr) ?? errorText(err) ?? "Could not reach the AI.";
         setMessages((m) => [
           ...m,
           { id: crypto.randomUUID(), role: "assistant", text: message },

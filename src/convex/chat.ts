@@ -2,7 +2,17 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action, ActionCtx } from "./_generated/server";
-import { PROVIDERS, resolveProviderKey, type Provider } from "./aiStudio";
+import {
+  PROVIDERS,
+  resolveProviderKey,
+  sanitizeKey,
+  type Provider,
+} from "./aiStudio";
+import {
+  aiFailureMessage,
+  keyCandidates,
+  type AiKeyCandidate,
+} from "./aiKeys";
 
 /**
  * Server-side AI proxy — the buffered half of AI Studio.
@@ -79,19 +89,29 @@ const BOTS = {
 >;
 
 /**
- * Resolve the key for a provider, server-side only.
+ * Candidate keys for a provider, server-side only, most-preferred first.
  *
  * Order: the provider's own deployment env vars (through the shared, sanitised
- * resolver), then the system-wide key the Master Owner saved from Settings →
- * Owner Controls, read through an internal query so it is never exposed as a
- * public function. `null` means the call must be refused rather than attempted
- * with an empty bearer.
+ * resolver), then the system-wide key the Master Owner saved from
+ * Settings → Owner Controls, read through an internal query so it is never
+ * exposed as a public function. The second candidate is what makes a rejected
+ * deployment key recoverable from inside the app — the live deployment's bound
+ * keys were answered 401/403, which failed every message until the owner could
+ * save a working key without touching the deployment environment.
+ *
+ * An empty list means the call must be refused rather than attempted with an
+ * empty bearer token.
  */
-async function resolveKey(ctx: ActionCtx, provider: Provider): Promise<string | null> {
-  const fromEnv = resolveProviderKey(provider);
-  if (fromEnv) return fromEnv;
-  if (!PROVIDERS[provider].allowMasterFallback) return null;
-  return await ctx.runQuery(internal.masterApiKey.readSystemKey, {});
+async function resolveKeys(
+  ctx: ActionCtx,
+  provider: Provider,
+): Promise<AiKeyCandidate[]> {
+  let masterKey: string | null = null;
+  if (PROVIDERS[provider].allowMasterFallback) {
+    const saved = await ctx.runQuery(internal.masterApiKey.readSystemKey, {});
+    masterKey = saved ? sanitizeKey(saved) || null : null;
+  }
+  return keyCandidates(resolveProviderKey(provider), masterKey);
 }
 
 export const send = action({
@@ -113,11 +133,16 @@ export const send = action({
     }
     const personaRole = role.trim().slice(0, MAX_ROLE_CHARS);
 
-    const config = BOTS[bot];
+    // Widened to the documented shape on purpose: `BOTS[bot]` is the union of
+    // the two panels' literal types, and the Henderson literal has no `system`,
+    // so reading `config.system` below would not typecheck even though the
+    // fallback handles its absence.
+    const config: { provider: Provider; label: string; system?: string } =
+      BOTS[bot];
     const provider = PROVIDERS[config.provider];
 
-    const key = await resolveKey(ctx, config.provider);
-    if (!key) {
+    const candidates = await resolveKeys(ctx, config.provider);
+    if (candidates.length === 0) {
       throw new ConvexError(
         "No AI key is configured for this assistant yet.",
       );
@@ -129,67 +154,75 @@ export const send = action({
 
     // Same escalation as the streaming endpoint: a provider 404/400s on an
     // unknown model, so the first slug that answers wins and a retried model
-    // never leaves the panel dead.
+    // never leaves the panel dead. A key the provider refuses outright
+    // (401/403/402) moves straight to the next candidate key, because it would
+    // refuse every model — that is the difference between a stale deployment key
+    // and the Master Owner's saved one.
     let lastStatus = 0;
-    for (const model of provider.models) {
-      let response: Response;
-      try {
-        response = await fetch(provider.url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${key}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: "system", content: system },
-              { role: "user", content: prompt },
-            ],
-          }),
-        });
-      } catch {
-        throw new ConvexError(
-          "Could not reach the AI provider. Check the connection and try again.",
-        );
+    let attempts = 0;
+    for (const candidate of candidates) {
+      for (const model of provider.models) {
+        attempts += 1;
+        let response: Response;
+        try {
+          response = await fetch(provider.url, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${candidate.key}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model,
+              messages: [
+                { role: "system", content: system },
+                { role: "user", content: prompt },
+              ],
+            }),
+          });
+        } catch {
+          throw new ConvexError(
+            "Could not reach the AI provider. Check the connection and try again.",
+          );
+        }
+
+        if (!response.ok) {
+          lastStatus = response.status;
+          // Release the socket before the next attempt.
+          await response.body?.cancel().catch(() => undefined);
+          if (
+            response.status === 401 ||
+            response.status === 403 ||
+            response.status === 402
+          ) {
+            break;
+          }
+          continue;
+        }
+
+        // A 200 with a non-JSON body must not become an unhandled `SyntaxError`
+        // (which the client only ever sees as "Server Error / Called by client").
+        let data: {
+          choices?: { message?: { content?: string } }[];
+          error?: { message?: string };
+        };
+        try {
+          data = (await response.json()) as typeof data;
+        } catch {
+          lastStatus = response.status;
+          continue;
+        }
+
+        const reply = data.choices?.[0]?.message?.content?.trim();
+        if (reply) return { text: reply };
+
+        // An empty completion with no error field: try the next model rather than
+        // failing the whole request.
+        if (data.error?.message) lastStatus = 502;
       }
-
-      if (!response.ok) {
-        lastStatus = response.status;
-        // Release the socket before the next attempt.
-        await response.body?.cancel().catch(() => undefined);
-        continue;
-      }
-
-      // A 200 with a non-JSON body must not become an unhandled `SyntaxError`
-      // (which the client only ever sees as "Server Error / Called by client").
-      let data: {
-        choices?: { message?: { content?: string } }[];
-        error?: { message?: string };
-      };
-      try {
-        data = (await response.json()) as typeof data;
-      } catch {
-        lastStatus = response.status;
-        continue;
-      }
-
-      const reply = data.choices?.[0]?.message?.content?.trim();
-      if (reply) return { text: reply };
-
-      // An empty completion with no error field: try the next model rather than
-      // failing the whole request.
-      if (data.error?.message) lastStatus = 502;
     }
 
     throw new ConvexError(
-      lastStatus === 401 || lastStatus === 403
-        ? "The AI provider rejected the configured key."
-        : lastStatus === 429
-          ? "The AI provider is rate limiting right now. Try again shortly."
-          : lastStatus
-            ? `The AI provider rejected the request (HTTP ${lastStatus}).`
-            : "The assistant returned an empty reply.",
+      aiFailureMessage(lastStatus, attempts, provider.models.length),
     );
   },
 });

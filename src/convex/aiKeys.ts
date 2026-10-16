@@ -1,0 +1,91 @@
+/**
+ * AI credential selection — shared by the buffered action (`chat:send`) and the
+ * streaming endpoint (`/ai/stream`), and deliberately free of any Convex or
+ * `process.env` dependency so it can be checked without a deployment
+ * (`bun run verify:ai-keys`).
+ *
+ * The rule it encodes: a *present but rejected* deployment key is not the same
+ * as no key at all. The live deployment carried three bound provider keys that
+ * the providers answered 401/403 for, so `chat:send` and `/ai/stream` failed
+ * for every message while the panel only showed Convex's redacted "Server
+ * Error". Trying the Master Owner's saved key as a second candidate means the
+ * owner can restore the assistants from Settings → Owner Controls — inside the
+ * app — without deployment access, and the failure text now says which key the
+ * provider refused.
+ */
+
+export interface AiKeyCandidate {
+  key: string;
+  /** Where the key came from. Diagnostic only; never surfaced with the value. */
+  source: "deployment" | "master";
+}
+
+function clean(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const value = raw.trim();
+  return value.length > 0 ? value : null;
+}
+
+/**
+ * Ordered, de-duplicated keys one AI request may use.
+ *
+ * Deployment key first — it is the configured answer — then the Master Owner's
+ * saved key. Identical or blank values collapse, so the same credential is never
+ * billed twice for one message.
+ */
+export function keyCandidates(
+  deploymentKey: string | null | undefined,
+  masterKey: string | null | undefined,
+): AiKeyCandidate[] {
+  const candidates: AiKeyCandidate[] = [];
+  const seen = new Set<string>();
+
+  const push = (
+    raw: string | null | undefined,
+    source: AiKeyCandidate["source"],
+  ) => {
+    const key = clean(raw);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ key, source });
+  };
+
+  push(deploymentKey, "deployment");
+  push(masterKey, "master");
+  return candidates;
+}
+
+/**
+ * The sentence a user sees when every candidate failed.
+ *
+ * `attempts` counts individual provider requests; `modelsPerKey` is the model
+ * list length. More attempts than models means more than one key was refused,
+ * which is the difference between "fix the key" and "both keys are dead" — the
+ * owner needs to know which, because only the second one requires a new key.
+ */
+export function aiFailureMessage(
+  lastStatus: number,
+  attempts: number,
+  modelsPerKey: number,
+): string {
+  const everyKeyRejected = modelsPerKey > 0 && attempts > modelsPerKey;
+
+  if (lastStatus === 401 || lastStatus === 403) {
+    return everyKeyRejected
+      ? "The AI provider rejected both the deployment key and the Master Owner's saved key. " +
+          "Save a working key in Settings → Owner Controls, or set OPENROUTER_API_KEY / " +
+          "GEMINI_API_KEY on the deployment."
+      : "The AI provider rejected the configured key. The Master Owner can save a working key in " +
+          "Settings → Owner Controls.";
+  }
+  if (lastStatus === 402) {
+    return "The AI provider account is out of credit (HTTP 402). Top it up or save a different key in Settings → Owner Controls.";
+  }
+  if (lastStatus === 429) {
+    return "The AI provider is rate limiting right now. Try again shortly.";
+  }
+  if (lastStatus) {
+    return `The AI provider rejected the request (HTTP ${lastStatus}).`;
+  }
+  return "The assistant returned an empty reply.";
+}

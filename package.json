@@ -16,6 +16,7 @@
     "verify:community-storage": "bun --preload ./scripts/fake-idb-preload.ts scripts/verify-community-storage.ts",
     "verify:themes": "bun scripts/verify-themes.ts",
     "verify:purge": "bun scripts/verify-purge.ts",
+    "verify:ai-keys": "bun scripts/verify-ai-keys.ts",
     "verify:share-links": "bun scripts/verify-share-links.ts",
     "verify:roles": "bun scripts/verify-roles.ts",
     "verify:hooks": "bun scripts/verify-react-hooks.ts",

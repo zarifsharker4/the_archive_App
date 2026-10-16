@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as aiKeys from "../aiKeys.js";
 import type * as aiStudio from "../aiStudio.js";
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
@@ -50,6 +51,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  aiKeys: typeof aiKeys;
   aiStudio: typeof aiStudio;
   attachments: typeof attachments;
   auth: typeof auth;
