@@ -1,7 +1,7 @@
 {
   "id": "/",
   "name": "The Archive",
-  "short_name": "Archive",
+  "short_name": "The Archive",
   "description": "Drops on pure OLED black. Compress, drop and tag your files with universal cloud storage, PIN-locked drops, ghost inbox and a global grid.",
   "start_url": "/",
   "scope": "/",
@@ -44,24 +44,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
-    },
-    {
-      "src": "/icons/icon-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/the-archive-badge.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ],
   "screenshots": [
