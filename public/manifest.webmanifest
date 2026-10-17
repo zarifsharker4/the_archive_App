@@ -149,7 +149,7 @@
   "widgets": [
     {
       "name": "The Archive",
-      "short_name": "Archive",
+      "short_name": "The Archive",
       "description": "Your drops, one tap away — open the grid or drop something new.",
       "tag": "archive-drops",
       "template": "archive-drops",

@@ -3,3 +3,5 @@ node_modules
 dist
 isolate
 .vercel
+canvas-3.2.3.tgz
+scripts/install-deps.sh
