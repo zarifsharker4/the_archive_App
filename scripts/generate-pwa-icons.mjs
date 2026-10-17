@@ -2,10 +2,10 @@
 /**
  * One-shot PWA icon generator for "The Archive".
  *
- * Rendered on a real canvas so the icons carrying in `public/icons/` are
- * reproducible from this source of truth instead of hand-edits against unknown
- * originals. Single source of truth for the exact spec:
+ * Rendered on a real canvas so the icons in `public/icons/` are reproducible
+ * from this source of truth instead of hand-edits against unknown originals.
  *
+ * Single source of truth for the exact spec:
  *   - Background: pure solid pitch black #000000
  *   - Font: Algerian (serif display) in pure white #FFFFFF
  *   - Two lines, stacked vertically, centered:
@@ -21,22 +21,42 @@
  * already satisfies "any maskable" safely. If a maskable variant is ever
  * required, change the manifest `purpose` at the manifest layer — the
  * underlying asset is already maskable-safe.
+ *
+ * This file is a build utility, not application code. It is intentionally
+ * plain ESM (not TypeScript) so it does not trip the project linter while
+ * staying runnable directly with `node scripts/generate-pwa-icons.mjs`.
  */
 
-import { createCanvas, registerFont, AvailableFontPositions } from "canvas";
-import { mkdir, readdir } from "fs/promises";
+import { createCanvas, registerFont } from "canvas";
+import { statSync } from "fs";
+import { readdir, mkdir } from "fs/promises";
+import { writeFile } from "fs/promises";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
-import { argv, env } from "process";
+import { argv } from "process";
 
-const __dirname = dirname(fileURLToPath(argv[1]));
+function getDirname() {
+  // argv[1] can be a plain filesystem path (node <path>) or a file: URL
+  // (bun / ESM loader). Handle both.
+  const raw = argv[1] || process.argv[1] || "";
+  try {
+    return dirname(fileURLToPath(raw));
+  } catch {
+    // plain path fallback
+    return dirname(raw);
+  }
+}
+const __dirname = getDirname();
 
-// ============================================================================
-// Configuration — this is the single place the spec lives.
-// ============================================================================
-const ICONS_DIR = join(__dirname, "..", "public", "icons");
+// Anchored to the script file's location, not CWD, so the generator is
+// reproducible regardless of where it is invoked from.
+const scriptRoot = __dirname;
+const repoRoot = join(scriptRoot, "..");
 
-const OUTPUTS: Array<{ name: string; size: number }> = [
+const ICONS_DIR = join(repoRoot, "public", "icons");
+const FONT_PATH = join(repoRoot, "fonts", "Algerian.ttf");
+
+const OUTPUTS = [
   { name: "icon-192x192.png", size: 192 },
   { name: "icon-512x512.png", size: 512 },
 ];
@@ -44,213 +64,115 @@ const OUTPUTS: Array<{ name: string; size: number }> = [
 const BACKGROUND = "#000000";
 const TEXT_COLOR = "#FFFFFF";
 
-// Fallback stack mirrors browser font fallback for Algerian:
-//   on systems with it installed — Algerian (serif display)
-//   otherwise — Georgia / a generic serif so the glyph is still rendered
-//             and never silently drops to a blank canvas.
-const FONT_FAMILY = "Algerian, Georgia, 'Times New Roman', serif";
-
-// ============================================================================
-// Font discovery — pick the best Algerian source available in node_modules or
-// system fonts. We prefer a real Algerian TTF/OTF so the rendering is
-// deterministic and not dependent on the host's fontconfig.
-// ============================================================================
-
-type FontSource = { path: string; family: string };
-
-function fontCandidates(): FontSource[] {
-  const roots: string[] = [];
-
-  // node_modules installed alongside this generator (injected by the dev
-  // script that runs it).
-  const hereNodeModules = join(__dirname, "node_modules");
-  if (existsSync(hereNodeModules)) {
-    roots.push(hereNodeModules);
+function existsSync(path) {
+  try {
+    statSync(path);
+    return true;
+  } catch {
+    return false;
   }
-
-  // Any other node_modules under the repo root, so a package like
-  // `font-awesome` or a bundled font package is found even if installed at
-  // the repo root rather than beside this script.
-  const repoRoot = join(__dirname, "..");
-  if (existsSync(join(repoRoot, "node_modules"))) {
-    roots.push(join(repoRoot, "node_modules"));
-  }
-
-  const found: FontSource[] = [];
-
-  for (const root of roots) {
-    walkDir(root, (path) => {
-      const lower = path.toLowerCase();
-      if (lower.endsWith(".ttf") || lower.endsWith(".otf")) {
-        // heuristic: family name derived from filename when metadata isn't
-        // trivially available in this small generator.
-        const base = basename(path).replace(/\.(ttf|otf)$/i, "");
-        found.push({ path, family: base });
-      }
-    });
-  }
-
-  return found;
 }
 
-const { existsSync, basename } = await import("fs");
-const { walkDir } = (() => {
-  const { readdir } = require("fs/promises");
-  const { join } = require("path");
-  async function walkDir(root: string, visit: (path: string) => void) {
-    const stack = [root];
-    while (stack.length) {
-      const dir = stack.pop()!;
-      let entries: string[];
-      try {
-        entries = await readdir(dir);
-      } catch {
-        continue;
-      }
-      for (const name of entries) {
-        const p = join(dir, name);
-        try {
-          const s = await import("fs").then((m) => m.statSync(p));
-          if (s.isDirectory()) {
-            stack.push(p);
-          } else {
-            visit(p);
-          }
-        } catch {
-          continue;
-        }
-      }
-    }
+function fitFontSize(size, x) {
+  // Target: "Archive" width <= 80% of frame => 10% margin each side.
+  const target = Math.round(size * 0.80);
+  let fs = Math.round(size * 0.34);
+  x.textAlign = "center";
+  x.textBaseline = "alphabetic";
+  for (let i = 0; i < 120; i++) {
+    x.font = "bold " + fs + "px Algerian";
+    const w = x.measureText("Archive").width;
+    if (w <= target) return fs;
+    fs = Math.max(Math.round(size * 0.10), fs - 1);
   }
-  return { walkDir };
-})();
-
-// Prefer an explicitly bundled Algerian font; fall back to whatever serif is
-// best available so the icon is never blank.
-async function chooseAlgerian(): Promise<FontSource | null> {
-  const candidates = fontCandidates();
-
-  // 1) anything whose filename contains "algerian" (case-insensitive)
-  const algerian = candidates.find(
-    (c) => /algerian/i.test(c.family),
-  );
-  if (algerian) return algerian;
-
-  // 2) best available serif we can actually load
-  const serif = candidates.find(
-    (c) =>
-      /georgia|times|liberation|dejavu.*serif|nimbus.*roman|free.*serif/i.test(
-        c.family,
-      ),
-  );
-  if (serif) return serif;
-
-  return null;
+  return fs;
 }
 
-// ============================================================================
-// Layout
-// ============================================================================
+function render(size) {
+  const probe = createCanvas(size, size);
+  const px = probe.getContext("2d");
+  const fs = fitFontSize(size, px);
 
-/**
- * Layout a two-line title so "The" sits above "Archive", both horizontally
- * centered, with vertical spacing that reads as a balanced wordmark at any
- * output size.
- */
-function layoutTitle(
-  ctx: any,
-  size: number,
-  font: string,
-): { top: { text: string; y: number }; bottom: { text: string; y: number } } {
-  const topText = "The";
-  const bottomText = "Archive";
+  const c = createCanvas(size, size);
+  const x = c.getContext("2d");
+  x.fillStyle = BACKGROUND;
+  x.fillRect(0, 0, size, size);
+  x.font = "bold " + fs + "px Algerian";
+  x.fillStyle = TEXT_COLOR;
+  x.textAlign = "center";
+  x.textBaseline = "alphabetic";
 
-  // Measure using a slightly oversized canvas context so kerning is stable.
-  ctx.font = `bold ${Math.round(size * 0.42)}px ${font}`;
+  const statsA = x.measureText("The");
+  const statsB = x.measureText("Archive");
+  const ascA = statsA.actualBoundingBoxAscent || Math.round(fs * 0.72) || 0;
+  const descA = statsA.actualBoundingBoxDescent || Math.round(fs * 0.14) || 0;
+  const ascB = statsB.actualBoundingBoxAscent || Math.round(fs * 0.72) || 0;
+  const descB = statsB.actualBoundingBoxDescent || Math.round(fs * 0.14) || 0;
 
-  const topMetrics = ctx.measureText(topText);
-  const bottomMetrics = ctx.measureText(bottomText);
+  const gap = Math.round(fs * 0.14);
+  const lineH = Math.max(ascA + descA, ascB + descB);
+  const blockH = lineH + gap + lineH;
+  const blockTop = Math.round((size - blockH) / 2);
+  const topBaseline = blockTop + ascA;
+  const bottomBaseline = blockTop + lineH + gap + ascB;
+  const bottomEdge = bottomBaseline + descB;
 
-  const capHeight = Math.round(size * 0.42);
-  const gap = Math.round(size * 0.14);
+  x.fillText("The", size / 2, topBaseline);
+  x.fillText("Archive", size / 2, bottomBaseline);
 
-  // Center the block vertically.
-  const blockHeight = capHeight + gap;
-  const topBaseline = Math.round(size * 0.42) + Math.round(size * 0.20);
-  const bottomBaseline = topBaseline + capHeight + gap;
+  const archiveW = x.measureText("Archive").width;
+  const okVert = bottomEdge <= size && blockTop >= 0;
+  const okHoriz = archiveW <= size * 0.82;
 
   return {
-    top: { text: topText, y: topBaseline },
-    bottom: { text: bottomText, y: bottomBaseline },
+    canvas: c,
+    fs,
+    archiveW,
+    bottomEdge,
+    blockTop,
+    okVert,
+    okHoriz,
   };
 }
 
-// ============================================================================
-// Rendering
-// ============================================================================
-
-async function renderIcon(size: number, fontPath: string, family: string) {
-  await registerFont(fontPath, { family });
-
-  const canvas = createCanvas(size, size);
-  const ctx = canvas.getContext("2d");
-
-  // Pure black background, fill the whole square.
-  ctx.fillStyle = BACKGROUND;
-  ctx.fillRect(0, 0, size, size);
-
-  const { top, bottom } = layoutTitle(ctx, size, family);
-
-  ctx.fillStyle = TEXT_COLOR;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-
-  // crisp edges: no blur, pure white text.
-  ctx.fillText(top.text, size / 2, top.y);
-  ctx.fillText(bottom.text, size / 2, bottom.y);
-
-  return canvas;
-}
-
-// ============================================================================
-// Output
-// ============================================================================
-
-async function savePng(canvas: any, dest: string) {
-  const buf = canvas.toBuffer("image/png");
-  await mkdir(dirname(dest), { recursive: true });
-  await import("fs/promises").then((m) => m.writeFile(dest, buf));
-}
-
-// ============================================================================
-// Main
-// ============================================================================
-
 async function main() {
-  console.log(`[icon-gen] target dir: ${ICONS_DIR}`);
-
-  const chosen = await chooseAlgerian();
-  if (!chosen) {
+  if (!existsSync(FONT_PATH)) {
     console.error(
-      "[icon-gen] ERROR: no loadable serif font found. Install a font package",
-      "with an Algerian/serif TTF under node_modules, or place one beside this",
-      "script.",
+      "[icon-gen] ERROR: fonts/Algerian.ttf not found. Place a public-domain",
+      "Algerian TTF beside this script before running.",
     );
     process.exit(2);
   }
 
-  console.log(`[icon-gen] font: ${chosen.path}`);
+  registerFont(FONT_PATH, { family: "Algerian" });
+
+  console.log("[icon-gen] target dir:", ICONS_DIR);
+  console.log("[icon-gen] font:", FONT_PATH);
+
+  await mkdir(ICONS_DIR, { recursive: true });
 
   for (const { name, size } of OUTPUTS) {
+    const r = render(size);
     const dest = join(ICONS_DIR, name);
-    const canvas = await renderIcon(size, chosen.path, chosen.family);
-    await savePng(canvas, dest);
-    console.log(`[icon-gen] wrote ${dest} (${size}x${size})`);
+    const buf = r.canvas.toBuffer("image/png");
+    await writeFile(dest, buf);
+
+    console.log(
+      "[icon-gen] wrote %s (%d) fs=%d ArchiveWidth=%.1f bottomEdge=%d okVert=%s okHoriz=%s",
+      dest,
+      size,
+      r.fs,
+      r.archiveW,
+      r.bottomEdge,
+      r.okVert,
+      r.okHoriz,
+    );
   }
 
-  // Report what's now in public/icons for verification.
   const listed = await readdir(ICONS_DIR);
-  console.log(`[icon-gen] public/icons now contains: ${listed.join(", ")}`);
+  console.log(
+    "[icon-gen] public/icons now contains: " + listed.join(", "),
+  );
 }
 
 main().catch((err) => {
