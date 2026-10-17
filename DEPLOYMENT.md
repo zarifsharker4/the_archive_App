@@ -5,41 +5,53 @@
 - **Vercel** serves the primary public production frontend.
 - Both environments share one Convex backend so identities, roles, and records persist across hosts.
 
-The backend is `third-fish-861` by default. If that label ever changes, update `PINNED_CONVEX_URL` in `src/lib/convex-url.ts` and the env instructions below.
+The backend is **`cheery-starfish-247`** — the deployment `PINNED_CONVEX_URL` in `src/lib/convex-url.ts` points at, and the only one that answers with this repo's functions. If the deployment ever moves, update `PINNED_CONVEX_URL` and the env instructions below **together**; the two must never disagree, because a deploy key aimed at one deployment plus a frontend aimed at another is exactly how `entitlements.proStatus` ends up 404ing.
+
+> Earlier copies of this file said `third-fish-861`. It resolves, but it answers a bare `Server Error` for a real function (`profile:listDirectory`) *and* for a deliberately fake one (a healthy deployment says "Could not find public function" for the fake one). It therefore does not serve this repo's functions — whether it is empty, half-provisioned or simply unreachable from outside, only the dashboard can say. Do not point Vercel, a deploy key, or the pin at it until it is confirmed there.
 
 ## Frontend on Vercel
 The Vercel GitHub integration deploys on push to `main` with no extra workflow file. Ensure the Vercel project's Production Branch is `main`.
 
-Set these in Vercel → Project Settings → Environment Variables, with **Production** checked:
-- `VITE_CONVEX_URL` = `https://third-fish-861.convex.cloud`
-- `VLY_CONVEX_AUTH_ISSUER` = `https://freebuff.com`
+Set this in Vercel → Project Settings → Environment Variables, with **Production** checked:
+- `VITE_CONVEX_URL` = `https://cheery-starfish-247.convex.cloud`
 
-Only `VITE_*` variables are inlined by Vite at build time. `VLY_CONVEX_AUTH_ISSUER` is read by Convex backend functions, so it must live on the Convex deployment, not in Vercel frontend env (`.env.local` on disk is ignored by Vercel).
+Only `VITE_*` variables are inlined by Vite at build time. `VLY_CONVEX_AUTH_ISSUER` is **not** a Vercel variable: `src/convex/auth.config.ts` reads it on the backend, so it belongs on the Convex deployment (see below). `.env.local` on disk is ignored by Vercel.
+
+If you adopt Option B below, drop `VITE_CONVEX_URL` from Vercel entirely — `convex deploy` supplies the URL to the build, and two sources for one URL is how a frontend ends up pointing at the wrong backend.
 
 If you prefer the build to always target a specific backend regardless of Vercel env, leave `VITE_CONVEX_URL` unset and rely on the pinned URL. That still lets the site boot, but the recommended setup is to pin it explicitly so the frontend and backend are versioned together.
 
 ## Backend on Convex
-Two equivalent CI paths:
+`npx convex deploy` is the only thing that pushes functions, the schema and the crons to `cheery-starfish-247`. Nothing does it for you: a Vercel project connected to a repo does **not** deploy Convex on its own (only a project created through Convex's own Vercel Marketplace integration is wired up automatically). Pick one path below and disable the other, or every commit pushes the backend twice.
 
-### Option A: GitHub Actions (recommended for explicit control)
-A workflow at `.github/workflows/convex-deploy.yml` runs on every push to `main`:
-- checks out the repo
-- installs dependencies
-- runs `npx convex deploy` using a production deploy key
+### Where the deploy key comes from
+Convex Dashboard → open the **`cheery-starfish-247`** deployment → *Deployment Settings → General → Generate Production Deploy Key* → grant it `deployment:deploy`. It is displayed once, so paste it straight into the secret store:
 
-### Option B: Vercel build command (frontend build also pushes backend)
-In Vercel → Project Settings → Build & Development Settings:
-- Build Command: `npx convex deploy --cmd 'npm run build' --cmd-url-env-var-name VITE_CONVEX_URL`
-- Environment Variable `CONVEX_DEPLOY_KEY` set to the production deploy key, scoped to Production
+- **GitHub Actions path** — repo → *Settings → Secrets and variables → Actions → New repository secret*, named exactly `CONVEX_DEPLOY_KEY`, then re-run the failed run. An undefined GitHub secret expands to the empty string, so the workflow executes `npx convex deploy` with no key in a non-interactive runner, where there is no browser to log in with: it fails immediately. That is the bug to fix, not the workflow file.
+- **Vercel path** — Vercel → *Project → Settings → Environment Variables*, key `CONVEX_DEPLOY_KEY`, scoped to **Production**. Also add a *Preview* deploy key (Convex: project *Settings → Generate Preview Deploy Key*) scoped to **Preview**, otherwise preview deployments that run the coupled command fail for want of a key.
 
-Option A keeps backend deploys independent of Vercel build timing. Option B couples them so one Vercel build pushes both frontend and backend. Pick one and remove or disable the other to avoid duplicate deploys.
+### Option A: GitHub Actions (backend deploys on its own)
+`.github/workflows/convex-deploy.yml` runs on every push to `main`: checkout → `npm ci` → `npx convex deploy` with `CONVEX_DEPLOY_KEY`. It works as soon as the secret above exists.
+Caveat: it starts at the same instant as the Vercel Git build, so it does **not** by itself guarantee Convex finishes first. For a release whose frontend needs new backend functions, wait for the action to go green before letting Vercel build.
+
+### Option B: coupled build command (the only path that guarantees order)
+Change `buildCommand` **in `vercel.json`**, not in the dashboard:
+
+```json
+"buildCommand": "npx convex deploy --cmd 'npm run build' --cmd-url-env-var-name VITE_CONVEX_URL"
+```
+
+Why the file: a committed `buildCommand`/`installCommand` in `vercel.json` overrides the dashboard's Build Command field, so editing the dashboard setting alone silently does nothing. Vercel then runs `convex deploy` first and `npm run build` second inside a single deployment, so the frontend can never ship ahead of the functions it calls. This requires `CONVEX_DEPLOY_KEY` in Vercel to exist **before** the change lands, or production builds start failing. With this option, delete `.github/workflows/convex-deploy.yml` so the backend is not deployed twice.
+
+### Running `npx convex deploy` by hand
+From your own machine: `npx convex login` once (opens a browser), then `npx convex deploy` from the repo root. In CI, or any box without a browser, set `CONVEX_DEPLOY_KEY` in the environment instead and it runs non-interactively. From this cloud sandbox neither exists, so the deploy cannot be triggered here — it must come from your machine or from CI.
 
 ## Convex production environment variables
-Set these on the Convex production deployment (third-fish-861), in Convex Dashboard → Settings → Environment Variables (or via the CLI if you have a deploy key):
+Set these on the Convex production deployment (`cheery-starfish-247`), in Convex Dashboard → Settings → Environment Variables (or via the CLI if you have a deploy key):
 
 Required for auth:
 - `VLY_CONVEX_AUTH_ISSUER` = `https://freebuff.com`
-- `CONVEX_SITE_URL` = the deployment's site URL, e.g. `https://third-fish-861.convex.site`
+- `CONVEX_SITE_URL` = the deployment's site URL, e.g. `https://cheery-starfish-247.convex.site`
 
 Required for AI assistants:
 - `GEMINI_API_KEY` — Google Gemini key for the Gemini-backed path
@@ -73,7 +85,7 @@ Publishing the frontend first would leave the Studio gates calling `entitlements
 
 **Ordering an automated push.** A push to `main` starts `.github/workflows/convex-deploy.yml` and the Vercel Git build at the same time, so the GitHub Action alone does **not** guarantee Convex wins the race. For this release pick one of:
 - Push, then wait for the "Deploy Convex" workflow to go green before letting Vercel build (pause automatic deployments, or push with Vercel's Production Branch temporarily pointing elsewhere).
-- Or switch to Option B above for the release: set the Vercel Build Command to `npx convex deploy --cmd 'npm run build' --cmd-url-env-var-name VITE_CONVEX_URL` and disable the workflow, so one build always pushes the backend before the frontend bundle.
+- Or switch to Option B above for the release: set `buildCommand` in `vercel.json` to `npx convex deploy --cmd 'npm run build' --cmd-url-env-var-name VITE_CONVEX_URL` and disable the workflow, so one build always pushes the backend before the frontend bundle.
 
 Once the Convex functions exist, the frontend may deploy at any time — the calls are additive.
 
