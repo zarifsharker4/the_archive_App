@@ -67,17 +67,19 @@ function archiveServiceWorker(): Plugin {
       if (existsSync(assetsDir)) walk(assetsDir);
 
       assets.sort();
+      const source = readFileSync(swPath, "utf8");
       // The manifest and the offline page are precached too, and they are not
-      // hashed by Vite — folding their bytes into the id means editing either
-      // one re-versions the caches instead of leaving a stale copy installed.
+      // hashed by Vite — folding their bytes in means editing either one
+      // re-versions the caches instead of leaving a stale copy installed. The
+      // worker's own text is hashed *before* substitution (so this is not
+      // circular): a cache-policy change also starts from a clean cache.
       const pwaSurface = ["manifest.webmanifest", "offline.html"]
         .map((file) => read(resolvedOut, file))
         .join("\n");
       const buildId = createHash("sha256")
-        .update(`${assets.join("\n")}\n${pwaSurface}`)
+        .update(`${assets.join("\n")}\n${pwaSurface}\n${source}`)
         .digest("hex")
         .slice(0, 12);
-      const source = readFileSync(swPath, "utf8");
       const precache = assets.map((asset) => JSON.stringify(asset)).join(",\n  ");
 
       const transformed = source

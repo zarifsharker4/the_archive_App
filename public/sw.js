@@ -186,30 +186,47 @@ async function handleHashedAsset(request) {
   return response;
 }
 
-/** Serve from cache instantly, refresh in the background. */
-async function handleArtwork(event) {
-  const request = event.request;
-  const cached = await caches.match(request, { cacheName: IMAGE_CACHE });
+/**
+ * Stale-while-revalidate for artwork.
+ *
+ * The cache lookup is started once in the fetch listener and shared by both
+ * halves, so a cache hit is served immediately while exactly one revalidation
+ * runs, and a cache miss performs exactly one network fetch. The refresh is
+ * registered with `event.waitUntil` *synchronously* in the listener — calling
+ * it later, from inside an already-settled `respondWith` promise, throws
+ * InvalidStateError and would fail the request.
+ */
+async function serveArtwork(request, cachedPromise) {
+  const cached = await cachedPromise;
+  if (cached) return cached;
 
-  const network = fetch(request)
-    .then((response) => {
-      if (storable(request, response)) {
-        void cachePut(IMAGE_CACHE, request, response.clone());
-      }
-      return response;
-    })
-    .catch(() => null);
-
-  if (cached) {
-    event.waitUntil(network);
-    return cached;
+  try {
+    const response = await fetch(request);
+    if (storable(request, response)) {
+      await cachePut(IMAGE_CACHE, request, response.clone());
+    }
+    return response;
+  } catch (error) {
+    const shellIcon = await caches.match(request);
+    if (shellIcon) return shellIcon;
+    return new Response("", { status: 504, statusText: "Offline" });
   }
+}
 
-  const response = await network;
-  if (response) return response;
-  const shellIcon = await caches.match(request);
-  if (shellIcon) return shellIcon;
-  return new Response("", { status: 504, statusText: "Offline" });
+async function refreshArtwork(request, cachedPromise) {
+  const cached = await cachedPromise;
+  // A miss is already being fetched by `serveArtwork`; only a hit needs a
+  // background revalidation.
+  if (!cached) return;
+
+  try {
+    const response = await fetch(request);
+    if (storable(request, response)) {
+      await cachePut(IMAGE_CACHE, request, response.clone());
+    }
+  } catch (error) {
+    /* offline: the cached copy stands */
+  }
 }
 
 /** Everything else same-origin: network-first, cache as a safety net. */
@@ -246,7 +263,10 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (isArtwork(url)) {
-    event.respondWith(handleArtwork(event));
+    // Both calls happen synchronously, while the event is still active.
+    const cached = caches.match(request, { cacheName: IMAGE_CACHE });
+    event.respondWith(serveArtwork(request, cached));
+    event.waitUntil(refreshArtwork(request, cached));
     return;
   }
 
