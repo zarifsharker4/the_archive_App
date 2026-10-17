@@ -21,6 +21,8 @@
     "verify:roles": "bun scripts/verify-roles.ts",
     "verify:access": "bun scripts/verify-access.ts",
     "verify:pwa": "bun scripts/verify-pwa.ts",
+    "verify:share": "bun scripts/verify-share-target.ts",
+    "verify:responsive": "bun scripts/verify-responsive.ts",
     "verify:hooks": "bun scripts/verify-react-hooks.ts",
     "verify:session-migration": "bun scripts/verify-session-migration.ts"
   },

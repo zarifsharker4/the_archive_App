@@ -92,7 +92,7 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
       </div>
 
       {/* The active assistant. `key` remounts so each bot keeps its own thread. */}
-      <div className="h-[62vh] min-h-80">
+      <div className="h-[62dvh] min-h-80">
         {active === "henderson" && <Henderson key="henderson" />}
         {active === "archive" && <Archive_ai key="archive" />}
       </div>

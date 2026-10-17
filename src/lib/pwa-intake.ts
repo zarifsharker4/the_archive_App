@@ -17,6 +17,12 @@
  * subscriber, so a shared link survives the login round-trip.
  */
 
+import {
+  SHARE_PAYLOAD_ELEMENT_ID,
+  decodeSharedFiles,
+  parseSharePayloadJson,
+} from "@/lib/share-target";
+
 export type PwaIntakeSource = "share" | "file-handler" | "protocol";
 
 export interface PwaIntake {
@@ -104,6 +110,35 @@ export function onPwaIntake(listener: IntakeListener): () => void {
 /** True when a payload is waiting for a subscriber (used by the verify script). */
 export function hasPendingIntake(): boolean {
   return pending !== null;
+}
+
+/**
+ * Consume a POST share that the endpoint (or the service worker) answered with.
+ *
+ * A file share cannot ride in the query string, so `POST /api/share` replies
+ * with the app shell plus a `<script type="application/json">` payload. Reading
+ * it here — before React mounts — means the files exist as real `File` objects
+ * by the time the composer subscribes, and a signed-out user still gets them
+ * after the login detour. The element is removed so a later re-render (or a
+ * history navigation back to the page) cannot stage the same share twice.
+ */
+export function stageDocumentShareIntake(doc: Document = document): boolean {
+  const element = doc.getElementById(SHARE_PAYLOAD_ELEMENT_ID);
+  if (!element) return false;
+
+  const parsed = parseSharePayloadJson(element.textContent);
+  element.remove();
+  if (!parsed) return false;
+
+  const files = decodeSharedFiles(parsed.files);
+  stagePwaIntake({
+    source: "share",
+    title: parsed.title,
+    text: parsed.text,
+    url: parsed.url,
+    files: files.length > 0 ? files : undefined,
+  });
+  return true;
 }
 
 /* ── File handlers ───────────────────────────────────────────────────────

@@ -1060,6 +1060,10 @@
    * inputs, card copy and subtext — scales in one step. */
   html {
     font-size: var(--app-font-size, 17px);
+    /* iOS inflates body text in landscape on its own, which silently breaks the
+     * type scale above. Opt out on every engine that supports the property. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   body {
     @apply bg-background text-foreground;

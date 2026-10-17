@@ -23,7 +23,7 @@ import {
   consumeSessionHandoffFromUrl,
   installSessionRelayListener,
 } from "@/lib/cross-domain-session";
-import { stagePwaIntake } from "@/lib/pwa-intake";
+import { stageDocumentShareIntake, stagePwaIntake } from "@/lib/pwa-intake";
 
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
@@ -115,10 +115,11 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-// PWA share target: the OS opens `/share?title=…&text=…&url=…`. Staging the
-// payload here — before React mounts — means it survives the mount order and
-// the auth detour, and the composer picks it up wherever the user lands.
-if (window.location.pathname === "/share") {
+// PWA share target: the OS posts to `/api/share` (files) or opens
+// `/share?title=…&text=…&url=…` (a plain link). Staging the payload here —
+// before React mounts — means it survives the mount order and the auth detour,
+// and the composer picks it up wherever the user lands.
+if (!stageDocumentShareIntake() && window.location.pathname === "/share") {
   const shared = new URLSearchParams(window.location.search);
   stagePwaIntake({
     source: "share",
@@ -137,7 +138,7 @@ const HANDOFF_DISMISSED_KEY = "archive.session.handoff-dismissed";
 // Simple loading fallback for route transitions
 function RouteLoading() {
   return (
-    <div className="min-h-screen flex items-center justify-center">
+    <div className="min-h-dvh flex items-center justify-center">
       <div className="animate-pulse text-muted-foreground">Loading...</div>
     </div>
   );
@@ -182,7 +183,7 @@ class RootErrorBoundary extends React.Component<
       // A calm, on-theme recovery screen — never a raw red stack trace in the
       // user's face. The technical detail stays collapsed for debugging.
       return (
-        <div className="min-h-screen flex items-center justify-center bg-background text-foreground p-6">
+        <div className="min-h-dvh flex items-center justify-center bg-background text-foreground p-6">
           <div className="max-w-md text-center">
             <p className="text-sm font-semibold tracking-tight">
               The Archive hit a snag

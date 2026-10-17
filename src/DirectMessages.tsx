@@ -17,14 +17,14 @@ export function DirectMessages() {
 
   if (threads === undefined) {
     return (
-      <div className="flex min-h-screen items-center justify-center">
+      <div className="flex min-h-dvh items-center justify-center">
         <div className="animate-pulse text-sm text-muted-foreground">Reading inbox…</div>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col pb-2">
+    <div className="flex min-h-dvh flex-col pb-2">
       <header className="flex items-center justify-between border-b border-border/70 px-3 py-2">
         <div className="flex items-center gap-2 font-mono text-sm">
           <span className="text-primary">DIRECT</span>

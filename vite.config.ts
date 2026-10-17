@@ -5,6 +5,14 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
+import {
+  SHARE_ENDPOINT,
+  SHARE_ROUTE,
+  isEmptyShare,
+  parseShareFormData,
+  renderShareDocument,
+  renderShareError,
+} from "./src/lib/share-target";
 
 /** Extensions that belong in the offline precache. */
 const PRECACHE_EXTENSIONS = /\.(?:js|css|woff2?)$/;
@@ -98,9 +106,92 @@ function archiveServiceWorker(): Plugin {
   };
 }
 
+/**
+ * Serves `POST /api/share` during `vite dev`.
+ *
+ * In production the share target is answered by `api/share.ts` (or, once the
+ * app is installed, by the service worker). `vite` alone has no function
+ * runtime, so without this a share posted to the dev server 404s and the
+ * endpoint could only be tested after a deploy. The middleware is the same
+ * code path the Edge Function uses, with the dev `index.html` as the shell.
+ */
+function archiveShareEndpoint(): Plugin {
+  let root = process.cwd();
+
+  return {
+    name: "archive-share-endpoint",
+    apply: "serve",
+    configResolved(config) {
+      root = config.root;
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url ?? "/").split("?")[0];
+        if (pathname !== SHARE_ENDPOINT) {
+          next();
+          return;
+        }
+
+        if (req.method === "GET" || req.method === "HEAD") {
+          res.statusCode = 303;
+          res.setHeader("Location", SHARE_ROUTE);
+          res.end();
+          return;
+        }
+        if (req.method !== "POST") {
+          res.statusCode = 405;
+          res.setHeader("Allow", "GET, HEAD, POST");
+          res.end("Method Not Allowed");
+          return;
+        }
+
+        void (async () => {
+          const send = (status: number, body: string) => {
+            res.statusCode = status;
+            res.setHeader("Content-Type", "text/html; charset=utf-8");
+            res.setHeader("Cache-Control", "no-store");
+            res.end(body);
+          };
+
+          try {
+            const chunks: Buffer[] = [];
+            for await (const chunk of req) chunks.push(Buffer.from(chunk));
+            const headers = new Headers();
+            for (const [key, value] of Object.entries(req.headers)) {
+              if (typeof value === "string") headers.set(key, value);
+            }
+            const request = new Request(`http://${req.headers.host ?? "localhost"}${req.url}`, {
+              method: "POST",
+              headers,
+              body: Buffer.concat(chunks),
+            });
+            const outcome = await parseShareFormData(await request.formData());
+            if (!outcome.ok) {
+              send(outcome.status, renderShareError(outcome.status, outcome.message));
+              return;
+            }
+            if (isEmptyShare(outcome.payload)) {
+              send(
+                400,
+                renderShareError(400, "There was nothing in that share — attach a file, a link or some text."),
+              );
+              return;
+            }
+            const shell = readFileSync(path.join(root, "index.html"), "utf8");
+            send(200, renderShareDocument(shell, outcome.payload));
+          } catch (error) {
+            this.error(`share endpoint failed: ${(error as Error).message}`);
+            send(400, renderShareError(400, "The share arrived without a readable body. Try again."));
+          }
+        })();
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), vlyPlugin(), tailwindcss(), archiveServiceWorker()],
+  plugins: [react(), vlyPlugin(), tailwindcss(), archiveServiceWorker(), archiveShareEndpoint()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

@@ -60,6 +60,148 @@ function isArtwork(url) {
   return /\.(?:png|jpe?g|webp|avif|gif|svg|ico|woff2?)$/i.test(url.pathname);
 }
 
+/* ── Share target, POST with files ───────────────────────────────────────
+ * `share_target` posts a multipart body. The deployed endpoint (`/api/share`)
+ * can accept it, but answering it here instead has three advantages: the share
+ * works with no network, no round-trip is spent on an upload, and the file
+ * budget is the device's memory rather than the platform's 4.5 MB body cap.
+ *
+ * The reply is the cached shell with the files embedded as base64 JSON, the
+ * same shape `api/share.ts` produces, so the client has one decoder.
+ * `src/lib/share-target.ts` documents the budget the endpoint uses; this one is
+ * deliberately larger and stays local. */
+const SHARE_ENDPOINT = "/api/share";
+const SHARE_ROUTE = "/share";
+const SHARE_PAYLOAD_ID = "archive-share-payload";
+const SHARE_MAX_FILES = 20;
+const SHARE_MAX_FILE_BYTES = 32 * 1024 * 1024;
+const SHARE_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+
+function encodeBase64(bytes) {
+  const chunk = 0x8000;
+  let binary = "";
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+
+/** Escape every `<` so a shared file name cannot close the payload script. */
+function shareScriptJson(payload) {
+  return JSON.stringify(payload)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function shareError(message, status) {
+  const safe = String(message)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  return new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8">
+     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+     <title>The Archive — share not accepted</title></head>
+     <body style="margin:0;min-height:100dvh;display:grid;place-items:center;background:#070203;color:#f5f5f5;font:16px/1.55 system-ui,sans-serif;padding:24px">
+     <main style="max-width:26rem;text-align:center">
+       <h1 style="font-size:20px;margin:0 0 10px">That share did not arrive</h1>
+       <p style="color:#b9b9b9;font-size:14px;margin:0 0 20px">${safe}</p>
+       <a href="/dashboard?compose=1" style="display:inline-block;border-radius:10px;border:1px solid #333;padding:10px 18px;color:#f5f5f5;text-decoration:none;font-size:14px">Open the drop composer</a>
+     </main></body></html>`,
+    { status: status || 400, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+  );
+}
+
+/** Pull the text fields and files out of a share body. */
+async function readSharePayload(form) {
+  const payload = { v: 1, source: "share", files: [] };
+  for (const key of ["title", "text", "url"]) {
+    const value = form.get(key);
+    if (typeof value === "string" && value.trim()) {
+      payload[key] = value.trim().slice(0, 4000);
+    }
+  }
+
+  const files = [...form.values()].filter(
+    (value) =>
+      value &&
+      typeof value !== "string" &&
+      typeof value.size === "number" &&
+      value.size > 0 &&
+      typeof value.arrayBuffer === "function",
+  );
+
+  if (files.length > SHARE_MAX_FILES) {
+    return { error: `Share up to ${SHARE_MAX_FILES} files at a time.` };
+  }
+
+  const total = files.reduce((sum, file) => sum + file.size, 0);
+  if (total > SHARE_MAX_TOTAL_BYTES) {
+    return { error: "Those files are too large for one share. Drop them in the app instead." };
+  }
+  if (files.some((file) => file.size > SHARE_MAX_FILE_BYTES)) {
+    return { error: "One of those files is larger than 32 MB. Drop it in the app instead." };
+  }
+
+  for (const file of files) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    payload.files.push({
+      name: String(file.name || "file").split(/[\\/]/).pop().slice(0, 200),
+      type: file.type || "application/octet-stream",
+      size: bytes.byteLength,
+      lastModified: file.lastModified || Date.now(),
+      data: encodeBase64(bytes),
+    });
+  }
+
+  return { payload };
+}
+
+async function handleSharePost(request) {
+  let form;
+  try {
+    form = await request.formData();
+  } catch (error) {
+    return shareError("The share arrived without a readable body. Try again.", 400);
+  }
+
+  const { payload, error } = await readSharePayload(form);
+  if (error) return shareError(error, 413);
+  if (!payload.files.length && !payload.title && !payload.text && !payload.url) {
+    return shareError("There was nothing in that share.", 400);
+  }
+
+  let shell = null;
+  try {
+    const cached = await caches.match("/", { cacheName: SHELL_CACHE });
+    if (cached) shell = await cached.text();
+  } catch (error) {
+    shell = null;
+  }
+  if (!shell) {
+    try {
+      const response = await fetch("/index.html", { cache: "no-store" });
+      if (response.ok) shell = await response.text();
+    } catch (error) {
+      shell = null;
+    }
+  }
+
+  if (!shell || !shell.includes("</head>")) {
+    return shareError("The app shell is not cached yet. Open The Archive once, then share again.", 503);
+  }
+
+  const head =
+    `<script id="${SHARE_PAYLOAD_ID}" type="application/json">${shareScriptJson(payload)}</script>` +
+    `<script>try{history.replaceState(null,"","${SHARE_ROUTE}")}catch(e){}</script>`;
+
+  return new Response(shell.replace("</head>", `${head}</head>`), {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
   // `cache: "reload"` bypasses the HTTP cache so a deploy is picked up whole,
@@ -246,9 +388,22 @@ async function handleRuntime(request) {
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
+  const url = new URL(request.url);
+
+  // A share navigates with POST, so it is answered before the GET-only rules
+  // below (and before `isBypassed`, which keeps `/api/*` out of the caches).
+  if (
+    request.method === "POST" &&
+    request.mode === "navigate" &&
+    url.origin === self.location.origin &&
+    (url.pathname === SHARE_ENDPOINT || url.pathname === SHARE_ROUTE)
+  ) {
+    event.respondWith(handleSharePost(request));
+    return;
+  }
+
   if (request.method !== "GET") return;
 
-  const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (isBypassed(url)) return;
 

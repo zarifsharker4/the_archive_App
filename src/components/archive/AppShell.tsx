@@ -75,8 +75,11 @@ const NAV = [
  * constraints on all four: `min-w-0` so a flex/grid child may shrink, and a
  * `truncate` label so nothing can push the bar wider than the device.
  */
+/* `min-h-12` (48px) keeps every tab a comfortable touch target even at the
+ * smallest type preset, where the 10px label would otherwise shrink the row
+ * below the 44px minimum. */
 const MOBILE_TAB_CLASS =
-  "relative flex min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-center text-[10px] leading-tight transition-colors";
+  "relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-center text-[10px] leading-tight transition-colors";
 
 /** Section 9.2: the decoy dashboard replaces the real app in Ghost Mode. */
 function useGhostMode(): boolean {

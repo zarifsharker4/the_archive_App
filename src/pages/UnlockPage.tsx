@@ -102,7 +102,7 @@ export function UnlockPage() {
   const isDailyPin = token && /^\d{4}$/.test(token);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background bg-grid p-6">
+    <main className="flex min-h-dvh items-center justify-center bg-background bg-grid p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="glass scanlines w-full max-w-md rounded-2xl p-6 text-center">
         {/* 4-digit PIN input field — visible on both login/guest view and profile settings */}
         {!token && (

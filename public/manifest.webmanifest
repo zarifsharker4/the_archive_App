@@ -21,6 +21,7 @@
   "lang": "en",
   "dir": "ltr",
   "categories": ["productivity", "social", "utilities"],
+  "iarc_rating_id": "12+",
   "prefer_related_applications": false,
   "related_applications": [
     {
@@ -123,13 +124,38 @@
     }
   ],
   "share_target": {
-    "action": "/share",
-    "method": "GET",
-    "enctype": "application/x-www-form-urlencoded",
+    "action": "/api/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
     "params": {
       "title": "title",
       "text": "text",
-      "url": "url"
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "text/*",
+            "application/pdf",
+            "application/zip",
+            "application/json",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".webp",
+            ".mp4",
+            ".webm",
+            ".mp3",
+            ".wav",
+            ".pdf",
+            ".zip"
+          ]
+        }
+      ]
     }
   },
   "edge_side_panel": {
