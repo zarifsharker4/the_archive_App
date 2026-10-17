@@ -38,6 +38,13 @@ function archiveServiceWorker(): Plugin {
     },
     closeBundle() {
       const resolvedOut = path.isAbsolute(outDir) ? outDir : path.join(root, outDir);
+      const read = (dir: string, file: string) => {
+        try {
+          return readFileSync(path.join(dir, file), "utf8");
+        } catch {
+          return "";
+        }
+      };
       const swPath = path.join(resolvedOut, "sw.js");
       if (!existsSync(swPath)) {
         this.warn("dist/sw.js not found — service worker left unversioned");
@@ -60,7 +67,16 @@ function archiveServiceWorker(): Plugin {
       if (existsSync(assetsDir)) walk(assetsDir);
 
       assets.sort();
-      const buildId = createHash("sha256").update(assets.join("\n")).digest("hex").slice(0, 12);
+      // The manifest and the offline page are precached too, and they are not
+      // hashed by Vite — folding their bytes into the id means editing either
+      // one re-versions the caches instead of leaving a stale copy installed.
+      const pwaSurface = ["manifest.webmanifest", "offline.html"]
+        .map((file) => read(resolvedOut, file))
+        .join("\n");
+      const buildId = createHash("sha256")
+        .update(`${assets.join("\n")}\n${pwaSurface}`)
+        .digest("hex")
+        .slice(0, 12);
       const source = readFileSync(swPath, "utf8");
       const precache = assets.map((asset) => JSON.stringify(asset)).join(",\n  ");
 

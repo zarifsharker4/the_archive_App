@@ -32,9 +32,10 @@ bun run build         # also rewrites dist/sw.js with the real precache list
 small Vite plugin (`archiveServiceWorker` in `vite.config.ts`) rewrites two
 markers in `dist/sw.js` after the bundle is written:
 
-- `"__ARCHIVE_BUILD_ID__"` → a hash of the emitted asset names, which renames
-  every cache (`the-archive-shell-v9-<id>`). A deploy can therefore never mix
-  old and new chunks, and `activate` deletes everything stale.
+- `"__ARCHIVE_BUILD_ID__"` → a hash of the emitted asset names plus the
+  manifest and offline page, which renames every cache
+  (`the-archive-shell-v9-<id>`). A deploy can therefore never mix old and new
+  chunks, and `activate` deletes everything stale.
 - `/* @archive-precache */` → every hashed `/assets/*.js|css|woff2`, so the
   **first** offline launch needs no network at all.
 

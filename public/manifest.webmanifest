@@ -102,7 +102,7 @@
   ],
   "file_handlers": [
     {
-      "action": "/dashboard?compose=1",
+      "action": "/dashboard",
       "accept": {
         "image/*": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg"],
         "video/*": [".mp4", ".webm", ".mov"],
