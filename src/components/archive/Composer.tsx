@@ -68,13 +68,17 @@ interface Prepared {
 export default function Composer({
   open,
   onClose,
-  preloadFile,
+  preloadFiles,
+  initialCaption,
   dmTag,
   nonce,
 }: {
   open: boolean;
   onClose: () => void;
-  preloadFile?: File;
+  /** Files handed over by the OS or another surface (share sheet, file handler). */
+  preloadFiles?: File[];
+  /** Caption to start the session with — never overwrites user typing. */
+  initialCaption?: string;
   dmTag?: string;
   nonce: number;
 }) {
@@ -103,22 +107,22 @@ export default function Composer({
   if (open && nonce !== sessionNonce) {
     setSessionNonce(nonce);
     setQueue([]);
-    setCaption("");
+    setCaption(initialCaption ?? "");
     setPinOn(false);
     setPin("");
     setReserve(false);
     setTagsInput("");
   }
 
-  // Ingesting a preloaded file (e.g. slide-to-PDF output) is an async action,
-  // so it stays in an effect — once per newly-opened session.
+  // Ingesting preloaded files (a generated PDF, files the OS opened, the share
+  // sheet's payload) is an async action, so it stays in an effect — once per
+  // newly-opened session.
   const ingestedRef = useRef<number | null>(null);
   useEffect(() => {
     if (!open || ingestedRef.current === nonce) return;
     ingestedRef.current = nonce;
-    if (preloadFile) void addFiles([preloadFile]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, nonce, preloadFile]);
+    if (preloadFiles && preloadFiles.length > 0) void addFiles(preloadFiles);
+  }, [open, nonce, preloadFiles]);
 
   async function addFiles(files: FileList | File[]) {
     const incoming = Array.from(files);

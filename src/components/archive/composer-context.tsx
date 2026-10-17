@@ -1,3 +1,4 @@
+import { PwaIntakeBridge } from "@/components/archive/PwaIntakeBridge";
 import {
   createContext,
   lazy,
@@ -12,6 +13,13 @@ import {
 export interface ComposerRequest {
   /** Pre-load a generated file (e.g. slide-to-PDF output). */
   file?: File;
+  /**
+   * Pre-load several files at once — the OS share sheet, file handlers and a
+   * drag-and-drop handoff all deliver a list rather than a single file.
+   */
+  files?: File[];
+  /** Prefill the caption (a shared link or the title of a shared page). */
+  caption?: string;
   /** When set, the drop is sent as a DM attachment instead of a feed post. */
   dmTag?: string;
 }
@@ -27,13 +35,22 @@ interface InternalState extends ComposerRequest {
   nonce: number;
 }
 
+/** Everything the composer should preload, in a stable order. */
+function preloadList(state: InternalState): File[] {
+  const list: File[] = [];
+  if (state.file) list.push(state.file);
+  if (state.files) list.push(...state.files);
+  return list;
+}
+
 const ComposerDialog = lazy(() => import("./Composer"));
 
 /** Stable host so the lazily loaded dialog doesn't remount on provider renders. */
 function ComposerHost(props: {
   open: boolean;
   onClose: () => void;
-  preloadFile?: File;
+  preloadFiles: File[];
+  initialCaption?: string;
   dmTag?: string;
   nonce: number;
 }) {
@@ -60,14 +77,18 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(() => ({ openComposer }), [openComposer]);
+  const files = preloadList(state);
 
   return (
     <ComposerContext.Provider value={value}>
       {children}
+      {/* OS launches (share target, file handlers) open the composer here. */}
+      <PwaIntakeBridge onIntake={openComposer} />
       <ComposerHost
         open={state.open}
         onClose={close}
-        preloadFile={state.file}
+        preloadFiles={files}
+        initialCaption={state.caption}
         dmTag={state.dmTag}
         nonce={state.nonce}
       />

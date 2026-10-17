@@ -23,6 +23,7 @@ import {
   consumeSessionHandoffFromUrl,
   installSessionRelayListener,
 } from "@/lib/cross-domain-session";
+import { stagePwaIntake } from "@/lib/pwa-intake";
 
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
@@ -81,13 +82,49 @@ const GridModulePage = lazy(() =>
 const UserDirectoryPage = lazy(() =>
   import("./pages/UserDirectoryPage.tsx").then((m) => ({ default: m.UserDirectoryPage })),
 );
+// PWA entry points handed to us by the OS (manifest share_target and
+// protocol_handlers). Both are public routes: each one stages its payload and
+// forwards into the app, so a signed-out share survives the auth detour.
+const ShareTargetPage = lazy(() => import("./pages/ShareTargetPage.tsx"));
+const PwaOpenPage = lazy(() => import("./pages/PwaOpenPage.tsx"));
 
-// PWA: register the offline-capable service worker (network-first).
+// PWA: register the offline-capable service worker.
+//
+// `updateViaCache: "none"` makes the browser revalidate sw.js itself, so a
+// deploy is picked up on the next load instead of after the HTTP cache expires;
+// the worker's own build-id cache names do the rest.
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      /* offline support is best-effort */
-    });
+    navigator.serviceWorker
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .then((registration) => {
+        // A waiting worker means this build is newer: switch over now rather
+        // than on some future cold start.
+        registration.waiting?.postMessage({ type: "SKIP_WAITING" });
+        registration.addEventListener("updatefound", () => {
+          registration.installing?.addEventListener("statechange", (event) => {
+            if ((event.target as ServiceWorker).state === "installed") {
+              registration.waiting?.postMessage({ type: "SKIP_WAITING" });
+            }
+          });
+        });
+      })
+      .catch(() => {
+        /* offline support is best-effort */
+      });
+  });
+}
+
+// PWA share target: the OS opens `/share?title=…&text=…&url=…`. Staging the
+// payload here — before React mounts — means it survives the mount order and
+// the auth detour, and the composer picks it up wherever the user lands.
+if (window.location.pathname === "/share") {
+  const shared = new URLSearchParams(window.location.search);
+  stagePwaIntake({
+    source: "share",
+    title: shared.get("title") ?? undefined,
+    text: shared.get("text") ?? undefined,
+    url: shared.get("url") ?? undefined,
   });
 }
 
@@ -331,6 +368,10 @@ createRoot(document.getElementById("root")!).render(
                 path="/auth"
                 element={<AuthPage redirectAfterAuth="/dashboard" />}
               />
+              {/* OS share sheet → composer (see share_target in the manifest). */}
+              <Route path="/share" element={<ShareTargetPage />} />
+              {/* web+archive:// deep links (see protocol_handlers). */}
+              <Route path="/open" element={<PwaOpenPage />} />
               <Route
                 path="/dashboard"
                 element={

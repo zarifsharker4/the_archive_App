@@ -1,12 +1,88 @@
 import { vlyPlugin } from "@vly-ai/integrations";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import path from "path";
-import { defineConfig } from "vite";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { defineConfig, type Plugin } from "vite";
+
+/** Extensions that belong in the offline precache. */
+const PRECACHE_EXTENSIONS = /\.(?:js|css|woff2?)$/;
+
+/**
+ * Injects the real deploy into `dist/sw.js`.
+ *
+ * `public/sw.js` is a static file, so without this step the service worker can
+ * only learn about hashed bundles by fetching them at runtime — a first load
+ * offline would fail. This plugin rewrites two markers after the bundle is
+ * written:
+ *
+ *   `"__ARCHIVE_BUILD_ID__"` → a hash of the emitted asset names, which renames
+ *   every cache so a deploy never mixes old and new shells.
+ *   `@archive-precache`      → one quoted URL per emitted asset.
+ *
+ * A marker that cannot be found fails the build: shipping a service worker
+ * that silently forgets to version itself would pin every user to a stale
+ * cache forever.
+ */
+function archiveServiceWorker(): Plugin {
+  let root = process.cwd();
+  let outDir = "dist";
+
+  return {
+    name: "archive-service-worker",
+    apply: "build",
+    configResolved(config) {
+      root = config.root;
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      const resolvedOut = path.isAbsolute(outDir) ? outDir : path.join(root, outDir);
+      const swPath = path.join(resolvedOut, "sw.js");
+      if (!existsSync(swPath)) {
+        this.warn("dist/sw.js not found — service worker left unversioned");
+        return;
+      }
+
+      const assets: string[] = [];
+      const walk = (dir: string) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) {
+            walk(full);
+          } else if (PRECACHE_EXTENSIONS.test(entry.name)) {
+            const relative = path.relative(resolvedOut, full).split(path.sep).join("/");
+            assets.push(`/${relative}`);
+          }
+        }
+      };
+      const assetsDir = path.join(resolvedOut, "assets");
+      if (existsSync(assetsDir)) walk(assetsDir);
+
+      assets.sort();
+      const buildId = createHash("sha256").update(assets.join("\n")).digest("hex").slice(0, 12);
+      const source = readFileSync(swPath, "utf8");
+      const precache = assets.map((asset) => JSON.stringify(asset)).join(",\n  ");
+
+      const transformed = source
+        .replace('"__ARCHIVE_BUILD_ID__"', JSON.stringify(buildId))
+        .replace("/* @archive-precache */", precache);
+
+      if (transformed === source) {
+        throw new Error(
+          "sw.js markers were not replaced — the service worker would ship without a build id or precache list",
+        );
+      }
+
+      writeFileSync(swPath, transformed);
+      this.info(`service worker → build ${buildId}, ${assets.length} precached assets`);
+    },
+  };
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), vlyPlugin(), tailwindcss()],
+  plugins: [react(), vlyPlugin(), tailwindcss(), archiveServiceWorker()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

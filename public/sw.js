@@ -1,41 +1,256 @@
-/* The Archive service worker — network-first with runtime cache fallback.
- * Never caches non-GET traffic or API endpoints, so live Convex subscriptions
- * and mutations always hit the network. */
-const CACHE = "the-archive-runtime-v7";
+/* The Archive service worker.
+ *
+ * Design rules, in priority order:
+ *   1. Never break the live app. Convex (`*.convex.cloud/.site`), `/api/*`,
+ *      non-GET traffic and cross-origin requests are never intercepted, so
+ *      subscriptions, mutations and uploads always go straight to the network.
+ *   2. Boot offline. The app shell is precached at install; `vite build`
+ *      rewrites the `@archive-precache` marker below with every hashed
+ *      `/assets/*` file so the very first offline load needs no network at all.
+ *   3. Never serve a stale page when the network works. Navigations are
+ *      network-first (with navigation preload); only failures fall back to cache.
+ *   4. Fail soft. Each precache URL is fetched independently, so one 404 can no
+ *      longer abort the whole install and leave the app with no cache (the old
+ *      `cache.addAll` behaviour).
+ *
+ * The cache names embed a build id: every deploy starts from a clean cache, and
+ * `activate` deletes anything left over.
+ */
 
-/* Precache the app shell so the PWA boots fully offline; the runtime cache
- * (network-first below) keeps it warm afterwards. Vault files live in
- * IndexedDB and are available offline by design. */
+const BUILD_ID = "__ARCHIVE_BUILD_ID__";
+const VERSION = `v9-${BUILD_ID}`;
+const SHELL_CACHE = `the-archive-shell-${VERSION}`;
+const RUNTIME_CACHE = `the-archive-runtime-${VERSION}`;
+const IMAGE_CACHE = `the-archive-images-${VERSION}`;
+
+/* Rewritten at build time: `@archive-precache` is replaced with the hashed
+ * assets emitted by Vite (`"/assets/App-abc123.js", ...`). In dev the list is
+ * just the stable shell, which is still enough to boot offline. */
+const PRECACHE_URLS = [
+  "/",
+  "/manifest.webmanifest",
+  "/offline.html",
+  "/the-archive-badge.svg",
+  "/icons/icon-192x192.png",
+  "/icons/icon-512x512.png",
+  /* @archive-precache */
+];
+
+/* A navigation that misses the cache and the network gets this page rather
+ * than the browser's dinosaur. */
+const OFFLINE_URL = "/offline.html";
+
+/** URLs that must always be live: never cached, never fulfilled from cache. */
+function isBypassed(url) {
+  return (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.includes("convex") ||
+    url.pathname.includes("_convex") ||
+    url.pathname.startsWith("/.well-known/")
+  );
+}
+
+/** Immutable, content-hashed build output — cache-first without revalidation. */
+function isHashedAsset(url) {
+  return url.pathname.startsWith("/assets/");
+}
+
+/** Artwork is cheap to revalidate and expensive to refetch — stale-while-revalidate. */
+function isArtwork(url) {
+  return /\.(?:png|jpe?g|webp|avif|gif|svg|ico|woff2?)$/i.test(url.pathname);
+}
+
+async function precache() {
+  const cache = await caches.open(SHELL_CACHE);
+  // `cache: "reload"` bypasses the HTTP cache so a deploy is picked up whole,
+  // and each entry is independent so one bad URL cannot fail the install.
+  await Promise.all(
+    PRECACHE_URLS.map(async (url) => {
+      try {
+        const request = new Request(url, { cache: "reload" });
+        const response = await fetch(request);
+        // Only store complete, successful, same-origin responses.
+        if (response.ok && response.type === "basic") {
+          await cache.put(url, response);
+        }
+      } catch (error) {
+        /* best-effort: the runtime cache will fill this in later */
+      }
+    }),
+  );
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
-      try {
-        const cache = await caches.open(CACHE);
-        await cache.addAll([
-          "/",
-          "/manifest.webmanifest",
-          "/the-archive-badge.svg",
-          "/icons/icon-192x192.png",
-          "/icons/icon-512x512.png",
-        ]);
-      } catch (e) {
-        /* precache is best-effort */
-      }
+      await precache();
+      // Take over immediately: a stale shell is worse than a one-off reload.
+      await self.skipWaiting();
     })(),
   );
-  self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
+      const keep = new Set([SHELL_CACHE, RUNTIME_CACHE, IMAGE_CACHE]);
       const keys = await caches.keys();
       await Promise.all(
-        keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)),
+        keys
+          .filter((key) => key.startsWith("the-archive-") && !keep.has(key))
+          .map((key) => caches.delete(key)),
       );
+
+      // Navigation preload lets the network request start while the SW boots,
+      // which removes the service-worker latency from every cold navigation.
+      try {
+        if (self.registration.navigationPreload) {
+          await self.registration.navigationPreload.enable();
+        }
+      } catch (error) {
+        /* unsupported or already enabled */
+      }
+
       await self.clients.claim();
     })(),
   );
+});
+
+/** Store a response only when it is worth replaying. */
+function storable(request, response) {
+  if (!response || !response.ok) return false;
+  // Opaque (no-cors) and partial (206) responses cannot be replayed reliably.
+  if (response.type !== "basic") return false;
+  if (response.status === 206) return false;
+  const cacheControl = response.headers.get("cache-control") || "";
+  if (cacheControl.includes("no-store")) return false;
+  // Never persist a redirect of a navigation under the requested URL.
+  if (response.redirected && request.mode === "navigate") return false;
+  return true;
+}
+
+async function cachePut(cacheName, request, response) {
+  try {
+    const cache = await caches.open(cacheName);
+    await cache.put(request, response);
+  } catch (error) {
+    /* quota or opaque body — the app still works uncached */
+  }
+}
+
+/** Network-first navigation with a cached shell and an offline page fallback. */
+async function handleNavigation(event) {
+  const request = event.request;
+  try {
+    const preloaded = await event.preloadResponse;
+    const response = preloaded || (await fetch(request));
+    if (storable(request, response)) {
+      const copy = response.clone();
+      // Cache the shell under "/" so any route can boot from one entry.
+      await cachePut(SHELL_CACHE, "/", copy);
+    }
+    return response;
+  } catch (error) {
+    const cachedShell = await caches.match("/", { cacheName: SHELL_CACHE });
+    if (cachedShell) return cachedShell;
+
+    const staleShell = await caches.match("/");
+    if (staleShell) return staleShell;
+
+    const offline = await caches.match(OFFLINE_URL, { cacheName: SHELL_CACHE });
+    if (offline) return offline;
+
+    return new Response(
+      `<!doctype html><meta charset="utf-8"><title>The Archive — offline</title>
+       <body style="margin:0;min-height:100dvh;display:grid;place-items:center;background:#070203;color:#f5f5f5;font:14px/1.5 system-ui,sans-serif">
+       <div style="text-align:center;padding:24px">
+         <p style="font-weight:700;letter-spacing:-0.01em">The Archive is offline</p>
+         <p style="color:#9a9a9a;font-size:12px;margin-top:8px">Reconnect to load this screen. Vault files already on this device are still available.</p>
+       </div></body>`,
+      { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } },
+    );
+  }
+}
+
+/** Cache-first for hashed build output — it can never change under its name. */
+async function handleHashedAsset(request) {
+  const cached = await caches.match(request, { cacheName: SHELL_CACHE });
+  if (cached) return cached;
+  const runtimeHit = await caches.match(request, { cacheName: RUNTIME_CACHE });
+  if (runtimeHit) return runtimeHit;
+
+  const response = await fetch(request);
+  if (storable(request, response)) {
+    await cachePut(SHELL_CACHE, request, response.clone());
+  }
+  return response;
+}
+
+/** Serve from cache instantly, refresh in the background. */
+async function handleArtwork(event) {
+  const request = event.request;
+  const cached = await caches.match(request, { cacheName: IMAGE_CACHE });
+
+  const network = fetch(request)
+    .then((response) => {
+      if (storable(request, response)) {
+        void cachePut(IMAGE_CACHE, request, response.clone());
+      }
+      return response;
+    })
+    .catch(() => null);
+
+  if (cached) {
+    event.waitUntil(network);
+    return cached;
+  }
+
+  const response = await network;
+  if (response) return response;
+  const shellIcon = await caches.match(request);
+  if (shellIcon) return shellIcon;
+  return new Response("", { status: 504, statusText: "Offline" });
+}
+
+/** Everything else same-origin: network-first, cache as a safety net. */
+async function handleRuntime(request) {
+  try {
+    const response = await fetch(request);
+    if (storable(request, response)) {
+      await cachePut(RUNTIME_CACHE, request, response.clone());
+    }
+    return response;
+  } catch (error) {
+    const cached = await caches.match(request, { cacheName: RUNTIME_CACHE });
+    if (cached) return cached;
+    return new Response("Offline", { status: 503, statusText: "Offline" });
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  const request = event.request;
+  if (request.method !== "GET") return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (isBypassed(url)) return;
+
+  if (request.mode === "navigate") {
+    event.respondWith(handleNavigation(event));
+    return;
+  }
+
+  if (isHashedAsset(url)) {
+    event.respondWith(handleHashedAsset(request));
+    return;
+  }
+
+  if (isArtwork(url)) {
+    event.respondWith(handleArtwork(event));
+    return;
+  }
+
+  event.respondWith(handleRuntime(request));
 });
 
 /* ── Web Push (Specification Section 6) ─────────────────────────────────
@@ -47,8 +262,11 @@ self.addEventListener("push", (event) => {
   let payload = {};
   try {
     payload = event.data ? event.data.json() : {};
-  } catch (e) {
-    payload = { title: "The Archive", body: event.data ? event.data.text() : "" };
+  } catch (error) {
+    payload = {
+      title: "The Archive",
+      body: event.data ? event.data.text() : "",
+    };
   }
 
   const title = payload.title || "The Archive";
@@ -64,14 +282,14 @@ self.addEventListener("push", (event) => {
     data: { url: payload.url || "/dashboard" },
   };
 
-  // The client posts { type: "push", title, body } for self-confirms.
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
 /* Tapping the notification routes straight to the drop detail view. */
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = (event.notification.data && event.notification.data.url) || "/dashboard";
+  const target =
+    (event.notification.data && event.notification.data.url) || "/dashboard";
 
   event.waitUntil(
     (async () => {
@@ -97,43 +315,68 @@ self.addEventListener("notificationclick", (event) => {
   );
 });
 
-/* In-app navigation request forwarded from an already-open tab. */
+/** Control channel for the page: update prompts, cache resets, diagnostics. */
 self.addEventListener("message", (event) => {
   const data = event.data;
-  if (data && data.type === "skip-waiting") self.skipWaiting();
-});
+  if (!data || typeof data.type !== "string") return;
 
-self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  if (req.method !== "GET") return;
-
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-  if (
-    url.pathname.startsWith("/api/") ||
-    url.pathname.includes("convex") ||
-    url.pathname.includes("_convex")
-  ) {
+  if (data.type === "SKIP_WAITING" || data.type === "skip-waiting") {
+    void self.skipWaiting();
     return;
   }
 
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.ok && res.type === "basic") {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(async () => {
-        const cached = await caches.match(req);
-        if (cached) return cached;
-        if (req.mode === "navigate") {
-          const shell = await caches.match("/");
-          if (shell) return shell;
-        }
-        return new Response("Offline", { status: 503, statusText: "Offline" });
-      }),
+  if (data.type === "CLEAR_CACHES") {
+    event.waitUntil(
+      (async () => {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((key) => key.startsWith("the-archive-"))
+            .map((key) => caches.delete(key)),
+        );
+        event.source?.postMessage?.({ type: "CACHES_CLEARED", version: VERSION });
+      })(),
+    );
+    return;
+  }
+
+  if (data.type === "GET_VERSION") {
+    event.source?.postMessage?.({ type: "VERSION", version: VERSION });
+  }
+});
+
+/* ── Windows widgets (declarative, via the `widgets` manifest member) ─────
+ * The card itself is rendered from `ms_ac_template` + `data`; these handlers
+ * only refresh an installed widget so its copy stays in step with a deploy.
+ * `self.widgets` exists only in the Edge/Windows widget runtime. */
+async function refreshWidget(widget) {
+  if (!widget || !self.widgets) return;
+  const tag = (widget.definition && widget.definition.tag) || "archive-drops";
+  try {
+    const response = await fetch("/widgets/archive-widget.data.json", {
+      cache: "no-cache",
+    });
+    if (!response.ok) return;
+    const data = await response.json();
+    await self.widgets.updateByTag(tag, { data });
+  } catch (error) {
+    /* the declarative data URL still covers the initial render */
+  }
+}
+
+self.addEventListener("widgetinstall", (event) => {
+  event.waitUntil(refreshWidget(event.widget));
+});
+
+self.addEventListener("widgetupdate", (event) => {
+  event.waitUntil(refreshWidget(event.widget));
+});
+
+self.addEventListener("widgetclick", (event) => {
+  const target =
+    (event.action && event.action.startsWith("/") && event.action) ||
+    "/dashboard";
+  event.waitUntil(
+    self.clients.openWindow(new URL(target, self.location.origin).href),
   );
 });

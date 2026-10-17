@@ -1249,3 +1249,39 @@
   background-clip: text;
   color: transparent;
 }
+
+/* ── PWA: Window Controls Overlay ─────────────────────────────────────
+ * `display_override` asks for a desktop install to hand us the title bar
+ * (`window-controls-overlay`). The OS then draws the caption buttons *over*
+ * the page, so the strip has to be reserved and made draggable, and the
+ * full-height shells have to discount it or their first row hides under the
+ * buttons. Every rule here is scoped to that display mode, so an ordinary
+ * browser tab renders exactly as before. */
+@media (display-mode: window-controls-overlay) {
+  :root {
+    --titlebar-height: env(titlebar-area-height, 0px);
+  }
+
+  body {
+    padding-top: var(--titlebar-height);
+  }
+
+  /* The empty strip becomes the window's drag handle. It sits above the page
+   * background but below app chrome, and it covers only reserved space. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: var(--titlebar-height);
+    -webkit-app-region: drag;
+    z-index: 1;
+  }
+
+  .h-dvh {
+    height: calc(100dvh - var(--titlebar-height));
+  }
+
+  .min-h-dvh {
+    min-height: calc(100dvh - var(--titlebar-height));
+  }
+}
