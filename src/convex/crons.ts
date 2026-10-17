@@ -26,6 +26,18 @@ crons.hourly(
 );
 
 /**
+ * Guest sessions never outlive the tab. A closed tab asks for an immediate
+ * sweep (`guestCleanup.leave`); this interval is the safety net for a tab that
+ * vanished without a `pagehide` — a guest with no heartbeat for 15 minutes is
+ * deleted with everything it created.
+ */
+crons.interval(
+  "purge abandoned guest accounts",
+  { minutes: 10 },
+  internal.guestCleanup.purgeStaleGuests,
+);
+
+/**
  * Forums: weekly scrub of stale Thursday overlay state so the table stays
  * small. Runs once per hour; keeps only the current and recent days.
  */

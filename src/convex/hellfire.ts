@@ -63,7 +63,7 @@ interface SystemTableDb {
     collect(): Promise<SystemRow[]>;
     withIndex(
       name: string,
-      range: (q: { eq: (field: string, value: Id<"users">) => unknown }) => unknown,
+      range: (q: { eq: (field: string, value: unknown) => unknown }) => unknown,
     ): { collect(): Promise<SystemRow[]> };
     filter(
       predicate: (q: {
@@ -163,7 +163,9 @@ export const _targetReport = internalQuery({
       sessions = await count(
         db
           .query("authSessions")
-          .withIndex("by_user", (q) => q.eq("userId", id))
+          // Convex Auth indexes sessions by `userId` — `by_user` does not
+          // exist, so this count used to silently report 0 sessions.
+          .withIndex("userId", (q) => q.eq("userId", id))
           .collect(),
       );
     } catch {
@@ -239,6 +241,10 @@ export const _sweepTarget = internalMutation({
       referrals: 0,
       pushSubscriptions: 0,
     };
+
+    // A concurrent sweep (the guest presence cron) may already have removed
+    // this row. That is "nothing left to destroy", never an error.
+    if (!(await db.get(userId))) return out;
 
     // ── Artifacts ──────────────────────────────────────────────────────
     for (const p of await db
@@ -345,17 +351,17 @@ export const _sweepTarget = internalMutation({
     // ── The credential itself ──────────────────────────────────────────
     // The auth rows are removed here so the email/OAuth identity can never be
     // re-linked, then the user row is deleted, which frees the @tag for good.
-    const authTables: [string, string][] = [
-      ["authRefreshTokens", "sessionId"],
-      ["authSessions", "userId"],
-      ["authVerificationCodes", "userId"],
-      ["authAccounts", "userId"],
-    ];
+    //
+    // Convex Auth names its indexes `userId`, `userIdAndProvider`, `sessionId`
+    // and `accountId` — NOT `by_user`. Querying a non-existent index throws,
+    // and the old `catch` swallowed that, so every wiped account silently left
+    // its sessions, accounts and refresh tokens behind. That is the clutter
+    // the guest sweep exists to remove, so the correct names are used here.
     const sessionIds = new Set<string>();
     try {
       for (const s of await sys
         .query("authSessions")
-        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .withIndex("userId", (q) => q.eq("userId", userId))
         .collect()) {
         sessionIds.add(s._id);
         await db.delete(s._id);
@@ -363,26 +369,44 @@ export const _sweepTarget = internalMutation({
     } catch {
       /* deployment without the auth sessions table */
     }
-    for (const [table, field] of authTables.slice(1)) {
-      try {
-        for (const row of await sys
-          .query(table)
-          .withIndex("by_user", (q) => q.eq(field, userId))
-          .collect()) {
-          await db.delete(row._id);
-        }
-      } catch {
-        /* table not present in this deployment */
-      }
-    }
+
+    const accountIds = new Set<string>();
     try {
-      for (const rt of await sys.query("authRefreshTokens").collect()) {
-        if (typeof rt.sessionId === "string" && sessionIds.has(rt.sessionId)) {
+      for (const account of await sys
+        .query("authAccounts")
+        .withIndex("userIdAndProvider", (q) => q.eq("userId", userId))
+        .collect()) {
+        accountIds.add(account._id);
+        await db.delete(account._id);
+      }
+    } catch {
+      /* table not present in this deployment */
+    }
+
+    try {
+      for (const sessionId of sessionIds) {
+        for (const rt of await sys
+          .query("authRefreshTokens")
+          .withIndex("sessionId", (q) => q.eq("sessionId", sessionId))
+          .collect()) {
           await db.delete(rt._id);
         }
       }
     } catch {
       /* no refresh tokens to purge */
+    }
+
+    try {
+      for (const accountId of accountIds) {
+        for (const code of await sys
+          .query("authVerificationCodes")
+          .withIndex("accountId", (q) => q.eq("accountId", accountId))
+          .collect()) {
+          await db.delete(code._id);
+        }
+      }
+    } catch {
+      /* no pending codes */
     }
 
     await db.delete(userId);

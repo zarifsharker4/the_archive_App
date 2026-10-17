@@ -62,6 +62,13 @@ const schema = defineSchema(
       emailVerificationTime: v.optional(v.number()), // email verification time. do not remove
       isAnonymous: v.optional(v.boolean()), // is the user anonymous. do not remove
 
+      // ── Guest presence (see `convex/guestCleanup.ts`) ────────────────
+      // Last heartbeat from a guest session. Guests never outlive the tab:
+      // a session that stops beating for GUEST_TTL_MS is swept by the cron,
+      // and `pagehide` asks for an immediate sweep. Verified accounts never
+      // write this field, so they are never swept.
+      lastSeenAt: v.optional(v.number()),
+
       role: v.optional(roleValidator), // role of the user. do not remove
 
       // The Archive identity
@@ -155,7 +162,9 @@ const schema = defineSchema(
       .index("by_quarantined", ["quarantined"])
       .index("email", ["email"])
       .index("by_tag", ["tag"])
-      .index("by_loginPinLookup", ["loginPinLookup"]),
+      .index("by_loginPinLookup", ["loginPinLookup"])
+      // Guest presence sweep: anonymous rows, least-recently-seen first.
+      .index("by_anonymous_lastSeen", ["isAnonymous", "lastSeenAt"]),
 
     // Lighthouse beacon broadcast log.
     lighthouse: defineTable({

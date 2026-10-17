@@ -19,6 +19,8 @@
     "verify:ai-keys": "bun scripts/verify-ai-keys.ts",
     "verify:share-links": "bun scripts/verify-share-links.ts",
     "verify:roles": "bun scripts/verify-roles.ts",
+    "verify:access": "bun scripts/verify-access.ts",
+    "verify:pwa": "bun scripts/verify-pwa.ts",
     "verify:hooks": "bun scripts/verify-react-hooks.ts",
     "verify:session-migration": "bun scripts/verify-session-migration.ts"
   },
@@ -87,6 +89,7 @@
     "zod": "^4.1.13"
   },
   "devDependencies": {
+    "@auth/core": "^0.37.4",
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",
     "@types/qrcode": "^1.5.6",

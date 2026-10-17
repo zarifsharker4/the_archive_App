@@ -2,15 +2,17 @@ import { TagAvatar, MetricChip } from "@/components/archive/bits";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useQuery } from "convex/react";
-import { Loader2, MessageSquare, Search, Users } from "lucide-react";
-import { useMemo, useState } from "react";
+import { BadgeCheck, Loader2, MessageSquare, Search, Users } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router";
 
 interface DirectoryEntry {
   _id: string;
   tag: string;
   name?: string;
+  displayName: string;
   image?: string;
+  verified: boolean;
 }
 
 /** User Directory — every reachable @tag, with a straight path into DMs. */
@@ -19,17 +21,20 @@ export function UserDirectoryPage() {
     | DirectoryEntry[]
     | undefined;
   const [q, setQ] = useState("");
+  const needle = q.trim();
 
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase().replace(/^@/, "");
-    if (!directory) return [];
-    if (!needle) return directory;
-    return directory.filter(
-      (u) =>
-        u.tag.toLowerCase().includes(needle) ||
-        (u.name ?? "").toLowerCase().includes(needle),
-    );
-  }, [directory, q]);
+  /**
+   * Search runs in Convex, not over the truncated list in the browser: the
+   * server resolves the exact handle/email through its indexes and then scans
+   * every visible member, so a verified account can be found by its @tag, its
+   * display name or its email name even when it sits past the first page.
+   */
+  const search = useQuery(
+    api.profile.searchMembers,
+    needle ? { q: needle } : "skip",
+  ) as DirectoryEntry[] | undefined;
+  const filtered: DirectoryEntry[] = needle ? (search ?? []) : (directory ?? []);
+  const loading = needle ? search === undefined : directory === undefined;
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5 px-4 pb-10 pt-6">
@@ -38,9 +43,11 @@ export function UserDirectoryPage() {
           <Users className="size-5 text-primary" /> User Directory
         </h1>
         <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-          {directory === undefined
+          {loading
             ? "syncing…"
-            : `${directory.length} reachable account${directory.length === 1 ? "" : "s"}`}
+            : needle
+              ? `${filtered.length} match${filtered.length === 1 ? "" : "es"} for “${needle.replace(/^@/, "")}”`
+              : `${filtered.length} reachable account${filtered.length === 1 ? "" : "s"}`}
         </p>
       </header>
 
@@ -54,7 +61,7 @@ export function UserDirectoryPage() {
         />
       </div>
 
-      {directory === undefined ? (
+      {loading ? (
         <div className="flex h-40 items-center justify-center text-muted-foreground">
           <Loader2 className="size-5 animate-spin" />
         </div>
@@ -86,7 +93,12 @@ export function UserDirectoryPage() {
                   {u.tag}
                 </span>
                 <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                  <MetricChip>{u.name || "no display name"}</MetricChip>
+                  <MetricChip>{u.displayName}</MetricChip>
+                  {u.verified && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] text-primary">
+                      <BadgeCheck className="size-3" /> verified
+                    </span>
+                  )}
                 </span>
               </span>
               <Button asChild size="sm" variant="outline" className="font-semibold">

@@ -1,47 +1,86 @@
 {
+  "id": "/",
   "name": "The Archive",
   "short_name": "The Archive",
-  "id": "/",
+  "description": "Drops on pure OLED black. Compress, drop and tag your files with universal cloud storage, PIN-locked drops, ghost inbox and a global grid.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#000000",
+  "background_color": "#070203",
   "theme_color": "#070203",
-  "description": "Drops on pure OLED black. Compress, drop and tag your files with universal cloud storage, PIN-locked drops, ghost inbox and a global grid.",
+  "lang": "en",
+  "dir": "ltr",
   "categories": ["productivity", "social", "utilities"],
+  "prefer_related_applications": false,
   "icons": [
     {
-      "src": "/the-archive-badge.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "any"
     },
     {
       "src": "/the-archive-badge.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "maskable"
+      "purpose": "any"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/mobile.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "The Archive global grid on mobile"
+    },
+    {
+      "src": "/screenshots/desktop.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "The Archive global grid on desktop"
     }
   ],
   "shortcuts": [
     {
       "name": "New Drop",
       "short_name": "Drop",
+      "description": "Compress, tag and drop a new file",
       "url": "/?compose=1",
-      "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Nina Project",
       "short_name": "Nina",
       "url": "/dashboard/nina",
-      "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Community Forum",
       "short_name": "Community",
       "url": "/dashboard/community",
-      "icons": [{ "src": "/the-archive-badge.svg", "sizes": "any" }]
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }

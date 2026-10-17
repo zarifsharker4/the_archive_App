@@ -1,7 +1,7 @@
 /* The Archive service worker — network-first with runtime cache fallback.
  * Never caches non-GET traffic or API endpoints, so live Convex subscriptions
  * and mutations always hit the network. */
-const CACHE = "the-archive-runtime-v6";
+const CACHE = "the-archive-runtime-v7";
 
 /* Precache the app shell so the PWA boots fully offline; the runtime cache
  * (network-first below) keeps it warm afterwards. Vault files live in
@@ -11,7 +11,13 @@ self.addEventListener("install", (event) => {
     (async () => {
       try {
         const cache = await caches.open(CACHE);
-        await cache.addAll(["/", "/manifest.webmanifest", "/the-archive-badge.svg"]);
+        await cache.addAll([
+          "/",
+          "/manifest.webmanifest",
+          "/the-archive-badge.svg",
+          "/icons/icon-192x192.png",
+          "/icons/icon-512x512.png",
+        ]);
       } catch (e) {
         /* precache is best-effort */
       }
@@ -48,8 +54,8 @@ self.addEventListener("push", (event) => {
   const title = payload.title || "The Archive";
   const options = {
     body: payload.body || "",
-    icon: "/the-archive-badge.svg",
-    badge: "/the-archive-badge.svg",
+    icon: "/icons/icon-192x192.png",
+    badge: "/icons/icon-192x192.png",
     tag: payload.tag || "archive-drop",
     renotify: true,
     // Full-screen-ish alert so it is noticed without looking at the tab

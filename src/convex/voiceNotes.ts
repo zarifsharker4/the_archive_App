@@ -1,8 +1,7 @@
 import { v } from "convex/values";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { isOwner } from "./referrals";
-import { requireUser, type AuthedCtx } from "./util";
+import { requirePro } from "./entitlements";
 
 /**
  * Voice Notebook transcripts (Specification Section 7).
@@ -18,16 +17,7 @@ export const LANGUAGES = [
   { id: "en-US", label: "English", short: "EN" },
 ] as const;
 
-/** Access gate: Pro-unlocked accounts and the master owner only. */
-async function requirePro(ctx: AuthedCtx) {
-  const { userId, user } = await requireUser(ctx);
-  const pro = !!user.proUnlocked || isOwner(user);
-  if (!pro) {
-    throw new Error("Voice Notebook is a Pro feature. Unlock Pro to record transcripts.");
-  }
-  return { userId, user };
-}
-
+/** Access gate: the shared entitlement check (never guests, never revoked). */
 export const listVoiceNotes = query({
   args: {},
   handler: async (ctx): Promise<Doc<"voiceNotes">[]> => {

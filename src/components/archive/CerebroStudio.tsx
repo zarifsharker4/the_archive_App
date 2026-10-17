@@ -1,13 +1,16 @@
 import { CerebroAI, type CerebroAiClipSpec, type CerebroAiPatchSpec } from "./CerebroAI";
+import { UpgradeModal } from "@/components/archive/UpgradeModal";
 import { Button } from "@/components/ui/button";
-import { useAuth } from "@/hooks/use-auth";
+import { api } from "@/convex/_generated/api";
 import { formatBytes } from "@/lib/format";
+import { useQuery } from "convex/react";
 import {
   Download,
   Film,
   KeyRound,
   Layers,
   Lock,
+  Loader2,
   Mic,
   Music,
   Pause,
@@ -283,9 +286,11 @@ function getSpeechCtor(): SpeechRecognizerCtor | null {
 // ── Component ────────────────────────────────────────────────────────────────
 
 export function CerebroStudio() {
-  const { user } = useAuth();
-  const isPro = user?.proUnlocked;
-  const [showUnlock, setShowUnlock] = useState(false);
+  // Server-authoritative tier: guests, revoked accounts and rows without
+  // `proUnlocked` all come back `isPro: false`.
+  const proStatus = useQuery(api.entitlements.proStatus);
+  const isPro = proStatus?.isPro === true;
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
 
   const [clips, setClips] = useState<Clip[]>([
     baseClip({ track: "video", name: "V1 · main", start: 0, duration: 120 }),
@@ -927,12 +932,16 @@ export function CerebroStudio() {
     overlay: Layers,
   };
 
-  // ── Pro gate (mirrors the server-side entitlement) ──────────────────────
-  if (!isPro && !showUnlock) {
+  // ── Pro gate (server-side entitlement only; no local bypass) ────────────
+  if (!isPro) {
     return (
       <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-3 px-4 py-16 text-center">
         <span className="flex size-16 items-center justify-center rounded-full border border-border bg-card">
-          <Lock className="size-7 text-muted-foreground" />
+          {proStatus === undefined ? (
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+          ) : (
+            <Lock className="size-7 text-muted-foreground" />
+          )}
         </span>
         <h1 className="text-2xl font-black tracking-tight">
           Cerebro <span className="text-primary">Studio</span>
@@ -940,10 +949,22 @@ export function CerebroStudio() {
         <p className="max-w-md text-sm text-muted-foreground">
           The multi-track editing engine — timeline, keyframes, AI captions,
           chroma key and the Upside-Down VFX pack — is a Pro-tier module.
+          {proStatus?.isGuest
+            ? " Guest sessions cannot unlock it: create a full account first."
+            : " Access is granted by a referral link or today's daily PIN."}
         </p>
-        <Button onClick={() => setShowUnlock(true)} className="glow-cyan font-bold">
+        <Button
+          onClick={() => setUpgradeOpen(true)}
+          disabled={proStatus === undefined}
+          className="glow-cyan font-bold"
+        >
           <KeyRound className="size-4" /> Unlock Cerebro Studio
         </Button>
+        <UpgradeModal
+          open={upgradeOpen}
+          onOpenChange={setUpgradeOpen}
+          feature="Cerebro / 3D Studio"
+        />
       </div>
     );
   }

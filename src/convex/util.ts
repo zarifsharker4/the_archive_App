@@ -216,6 +216,40 @@ export async function findOwnerUser(
 }
 
 /**
+ * The name a member should be shown under.
+ *
+ * Real accounts are created by Convex Auth, which only guarantees an email,
+ * so `name` is often empty — that is why verified members used to render as
+ * "no display name". Resolution order: the profile name, then the local part
+ * of the verified email, then the @tag itself. Never empty.
+ */
+export function displayNameOf(user: {
+  tag?: string | null;
+  name?: string | null;
+  email?: string | null;
+}): string {
+  const name = (user.name ?? "").trim();
+  if (name) return name;
+  const email = (user.email ?? "").trim();
+  if (email.includes("@")) {
+    const local = email.slice(0, email.indexOf("@")).trim();
+    if (local) return local;
+  }
+  return (user.tag ?? "").trim().replace(/^@+/, "") || "member";
+}
+
+/**
+ * A member whose primary email has been proven (OTP / OAuth / tag sign-up).
+ * Unverified rows — including abandoned sign-up reservations — are not.
+ */
+export function isVerifiedMember(user: {
+  email?: string | null;
+  emailVerificationTime?: number | null;
+}): boolean {
+  return !!user.email && !!user.emailVerificationTime;
+}
+
+/**
  * Partially mask an email for display (`zarifsharker3@gmail.com` →
  * `z•••••••••••3@gmail.com`). Used by the tag-first sign-in screen so a caller
  * can confirm *which* address will receive a code without the server ever

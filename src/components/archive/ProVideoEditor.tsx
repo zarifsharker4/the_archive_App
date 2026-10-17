@@ -1,6 +1,8 @@
 import { useState, useRef, useEffect } from "react";
-import { Lock, Play, Square, Plus, Trash2, Sticker, Volume2, VolumeX, Maximize } from "lucide-react";
-import { useAuth } from "@/hooks/use-auth";
+import { useQuery } from "convex/react";
+import { Lock, Play, Square, Plus, Trash2, Sticker, Volume2, VolumeX, Maximize, Loader2 } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import { UpgradeModal } from "@/components/archive/UpgradeModal";
 
 /**
  * Cyber-Pro Video Editor (CapCut-style).
@@ -17,9 +19,11 @@ import { useAuth } from "@/hooks/use-auth";
  *     • audio mixer
  *     • fast client-side WebGL rendering of the composition
  *
- * Tier enforcement is a *client-side* gate. The authoritative tier check
- * lives server-side in Convex; this gate mirrors it for the preview and
- * refuses to initialise the WebGL renderer until the user is unlocked.
+ * Tier enforcement is server-authoritative: the gate reads
+ * `entitlements.proStatus`, which is computed from the users row on every
+ * read (guests, revoked accounts and rows without `proUnlocked` are all
+ * `isPro: false`). "Upgrade" opens a redemption dialog — it never unlocks the
+ * editor by itself.
  */
 
 const LAYER_EFFECTS = [
@@ -41,8 +45,8 @@ const EMPTY_CLIP = {
 };
 
 export function ProVideoEditor() {
-  const { user } = useAuth();
-  const isPro = user?.proUnlocked;
+  const status = useQuery(api.entitlements.proStatus);
+  const isPro = status?.isPro === true;
 
   // Editor internals (only mounted for Pro).
   const [clips, setClips] = useState<typeof EMPTY_CLIP[]>([{ ...EMPTY_CLIP, label: "Drop 01" }]);
@@ -56,9 +60,11 @@ export function ProVideoEditor() {
   const [audioVolume, setAudioVolume] = useState(0.8);
   const [playing, setPlaying] = useState(false);
   const [renderedFrame, setRenderedFrame] = useState(0);
-  const [showUnlock, setShowUnlock] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const unlocked = Boolean(isPro || showUnlock);
+  // Only a server-confirmed entitlement unlocks the editor. There is no local
+  // flag that can be flipped to bypass this.
+  const unlocked = isPro;
 
   // ── WebGL render pass ────────────────────────────────────────────
   // Declared before the lock gate so the component calls the same hooks on
@@ -96,26 +102,40 @@ export function ProVideoEditor() {
     return () => cancelAnimationFrame(raf);
   }, [playing, unlocked, overlayEffects]);
 
-  // Lock the editor until the owner unlocks Pro.
+  // Lock the editor until the server confirms an active Pro entitlement.
   if (!unlocked) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card/40 py-12 transition-colors">
         <span className="flex size-16 items-center justify-center rounded-full border border-border bg-card">
-          <Lock className="size-7 text-muted-foreground" />
+          {status === undefined ? (
+            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+          ) : (
+            <Lock className="size-7 text-muted-foreground" />
+          )}
         </span>
         <div className="text-center">
           <p className="text-lg font-bold">Cyber-Pro Editor is locked</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Upgrade to Pro to unlock the timeline.
+            {status === undefined
+              ? "Checking your entitlement…"
+              : status.isGuest
+                ? "Guest sessions cannot unlock Pro tools. Create an account to subscribe."
+                : "Pro access needs an active Premium entitlement."}
           </p>
           <button
             type="button"
-            onClick={() => setShowUnlock(true)}
-            className="mt-3 rounded-lg border border-primary/50 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+            disabled={status === undefined}
+            onClick={() => setUpgradeOpen(true)}
+            className="mt-3 rounded-lg border border-primary/50 bg-primary/10 px-4 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
           >
             Upgrade now
           </button>
         </div>
+        <UpgradeModal
+          open={upgradeOpen}
+          onOpenChange={setUpgradeOpen}
+          feature="The VFX Studio"
+        />
       </div>
     );
   }
@@ -132,7 +152,7 @@ export function ProVideoEditor() {
         <Maximize className="size-4 text-primary" />
         <span className="text-sm font-bold">Cyber-Pro Editor</span>
         <span className="font-mono text-[10px] text-muted-foreground">
-          {isPro ? "PRO" : "FREE"}
+          {status?.tier === "master" ? "MASTER" : "PRO"}
         </span>
         <span className="ml-auto font-mono text-[10px] text-muted-foreground">{renderedFrame} / {TIMELINE_FRAMES}</span>
       </div>

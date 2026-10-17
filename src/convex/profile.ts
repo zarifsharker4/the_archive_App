@@ -1,14 +1,20 @@
 import { v } from "convex/values";
-import { Doc } from "./_generated/dataModel";
-import { MutationCtx, mutation, query } from "./_generated/server";
+import { Doc, Id } from "./_generated/dataModel";
+import {
+  MutationCtx,
+  QueryCtx,
+  mutation,
+  query,
+} from "./_generated/server";
 import {
   GUEST_TAG_PREFIX,
-  NOT_QUARANTINED,
   TAG_RE,
+  displayNameOf,
   findUserByTagIndexed,
   isGuestUser,
   isQuarantined,
   isStaleReservation,
+  isVerifiedMember,
   normalizeTag,
   requireUser,
   resolveUserByTag,
@@ -172,39 +178,162 @@ export const getMe = query({
   },
 });
 
-// Directory for starting DMs. Excludes users involved in a block with the caller.
+/**
+ * One directory row. `displayName` is resolved server-side so every client
+ * (directory, DM picker, search) shows the same name for the same account.
+ */
+export interface DirectoryMember {
+  _id: Id<"users">;
+  tag: string;
+  name: string;
+  displayName: string;
+  image?: string;
+  /** Primary email was proven (OTP / OAuth) — shown as a verified badge. */
+  verified: boolean;
+}
+
+/**
+ * Bounded scan window for member listing and free-text search.
+ *
+ * Guest rows are excluded, and guests are now swept on tab close, so the real
+ * member count occupies this window instead of being crowded out by hundreds
+ * of `@guest_N` handles (which is what made verified accounts like `@air_pg`
+ * disappear from the directory once 200 guests had signed in).
+ */
+const MEMBER_SCAN_LIMIT = 1000;
+
+/** Accounts that belong in a member list at all. */
+function isDiscoverable(user: Doc<"users">): boolean {
+  if (!user.tag) return false;
+  if (user.registrationPending) return false;
+  if (isQuarantined(user)) return false;
+  // Guests are temporary by definition; they are not members.
+  return !isGuestUser(user);
+}
+
+function toMember(user: Doc<"users">): DirectoryMember {
+  return {
+    _id: user._id,
+    tag: user.tag!,
+    name: user.name ?? "",
+    displayName: displayNameOf(user),
+    image: user.image,
+    verified: isVerifiedMember(user),
+  };
+}
+
+/** Every account involved in a block with the caller, in either direction. */
+async function blockedIds(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+): Promise<Set<Id<"users">>> {
+  const [blockedByMe, blockingMe] = await Promise.all([
+    ctx.db
+      .query("blocks")
+      .withIndex("by_blocker", (q) => q.eq("blockerId", userId))
+      .collect(),
+    ctx.db
+      .query("blocks")
+      .withIndex("by_blocked", (q) => q.eq("blockedId", userId))
+      .collect(),
+  ]);
+  return new Set([
+    ...blockedByMe.map((b) => b.blockedId),
+    ...blockingMe.map((b) => b.blockerId),
+  ]);
+}
+
+async function collectDirectory(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+): Promise<DirectoryMember[]> {
+  const excluded = await blockedIds(ctx, userId);
+  const rows = await ctx.db.query("users").take(MEMBER_SCAN_LIMIT);
+  return rows
+    .filter(
+      (u) => u._id !== userId && !excluded.has(u._id) && isDiscoverable(u),
+    )
+    .map(toMember)
+    .sort((a, b) =>
+      a.displayName.localeCompare(b.displayName, undefined, {
+        sensitivity: "base",
+      }),
+    );
+}
+
+// Directory for starting DMs. Excludes guests and blocked accounts.
 export const listDirectory = query({
   args: {},
   handler: async (ctx) => {
     const { userId } = await requireUser(ctx);
-    const users = await ctx.db
-      .query("users")
-      .filter((q) => q.neq(q.field("tag"), undefined))
-      .filter(NOT_QUARANTINED)
-      .take(200);
+    return await collectDirectory(ctx, userId);
+  },
+});
 
-    const [blockedByMe, blockingMe] = await Promise.all([
-      ctx.db
-        .query("blocks")
-        .withIndex("by_blocker", (q) => q.eq("blockerId", userId))
-        .collect(),
-      ctx.db
-        .query("blocks")
-        .withIndex("by_blocked", (q) => q.eq("blockedId", userId))
-        .collect(),
-    ]);
-    const excluded = new Set([
-      ...blockedByMe.map((b) => b.blockedId),
-      ...blockingMe.map((b) => b.blockerId),
-    ]);
+/**
+ * Member search — the query behind the directory's search box.
+ *
+ * Resolution order:
+ *   1. An exact @tag, through the `by_tag` index. This is the index-backed
+ *      path, so a verified handle resolves even if it sits past the scan
+ *      window.
+ *   2. An exact email address, through the `email` index.
+ *   3. A bounded scan matching the @tag, the display name and the local part
+ *      of the primary email. This is what makes "air_pg" and the name shown
+ *      on the profile both find the same account.
+ *
+ * Quarantined, reserved and guest rows are never returned.
+ */
+export const searchMembers = query({
+  args: { q: v.string() },
+  handler: async (ctx, { q }): Promise<DirectoryMember[]> => {
+    const { userId } = await requireUser(ctx);
+    const needle = q.trim().toLowerCase().replace(/^@+/, "");
+    if (!needle) return await collectDirectory(ctx, userId);
 
-    return users
-      .filter((u) => u._id !== userId && !excluded.has(u._id))
-      .map((u) => ({
-        _id: u._id,
-        tag: u.tag!,
-        name: u.name,
-        image: u.image,
-      }));
+    const excluded = await blockedIds(ctx, userId);
+    const seen = new Set<string>();
+    const results: DirectoryMember[] = [];
+
+    const push = (user: Doc<"users"> | null) => {
+      if (!user) return;
+      if (seen.has(user._id)) return;
+      if (user._id === userId) return;
+      if (excluded.has(user._id)) return;
+      if (!isDiscoverable(user)) return;
+      seen.add(user._id);
+      results.push(toMember(user));
+    };
+
+    // 1) Index-backed exact handle.
+    push(await findUserByTagIndexed(ctx.db, needle));
+
+    // 2) Index-backed exact email (the caller typed a full address).
+    if (needle.includes("@")) {
+      push(
+        await ctx.db
+          .query("users")
+          .withIndex("email", (index) => index.eq("email", needle))
+          .first(),
+      );
+    }
+
+    // 3) Bounded free-text scan across handle, display name and email local
+    //    part. Correctness first: every visible row is checked, so a partial
+    //    handle or a display name always matches.
+    const rows = await ctx.db.query("users").take(MEMBER_SCAN_LIMIT);
+    for (const user of rows) {
+      if (results.length >= 50) break;
+      const emailLocal = (user.email ?? "").split("@")[0] ?? "";
+      const haystack = `${user.tag ?? ""} ${user.name ?? ""} ${emailLocal}`
+        .toLowerCase();
+      if (haystack.includes(needle)) push(user);
+    }
+
+    return results.sort((a, b) =>
+      a.displayName.localeCompare(b.displayName, undefined, {
+        sensitivity: "base",
+      }),
+    );
   },
 });

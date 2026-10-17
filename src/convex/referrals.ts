@@ -11,6 +11,7 @@ import {
   OWNER_EMAIL,
   OWNER_TAG,
   findOwnerUser,
+  isGuestUser,
   isOwnerEmail,
   isOwnerTag,
   makePinHash,
@@ -264,11 +265,14 @@ export type AccountTier = "free" | "pro" | "co-owner" | "master";
 
 export function tierOf(user: {
   tag?: string;
+  isAnonymous?: boolean;
   isSecondaryOwner?: boolean;
   role?: string;
   proUnlocked?: boolean;
   premiumRevokedAt?: number;
 }): AccountTier {
+  // A guest session is a throwaway identity: it never holds a paid tier.
+  if (isGuestUser(user)) return "free";
   if (isOwnerTag(user.tag)) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
   if (user.premiumRevokedAt) return "free";
@@ -290,15 +294,19 @@ export const me = query({
   args: {},
   handler: async (ctx) => {
     const { user } = await requireUser(ctx);
+    // Guests are never premium, even if a stale row still says `proUnlocked`.
+    const guest = isGuestUser(user);
+    const premium = !guest && !!user.proUnlocked && !user.premiumRevokedAt;
     return {
       ownerId: user._id,
       tag: user.tag ?? null,
       isOwner: isOwner(user),
+      isGuest: guest,
       tier: tierOf(user),
       isSecondaryOwner: tierOf(user) === "co-owner",
       hasProPin: !!user.proPinHash,
-      proUnlocked: !!user.proUnlocked,
-      isPremium: !!user.proUnlocked && !user.premiumRevokedAt,
+      proUnlocked: premium || isOwner(user),
+      isPremium: premium,
       hasDailyPin: !!user.dailyPinHash,
       dailyPinLastRotated: user.dailyPinLastRotated ?? null,
     };
@@ -509,6 +517,15 @@ export const redeemPremium = mutation({
   args: { code: v.string() },
   handler: async (ctx, { code }) => {
     const { userId, user } = await requireUser(ctx);
+
+    // Guests are throwaway demo sessions and can never unlock a permanent
+    // paid tier. Enforced here — not just in the UI — so a crafted client
+    // cannot promote an anonymous account with a 4-digit PIN.
+    if (isGuestUser(user)) {
+      throw new Error(
+        "Guest sessions cannot unlock Premium. Create a full account with an email address first.",
+      );
+    }
 
     if (user.proUnlocked && !user.premiumRevokedAt) {
       throw new Error("This account already has Lifetime Premium access");
