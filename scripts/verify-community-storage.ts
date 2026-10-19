@@ -3,11 +3,16 @@
 // implementation (fake-indexeddb). This exercises the exact schema, the
 // compound [blobId+seq] key, chunk write order, reassembly, and delete.
 //
-// Run: bun run scripts/verify-community-storage.ts
+// Run: bun run verify:community-storage
 // NOTE: a fake IndexedDB must be installed on globalThis *before* Dexie is
 // imported — Dexie snapshots the environment at module-evaluation time. This
 // file must therefore be run as:
-//   bun --preload ./scripts/fake-idb-preload.ts scripts/verify-community-storage.ts
+//   node --import ./scripts/fake-idb-preload.ts scripts/verify-community-storage.ts
+//
+// Under Node, not Bun: Bun's Blob.slice() on large files reports the sliced
+// size but keeps the *entire* file's bytes, so a 25 MB round-trip reads back
+// as 52 MB and fails checks that are correct in a browser. Node's Blob
+// semantics match the browsers this code actually runs in.
 import Dexie, { type EntityTable } from "dexie";
 
 const CHUNK_BYTES = 8 * 1024 * 1024;

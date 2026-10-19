@@ -13,7 +13,7 @@
     "format": "prettier --write .",
     "preview": "vite preview",
     "verify:archive-backup": "bun --preload ./scripts/fake-idb-preload.ts scripts/verify-archive-backup.ts",
-    "verify:community-storage": "bun --preload ./scripts/fake-idb-preload.ts scripts/verify-community-storage.ts",
+    "verify:community-storage": "node --import ./scripts/fake-idb-preload.ts scripts/verify-community-storage.ts",
     "verify:themes": "bun scripts/verify-themes.ts",
     "verify:purge": "bun scripts/verify-purge.ts",
     "verify:ai-keys": "bun scripts/verify-ai-keys.ts",
