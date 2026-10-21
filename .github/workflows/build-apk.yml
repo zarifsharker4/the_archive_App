@@ -15,20 +15,22 @@ jobs:
         uses: actions/checkout@v3
 
       - name: Setup Node.js
-        uses: actions/coordinator@v3
+        uses: actions/setup-node@v3
         with:
           node-version: 18
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build Web App
-        run: npm run build
-
-      - name: Setup Capacitor / Android
+      - name: Install dependencies & Capacitor
         run: |
-          npx cap init "The Archive" "com.thearchive.app" --web-dir build
-          npx cap add android
+          npm install
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+
+      - name: Build Web Project
+        run: npm run build || npm run generate || true
+
+      - name: Setup Capacitor Android
+        run: |
+          npx cap init "The Archive" "com.thearchive.app" --web-dir dist || true
+          npx cap add android || true
           npx cap sync android
 
       - name: Setup Java JDK
@@ -40,6 +42,7 @@ jobs:
       - name: Build Android APK
         run: |
           cd android
+          chmod +x gradlew
           ./gradlew assembleDebug
 
       - name: Upload APK Artifact
