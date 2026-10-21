@@ -25,11 +25,14 @@ jobs:
       - name: Build Web App
         run: npm run build --if-present
 
-      - name: Setup Capacitor Android
+      - name: Install Capacitor CLI
+        run: npm install @capacitor/cli @capacitor/core @capacitor/android
+
+      - name: Initialize and Sync Capacitor
         run: |
-          npx @capacitor/cli init "The Archive" "com.thearchive.app" --web-dir dist || true
-          npx @capacitor/cli add android || true
-          npx @capacitor/cli sync android || true
+          npx cap init "The Archive" "com.thearchive.app" --web-dir dist || npx cap init "The Archive" "com.thearchive.app" --web-dir build
+          npx cap add android || true
+          npx cap sync android
 
       - name: Setup Java JDK
         uses: actions/setup-java@v4
@@ -39,14 +42,9 @@ jobs:
 
       - name: Build Android APK
         run: |
-          if [ -d "android" ]; then
-            cd android
-            chmod +x gradlew
-            ./gradlew assembleDebug
-          else
-            echo "Android directory not found, skipping Gradle build."
-            exit 1
-          fi
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
