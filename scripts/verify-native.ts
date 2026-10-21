@@ -116,6 +116,14 @@ ok(
   "the Android project ships real launcher icons",
   existsSync("android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"),
 );
+const androidColors = read("android/app/src/main/res/values/colors.xml");
+ok(
+  "the app declares the theme colors styles.xml references",
+  ["colorPrimary", "colorPrimaryDark", "colorAccent"].every((name) =>
+    new RegExp(`<color name="${name}">`).test(androidColors),
+  ),
+  "a bare template links against Material indigo if the library is the only source",
+);
 
 ok("the iOS project is committed", existsSync("ios/App/App.xcodeproj/project.pbxproj"));
 ok(
@@ -420,7 +428,12 @@ const jobBlock = (id: string) => {
 
 const android = jobBlock("build-android");
 ok("job 1 runs on ubuntu-latest", /runs-on:\s*ubuntu-latest/.test(android));
-ok("job 1 sets up Java JDK 17", /java-version:\s*"17"/.test(android));
+ok("job 1 sets up Java JDK 21", /java-version:\s*"21"/.test(android));
+ok(
+  "job 1 installs the compileSdk 36 platform",
+  /platforms;android-36/.test(android),
+  "capacitor.build.gradle compiles for Java 21 against compileSdk 36",
+);
 ok("job 1 sets up Gradle", /gradle\/actions\/setup-gradle/.test(android));
 ok(
   "job 1 builds app-debug.apk with the project wrapper",

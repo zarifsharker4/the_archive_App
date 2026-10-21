@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Colors referenced by `styles.xml` (`@color/colorPrimary`, `@color/colorPrimaryDark`,
+  `@color/colorAccent`).
+
+  Capacitor's Android library happens to define these as Material indigo, which
+  would paint the app bar and splash accents blue on a product that is pure OLED
+  black. Declaring them here keeps the native theme on the same palette as the
+  web bundle (background #000000, primary #00F0FF) and removes the build's
+  reliance on resources that live in a dependency.
+-->
+<resources>
+    <color name="colorPrimary">#00F0FF</color>
+    <color name="colorPrimaryDark">#000000</color>
+    <color name="colorAccent">#C4B5FD</color>
+</resources>

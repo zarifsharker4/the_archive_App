@@ -59,11 +59,35 @@ jobs:
       - name: Build the offline web bundle
         run: npm run build
 
-      - name: Setup Java JDK 17
+      # Capacitor 8's generated `android/app/capacitor.build.gradle` sets
+      # `sourceCompatibility`/`targetCompatibility` to Java 21, and AGP 8.13
+      # compiles the Capacitor library with the JDK running Gradle. Building
+      # with JDK 17 fails at `:capacitor-android:compileDebugJavaWithJavac`
+      # with "invalid source release: 21", so the toolchain must be 21.
+      - name: Setup Java JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: zulu
-          java-version: "17"
+          java-version: "21"
+
+      # `android/variables.gradle` pins compileSdk/targetSdk 36. A runner image
+      # that only ships older platforms leaves AGP trying to download the SDK
+      # itself mid-build; install the exact platform and build tools up front.
+      - name: Install Android SDK platform 36
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager was not found on this runner"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -113,10 +137,11 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
-      # electron-builder packages the Electron runtime this version expects;
-      # fetching it here keeps a download failure out of the packaging step.
-      - name: Ensure the Electron runtime is present
-        run: node node_modules/electron/install.js
+      # Electron 44 ships no npm postinstall, so `npm ci` leaves no runtime in
+      # `node_modules/electron/dist` — and none is needed: electron-builder
+      # downloads the exact Electron release it packages into its own cache.
+      # Running `electron/install.js` here only added a second ~120 MB download
+      # that could fail the job before packaging even started.
 
       - name: Build the offline web bundle
         run: npm run build
@@ -124,12 +149,16 @@ jobs:
       # NSIS produces the real Windows installer (.exe) plus a portable
       # .exe; electron-builder.yml (next to this workflow's repository root)
       # holds the target list, icon and shortcut configuration.
+      # `npm run desktop:build` would rebuild `dist/` a second time; the job
+      # already built it above, so call electron-builder directly. `--publish
+      # never` keeps the packaged release tied to this artifact upload instead
+      # of attempting a GitHub release from the runner.
       - name: Package the Windows installer (.exe)
         env:
           # No code-signing certificate is configured in this repository, so
           # stop electron-builder from hunting for one on the runner.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npm run desktop:build
+        run: npx --no-install electron-builder --win nsis portable --publish never
 
       - name: Verify the installer was produced
         shell: pwsh

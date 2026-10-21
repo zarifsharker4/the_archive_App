@@ -39,6 +39,11 @@ win:
   # No code-signing certificate is configured in this repository, so skip the
   # signature check on the artifact we produce rather than failing the build.
   verifyUpdateCodeSignature: false
+  # Skip only the signing pass. Unlike `signAndEditExecutable: false`, this keeps
+  # the icon, version metadata and asar integrity resource applied by resedit,
+  # while stopping electron-builder from resolving signtool/winCodeSign (and,
+  # on Linux/CI, wine) for an unsigned build.
+  signExecutable: false
 
 nsis:
   # A classic installer: destination picker, Start Menu + desktop shortcuts,
