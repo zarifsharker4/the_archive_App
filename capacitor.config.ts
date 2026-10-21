@@ -30,6 +30,30 @@ const config: CapacitorConfig = {
     // IndexedDB, crypto.subtle) all work exactly as they do on the web build.
     androidScheme: "https",
   },
+  plugins: {
+    // ── Capgo Live Updates (Capacitor Updater) ──────────────────────────
+    // Web/UI bundles published to the `production` channel are checked on
+    // every cold start (`onLaunch`), downloaded and swapped in while the
+    // splash screen is still up — so an update pushed to main is already
+    // active the next time the user opens the app, with no store release.
+    // Instant-apply modes require `autoSplashscreen` + `@capacitor/splash-screen`
+    // configured with `launchAutoHide: false` below: the plugin hides the
+    // splash itself once the current bundle is verified (`notifyAppReady` in
+    // `src/main.tsx`) or the update finishes, and falls back to a background
+    // apply for every check after the first. Native code still needs a store
+    // build — only the web layer ships OTA.
+    CapacitorUpdater: {
+      autoUpdate: "onLaunch",
+      autoSplashscreen: true,
+      defaultChannel: "production",
+    },
+    // Held until Capgo releases it (see `autoSplashscreen` above). The 10s
+    // default timeout still dismisses the splash if an update check hangs,
+    // so an offline device never sticks on the splash screen.
+    SplashScreen: {
+      launchAutoHide: false,
+    },
+  },
   android: {
     allowMixedContent: false,
     captureInput: true,

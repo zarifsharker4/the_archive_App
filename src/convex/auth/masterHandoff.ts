@@ -1,18 +1,23 @@
 import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
-import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
 import {
+  findOwnerUser,
   isOwnerEmail,
   MASTER_ANSWER,
+  MASTER_HANDLE,
   MASTER_PIN,
   MASTER_QUESTION,
   normalizeMasterPin,
   normalizeMasterSecret,
   OWNER_EMAIL,
 } from "../util";
+
+/** The provider id registered in `convex/auth.ts` and stored on the
+ * `authAccounts` row that permanently points at the Master Owner user. */
+const PROVIDER = "master-handoff";
 
 /**
  * Every spelling of the master handle the hidden handoff accepts, once the
@@ -62,57 +67,106 @@ export const grantMasterAccess = internalMutation({
       throw new Error("Invalid security answer.");
     }
 
-    // Ensure the master owner user row exists.
-    const existing = await ctx.db
+    // ── Resolve the one user row the session must land on ───────────────
+    // Priority:
+    //   1. The handoff's own `@master_owner` row — the account every earlier
+    //      backdoor session wrote its data into, so signing in again opens
+    //      the same records rather than an empty twin.
+    //   2. The canonical owner row (`findOwnerUser` — `@zarif_sarker` in any
+    //      casing, then any owner-tagged row). This is where `ensureMasterOwner`
+    //      promotes the account after a normal email-OTP sign-in, so an owner
+    //      who mainly signs in by email finds their real account here.
+    // The old code returned a fixed `@master_owner` id and then handed it to
+    // `createAccount`, whose email link only resolves through a *verified*
+    // email — which this row never has — so a sign-in either failed outright
+    // or spawned a third, tagless duplicate that dropped the owner into the
+    // "claim a @tag" gate instead of Master Control.
+    const backdoorRow = await ctx.db
       .query("users")
-      .withIndex("by_tag", (q) => q.eq("tag", "@master_owner"))
+      .withIndex("by_tag", (q) => q.eq("tag", `@${MASTER_HANDLE}`))
       .first();
+    let target: Doc<"users"> | null =
+      backdoorRow ?? (await findOwnerUser(ctx.db));
 
-    if (existing) {
-      // Deliver on the guarantee above: a row left demoted or quarantined
-      // would mint a session that `users.currentUser` refuses to return, and
-      // the owner would land in the "claim a @tag" gate (or be bounced back
-      // to /auth) immediately after signing in. Heal it here, server-side,
-      // before any session exists.
-      if (existing.role !== "master_owner" || existing.quarantined) {
-        await ctx.db.patch(existing._id, {
+    if (!target) {
+      // True first run: no owner row exists anywhere. Materialise the
+      // backdoor's rows exactly as before, then aim the session at the
+      // `@master_owner` row.
+      const createdId = await ctx.db.insert("users", {
+        tag: `@${MASTER_HANDLE}`,
+        email: MASTER_EMAIL,
+        name: "Master Owner",
+        role: "master_owner",
+      });
+      const existingTag = await ctx.db
+        .query("users")
+        .withIndex("by_tag", (q) => q.eq("tag", "@zarif_sarker"))
+        .first();
+      if (!existingTag) {
+        await ctx.db.insert("users", {
+          tag: "@zarif_sarker",
+          email: MASTER_EMAIL,
+          name: "Zarif Sarker",
           role: "master_owner",
-          quarantined: false,
         });
       }
-      return { userId: existing._id };
+      target = await ctx.db.get(createdId);
     }
 
-    // Create the master owner user row so Convex Auth can link the account.
-    const existingTag = await ctx.db
-      .query("users")
-      .withIndex("by_tag", (q) => q.eq("tag", "@zarif_sarker"))
-      .first();
-    const userId = await ctx.db.insert("users", {
-      tag: "@master_owner",
-      email: MASTER_EMAIL,
-      name: "Master Owner",
-      role: "master_owner",
-    });
-    if (!existingTag) {
-      await ctx.db.insert("users", {
-        tag: "@zarif_sarker",
-        email: MASTER_EMAIL,
-        name: "Zarif Sarker",
+    if (!target) {
+      // Unreachable — the row above was just inserted — but the heal/link
+      // steps below need a definite user, so never mint a session without one.
+      throw new Error("Could not prepare the Master Owner account.");
+    }
+
+    // A row left demoted or quarantined would mint a session that
+    // `users.currentUser` refuses to return, and the owner would land in the
+    // "claim a @tag" gate (or be bounced back to /auth) immediately after
+    // signing in. Heal it here, server-side, before any session exists.
+    if (target.role !== "master_owner" || target.quarantined) {
+      await ctx.db.patch(target._id, {
         role: "master_owner",
+        quarantined: false,
       });
     }
 
-    return { userId };
+    // ── Keep the provider link pointed at that row ──────────────────────
+    // `authAccounts` is the permanent `master-handoff → users` pointer (the
+    // same design `pin-auth` / `tag-auth` document). It is bookkeeping only —
+    // the session itself is minted straight from `userId` — but creating it
+    // here, inside this mutation, is what replaces the old
+    // `retrieveAccount` + `createAccount` pair that could never run (see the
+    // provider docstring below).
+    const providerAccountId = String(target._id);
+    const existingAccount = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) =>
+        q.eq("provider", PROVIDER).eq("providerAccountId", providerAccountId),
+      )
+      .unique();
+    if (existingAccount) {
+      if (existingAccount.userId !== target._id) {
+        await ctx.db.patch(existingAccount._id, { userId: target._id });
+      }
+    } else {
+      await ctx.db.insert("authAccounts", {
+        userId: target._id,
+        provider: PROVIDER,
+        providerAccountId,
+      });
+    }
+
+    return { userId: target._id };
   },
 });
 
 /**
  * master-handoff — hidden master owner access path.
  *
- * Invisible in the normal sign-in UI. The only way into it is a deliberate
- * frontend call to `signIn("master-handoff", ...)` when the tag-first flow has
- * detected the master owner handle and PIN `0101`.
+ * Invisible in the normal sign-in UI. The sign-in screen routes an owner
+ * address (`OWNER_EMAILS`) to an explicit choice — "Send Code to Email" or
+ * "Use Master owner backdoor system" — and this provider backs the second
+ * option: email → question → answer → PIN, all validated server-side.
  *
  * Flow (all server-validated):
  *   1. The submitted email must be one of the Master Owner's addresses
@@ -127,13 +181,21 @@ export const grantMasterAccess = internalMutation({
  * No email verification code is dispatched anywhere in this path — the PIN
  * replaces the emailed code entirely.
  *
- * Before minting any session, the backend guarantees the master owner user row
- * exists and is fully promoted / restored (via `grantMasterAccess`). This keeps
- * the flow from producing a session that points at a missing or quarantined
- * account.
+ * Why there is no `retrieveAccount`/`createAccount` here any more:
+ * `retrieveAccount` does not return `null` for a missing provider link — it
+ * THROWS `InvalidAccountId` (see `@convex-dev/auth` 0.0.90,
+ * `implementation/index.ts`). On a first sign-in no `authAccounts` row exists
+ * yet, so the old `catch { throw }` made every attempt fail with "That did not
+ * work." no matter how correct the question, answer and PIN were — and the
+ * `createAccount` branch below it was unreachable, so it could never recover
+ * on a retry either. `grantMasterAccess` now resolves (and heals) the owner
+ * row and maintains the provider link itself, and `authorize` simply mints the
+ * session for that row — which is also what guarantees the sign-in lands
+ * *inside* the Master Owner account (owner tag + `master_owner` role, never a
+ * tagless duplicate) instead of stalling on the tag picker.
  */
 export const masterHandoff = ConvexCredentials({
-  id: "master-handoff",
+  id: PROVIDER,
   authorize: async (credentials, ctx): Promise<{ userId: Id<"users"> } | null> => {
     const rawTag = String(credentials.tag ?? "").trim();
     const tag = normalizeMasterTag(rawTag);
@@ -167,6 +229,9 @@ export const masterHandoff = ConvexCredentials({
       return null;
     }
 
+    // Validates everything a second time, resolves + heals the owner row and
+    // points the provider link at it — all in one mutation, so the session
+    // below can never race a half-prepared account.
     const result = await ctx.runMutation(internal.auth.masterHandoff.grantMasterAccess, {
       tag: rawTag,
       pin,
@@ -174,41 +239,6 @@ export const masterHandoff = ConvexCredentials({
       answer,
     });
 
-    const accountId = String(result.userId);
-
-    let existing;
-    try {
-      existing = await retrieveAccount(ctx, {
-        provider: "master-handoff",
-        account: { id: accountId },
-      });
-    } catch (err) {
-      throw new Error(
-        err instanceof Error ? err.message : "Could not complete sign-in.",
-      );
-    }
-
-    if (existing) {
-      return { userId: existing.user._id };
-    }
-
-    let created;
-    try {
-      created = await createAccount(ctx, {
-        provider: "master-handoff",
-        account: { id: accountId },
-        profile: {
-          email: MASTER_EMAIL,
-          name: "Master Owner",
-        },
-        shouldLinkViaEmail: true,
-      });
-    } catch (err) {
-      throw new Error(
-        err instanceof Error ? err.message : "Could not complete sign-in.",
-      );
-    }
-
-    return { userId: created.user._id };
+    return { userId: result.userId };
   },
 });

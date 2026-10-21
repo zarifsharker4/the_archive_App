@@ -111,6 +111,29 @@ After a production deploy, verify:
 - `public/sw.js` uses a versioned cache name (`the-archive-runtime-v*`). Bump it whenever the precache list or shell changes, otherwise installed clients keep serving the old shell on the first offline load.
 - PWABuilder reads the deployed origin: publish the frontend, then point it at the production URL. A manifest that references `/icons/*.png` before those files are deployed fails packaging.
 
+## Capgo Live Updates (OTA web bundles)
+Installed Android/iOS binaries pull new **web** bundles over the air through **Capgo** (`@capgo/capacitor-updater`, wired in `capacitor.config.ts` and `src/main.tsx`):
+
+- `autoUpdate: "onLaunch"` checks the `production` channel on every cold start, downloads behind the splash screen (`autoSplashscreen` + `@capacitor/splash-screen` with `launchAutoHide: false`) and swaps the bundle in before the UI draws — so an update pushed to `main` is live the next time the user opens the app. Later checks while the app runs fall back to background-apply behaviour.
+- `notifyAppReady()` at the top of `src/main.tsx` confirms the active bundle booted. If it does not arrive within `appReadyTimeout` (10s), the plugin rolls back to the last bundle that confirmed, so a bad upload can never brick the install.
+- The PWA/service-worker path is separate: browsers still get updates through `sw.js`; Capgo only serves the native shells.
+
+**One-time setup**
+1. Create the app in Capgo with appId `com.thearchive.app` and a `production` channel.
+2. Add the channel's API key as the repository secret **`CAPGO_API_KEY`** (GitHub → Settings → Secrets and variables → Actions).
+3. Ship a native build that contains the plugin (any APK/IPA built after this change). OTA updates only reach binaries that already carry the updater — the first release must come from `build-all-platforms.yml` or the store.
+
+**Publishing** — `.github/workflows/capgo-live-updates.yml` runs on every push to `main`:
+
+```sh
+npm run build
+npx @capgo/cli@latest bundle upload --apikey "$CAPGO_API_KEY" --path ./dist --channel production --delta
+```
+
+`--delta` uploads only changed files, which is what keeps the `onLaunch` swap fast enough to stay behind the splash screen. Without the `CAPGO_API_KEY` secret the workflow builds and skips the upload instead of failing. Manual upload from a machine with the CLI: same command, or `npx @capgo/cli bundle upload` with the key exported.
+
+Scope: Capgo replaces HTML/JS/CSS/assets only. Native plugin, permission or SDK changes still need a fresh binary from the Android/iOS jobs.
+
 ## Notes on env var scope
 - `VITE_*` variables are client/build-time only. They do not reach Convex functions.
 - Convex functions read deployment env vars via `process.env` on the server side.

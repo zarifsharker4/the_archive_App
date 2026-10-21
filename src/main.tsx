@@ -26,6 +26,18 @@ import {
 import { stageDocumentShareIntake, stagePwaIntake } from "@/lib/pwa-intake";
 import { initPlatformSync } from "@/lib/platform";
 import { installNativeShell } from "@/lib/native-app";
+import { CapacitorUpdater } from "@capgo/capacitor-updater";
+
+// ── Capgo Live Updates ───────────────────────────────────────────────────────
+// Tell the native updater that this bundle booted successfully. Every launch
+// must run this FIRST: `autoUpdate: "onLaunch"` swaps in a downloaded OTA
+// bundle, and if `notifyAppReady()` does not arrive within `appReadyTimeout`
+// (10s) the plugin rolls back to the last bundle that confirmed — a stuck or
+// broken update can therefore never brick the app. On web and desktop this is
+// a no-op; the catch keeps a bridge hiccup from blocking startup.
+void CapacitorUpdater.notifyAppReady().catch(() => {
+  /* never let update bookkeeping delay the app itself */
+});
 
 // Adaptive layout engine (detection half): stamps data-platform / data-mode /
 // data-shell / data-pointer onto <html> before React renders its first frame,

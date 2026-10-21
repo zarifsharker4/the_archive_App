@@ -41,6 +41,7 @@ function resolveRedirectAfterAuth(
 
 type Step =
   | "signinEmail"
+  | "masterMethod"
   | "signinCode"
   | "masterQuestion"
   | "masterAnswer"
@@ -216,7 +217,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(null);
     try {
       await signIn("email-otp", { email: normalizedEmail, code: otp });
-      await finish();
+      // An owner address may legitimately choose the emailed code over the
+      // backdoor (`masterMethod` → "Send Code to Email"). Pass `master` so
+      // the promotion timing can never strand the session on the tag
+      // picker — it routes straight to Master Control like the backdoor does.
+      await finish({ master: isOwnerEmail(normalizedEmail) });
     } catch (err) {
       const message =
         err instanceof Error ? err.message : String(err ?? "That code did not work.");
@@ -369,7 +374,10 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   };
 
   const isMasterPath =
-    step === "masterQuestion" || step === "masterAnswer" || step === "masterPin";
+    step === "masterMethod" ||
+    step === "masterQuestion" ||
+    step === "masterAnswer" ||
+    step === "masterPin";
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-background">
@@ -402,14 +410,18 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     e.preventDefault();
                     if (submitting || !normalizedEmail) return;
                     if (isMasterEmail) {
-                      // Step 1 → 2: the owner address enters the hidden
-                      // challenge. Clear any previous attempt so a stale
-                      // answer or PIN can never short-circuit the screens.
+                      // Step 1 → 2: an owner address never guesses which
+                      // path it wants — it is offered both explicitly:
+                      // "Send Code to Email" (the normal email-OTP route) or
+                      // "Use Master owner backdoor system" (the hidden
+                      // question → answer → PIN challenge). Clear any
+                      // previous attempt so a stale answer or PIN can never
+                      // short-circuit the screens.
                       setError(null);
                       setQuestion("");
                       setAnswer("");
                       setPin("");
-                      setStep("masterQuestion");
+                      setStep("masterMethod");
                       return;
                     }
                     void sendSignInCode(normalizedEmail);
@@ -440,7 +452,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ) : (
                       <ArrowRight className="h-4 w-4" />
                     )}
-                    Send sign-in code
+                    {isMasterEmail ? "Continue" : "Send sign-in code"}
                   </Button>
                   <p className="text-xs text-muted-foreground">
                     Don't have an account yet?{" "}
@@ -457,6 +469,67 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </button>
                   </p>
                 </form>
+              )}
+
+              {/* ── Master: choose the sign-in path ── */}
+              {step === "masterMethod" && (
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-rose-900/40 bg-rose-950/20 p-4">
+                    <p className="flex items-center gap-2 text-sm text-rose-300">
+                      <Lock className="h-3.5 w-3.5" />
+                      Master Owner address
+                    </p>
+                    <p className="mt-2 text-sm text-muted-foreground">
+                      Choose how to open the Master Owner account for{" "}
+                      <span className="font-mono text-rose-200">
+                        {normalizedEmail}
+                      </span>
+                      .
+                    </p>
+                  </div>
+
+                  <Button
+                    type="button"
+                    disabled={submitting || !normalizedEmail}
+                    onClick={() => void sendSignInCode(normalizedEmail)}
+                    className="w-full gap-2"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    Send Code to Email
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={submitting}
+                    onClick={() => {
+                      setError(null);
+                      setQuestion("");
+                      setAnswer("");
+                      setPin("");
+                      setStep("masterQuestion");
+                    }}
+                    className="w-full gap-2"
+                  >
+                    <Lock className="h-4 w-4" />
+                    Use Master owner backdoor system
+                  </Button>
+
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setStep("signinEmail");
+                      setError(null);
+                    }}
+                  >
+                    use a different email
+                  </button>
+                </div>
               )}
 
               {/* ── Sign-in: OTP code ── */}
@@ -549,6 +622,17 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     )}
                     Continue
                   </Button>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setStep("masterMethod");
+                      setQuestion("");
+                      setError(null);
+                    }}
+                  >
+                    back to the sign-in options
+                  </button>
                 </form>
               )}
 
