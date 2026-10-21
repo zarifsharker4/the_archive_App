@@ -2,7 +2,11 @@
   "name": "the-archive",
   "private": true,
   "version": "0.0.0",
+  "description": "The Archive — drops on pure OLED black. Native desktop, Android and iOS shells around the same offline bundle.",
+  "author": "zarifsharker4",
+  "license": "UNLICENSED",
   "type": "module",
+  "main": "electron/main.cjs",
   "engines": {
     "node": ">=20.19.0"
   },
@@ -12,6 +16,13 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "preview": "vite preview",
+    "typecheck": "tsc -b tsconfig.json",
+    "cap:sync": "npm run build && cap sync",
+    "android:build": "npm run build && cap sync android && cd android && ./gradlew assembleDebug",
+    "ios:build": "npm run build && cap sync ios",
+    "desktop:dev": "npm run build && electron .",
+    "desktop:build": "npm run build && electron-builder --win nsis portable",
+    "desktop:build:dir": "npm run build && electron-builder --dir",
     "verify:archive-backup": "bun --preload ./scripts/fake-idb-preload.ts scripts/verify-archive-backup.ts",
     "verify:community-storage": "node --import ./scripts/fake-idb-preload.ts scripts/verify-community-storage.ts",
     "verify:themes": "bun scripts/verify-themes.ts",
@@ -24,9 +35,12 @@
     "verify:share": "bun scripts/verify-share-target.ts",
     "verify:responsive": "bun scripts/verify-responsive.ts",
     "verify:hooks": "bun scripts/verify-react-hooks.ts",
-    "verify:session-migration": "bun scripts/verify-session-migration.ts"
+    "verify:session-migration": "bun scripts/verify-session-migration.ts",
+    "verify:native": "bun scripts/verify-native.ts"
   },
   "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.5.3",
     "@convex-dev/auth": "^0.0.90",
     "@hookform/resolvers": "^5.2.2",
     "@jridgewell/trace-mapping": "^0.3.31",
@@ -92,6 +106,9 @@
   },
   "devDependencies": {
     "@auth/core": "^0.37.4",
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/cli": "^8.5.3",
+    "@capacitor/ios": "^8.5.3",
     "@eslint/js": "^9.39.1",
     "@types/node": "^24.10.1",
     "@types/qrcode": "^1.5.6",
@@ -102,6 +119,8 @@
     "eslint": "^9.39.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^7.0.1",
+    "electron": "^44.9.3",
+    "electron-builder": "^26.15.3",
     "eslint-plugin-react-refresh": "^0.4.24",
     "fake-indexeddb": "^6.2.5",
     "globals": "^16.5.0",

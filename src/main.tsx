@@ -24,6 +24,18 @@ import {
   installSessionRelayListener,
 } from "@/lib/cross-domain-session";
 import { stageDocumentShareIntake, stagePwaIntake } from "@/lib/pwa-intake";
+import { initPlatformSync } from "@/lib/platform";
+import { installNativeShell } from "@/lib/native-app";
+
+// Adaptive layout engine (detection half): stamps data-platform / data-mode /
+// data-shell / data-pointer onto <html> before React renders its first frame,
+// so the first paint is already the right layout — no mobile flash on a desktop
+// window and no desktop chrome on a phone. Keeps them current afterwards.
+initPlatformSync();
+
+// Capacitor glue: Android's hardware/gesture back button (close overlay → step
+// back → exit), registered once and a no-op in a browser tab or Electron.
+installNativeShell();
 
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
@@ -93,7 +105,15 @@ const PwaOpenPage = lazy(() => import("./pages/PwaOpenPage.tsx"));
 // `updateViaCache: "none"` makes the browser revalidate sw.js itself, so a
 // deploy is picked up on the next load instead of after the HTTP cache expires;
 // the worker's own build-id cache names do the rest.
-if ("serviceWorker" in navigator) {
+// Installed binaries (APK / IPA / desktop .exe) already ship every asset on
+// disk, so they must not stack an HTTP cache on top of the package: a stale
+// service worker would be the one way an updated installer could still render
+// an old build. Only a network origin registers a worker.
+const isNativeShell =
+  window.Capacitor?.isNativePlatform?.() === true ||
+  window.archiveDesktop?.kind === "electron";
+
+if (!isNativeShell && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("/sw.js", { scope: "/", updateViaCache: "none" })

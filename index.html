@@ -13,12 +13,10 @@
     <meta name="apple-mobile-web-app-title" content="The Archive" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- Fonts are self-hosted from /fonts (public/fonts/*.woff2) and declared in
+         src/index.css, so an installed APK/.exe/.ipa renders identically with no
+         network. A CDN stylesheet is the one request a packaged binary can
+         never satisfy offline, and it delayed first paint in every shell. -->
     <title>The Archive</title>
     <script>
       // Paint the persisted theme + type scale before the first frame so an

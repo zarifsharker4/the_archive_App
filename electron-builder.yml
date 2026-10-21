@@ -1,0 +1,71 @@
+# electron-builder — Windows installer (.exe) + portable build.
+#
+# Run:  npm run desktop:build        (nsis + portable, Windows host or CI)
+#       npm run desktop:build:dir    (unpacked folder, any OS, for a smoke test)
+#
+# The renderer is a pre-built static bundle (`dist/`), so the packaged app
+# needs no node_modules at runtime: everything it executes lives in the asar
+# alongside the two CommonJS files in `electron/`. That keeps the installer
+# small and makes "all assets bundled at build time" literally true — the
+# executable contains the HTML, JS, CSS, fonts and icons.
+
+appId: com.thearchive.app
+productName: The Archive
+copyright: Copyright © 2026 The Archive
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - electron/**/*
+  - package.json
+  - "!node_modules/**/*"
+
+asar: true
+npmRebuild: false
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  # No code-signing certificate is configured in this repository, so skip the
+  # signature check on the artifact we produce rather than failing the build.
+  verifyUpdateCodeSignature: false
+
+nsis:
+  # A classic installer: destination picker, Start Menu + desktop shortcuts,
+  # an uninstaller in Add/Remove Programs — not a silent one-click drop.
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: The Archive
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  installerHeaderIcon: build/icon.ico
+  artifactName: TheArchiveSetup-${version}.${ext}
+  deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: TheArchivePortable-${version}.${ext}
+
+linux:
+  icon: build/icon.png
+  category: Utility
+  synopsis: Drops on pure OLED black — compress, drop and tag your files.
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64

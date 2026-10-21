@@ -1,6 +1,13 @@
 .env.local
 node_modules
 dist
+# electron-builder output (installers, unpacked shells, blockmaps)
+release/
+# Xcode output (a local `xcodebuild` leaves both of these behind)
+ios/build/
+ios/App/Pods/
+xcuserdata/
+*.tsbuildinfo
 isolate
 .vercel
 canvas-3.2.3.tgz

@@ -15,8 +15,10 @@ import {
   Fingerprint,
   Ghost,
   Grid3X3,
+  Menu,
   MessageSquare,
   Palette,
+  PanelLeft,
   Plus,
   Radar,
   RefreshCw,
@@ -28,7 +30,17 @@ import {
   Users,
 } from "lucide-react";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { DesktopMenubar } from "@/components/archive/DesktopMenubar";
+import {
+  Drawer,
+  DrawerClose,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from "@/components/ui/drawer";
+import { useEffect, useSyncExternalStore, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
 import { LoginPinGate } from "./LoginPinGate";
@@ -86,11 +98,47 @@ function useGhostMode(): boolean {
   return useSyncExternalStore(subscribeGhostMode, ghostModeOn, () => false);
 }
 
+/** Desktop workspace preferences — restored on the next launch. */
+const DESKTOP_RAIL_KEY = "archive.desktop.rail";
+const DESKTOP_CHAT_KEY = "archive.desktop.chat";
+
+function readFlag(key: string, fallback: boolean): boolean {
+  try {
+    const stored = localStorage.getItem(key);
+    return stored === null ? fallback : stored === "1";
+  } catch {
+    return fallback;
+  }
+}
+
+function writeFlag(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, value ? "1" : "0");
+  } catch {
+    /* private mode — the layout just resets next launch */
+  }
+}
+
 function Shell() {
   const { user } = useAuth();
   const { openComposer } = useComposer();
   const location = useLocation();
   const ghostMode = useGhostMode();
+
+  // Desktop: both rails are collapsible (View menu, Ctrl+B / Ctrl+Shift+B) so
+  // the workspace can be widened to a single reading column.
+  const [railCollapsed, setRailCollapsed] = useState(() =>
+    readFlag(DESKTOP_RAIL_KEY, false),
+  );
+  const [chatOpen, setChatOpen] = useState(() => readFlag(DESKTOP_CHAT_KEY, true));
+  // Mobile: the collapsible sidebar, opened from the header and swipe-dismissed.
+  const [navOpen, setNavOpen] = useState(false);
+
+  useEffect(() => writeFlag(DESKTOP_RAIL_KEY, railCollapsed), [railCollapsed]);
+  useEffect(() => writeFlag(DESKTOP_CHAT_KEY, chatOpen), [chatOpen]);
+
+  const toggleRail = () => setRailCollapsed((value) => !value);
+  const toggleChat = () => setChatOpen((value) => !value);
 
   // Module 4: replay the persisted offline mutation queue on reconnect, with
   // exponential backoff, and surface the pending count in the header.
@@ -137,28 +185,75 @@ function Shell() {
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
-      {/* ── Desktop: 3-column dashboard ─────────────────────────────────── */}
-      <div className="mx-auto grid h-dvh max-w-[1500px] max-lg:hidden lg:grid-cols-[230px_minmax(0,1fr)_360px]">
-        {/* Left rail */}
-        <aside className="flex h-full flex-col border-r border-border/70 bg-sidebar/60 px-4 py-5">
-          <Link to="/dashboard" className="mb-8 flex items-center gap-2.5 px-1">
-            <img
-              src="/the-archive-badge.svg"
-              alt=""
-              aria-hidden
-              className="size-9 rounded-xl"
-            />
-            <span className="text-lg font-black tracking-tight">
-              The Archive
-            </span>
-          </Link>
+      {/* ── Desktop: top menu bar + multi-column workspace ──────────────── */}
+      <div className="flex h-dvh max-lg:hidden flex-col">
+        <DesktopMenubar
+          railCollapsed={railCollapsed}
+          chatOpen={chatOpen}
+          onToggleRail={toggleRail}
+          onToggleChat={toggleChat}
+          actions={
+            <>
+              <OfflineBadge pending={pending} online={online} />
+              <AmbientMuteButton />
+              <PanicLockButton />
+            </>
+          }
+        />
+        <div
+          className={cn(
+            "mx-auto grid min-h-0 w-full max-w-[var(--archive-workspace-max)] flex-1 lg:grid-cols-[230px_minmax(0,1fr)_360px]",
+            !chatOpen && "lg:grid-cols-[230px_minmax(0,1fr)]",
+            railCollapsed && "lg:grid-cols-[64px_minmax(0,1fr)_360px]",
+            railCollapsed && !chatOpen && "lg:grid-cols-[64px_minmax(0,1fr)]",
+          )}
+        >
+          {/* Left rail — collapsible (Ctrl+B, the View menu, or its own button) */}
+          <aside className="flex h-full min-w-0 flex-col overflow-hidden border-r border-border/70 bg-sidebar/60 px-3 py-5">
+            <div className="mb-6 flex items-center gap-1.5">
+              <Link
+                to="/dashboard"
+                className="flex min-w-0 flex-1 items-center gap-2.5 px-1"
+                aria-label="The Archive — dashboard"
+              >
+                <img
+                  src="/the-archive-badge.svg"
+                  alt=""
+                  aria-hidden
+                  className="size-9 shrink-0 rounded-xl"
+                />
+                {!railCollapsed && (
+                  <span className="truncate text-lg font-black tracking-tight">
+                    The Archive
+                  </span>
+                )}
+              </Link>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggleRail}
+                className="size-8 shrink-0 text-muted-foreground"
+                aria-label={
+                  railCollapsed ? "Expand navigation rail" : "Collapse navigation rail"
+                }
+                title={
+                  railCollapsed
+                    ? "Expand navigation (Ctrl+B)"
+                    : "Collapse navigation (Ctrl+B)"
+                }
+              >
+                <PanelLeft className="size-4" />
+              </Button>
+            </div>
 
-          <Button
-            onClick={() => openComposer()}
-            className="mb-6 w-full font-semibold"
-          >
-            <Plus className="size-4" /> New Drop
-          </Button>
+            <Button
+              onClick={() => openComposer()}
+              className={cn("mb-6 w-full font-semibold", railCollapsed && "px-0")}
+              aria-label="New Drop"
+              title="New Drop (Ctrl+N)"
+            >
+              <Plus className="size-4" /> {!railCollapsed && "New Drop"}
+            </Button>
 
           <nav className="flex flex-1 flex-col gap-1" aria-label="Primary">
             {NAV.map(({ to, label, icon: Icon }) => {
@@ -168,18 +263,29 @@ function Shell() {
                 <Link
                   key={to}
                   to={to}
+                  title={railCollapsed ? label : undefined}
                   className={cn(
-                    "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                    "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                    railCollapsed && "justify-center gap-0 px-0",
                     active
                       ? "bg-primary/10 text-primary"
                       : "text-muted-foreground hover:bg-muted hover:text-foreground",
                   )}
                 >
-                  <Icon className="size-4" />
-                  {label}
+                  <Icon className="size-4 shrink-0" />
+                  {!railCollapsed && (
+                    <span className="min-w-0 truncate">{label}</span>
+                  )}
                   {label === "DMs" && unread > 0 && (
-                    <span className="ml-auto rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[10px] font-bold text-background">
-                      {unread > 9 ? "9+" : unread}
+                    <span
+                      aria-hidden={railCollapsed}
+                      className={cn(
+                        railCollapsed
+                          ? "absolute top-1.5 right-1.5 size-1.5 rounded-full bg-[var(--neon-2)]"
+                          : "ml-auto rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[10px] font-bold text-background",
+                      )}
+                    >
+                      {!railCollapsed && (unread > 9 ? "9+" : unread)}
                     </span>
                   )}
                 </Link>
@@ -187,18 +293,21 @@ function Shell() {
             })}
             <Link
               to={profileTo}
+              title={railCollapsed ? "Profile" : undefined}
               className={cn(
-                "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                railCollapsed && "justify-center gap-0 px-0",
                 location.pathname.startsWith("/dashboard/u/")
                   ? "bg-primary/10 text-primary"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground",
               )}
-            ><User className="size-4" />
-            Profile
-          </Link>
+            >
+              <User className="size-4 shrink-0" />
+              {!railCollapsed && <span className="min-w-0 truncate">Profile</span>}
+            </Link>
           </nav>
 
-          {user?.tag && (
+          {user?.tag && !railCollapsed && (
             <div className="mt-4 rounded-xl border border-border bg-card/60 p-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="min-w-0 truncate font-mono text-xs text-primary neon-cyan">{user.tag}</p>
@@ -219,10 +328,17 @@ function Shell() {
           <Outlet />
         </main>
 
-        {/* Right — chat drawer (side-by-side) */}
-        <aside className="h-full border-l border-border/70 bg-sidebar/40">
-          <ChatPanel key={isChatDeepLink ? chatTag : "rail"} variant="rail" initialTag={isChatDeepLink ? chatTag : null} />
-        </aside>
+        {/* Right — chat rail; toggleable from the View menu or Ctrl+Shift+B */}
+        {chatOpen && (
+          <aside className="h-full min-w-0 border-l border-border/70 bg-sidebar/40">
+            <ChatPanel
+              key={isChatDeepLink ? chatTag : "rail"}
+              variant="rail"
+              initialTag={isChatDeepLink ? chatTag : null}
+            />
+          </aside>
+        )}
+        </div>
       </div>
 
       {/* ── Mobile: touch-first with bottom nav + FAB ───────────────────── */}
@@ -230,22 +346,35 @@ function Shell() {
         {/* Phones only: the wordmark is dropped below `sm` so the badge, the
             offline/mute/lock controls and the Nina shortcut always fit inside
             the header instead of overflowing it. */}
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-3 py-3 backdrop-blur-xl sm:px-4">
-          <Link
-            to="/dashboard"
-            aria-label="The Archive — home"
-            className="flex min-w-0 items-center gap-2"
-          >
-            <img
-              src="/the-archive-badge.svg"
-              alt=""
-              aria-hidden
-              className="size-8 shrink-0 rounded-lg"
-            />
-            <span className="hidden truncate text-base font-black tracking-tight sm:inline">
-              The Archive
-            </span>
-          </Link>
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-2 py-3 backdrop-blur-xl sm:px-3">
+          <div className="flex min-w-0 items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 shrink-0 text-muted-foreground"
+              aria-label="Open navigation menu"
+              aria-expanded={navOpen}
+              aria-controls="archive-nav-drawer"
+              onClick={() => setNavOpen(true)}
+            >
+              <Menu className="size-5" />
+            </Button>
+            <Link
+              to="/dashboard"
+              aria-label="The Archive — home"
+              className="flex min-w-0 items-center gap-2"
+            >
+              <img
+                src="/the-archive-badge.svg"
+                alt=""
+                aria-hidden
+                className="size-8 shrink-0 rounded-lg"
+              />
+              <span className="hidden truncate text-base font-black tracking-tight sm:inline">
+                The Archive
+              </span>
+            </Link>
+          </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <OfflineBadge pending={pending} online={online} />
             <AmbientMuteButton />
@@ -348,8 +477,133 @@ function Shell() {
             <span className="w-full truncate">Settings</span>
           </Link>
         </nav>
+
+        {/* Collapsible sidebar — swipe in from the left edge or tap the menu
+            button. vaul handles the drag gesture and the swipe-to-dismiss, so
+            the drawer behaves like a native navigation panel. */}
+        <NavigationDrawer
+          open={navOpen}
+          onOpenChange={setNavOpen}
+          unread={unread}
+          profileTo={profileTo}
+          activePath={location.pathname}
+        />
       </div>
     </div>
+  );
+}
+
+/**
+ * The mobile sidebar: every destination the desktop rail has, behind a
+ * thumb-reachable hamburger and a swipe gesture.
+ *
+ * It exists because the bottom bar can only carry four targets — AI Studio,
+ * Forums, Community, Reserve, Cerebro, Studio, Radar, Shield, Themes and Nina
+ * were otherwise reachable only on a wide screen.
+ */
+function NavigationDrawer({
+  open,
+  onOpenChange,
+  unread,
+  profileTo,
+  activePath,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  unread: number;
+  profileTo: string;
+  activePath: string;
+}) {
+  const { openComposer } = useComposer();
+
+  const itemClass = (active: boolean) =>
+    cn(
+      "flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition-colors",
+      active
+        ? "bg-primary/10 text-primary"
+        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+    );
+
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange} direction="left">
+      <DrawerContent
+        id="archive-nav-drawer"
+        className="w-72 max-w-[82vw] border-r bg-sidebar text-sidebar-foreground"
+      >
+        <DrawerHeader className="border-b border-border/70">
+          <DrawerTitle className="flex items-center gap-2">
+            <img
+              src="/the-archive-badge.svg"
+              alt=""
+              aria-hidden
+              className="size-7 rounded-lg"
+            />
+            <span className="truncate text-base font-black tracking-tight">
+              The Archive
+            </span>
+          </DrawerTitle>
+          <DrawerDescription className="sr-only">
+            Primary navigation
+          </DrawerDescription>
+        </DrawerHeader>
+
+        <nav
+          className="flex-1 overflow-y-auto px-3 py-3"
+          aria-label="Primary (drawer)"
+        >
+          <Button
+            onClick={() => {
+              openComposer();
+              onOpenChange(false);
+            }}
+            className="mb-3 w-full font-semibold"
+          >
+            <Plus className="size-4" /> New Drop
+          </Button>
+
+          <div className="flex flex-col gap-1">
+            {NAV.map(({ to, label, icon: Icon }) => {
+              const active =
+                to === "/dashboard"
+                  ? activePath === to
+                  : activePath.startsWith(to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  onClick={() => onOpenChange(false)}
+                  className={itemClass(active)}
+                >
+                  <Icon className="size-4 shrink-0" />
+                  <span className="min-w-0 truncate">{label}</span>
+                  {label === "DMs" && unread > 0 && (
+                    <span className="ml-auto rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[10px] font-bold text-background">
+                      {unread > 9 ? "9+" : unread}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+            <Link
+              to={profileTo}
+              onClick={() => onOpenChange(false)}
+              className={itemClass(activePath.startsWith("/dashboard/u/"))}
+            >
+              <User className="size-4 shrink-0" />
+              <span className="min-w-0 truncate">Profile</span>
+            </Link>
+          </div>
+        </nav>
+
+        <DrawerFooter>
+          <DrawerClose asChild>
+            <Button variant="outline" className="w-full">
+              Close
+            </Button>
+          </DrawerClose>
+        </DrawerFooter>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
