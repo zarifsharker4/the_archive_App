@@ -17,6 +17,7 @@ import {
   downloadRelayed,
   rememberUnlock,
   shareDrop,
+  storageUrlOf,
 } from "@/lib/drops";
 import { isOwnerTag } from "@/lib/owner";
 import { useIsOnline } from "@/hooks/use-offline-queue";
@@ -140,19 +141,25 @@ export function DropDialog({
     setDownloading(true);
     try {
       // Owner-owned drops: download through the authenticated path so a stranger
-      // holding a storage id cannot fetch them. Guest/public drops go through
-      // the public storage URL by design (see downloadGuestDrop).
+      // holding a storage id cannot mint the owner's URL. A storage-registry
+      // miss (uploads older than the `files` table) still falls through to the
+      // local vault below instead of dead-ending here.
       if (post.storageId) {
-        try {
-          const url = await downloadApi({ storageId: post.storageId });
-          if (url) {
-            await downloadFromStorage(url, post.fileName);
-            return;
+        if (post.mine) {
+          try {
+            const url = await downloadApi({ storageId: post.storageId });
+            if (url) {
+              await downloadFromStorage(url, post.fileName);
+              return;
+            }
+          } catch {
+            /* registry gap — this device may still hold the original bytes */
           }
-        } catch (err) {
-          const message =
-            err instanceof Error ? err.message : "You do not have permission to download this file.";
-          setError(message);
+        } else {
+          // Cross-device fix: other people's feed drops must not fail on the
+          // owner-gated action. The bytes are public grid content; fetch them
+          // from the storage URL directly (see `storageUrlOf`).
+          await downloadFromStorage(storageUrlOf(post.storageId), post.fileName);
           return;
         }
       }
@@ -177,6 +184,7 @@ export function DropDialog({
       setDownloading(false);
     }
   };
+
 
   const toggleReserve = async () => {
     try {

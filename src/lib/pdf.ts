@@ -1,4 +1,5 @@
 import { jsPDF } from "jspdf";
+import { saveExport } from "./native-save";
 
 export interface SlideToPdfOptions {
   /** Fit the slide inside the page (preserve aspect) or fill the page. */
@@ -171,15 +172,7 @@ export async function textToPdf(
   return { blob, fileName: `${safe}-${Date.now()}.pdf` };
 }
 
-/** Trigger a browser download for any blob. */
-export function downloadBlob(blob: Blob, fileName: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  // Revoke on the next tick so Safari has time to start the download.
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+/** Trigger a device download for any blob (anchor on web, share sheet in the APK). */
+export async function downloadBlob(blob: Blob, fileName: string) {
+  await saveExport(blob, fileName);
 }

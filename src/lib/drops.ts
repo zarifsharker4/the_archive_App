@@ -31,13 +31,29 @@ export interface PublicGuestDrop {
   createdAt: number;
 }
 
-/** A drop is openable if it has no PIN or was already unlocked on this device. */
+/**
+ * A drop is openable if it has no PIN or was already unlocked on this device.
+ *
+ * Hardened: the unlock cache lives in IndexedDB, and some WebView shells
+ * (private mode, storage quota errors, an OTA swap racing the migration) can
+ * make every Dexie call reject. Those failures used to bubble up as unhandled
+ * rejections inside the drop dialog's effect — the dialog froze with the
+ * previous drop's state, or, worse, the PIN gate never appeared. A failing
+ * cache must fall back to "locked": a numeric PIN is then asked for every
+ * time, which is the safe direction — verifying a correct PIN against the
+ * server still unlocks and remembers it (`rememberUnlock`), so nothing gets
+ * stuck.
+ */
 export async function checkUnlocked(
   key: string,
   pinHash?: string,
 ): Promise<boolean> {
   if (!pinHash) return true;
-  return await isPostUnlocked(key);
+  try {
+    return await isPostUnlocked(key);
+  } catch {
+    return false;
+  }
 }
 
 export function rememberUnlock(key: string): void {

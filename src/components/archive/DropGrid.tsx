@@ -1,11 +1,142 @@
 import { MetricChip, TagAvatar } from "@/components/archive/bits";
-import { Doc } from "@/convex/_generated/dataModel";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { api } from "@/convex/_generated/api";
+import { getVaultFileByPostId } from "@/lib/vault";
+import {
+  downloadFromStorage,
+  downloadFromVault,
+  downloadRelayed,
+  storageUrlOf,
+} from "@/lib/drops";
 import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useAction } from "convex/react";
 import { motion } from "framer-motion";
-import { Hash, LayoutGrid, List, Lock, ShieldCheck } from "lucide-react";
+import { Download, Hash, LayoutGrid, List, Loader2, Lock, ShieldCheck } from "lucide-react";
+import { useState } from "react";
 
 export type Post = Doc<"posts"> & { mine: boolean };
+
+type FileDownloadAction = (args: { storageId: Id<"_storage"> }) => Promise<unknown>;
+
+/**
+ * Resolve and save the bytes of one drop, from any device.
+ *
+ * Order mirrors `DropDialog.download` — the authenticated owner path first,
+ * then the universal cross-device paths — but without the ownership dead-end:
+ * other people's drops visible in the global grid are still fetched, through
+ * the public Convex Storage URL, instead of erroring out on the strict
+ * owner-only action.
+ */
+async function quickDownload(
+  post: Post,
+  downloadFile: FileDownloadAction,
+): Promise<void> {
+  if (post.storageId) {
+    if (post.mine) {
+      // Owner-owned drop on this account: the authenticated download action
+      // mints the storage URL after its ownership check.
+      try {
+        const url = (await downloadFile({
+          storageId: post.storageId,
+        })) as string | null;
+        if (url) {
+          await downloadFromStorage(url, post.fileName);
+          return;
+        }
+      } catch {
+        /* legacy upload or registry gap — fall through to the local vault */
+      }
+      const local = await getVaultFileByPostId(post._id);
+      if (local) {
+        await downloadFromVault(post._id);
+        return;
+      }
+    }
+    // Any signed-in viewer of this grid may fetch the bytes: Convex file
+    // URLs are bearer links by platform design, and the drop is public feed
+    // content anyway.
+    await downloadFromStorage(storageUrlOf(post.storageId), post.fileName);
+    return;
+  }
+  if (post.mine) {
+    const local = await getVaultFileByPostId(post._id);
+    if (local) {
+      await downloadFromVault(post._id);
+      return;
+    }
+  }
+  await downloadRelayed(
+    {
+      fileName: post.fileName,
+      payload: post.payload,
+      pinHash: post.pinHash,
+      onDeviceOnly: post.onDeviceOnly,
+    },
+    post.fileName,
+  );
+}
+
+/**
+ * The explicit Download action shown next to every drop in The Grid.
+ *
+ * PIN-locked drops do not download here: the reveal needs the PIN first, so
+ * the button hands off to the parent (`onLocked`) — which opens the drop
+ * dialog straight onto the PIN gate — instead of silently failing.
+ */
+function QuickDownloadButton({
+  post,
+  onLocked,
+  size = "sm",
+  className,
+}: {
+  post: Post;
+  /** Called instead of downloading when the drop is PIN-locked. */
+  onLocked: (post: Post) => void;
+  size?: "sm" | "md";
+  className?: string;
+}) {
+  const downloadFile = useAction(api.files.download);
+  const [busy, setBusy] = useState(false);
+
+  const run = async (event: { stopPropagation(): void }) => {
+    event.stopPropagation();
+    if (busy) return;
+    if (post.pinHash) {
+      onLocked(post);
+      return;
+    }
+    setBusy(true);
+    try {
+      await quickDownload(post, downloadFile);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      aria-label={`Download ${post.fileName}${post.pinHash ? " (PIN required)" : ""}`}
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-border bg-muted/60 font-mono transition-colors hover:border-primary/60 hover:text-primary disabled:opacity-60",
+        size === "sm" ? "px-2 py-1 text-[10px]" : "px-2.5 py-1.5 text-xs",
+        className,
+      )}
+      // The row / tile parent also handles clicks (open drop); a download tap
+      // must not open it too.
+      onClick={(e) => void run(e)}
+    >
+      {busy ? (
+        <Loader2 className="size-3 animate-spin" />
+      ) : (
+        <Download className={size === "sm" ? "size-3" : "size-3.5"} />
+      )}
+      {post.pinHash ? "PIN" : "Download"}
+    </button>
+  );
+}
 
 /** The two archive layouts the user can switch between. */
 export type ArchiveView = "grid" | "list";
@@ -85,10 +216,12 @@ function Tile({
   post,
   activeTags,
   onTagClick,
+  onLocked,
 }: {
   post: Post;
   activeTags?: string[];
   onTagClick?: (tag: string) => void;
+  onLocked: (post: Post) => void;
 }) {
   const kind = kindOf(post.mime, post.fileName);
   const meta = KIND_META[kind];
@@ -156,6 +289,12 @@ function Tile({
           </span>
         )}
       </div>
+
+      {/* Explicit download action on every tile — the tile wrapper below is a
+          div with button semantics, so a nested button is valid here. */}
+      <div className="absolute left-1.5 top-1.5 opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+        <QuickDownloadButton post={post} onLocked={onLocked} className="bg-black/70 text-foreground" />
+      </div>
     </div>
   );
 }
@@ -176,10 +315,18 @@ export function DropListRow({
   const meta = KIND_META[kind];
   const Icon = meta.icon;
   return (
-    <button
-      type="button"
+    /* Div with button semantics — a plain <button> could not host the nested
+       Download control (and a nested button inside a button is invalid HTML). */
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(post)}
-      className="glass glass-hover flex w-full items-center gap-3 rounded-xl p-3 text-left"
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        onSelect(post);
+      }}
+      className="glass glass-hover flex w-full cursor-pointer items-center gap-3 rounded-xl p-3 text-left focus-visible:outline-none"
     >
       {post.thumb ? (
         <img
@@ -225,7 +372,11 @@ export function DropListRow({
           className="mt-1.5"
         />
       </span>
-    </button>
+      {/* The explicit Download control, right next to every drop row. */}
+      <div className="shrink-0 self-center">
+        <QuickDownloadButton post={post} onLocked={onSelect} size="sm" />
+      </div>
+    </div>
   );
 }
 
@@ -282,14 +433,7 @@ export function ViewToggle({
   );
 }
 
-export function DropGrid({
-  posts,
-  onSelect,
-  className,
-  view = "grid",
-  activeTags = [],
-  onTagClick,
-}: {
+interface DropGridProps {
   posts: Post[];
   onSelect: (post: Post) => void;
   className?: string;
@@ -299,7 +443,20 @@ export function DropGrid({
   activeTags?: string[];
   /** One-tap filter handler, wired to the pills on each card. */
   onTagClick?: (tag: string) => void;
-}) {
+}
+
+export function DropGrid({
+  posts,
+  onSelect,
+  className,
+  view = "grid",
+  activeTags = [],
+  onTagClick,
+}: DropGridProps) {
+  // A PIN-locked drop cannot download from the rows: open the dialog, whose
+  // PIN gate hands the user straight to “Unlock”, and the inline QuickDownload
+  // button shows PIN rather than pretending a direct download possible.
+  const openOnPin = onSelect;
   if (view === "list") {
     return (
       <div className={cn("flex flex-col gap-1.5", className)}>
@@ -330,19 +487,25 @@ export function DropGrid({
       )}
     >
       {posts.map((post, i) => (
-        <motion.button
+        <motion.div
           key={post._id}
-          type="button"
+          role="button"
+          tabIndex={0}
           onClick={() => onSelect(post)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            onSelect(post);
+          }}
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: Math.min(i * 0.02, 0.3), duration: 0.25 }}
           whileTap={{ scale: 0.97 }}
-          className="cursor-pointer text-left focus-visible:rounded-xl"
+          className="cursor-pointer rounded-xl text-left focus-visible:outline-none"
           aria-label={`Open drop ${post.fileName}`}
         >
-          <Tile post={post} activeTags={activeTags} onTagClick={onTagClick} />
-        </motion.button>
+          <Tile post={post} activeTags={activeTags} onTagClick={onTagClick} onLocked={openOnPin} />
+        </motion.div>
       ))}
     </div>
   );

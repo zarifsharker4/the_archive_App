@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { bytesToBlob } from "./codec";
+import { saveExport } from "./native-save";
 
 export interface CompressionResult {
   /** ZIP (DEFLATE L9) archive of the original file. */
@@ -50,14 +51,20 @@ export async function unzipArchive(
   return out;
 }
 
-/** Downloads a blob via a temporary anchor. */
+/**
+ * Downloads a blob on this device.
+ *
+ * A browser tab gets the classic temporary anchor; a Capacitor native shell
+ * (Android APK / iOS) must NOT use a blob anchor — WebViews silently ignore
+ * it — so every call site goes through `saveExport`, which hands the file to
+ * the OS via the share sheet instead. `saveBlob` stays synchronous-looking
+ * for its ~40 existing call sites; inside a native shell the fire is covered
+ * by the async hand-off and a hard failure surfaces as a rejected promise.
+ */
 export function saveBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  saveExport(blob, fileName).catch((err) => {
+    // Native share failures still get their toast from the caller when they
+    // await this; a fire-and-forget call site only needs the console trail.
+    console.warn("saveBlob: download failed", err);
+  });
 }

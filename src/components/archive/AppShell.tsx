@@ -9,18 +9,25 @@ import { isOwnerTag } from "@/lib/owner";
 import { cn } from "@/lib/utils";
 import { useQuery } from "convex/react";
 import {
+  BarChart3,
   Bot,
   CloudOff,
+  Disc,
   FileOutput,
   Fingerprint,
+  Flame,
   Ghost,
   Grid3X3,
+  HardDrive,
+  KeyRound,
+  Lock,
   Menu,
   MessageSquare,
   Palette,
   PanelLeft,
   Plus,
   Radar,
+  Radio,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -69,6 +76,26 @@ const NAV = [
   { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true },
   { to: "/dashboard/themes", label: "Themes", icon: Palette, end: true },
   { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true },
+] as const;
+
+/**
+ * Secondary destinations — the GridHub tiles and the module console.
+ *
+ * These all resolve to mounted routes (`/dashboard/users`,
+ * `/dashboard/modules/:module`, `/dashboard/master`) but were previously only
+ * reachable through the GridHub tile grid on The Grid page, so the hamburger
+ * drawer shipped without them and phone users lost every one of these
+ * sections the moment their viewport went small.
+ */
+const MODULE_NAV = [
+  { to: "/dashboard/users", label: "User Directory", icon: Users, ownerOnly: false },
+  { to: "/dashboard/modules/vfx", label: "VFX Studio", icon: Disc, ownerOnly: false },
+  { to: "/dashboard/modules/audio", label: "Audio Command", icon: Radio, ownerOnly: false },
+  { to: "/dashboard/modules/logs", label: "System Logs", icon: HardDrive, ownerOnly: false },
+  { to: "/dashboard/modules/pin", label: "Security PIN Hub", icon: Lock, ownerOnly: false },
+  { to: "/dashboard/modules/analytics", label: "Analytics", icon: BarChart3, ownerOnly: false },
+  { to: "/dashboard/modules/api", label: "API Integrations", icon: KeyRound, ownerOnly: false },
+  { to: "/dashboard/master", label: "Master Controls", icon: Flame, ownerOnly: true },
 ] as const;
 
 /**
@@ -487,6 +514,9 @@ function Shell() {
           unread={unread}
           profileTo={profileTo}
           activePath={location.pathname}
+          isOwner={
+            !!user && (user.role === "master_owner" || isOwnerTag(user.tag))
+          }
         />
       </div>
     </div>
@@ -507,12 +537,14 @@ function NavigationDrawer({
   unread,
   profileTo,
   activePath,
+  isOwner,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   unread: number;
   profileTo: string;
   activePath: string;
+  isOwner: boolean;
 }) {
   const { openComposer } = useComposer();
 
@@ -592,6 +624,33 @@ function NavigationDrawer({
               <User className="size-4 shrink-0" />
               <span className="min-w-0 truncate">Profile</span>
             </Link>
+          </div>
+
+          {/* Every remaining section: the GridHub modules and the directory,
+              so the drawer is a complete map of the app. Master Controls is
+              gated to the owner session. */}
+          <p className="mt-4 mb-1 px-3 font-mono text-[10px] uppercase tracking-[0.25em] text-muted-foreground/70">
+            Modules
+          </p>
+          <div className="flex flex-col gap-1">
+            {MODULE_NAV.filter(({ ownerOnly }) => !ownerOnly || isOwner).map(
+              ({ to, label, icon: Icon }) => (
+                <Link
+                  key={to}
+                  to={to}
+                  onClick={() => onOpenChange(false)}
+                  className={cn(
+                    "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+                    activePath === to
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-4 shrink-0" />
+                  <span className="min-w-0 truncate">{label}</span>
+                </Link>
+              ),
+            )}
           </div>
         </nav>
 
