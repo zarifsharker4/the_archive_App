@@ -7,6 +7,7 @@ import {
   Gauge,
   Ghost,
   Info,
+  Loader2,
   Lock,
   MessageSquare,
   MonitorSmartphone,
@@ -23,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
 import { markGuestSessionActive } from "@/lib/guest-session";
+import { toast } from "sonner";
 import { useTheme } from "@/lib/theme-provider";
 import { useState, useCallback } from "react";
 
@@ -148,31 +150,61 @@ export default function Landing() {
   // One tap into the Archive: anonymous session + an allocated @guest_* handle,
   // then straight to the Archive Command dashboard. Guest sessions are ordinary
   // Convex Auth sessions, so they survive reloads and the same handoff rules.
+  //
+  // First-tap hardening: the previous flow awaited the @guest_* allocation
+  // before navigating and silently swallowed every failure — no spinner until
+  // the auth bootstrap resolved, no feedback when an attempt failed. On a cold
+  // load that became a frozen tap: the session never landed and the visitor had
+  // to tap a second time. Now (a) the button shows a pending state
+  // immediately, (b) the auth bootstrap is retried once on the spot, (c) the
+  // idempotent handle allocation (`claimGuestTag` keeps whatever handle the
+  // session already holds) runs AFTER navigation, so it can never delay or
+  // block the entrance, and (d) a real failure stays on Landing with a toast
+  // instead of freezing silently.
+  const [guestPending, setGuestPending] = useState(false);
   const handleGuestClick = async () => {
     if (guestBusy) return;
     setGuestBusy(true);
+    setGuestPending(true);
+    let entered = false;
     try {
-      await signIn("anonymous");
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          // The server picks the handle (`@guest_1`, `@guest_2`, …) — guest
-          // mode never asks the visitor to type or choose a @tag.
-          await claimGuestTag({});
-          break;
-        } catch {
-          await new Promise((resolve) => setTimeout(resolve, 300));
-        }
+      // The very first `signIn` on a fresh page load performs the auth
+      // bootstrap (provider handshake + token storage seeding). A transient
+      // failure there — e.g. a WebView still opening its storage — surfaced
+      // as "the first tap did nothing". Retry once before reporting failure.
+      try {
+        await signIn("anonymous");
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await signIn("anonymous");
       }
       // Marks the session as created by THIS document load, so the guest
-      // guard does not tear down the session it just started. If all three
-      // allocation attempts failed, the entrance gate allocates one instead.
+      // guard does not tear down the session it just started. Recorded before
+      // any navigation so the guard can never race the sign-in; if all
+      // allocation attempts below fail, the entrance gate allocates one.
       markGuestSessionActive();
       handOffSession();
-      navigate("/dashboard", { replace: true });
+      entered = true;
     } catch {
-      // stay on landing if guest sign-in fails
+      // stay on landing if guest sign-in fails — say so, never go silent
+      toast.error("Could not enter Guest Mode. Check your connection and tap again.");
     } finally {
+      setGuestPending(false);
       setGuestBusy(false);
+    }
+    if (!entered) return;
+    navigate("/dashboard", { replace: true });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        // The server picks the handle (`@guest_1`, `@guest_2`, …) — guest
+        // mode never asks the visitor to type or choose a @tag. The users
+        // row can lag the session by a beat on a cold start, so the failed
+        // attempt waits and retries instead of failing the entrance.
+        await claimGuestTag({});
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
     }
   };
 
@@ -299,10 +331,11 @@ export default function Landing() {
                 size="lg"
                 variant="secondary"
                 className="w-full font-semibold"
+                aria-busy={guestPending || undefined}
                 disabled={guestBusy}
                 onClick={() => void handleGuestClick()}
               >
-                <Ghost className="mr-2 size-4" />
+                <span className="inline-flex">{guestPending ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Ghost className="mr-2 size-4" />}</span>
                 Guest Account
               </Button>
             </div>
@@ -636,10 +669,16 @@ export default function Landing() {
               size="lg"
               variant="secondary"
               className="w-full font-semibold"
+              aria-busy={guestPending || undefined}
               disabled={guestBusy}
               onClick={() => void handleGuestClick()}
             >
-              Guest Account <Ghost className="ml-2 size-4" />
+              {guestPending ? (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              ) : (
+                <Ghost className="ml-2 size-4" />
+              )}
+              Guest Account
             </Button>
           </div>
         </motion.div>

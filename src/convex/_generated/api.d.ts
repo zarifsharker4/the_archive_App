@@ -41,6 +41,7 @@ import type * as pushNode from "../pushNode.js";
 import type * as rateLimit from "../rateLimit.js";
 import type * as referrals from "../referrals.js";
 import type * as social from "../social.js";
+import type * as tagPins from "../tagPins.js";
 import type * as users from "../users.js";
 import type * as util from "../util.js";
 import type * as vault from "../vault.js";
@@ -86,6 +87,7 @@ declare const fullApi: ApiFromModules<{
   rateLimit: typeof rateLimit;
   referrals: typeof referrals;
   social: typeof social;
+  tagPins: typeof tagPins;
   users: typeof users;
   util: typeof util;
   vault: typeof vault;

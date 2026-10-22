@@ -15,7 +15,8 @@ import { ConvexReactClient } from "convex/react";
 import { api } from "./convex/_generated/api";
 import React, { StrictMode, useEffect, lazy, Suspense, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router";
+import { RefreshCw } from "lucide-react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import "./index.css";
 
 import {
@@ -167,6 +168,26 @@ const RELAY_RELOAD_KEY = "archive.session.relayed";
 /** Remembers a dismissed cross-host session handoff banner. */
 const HANDOFF_DISMISSED_KEY = "archive.session.handoff-dismissed";
 
+/**
+ * Installed native shells never show cross-host handoff banners.
+ * The APK / IPA / Electron WebView boots from packaged assets with no Vercel
+ * host in play, so the "Continue signed in on thearchiveapp.vercel.app" toast
+ * would be pure noise there — and the handoff fragment channel has no native
+ * equivalent to switch to. The platform flag is read lazily so tests that
+ * stub `window` keep working.
+ */
+function isInstalledNativeShell(): boolean {
+  try {
+    return (
+      window.Capacitor?.isNativePlatform?.() === true ||
+      (window as Window & { archiveDesktop?: { kind?: string } }).archiveDesktop
+        ?.kind === "electron"
+    );
+  } catch {
+    return false;
+  }
+}
+
 // Simple loading fallback for route transitions
 function RouteLoading() {
   return (
@@ -251,6 +272,102 @@ class RootErrorBoundary extends React.Component<
 }
 
 /**
+ * Per-route crash recovery for the tool screens (Cerebro Studio, Radar, Shield,
+ * the PDF studio…).
+ *
+ * The old single "reload" snag screen was exactly what soft-locked non-premium
+ * users on Cerebro Studio / Voice Notebook: a renderer crash — or a lazy chunk
+ * that failed to import during a live swap — caught the crash, the only offered
+ * action reloaded the *same* URL, which re-imported the *same* broken chunk and
+ * re-mounted the guardian: an infinite loop on the same screen.
+ *
+ * This boundary is keyed by pathname, so:
+ *   - navigating anywhere (or tapping "Back to The Grid") remounts it fresh
+ *     and re-imports the route chunk — a full, verified state reset;
+ *   - "Try again" remounts the crashed subtree without a page reload, so the
+ *     screen recovers instantly whenever the failure was transient;
+ *   - a non-premium visitor whose wiring is broken is never stranded — they can
+ *     always reach the Grid, where Cerebro's own entitlement gate offers the
+ *     upgrade prompt instead.
+ */
+class ToolRouteErrorBoundary extends React.Component<
+  { children: React.ReactNode; onExitToGrid?: () => void },
+  { hasError: boolean; message: string; nonce: number }
+> {
+  state = { hasError: false, message: "", nonce: 0 };
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message || "Unknown runtime error" };
+  }
+  componentDidCatch(err: Error) {
+    console.error("[ToolRoute] Screen crash:", err);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-16 text-center">
+          <span className="flex size-14 items-center justify-center rounded-full border border-border bg-card">
+            <RefreshCw className="size-6 text-muted-foreground" />
+          </span>
+          <h1 className="text-xl font-black tracking-tight">
+            The Archive — screen interrupted
+          </h1>
+          <p className="max-w-sm text-sm leading-6 text-muted-foreground">
+            That screen stopped mid-load. Its layout state was reset, and you can
+            try it again — or step back to The Grid, where every module stays
+            reachable.
+          </p>
+          <button
+            type="button"
+            className="glow-cyan mt-1 font-bold"
+            onClick={() =>
+              this.setState((prev) => ({
+                hasError: false,
+                message: "",
+                nonce: prev.nonce + 1,
+              }))
+            }
+          >
+            <RefreshCw className="mr-2 inline size-3.5" /> Try again
+          </button>
+          <button
+            type="button"
+            className="mt-1 text-muted-foreground underline hover:text-foreground"
+            onClick={() => this.props.onExitToGrid?.()}
+          >
+            Back to The Grid
+          </button>
+          {this.state.message && (
+            <pre className="mt-2 max-h-32 max-w-full overflow-auto rounded border border-border/60 p-2 text-left text-[10px] leading-4 text-muted-foreground/80">
+              {this.state.message}
+            </pre>
+          )}
+        </div>
+      );
+    }
+    // `nonce` remounts the subtree on retry, so any corrupted screen state is
+    // rebuilt from scratch and the gate (Cerebro / Voice Notebook locks) can
+    // re-evaluate with a clean, fully reactive render pass.
+    return (
+      <ToolRouteBoundaryKey nonce={this.state.nonce}>{this.props.children}</ToolRouteBoundaryKey>
+    );
+  }
+}
+
+function ToolRouteBoundaryKey({ nonce, children }: { nonce: number; children: React.ReactNode }) {
+  return <div key={nonce}>{children}</div>;
+}
+
+/** Wraps one tool route with its own recovery shell (see the class above). */
+function ToolRoute({ toolKey, children }: { toolKey: string; children: React.ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <ToolRouteErrorBoundary key={toolKey} onExitToGrid={() => navigate("/dashboard", { replace: true })}>
+      {children}
+    </ToolRouteErrorBoundary>
+  );
+}
+
+/**
  * Auto-session persistence: a returning signed-in user never sees the Launch
  * screen again — they are routed straight into the Archive dashboard.
  * `undefined` while the session check is in flight, `null` when signed out.
@@ -319,6 +436,11 @@ function SessionHandoffBanner() {
   );
 
   if (!isAuthenticated || dismissed) return null;
+  // Native APK/IPA/Electron shells: no cross-host handoff, so no banner — the
+  // packaged app already boots signed in; a Vercel redirect row is noise and
+  // once sent the user through a browser sign-in flow that the shell never
+  // controls (the "Continue sign in on Vercel" popup).
+  if (isInstalledNativeShell()) return null;
   const href = buildSessionHandoffUrl("/dashboard");
   if (!href) return null;
 
@@ -434,10 +556,10 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="stats" element={<Navigate to="/dashboard/modules/analytics" replace />} />
                 <Route path="api" element={<Navigate to="/dashboard/modules/api" replace />} />
                 <Route path="trash" element={<Navigate to="/dashboard/master" replace />} />
-                <Route path="tools/pdf" element={<PdfToolPage />} />
-                <Route path="tools/cerebro" element={<CerebroStudio />} />
-                <Route path="tools/radar" element={<RadarDrop />} />
-                <Route path="tools/shield" element={<StegoShield />} />
+                <Route path="tools/pdf" element={<ToolRoute toolKey="pdf"><PdfToolPage /></ToolRoute>} />
+                <Route path="tools/cerebro" element={<ToolRoute toolKey="cerebro"><CerebroStudio /></ToolRoute>} />
+                <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />
+                <Route path="tools/shield" element={<ToolRoute toolKey="shield"><StegoShield /></ToolRoute>} />
                 <Route path="community" element={<CommunityPage />} />
                 <Route path="ai" element={<AIHubPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />

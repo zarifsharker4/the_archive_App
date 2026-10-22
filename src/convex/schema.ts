@@ -524,6 +524,30 @@ const schema = defineSchema(
       value: v.number(),
     }).index("by_name", ["name"]),
 
+    // ── Tag-PIN association system (see `convex/tagPins.ts`) ────────────
+    // A secret keypad registry: each row binds a short numeric PIN (“1”,
+    // “0101”, …) to exactly one @tag. Inside a project (for example the Nina
+    // Project reached through a Guest Account) anyone who types a bound PIN
+    // into the keypad sees the tag it points at; typing an unbound PIN sees
+    // nothing. The grid is global — one association per PIN — and it may only
+    // be created/replaced/dropped by the owner of the bound tag or the Master
+    // Owner (see `attachTagPin`). The PIN is stored as submitted plaintext:
+    // it is a *retrieval handle* for a public reveal, not a credential —
+    // nothing except the tag name is ever returned through it.
+    tagPins: defineTable({
+      /** The numeric PIN, normalized: digits only, leading zeros kept. */
+      pin: v.string(),
+      /** The @tag the PIN reveals, e.g. `@Zarif_Sarker`. */
+      tag: v.string(),
+      /** Who attached it — used for detach rights, never for lookup. */
+      attachedBy: v.optional(v.id("users")),
+      createdByOwner: v.optional(v.boolean()),
+      createdAt: v.number(),
+    })
+      .index("by_pin", ["pin"])
+      .index("by_tag", ["tag"])
+      .index("by_attacher", ["attachedBy"]),
+
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as
     // the number of distinct subjects hitting a limited endpoint.

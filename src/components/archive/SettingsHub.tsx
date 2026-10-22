@@ -13,6 +13,7 @@ import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { AudioSettings } from "@/components/archive/AudioSettings";
 import { CoOwnerWipePanel, SelfDeleteCard } from "@/components/archive/AccountPurge";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
+import { TagPinManager } from "@/components/archive/TagPins";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
@@ -118,6 +119,10 @@ export function SettingsHub() {
       {/* Always-visible Lifetime Premium redemption — the 4-digit daily PIN input
           lives here regardless of the standard/pro mode toggle. */}
       <DailyPinRedeem isPremium={!!me?.isPremium} />
+
+      {/* Tag-PIN association — bind a numeric PIN to a @tag; typing it into a
+          project's secret keypad reveals the tag (see `convex/tagPins.ts`). */}
+      <TagPinManager />
 
       {/* Section 5 — Saved Keys & Passwords */}
       <Vault />

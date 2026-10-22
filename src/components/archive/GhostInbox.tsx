@@ -32,9 +32,10 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { compressFile } from "@/lib/zip";
 import { bufToBase64 } from "@/lib/codec";
 import { convexErrorMessage, toWireAttachment } from "@/lib/convex-wire";
+import { compressFile } from "@/lib/zip";
+import { TagPinReveal } from "@/components/archive/TagPins";
 
 /** Cap for the inline fallback when the storage upload fails. */
 const RELAY_BYTE_CAP = 630_000;
@@ -102,6 +103,12 @@ export function GhostInbox() {
               Send a message or file
             </p>
             <GhostOutboundForm />
+          </div>
+          {/* The secret keypad is exactly what a guest CAN use: type a
+              registered PIN and it reveals the tag it carries (PIN 1 →
+              `@Zarif_Sarker` when the Master Owner binds it). */}
+          <div className="mt-4">
+            <TagPinReveal />
           </div>
         </div>
       </div>
@@ -319,6 +326,9 @@ function GhostInboxBody({
           ))}
         </div>
       )}
+
+      {/* Secret keypad — project-level tag reveal (works for guests too). */}
+      <TagPinReveal />
 
       {/* Card dialog */}
       <GhostCardDialog
