@@ -532,10 +532,13 @@ function GhostCardDialog({
           <Button
             variant="outline"
             onClick={() => {
-              void navigator.clipboard.writeText(message.toTag).then(() => {
-                setCopiedTag(true);
-                setTimeout(() => setCopiedTag(false), 1500);
-              });
+              void navigator.clipboard
+                .writeText(message.toTag)
+                .then(() => {
+                  setCopiedTag(true);
+                  setTimeout(() => setCopiedTag(false), 1500);
+                })
+                .catch(() => toast.error("Could not copy tag"));
             }}
           >
             {copiedTag ? <Check className="size-4" /> : <Copy className="size-4" />}

@@ -12,6 +12,19 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 
 /**
+ * Remember the pro mode flag for the settings switcher. Private-mode WebViews
+ * throw on localStorage access, and that must never surface as a failed
+ * redemption — the redemption itself already succeeded by this point.
+ */
+function rememberProMode() {
+  try {
+    localStorage.setItem("archive.mode", "pro");
+  } catch {
+    /* private mode */
+  }
+}
+
+/**
  * `/unlock?token=…` — redeems one single-use Pro referral token OR the
  * daily rotating 4-digit broadcast PIN. Both grant Lifetime Premium access.
  * Also renders a 4-digit PIN entry interface when no token is provided so
@@ -46,7 +59,7 @@ export function UnlockPage() {
         if (cancelled) return;
         setStatus("done");
         setMethodTyped(result.method as "referral_link" | "daily_pin");
-        localStorage.setItem("archive.mode", "pro");
+        rememberProMode();
         toast.success(
           result.method === "daily_pin"
             ? "Premium unlocked via daily PIN"
@@ -82,7 +95,7 @@ export function UnlockPage() {
         if (cancelled) return;
         setStatus("done");
         setMethodTyped(result.method as "referral_link" | "daily_pin");
-        localStorage.setItem("archive.mode", "pro");
+        rememberProMode();
         toast.success(
           result.method === "daily_pin"
             ? "Premium unlocked via daily PIN"

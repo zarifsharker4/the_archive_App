@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -79,9 +80,14 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
   // The applied theme is read through a ref inside the OS listener so the
   // effect only re-subscribes when auto-sync is toggled — never because of a
-  // theme change it caused itself. That removes the apply → state → apply
-  // feedback loop that made rapid theme swapping feel stuck.
-  const fallbackTheme = theme;
+  // theme change it caused itself. Reading `theme` directly (or listing it in
+  // the deps) re-ran the sync on every swap and immediately reverted the
+  // user's pick — the apply → state → apply feedback loop that made rapid
+  // theme swapping feel stuck.
+  const themeRef = useRef(theme);
+  useEffect(() => {
+    themeRef.current = theme;
+  });
 
   // Auto theme sync with OS preference
   useEffect(() => {
@@ -90,7 +96,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
     const applyForPreference = () => {
       const preferredDark = mediaQuery.matches;
-      const currentMeta = themeMeta(fallbackTheme);
+      const currentMeta = themeMeta(themeRef.current);
       if (preferredDark === currentMeta.dark) return;
 
       const next = preferredDark
@@ -105,7 +111,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
     applyForPreference();
     mediaQuery.addEventListener("change", applyForPreference);
     return () => mediaQuery.removeEventListener("change", applyForPreference);
-  }, [autoTheme, fallbackTheme]);
+  }, [autoTheme]);
 
   // Re-assert what the pre-paint script already applied, in case a stale
   // `data-theme` survived a fast refresh.

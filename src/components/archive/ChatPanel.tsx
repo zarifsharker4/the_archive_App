@@ -276,7 +276,9 @@ function ThreadView({ otherTag, onBack }: { otherTag: string; onBack: () => void
 
   useEffect(() => {
     if (messages === undefined) return;
-    void markThreadRead({ otherTag });
+    // Failure here is not actionable for the user (the thread still renders)
+    // but an uncaught rejection would still surface as a runtime error.
+    void markThreadRead({ otherTag }).catch(() => undefined);
   }, [messages, otherTag, markThreadRead]);
 
   useEffect(() => {

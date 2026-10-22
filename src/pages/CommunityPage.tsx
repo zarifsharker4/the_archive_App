@@ -236,7 +236,7 @@ export function CommunityPage() {
           "The bytes are no longer available anywhere. Ask the owner to re-upload it.",
       });
     },
-    [recordDownload],
+    [downloadApi, recordDownload],
   );
 
   return (

@@ -85,6 +85,10 @@ function renderBody(text: string): React.ReactNode {
   }
   tokens.sort((a, b) => a.index - b.index);
   for (const t of tokens) {
+    // Skip tokens fully consumed by an earlier one. Overlaps are common —
+    // `**bold**` also matches the italic regex, and a link inside bold matches
+    // both — and rendering them duplicated the text and rewound `last`.
+    if (t.index < last) continue;
     if (t.index > last) parts.push(escapeHtml(text.slice(last, t.index)));
     if (t.type === "code") parts.push(<code>{escapeHtml(t.text)}</code>);
     else if (t.type === "b") parts.push(<b>{escapeHtml(t.text)}</b>);
@@ -276,7 +280,9 @@ function ThreadRow({ thread, onOpen }: { thread: ThreadSummary; isOwner: boolean
         </div>
         {thread.body ? (
           <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-            {escapeHtml(thread.body).slice(0, 160)}
+            {/* React escapes text nodes itself — running escapeHtml here showed
+                literal `&amp;` / `&lt;` entities in the preview. */}
+            {thread.body.slice(0, 160)}
             {thread.body.length > 160 ? "…" : ""}
           </p>
         ) : null}
@@ -393,7 +399,13 @@ function ThreadDetail({ threadId, category, isOwner, onBack }: { threadId: Id<"f
                 {isOwner && (
                   <button
                     type="button"
-                    onClick={() => void removeR({ replyId: r._id }).then(() => toast.success("Reply removed"))}
+                    onClick={() =>
+                      void removeR({ replyId: r._id })
+                        .then(() => toast.success("Reply removed"))
+                        .catch((err) =>
+                          toast.error(err instanceof Error ? err.message : "Could not remove reply"),
+                        )
+                    }
                     className="rounded-lg border border-border p-1.5 text-muted-foreground transition-colors hover:text-destructive"
                     aria-label="Delete reply"
                   >
@@ -443,9 +455,15 @@ function ThreadDetail({ threadId, category, isOwner, onBack }: { threadId: Id<"f
             {isOwner && (
               <button
                 type="button"
-                onClick={() => void pin({ threadId, locked: !thread.locked }).then(() => {
-                  toast.success(thread.locked ? "Thread unlocked" : "Thread locked");
-                })}
+                onClick={() =>
+                  void pin({ threadId, locked: !thread.locked })
+                    .then(() => {
+                      toast.success(thread.locked ? "Thread unlocked" : "Thread locked");
+                    })
+                    .catch((err) =>
+                      toast.error(err instanceof Error ? err.message : "Could not update lock"),
+                    )
+                }
                 className={cn(
                   "rounded-lg border px-2.5 py-1.5 font-mono text-[11px] transition-colors",
                   thread.locked
@@ -462,7 +480,11 @@ function ThreadDetail({ threadId, category, isOwner, onBack }: { threadId: Id<"f
                 type="button"
                 onClick={() => {
                   if (!confirm("Delete this thread?")) return;
-                  void removeT({ threadId }).then(() => { toast.success("Thread deleted"); onBack(); });
+                  void removeT({ threadId })
+                    .then(() => { toast.success("Thread deleted"); onBack(); })
+                    .catch((err) =>
+                      toast.error(err instanceof Error ? err.message : "Could not delete thread"),
+                    );
                 }}
                 className="rounded-lg border border-border px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors hover:text-destructive"
               >
@@ -586,7 +608,11 @@ function ThursdayBanner({ activated }: { activated: boolean }) {
             ) : canActivate ? (
               <button
                 type="button"
-                onClick={() => void unlock()}
+                onClick={() =>
+                  void unlock().catch((err) =>
+                    toast.error(err instanceof Error ? err.message : "Could not unlock Thursday"),
+                  )
+                }
                 className="inline-flex items-center gap-1.5 rounded-full border border-[var(--neon)]/50 bg-[var(--neon)]/15 px-3 py-1.5 font-mono text-[11px] text-[var(--neon)] transition-colors hover:bg-[var(--neon)]/25"
               >
                 <Sparkles className="size-3.5" />

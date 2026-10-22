@@ -176,16 +176,16 @@ export function VoiceNotebook() {
     }
   };
 
-  const exportMarkdown = (t: string, noteTitle: string) => {
-    const md = `# ${noteTitle}\n\n_Language: ${t} · exported ${new Date().toLocaleString()}_\n\n${t}\n`;
+  const exportMarkdown = (t: string, noteTitle: string, language: string) => {
+    const md = `# ${noteTitle}\n\n_Language: ${language} · exported ${new Date().toLocaleString()}_\n\n${t}\n`;
     downloadBlob(new Blob([md], { type: "text/markdown;charset=utf-8" }), `${noteTitle.replace(/[^a-z0-9]+/gi, "-")}.md`);
   };
 
-  const exportPdf = async (t: string, noteTitle: string) => {
+  const exportPdf = async (t: string, noteTitle: string, language: string) => {
     setBusy(true);
     try {
       const { blob, fileName } = await textToPdf(noteTitle, t, {
-        subtitle: `Voice Notebook · ${t}`,
+        subtitle: `Voice Notebook · ${language}`,
       });
       downloadBlob(blob, fileName);
     } catch (err) {
@@ -321,7 +321,7 @@ export function VoiceNotebook() {
             <button
               type="button"
               disabled={busy}
-              onClick={() => exportPdf(transcript, title.trim() || "Voice transcript")}
+              onClick={() => exportPdf(transcript, title.trim() || "Voice transcript", lang)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
             >
               <Download className="size-3.5" /> Export PDF
@@ -329,7 +329,7 @@ export function VoiceNotebook() {
             <button
               type="button"
               disabled={busy}
-              onClick={() => exportMarkdown(transcript, title.trim() || "Voice transcript")}
+              onClick={() => exportMarkdown(transcript, title.trim() || "Voice transcript", lang)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
             >
               <Download className="size-3.5" /> Export Markdown
@@ -376,14 +376,14 @@ export function VoiceNotebook() {
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => exportPdf(n.transcript, n.title)}
+                  onClick={() => exportPdf(n.transcript, n.title, n.language)}
                   className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-semibold transition-colors hover:border-primary/50 hover:text-primary"
                 >
                   <Download className="size-3" /> PDF
                 </button>
                 <button
                   type="button"
-                  onClick={() => exportMarkdown(n.transcript, n.title)}
+                  onClick={() => exportMarkdown(n.transcript, n.title, n.language)}
                   className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-semibold transition-colors hover:border-primary/50 hover:text-primary"
                 >
                   <Download className="size-3" /> .md

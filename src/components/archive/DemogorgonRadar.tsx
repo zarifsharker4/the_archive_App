@@ -149,8 +149,18 @@ export function DemogorgonRadar() {
     markActivity();
   };
 
+  // Reset clears the alert, stops the repeating pulse interval (derived from
+  // `reported`) and zeroes the heatmap — the button's label promised this but
+  // it used to only play a click sound.
+  const reset = () => {
+    setReported(false);
+    setAlert(false);
+    setSectors(makeSectors());
+    getFxEngine().play("switch");
+  };
+
   return (
-    <div className="flex h-full flex-col rounded-2xl border border-border bg-card/30">
+    <div className="relative flex h-full flex-col rounded-2xl border border-border bg-card/30">
       <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
           <ScanSearch className="size-4" />
@@ -163,7 +173,7 @@ export function DemogorgonRadar() {
         </div>
         <button
           type="button"
-          onClick={() => getFxEngine().play("switch")}
+          onClick={reset}
           className="flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-mono text-muted-foreground hover:text-primary"
         >
           <RotateCcw className="size-3" />

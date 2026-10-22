@@ -180,6 +180,8 @@ export function DropDialog({
         },
         post.fileName,
       );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Download failed");
     } finally {
       setDownloading(false);
     }

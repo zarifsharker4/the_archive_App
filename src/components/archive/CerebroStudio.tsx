@@ -749,7 +749,15 @@ export function CerebroStudio() {
   const addOverlayClip = (fx: string) => {
     const existing = clips.find((c) => c.track === "overlay" && c.vfx.includes(fx));
     if (existing) {
-      patchClip(existing.id, { vfx: existing.vfx.filter((v) => v !== fx) });
+      const remaining = existing.vfx.filter((v) => v !== fx);
+      if (remaining.length === 0) {
+        // Toggling the last effect off must remove the clip — an empty
+        // overlay clip used to linger on the timeline forever.
+        setClips((cs) => cs.filter((c) => c.id !== existing.id));
+        if (selectedId === existing.id) setSelectedId(null);
+      } else {
+        patchClip(existing.id, { vfx: remaining });
+      }
       return;
     }
     const clip = baseClip({
@@ -871,7 +879,16 @@ export function CerebroStudio() {
     rec.onerror = () => setListening(false);
     rec.onend = () => setListening(false);
     recognizerRef.current = rec;
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      // A recognizer that is already started throws — never leave the click
+      // unhandled or the UI stuck in "listening".
+      recognizerRef.current = null;
+      setListening(false);
+      toast.error("Could not start caption capture");
+      return;
+    }
     setListening(true);
     toast.info("AI captions live — narrate and captions drop at the playhead");
   };
@@ -897,7 +914,9 @@ export function CerebroStudio() {
         rec.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
       });
       rec.start(250);
-      recorderRef.current = rec;
+      // Deliberately not stored in recorderRef: that ref belongs to the
+      // voiceover recorder, and sharing it let a voiceover stop (or start)
+      // hijack the in-flight export.
       setPlaying(true);
       const startAt = Date.now();
       await new Promise<void>((resolve) => {

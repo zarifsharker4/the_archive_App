@@ -1,7 +1,7 @@
 import { formatBytes } from "@/lib/format";
 import { saveBlob } from "@/lib/zip";
 import { Download, Loader2, Radar, Send, Unplug } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 /**
@@ -56,6 +56,25 @@ export function RadarDrop() {
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const dcRef = useRef<RTCDataChannel | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const receivedRef = useRef<{ name: string; url: string; size: number } | null>(null);
+
+  // Mirror the latest received bundle for the unmount cleanup — the local
+  // state is gone by the time the cleanup runs.
+  useEffect(() => {
+    receivedRef.current = received;
+  });
+
+  // Leaving the page must tear the peer connection down (and release the
+  // object URL); otherwise the socket stays open in the background and the
+  // blob URL leaks for the lifetime of the tab.
+  useEffect(() => {
+    return () => {
+      pcRef.current?.close();
+      pcRef.current = null;
+      dcRef.current = null;
+      if (receivedRef.current) URL.revokeObjectURL(receivedRef.current.url);
+    };
+  }, []);
   const rxRef = useRef<{ meta: RemoteMeta | null; chunks: ArrayBuffer[]; received: number }>({
     meta: null,
     chunks: [],

@@ -26,9 +26,14 @@ export function SettingsHub() {
   const me = useQuery(api.referrals.me);
   const profile = useQuery(api.profile.getMe);
   const ensureOwnerRole = useMutation(api.referrals.ensureOwnerRole);
-  const [mode, setMode] = useState<Mode>(() =>
-    localStorage.getItem("archive.mode") === "pro" ? "pro" : "standard",
-  );
+  const [mode, setMode] = useState<Mode>(() => {
+    // Private-mode WebViews can throw on any localStorage access.
+    try {
+      return localStorage.getItem("archive.mode") === "pro" ? "pro" : "standard";
+    } catch {
+      return "standard";
+    }
+  });
 
   // Keep the signed-in account in the switcher registry.
   useEffect(() => {
@@ -47,7 +52,11 @@ export function SettingsHub() {
   }, [me?.isOwner, profile, ensureOwnerRole]);
 
   const pick = (next: Mode) => {
-    localStorage.setItem("archive.mode", next);
+    try {
+      localStorage.setItem("archive.mode", next);
+    } catch {
+      /* private mode */
+    }
     setMode(next);
   };
 
@@ -342,7 +351,11 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
     setNotice(null);
     try {
       await redeem({ code });
-      localStorage.setItem("archive.mode", "pro");
+      try {
+        localStorage.setItem("archive.mode", "pro");
+      } catch {
+        /* private mode — the redemption itself already succeeded */
+      }
       setNotice({ kind: "ok", text: "Lifetime Premium activated." });
       setPinCode("");
       setTokenCode("");
