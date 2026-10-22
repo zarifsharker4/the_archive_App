@@ -1,5 +1,6 @@
 import { useComposer } from "@/components/archive/composer-context";
 import { formatBytes } from "@/lib/format";
+import { saveExport } from "@/lib/native-save";
 import { embedPayload, extractPayload } from "@/lib/steganography";
 import {
   CloudUpload,
@@ -74,12 +75,16 @@ function ShieldPanel({
 
   const download = () => {
     if (!result) return;
-    const a = document.createElement("a");
-    a.href = result.kind === "hidden" ? URL.createObjectURL(result.blob) : result.url;
-    a.download = result.kind === "hidden" ? carrierNameOut(result.name) : result.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    // Native-aware saver — a raw `a[download]` anchor is a silent no-op
+    // inside the Capacitor APK's WebView.
+    void (async () => {
+      if (result.kind === "hidden") {
+        await saveExport(result.blob, carrierNameOut(result.name));
+      } else {
+        const blob = await (await fetch(result.url)).blob();
+        await saveExport(blob, result.name);
+      }
+    })().catch((err) => console.warn("Stego download failed", err));
   };
 
   /**

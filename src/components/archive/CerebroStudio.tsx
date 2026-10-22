@@ -3,6 +3,7 @@ import { UpgradeModal } from "@/components/archive/UpgradeModal";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { formatBytes } from "@/lib/format";
+import { saveExport } from "@/lib/native-save";
 import { useQuery } from "convex/react";
 import {
   Download,
@@ -909,14 +910,10 @@ export function CerebroStudio() {
       setPlaying(false);
       rec.stop();
       const blob = await done;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "cerebro-export.webm";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      toast.success(`Exported ${formatBytes(blob.size)} — downloading now`);
+      // Native-aware save: a plain blob anchor is a silent no-op inside the
+      // Capacitor APK's WebView, so the export must go through saveExport.
+      await saveExport(blob, "cerebro-export.webm");
+      toast.success(`Exported ${formatBytes(blob.size)} — ready to save`);
     } catch {
       toast.error("Export failed — try again");
     } finally {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Download, Film, Video } from "lucide-react";
+import { saveExport } from "@/lib/native-save";
 
 /**
  * Retro VHS Camera Capture Widget (workstream 4d).
@@ -98,11 +99,15 @@ export function VHSCamera() {
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const dataUrl = canvas.toDataURL("image/png");
-    // Hand the capture to the user — the button used to render nothing.
-    const a = document.createElement("a");
-    a.href = dataUrl;
-    a.download = `vhs-capture-${Date.now()}.png`;
-    a.click();
+    // Hand the capture to the user. The raw `a[download]` anchor used to
+    // render nothing inside the Android APK (WebViews ignore blob/data
+    // anchors), so the bytes now go through the native-aware saver — web
+    // tabs keep their direct download, Capacitor gets the share sheet.
+    const fileName = `vhs-capture-${Date.now()}.png`;
+    void fetch(dataUrl)
+      .then((res) => res.blob())
+      .then((blob) => saveExport(blob, fileName))
+      .catch((err) => console.warn("VHS capture save failed", err));
     return dataUrl;
   }, []);
 

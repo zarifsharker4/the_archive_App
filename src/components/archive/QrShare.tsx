@@ -1,6 +1,7 @@
 import { Download, QrCode, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getFxEngine } from "@/lib/audio-fx";
+import { saveExport } from "@/lib/native-save";
 import { buildShareUrl, qrDataUrl, type QrOptions } from "@/lib/qr";
 import { cn } from "@/lib/utils";
 
@@ -54,10 +55,15 @@ export function QrShare({
 
   const download = () => {
     if (!dataUrl) return;
-    const a = document.createElement("a");
-    a.href = dataUrl;
-    a.download = `archive-qr-${path.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}.png`;
-    a.click();
+    // Routed through the native-aware saver: a raw `a[download]` anchor is
+    // silently ignored inside the Capacitor APK's WebView.
+    void (async () => {
+      const blob = await (await fetch(dataUrl)).blob();
+      await saveExport(
+        blob,
+        `archive-qr-${path.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}.png`,
+      );
+    })();
     getFxEngine().play("click");
   };
 

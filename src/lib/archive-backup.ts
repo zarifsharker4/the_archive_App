@@ -12,6 +12,7 @@
  */
 
 import { base64ToBytes, bufToBase64 } from "./codec";
+import { saveExport } from "./native-save";
 import { vault, type VaultFile } from "./vault";
 
 export const BACKUP_FORMAT = "the-archive-backup" as const;
@@ -92,7 +93,7 @@ export function serializeArchiveBackup(backup: ArchiveBackup): string {
   return JSON.stringify(backup, null, 2);
 }
 
-/** Trigger a browser download of the serialised backup. */
+/** Trigger a device download of the serialised backup (anchor on web, share sheet in the APK). */
 export function downloadArchiveBackup(
   backup: ArchiveBackup,
   fileName?: string,
@@ -103,15 +104,9 @@ export function downloadArchiveBackup(
   const blob = new Blob([serializeArchiveBackup(backup)], {
     type: "application/json",
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  // Revoke on the next frame so Safari has time to start the download.
-  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+  saveExport(blob, name).catch((err) =>
+    console.warn("archive backup download failed", err),
+  );
 }
 
 // ── Import ──────────────────────────────────────────────────────────────────
