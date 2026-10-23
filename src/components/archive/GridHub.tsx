@@ -6,20 +6,25 @@ import {
   Cog,
   Disc,
   Droplets,
+  FileOutput,
+  Fingerprint,
   Flame,
   Ghost,
   HardDrive,
   KeyRound,
   Lock,
+  MessagesSquare,
+  MessageSquare,
+  Palette,
   Pentagon,
+  Radar,
   Radio,
   Settings,
   Users,
-  MessageSquare,
 } from "lucide-react";
 
 /**
- * The Grid — fifteen modules, one console.
+ * The Grid — twenty-two modules, one console.
  *
  * Every tile points at a route that actually exists: page routes render full
  * pages, and the tool modules resolve through the single
@@ -28,6 +33,7 @@ import {
  */
 const TILES = [
   { label: "The Feed", tag: "drop", to: "/dashboard", accent: "cyan", icon: Droplets },
+  { label: "DMs", tag: "dms", to: "/dashboard/messages", accent: "cyan", icon: MessagesSquare },
   { label: "Henderson AI", tag: "henderson", to: "/dashboard/ai", accent: "cyan", icon: Pentagon },
   { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "neutral", icon: Cog },
   { label: "VFX Studio", tag: "vfx", to: "/dashboard/modules/vfx", accent: "pink", icon: Disc },
@@ -40,8 +46,13 @@ const TILES = [
   { label: "API Integrations", tag: "api", to: "/dashboard/modules/api", accent: "cyan", icon: KeyRound },
   { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame },
   { label: "Nina Project", tag: "nina", to: "/dashboard/nina", accent: "cyan", icon: Ghost },
-  { label: "Community & Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
+  { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
+  { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users },
   { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Settings },
+  { label: "Themes", tag: "themes", to: "/dashboard/themes", accent: "pink", icon: Palette },
+  { label: "PDF Studio", tag: "pdf", to: "/dashboard/tools/pdf", accent: "amber", icon: FileOutput },
+  { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar },
+  { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },
 ] as const;
 
 const ACCENTS = {

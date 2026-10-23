@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Check, Copy, KeyRound, Loader2, Lock, Tag, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Check, Copy, KeyRound, Loader2, Lock, RefreshCw, Tag, Trash2 } from "lucide-react";
+import React, { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,9 +27,74 @@ import { isOwnerTag } from "@/lib/owner";
 
 const pinOnly = (value: string) => value.replace(/\D/g, "").slice(0, 6);
 
+/**
+ * Recoverable boundary for the Tag-PIN surfaces.
+ *
+ * A backend that has not received the latest `convex deploy` yet answers a
+ * PIN lookup with `Could not find public function for 'tagPins:...'`, and
+ * `useQuery` surfaces that server error by throwing during render. Without
+ * this boundary that throw escaped to the nearest huge boundary and showed
+ * "The Archive hit a snag" for the whole page. Now only the PIN panel
+ * degrades to a retry card — the rest of Settings (and every other surface
+ * these panels live in) keeps rendering, and the same server error heals
+ * itself the moment the backend deploy lands.
+ */
+class TagPinBoundary extends React.Component<
+  { children: React.ReactNode; label: string },
+  { error: Error | null; nonce: number }
+> {
+  state = { error: null as Error | null, nonce: 0 };
+  static getDerivedStateFromError(error: Error) {
+    return { error, nonce: 0 };
+  }
+  componentDidCatch(err: Error) {
+    console.error(`[TagPinBoundary:${this.props.label}]`, err);
+  }
+  retry = () => this.setState((prev) => ({ error: null, nonce: prev.nonce + 1 }));
+  render() {
+    if (!this.state.error) {
+      return <div key={this.state.nonce}>{this.props.children}</div>;
+    }
+    return (
+      <section className="glass rounded-2xl p-4 sm:p-5" aria-label={this.props.label}>
+        <div className="flex items-center gap-2">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40 text-muted-foreground">
+            <RefreshCw className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold">Tag PIN service is warming up</h2>
+            <p className="text-[11px] text-muted-foreground">
+              The backend is still syncing its latest functions, so this panel
+              could not load just now. Try again in a moment — the rest of the
+              app keeps working.
+            </p>
+          </div>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={this.retry}
+          className="mt-3 font-semibold"
+        >
+          <RefreshCw className="mr-1 size-3.5" /> Retry
+        </Button>
+      </section>
+    );
+  }
+}
+
 // ── Secret keypad (reveal) ───────────────────────────────────────────────────
 
 export function TagPinReveal() {
+  return (
+    <TagPinBoundary label="Secret keypad">
+      <TagPinRevealInner />
+    </TagPinBoundary>
+  );
+}
+
+function TagPinRevealInner() {
   const [pin, setPin] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -172,6 +237,14 @@ export function TagPinReveal() {
 // ── Association manager (Settings) ───────────────────────────────────────────
 
 export function TagPinManager() {
+  return (
+    <TagPinBoundary label="Tag PIN bindings">
+      <TagPinManagerInner />
+    </TagPinBoundary>
+  );
+}
+
+function TagPinManagerInner() {
   const { user } = useAuth();
   const myTag = user?.tag ?? "";
   const isMaster = isOwnerTag(myTag);
