@@ -17,6 +17,30 @@ import {
 export type FeedPost = Doc<"posts"> & { mine: boolean };
 
 /**
+ * Public cross-device download resolution for a drop.
+ *
+ * The client can no longer assemble a working storage URL from a bare
+ * storage id: the deployment rejects the old `…/api/storage/<id>` path with
+ * `InvalidStoragePath` and only URLs minted by `ctx.storage.getUrl` serve
+ * bytes. This is that mint, for content that is already readable by any
+ * signed-out viewer of the feed (guest-hardened cross-device download).
+ *
+ * Deliberately closed off: PIN-locked and device-only drops resolve through
+ * the authenticated owner paths instead, so their bytes stay gated. A post
+ * with no storage mirror also answers `null` and the caller falls back to
+ * the inline relay payload.
+ */
+export const publicDropUrl = query({
+  args: { postId: v.id("posts") },
+  handler: async (ctx, { postId }): Promise<string | null> => {
+    const post = await ctx.db.get(postId);
+    if (!post || !post.storageId) return null;
+    if (post.pinHash || post.onDeviceOnly) return null;
+    return await ctx.storage.getUrl(post.storageId);
+  },
+});
+
+/**
  * Canonicalise the free-form tag list attached to a drop.
  *
  * Lowercased, `#`-stripped, deduped and capped so one entry can never fan out

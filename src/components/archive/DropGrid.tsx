@@ -6,12 +6,13 @@ import {
   downloadFromStorage,
   downloadFromVault,
   downloadRelayed,
-  storageUrlOf,
+  downloadStored,
 } from "@/lib/drops";
 import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useAction } from "convex/react";
 import { motion } from "framer-motion";
+import { toast } from "sonner";
 import { Download, Hash, LayoutGrid, List, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 
@@ -53,10 +54,19 @@ async function quickDownload(
         return;
       }
     }
-    // Any signed-in viewer of this grid may fetch the bytes: Convex file
-    // URLs are bearer links by platform design, and the drop is public feed
-    // content anyway.
-    await downloadFromStorage(storageUrlOf(post.storageId), post.fileName);
+    // Any signed-in viewer of this grid may fetch the bytes: the backend
+    // mints a live storage URL (`files:getUrl` → `posts:publicDropUrl`) —
+    // the old client-built `/api/storage/<id>` path answers 400 today.
+    if (await downloadStored(post.storageId, {
+      postId: post._id,
+      fileName: post.fileName,
+    })) {
+      return;
+    }
+    // Mint/network failed: the inline relay payload is the last resort.
+    toast.error("Download failed", {
+      description: "Could not reach the stored file from this device.",
+    });
     return;
   }
   if (post.mine) {

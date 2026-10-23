@@ -79,46 +79,116 @@ async function saveZipOrRaw(
 }
 
 /**
- * Public URL for a Convex Storage file. Convex file URLs are unauthenticated
- * (anyone with the URL can fetch the file), so this works cross-device and for
- * signed-out guests without a session.
+ * Public URL for a Convex Storage file — resolved through the backend.
+ *
+ * DEPRECATED / BROKEN path kept only for reference: the classic
+ * `${CONVEX_URL}/api/storage/<id>` route now answers HTTP 400
+ * `InvalidStoragePath` on current deployments, because only URLs minted by
+ * `ctx.storage.getUrl` serve bytes. Never build this yourself; call
+ * `resolveStoredUrl`. The function stays exported so any stray caller gets a
+ * visibly non-functional URL rather than a silently different one.
  */
 export function storageUrlOf(storageId: string): string {
   return `${CONVEX_URL.replace(/\/+$/, "")}/api/storage/${storageId}`;
 }
 
-/** Download a drop whose compressed payload traveled through the relay. */
-export async function downloadRelayed(
-  attach: Attachable,
-  fallbackName?: string,
-): Promise<void> {
-  // Universal cross-device: the Convex Storage copy is the canonical source.
-  if (attach.storageId) {
-    await downloadFromStorage(
-      storageUrlOf(attach.storageId),
-      fallbackName ?? attach.fileName,
-    );
-    return;
-  }
-  if (!attach.payload) {
-    toast.error("File unavailable", {
-      description: `${attach.fileName} was never mirrored to cloud storage.`,
-    });
-    return;
-  }
+/**
+ * One-shot backend query over Convex's public /api/query endpoint.
+ *
+ * Same transport the React client uses, kept in sync here because `drops.ts`
+ * is shell-free (it also runs inside the offline / native bundles). Returns
+ * `null` on transport failure, deployment mismatch or a failing handler —
+ * callers treat that as "resolve through the next fallback".
+ */
+async function backendQuery<T>(
+  path: string,
+  args: Record<string, unknown>,
+): Promise<T | null> {
   try {
-    const bytes = base64ToBytes(attach.payload);
-    await saveZipOrRaw(bytes, fallbackName ?? attach.fileName);
+    const base = CONVEX_URL.replace(/\/+$/, "");
+    const res = await fetch(`${base}/api/query`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, args, format: "convex_encoded_json" }),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { status?: string; value?: T | null } | null;
+    if (!body || body.status !== "success") return null;
+    return body.value ?? null;
   } catch {
-    toast.error("Download failed", { description: "Corrupted payload." });
+    return null;
   }
 }
 
 /**
- * Download bytes mirrored to Convex Storage — the universal cross-device
- * path. Works for any device, including signed-out guests: no owner session
- * or ownership check is involved, only the public storage URL.
+ * Mint a real, fetchable storage URL for a drop.
+ *
+ * Two public queries try in order:
+ *   1. `files:getUrl` — the storage registry: works from any device/tab for
+ *      uploaded files, guests included;
+ *   2. `posts:publicDropUrl` — the grid drop's own mint, for legacy uploads
+ *      that predate the registry.
+ *
+ * `null` means neither could mint (unregistered legacy object with no post,
+ * offline transport, or backend not yet updated) — the caller then falls
+ * back to the inline relay payload instead of surfacing a dead URL.
  */
+export async function resolveStoredUrl(options: {
+  storageId: string;
+  postId?: string;
+}): Promise<string | null> {
+  const storageId = options.storageId?.trim();
+  if (!storageId) return null;
+  if (storageId) {
+    const fromRegistry = await backendQuery<string>("files:getUrl", { storageId });
+    if (fromRegistry) return fromRegistry;
+  }
+  if (options.postId) {
+    const fromPost = await backendQuery<string>("posts:publicDropUrl", {
+      postId: options.postId,
+    });
+    if (fromPost) return fromPost;
+  }
+  return null;
+}
+
+/** Fetch the bytes of a minted storage URL. Null on any transport failure. */
+async function fetchStoredBytes(url: string, fallbackName: string): Promise<Uint8Array | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  } catch (err) {
+    console.error(`[drops] could not fetch stored bytes for ${fallbackName}`, err);
+    return null;
+  }
+}
+
+/**
+ * Universal cross-device / cross-tab download of a stored drop.
+ *
+ * Resolves the real backend-minted URL (`resolveStoredUrl`) and streams the
+ * bytes through `saveZipOrRaw`. Returns `true` only after the file actually
+ * handed off to the shell's saver — callers run their next fallback when it
+ * resolves `false`.
+ */
+export async function downloadStored(
+  storageId: string,
+  options: {
+    /** Post id, needed when the upload predates the `files` registry. */
+    postId?: string;
+    fileName?: string;
+  } = {},
+): Promise<boolean> {
+  const name = options.fileName ?? "drop";
+  const url = await resolveStoredUrl({ storageId, postId: options.postId });
+  if (!url) return false;
+  const bytes = await fetchStoredBytes(url, name);
+  if (!bytes) return false;
+  await saveZipOrRaw(bytes, name);
+  return true;
+}
+
 export async function downloadFromStorage(
   url: string,
   fallbackName?: string,
@@ -132,6 +202,33 @@ export async function downloadFromStorage(
     toast.error("Download failed", {
       description: "Could not fetch the stored file.",
     });
+  }
+}
+
+/** Download a drop whose compressed payload traveled through the relay. */
+export async function downloadRelayed(
+  attach: Attachable,
+  fallbackName?: string,
+): Promise<void> {
+  // Universal cross-device: the Convex Storage copy is the canonical source.
+  // A backend that could not mint a URL (registry gap, offline) still lets
+  // the inlined relay payload below finish the job instead of dead-ending.
+  if (attach.storageId) {
+    if (await downloadStored(attach.storageId, { fileName: fallbackName ?? attach.fileName })) {
+      return;
+    }
+  }
+  if (!attach.payload) {
+    toast.error("File unavailable", {
+      description: `${attach.fileName} was never mirrored to cloud storage.`,
+    });
+    return;
+  }
+  try {
+    const bytes = base64ToBytes(attach.payload);
+    await saveZipOrRaw(bytes, fallbackName ?? attach.fileName);
+  } catch {
+    toast.error("Download failed", { description: "Corrupted payload." });
   }
 }
 
@@ -161,12 +258,12 @@ export async function downloadGuestDrop(
   fallbackName?: string,
 ): Promise<void> {
   // Cloud storage is preferred so a PIN-locked drop still downloads anywhere.
+  // Same rationale as `downloadRelayed`: if the backend cannot mint a URL,
+  // fall through to the inlined payload instead of failing outright.
   if (attachment?.storageId) {
-    await downloadFromStorage(
-      storageUrlOf(attachment.storageId),
-      fallbackName ?? attachment.fileName,
-    );
-    return;
+    if (await downloadStored(attachment.storageId, { fileName: fallbackName ?? attachment.fileName })) {
+      return;
+    }
   }
   if (!attachment || !attachment.payload) {
     toast.error("This public drop has no downloadable file", {

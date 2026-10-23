@@ -15,9 +15,10 @@ import {
   downloadFromVault,
   downloadFromStorage,
   downloadRelayed,
+  downloadStored,
   rememberUnlock,
+  resolveStoredUrl,
   shareDrop,
-  storageUrlOf,
 } from "@/lib/drops";
 import { isOwnerTag } from "@/lib/owner";
 import { useIsOnline } from "@/hooks/use-offline-queue";
@@ -33,6 +34,7 @@ import {
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Download,
+  ExternalLink,
   HardDrive,
   Hash,
   History,
@@ -81,6 +83,7 @@ export function DropDialog({
   const [pin, setPin] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [opening, setOpening] = useState(false);
   // Double-tap guard: every mutating button is disabled while one is in flight.
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,6 +119,45 @@ export function DropDialog({
   const meta = KIND_META[kind];
   const Icon = meta.icon;
   const saved = savingsPercent(post.originalSize, post.compressedSize);
+
+  // ── Open (view in place) ───────────────────────────────────────────────
+  //
+  // Opens the drop's live cloud copy in a new tab / native viewer instead of
+  // running a download: the backend-minted storage URL is a bearer link, so
+  // the same resolution that makes Cross-Device Download work makes Open work
+  // from any device — browser tab or Capacitor shell. Only stored files can
+  // open (inline relay payloads cannot become a servable URL).
+  const openFile = async () => {
+    if (!post.storageId || opening) return;
+    setOpening(true);
+    try {
+      let url: string | null = null;
+      if (post.mine) {
+        try {
+          url = await downloadApi({ storageId: post.storageId });
+        } catch {
+          /* registry gap — the universal resolver is next */
+        }
+      }
+      if (!url) {
+        url = await resolveStoredUrl({ storageId: post.storageId, postId: post._id });
+      }
+      if (!url) {
+        toast.error("Nothing to open", {
+          description: "This drop has no stored copy — download from the dropping device.",
+        });
+        return;
+      }
+      // A new tab with an isolated window handle, so the drop page cannot
+      // reach back into the app's context. Works in every shell — browser
+      // tabs and the Android/iOS WebViews both resolve external URLs here.
+      if (typeof window !== "undefined") {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    } finally {
+      setOpening(false);
+    }
+  };
 
   const tryUnlock = async () => {
     setVerifying(true);
@@ -155,13 +197,19 @@ export function DropDialog({
           } catch {
             /* registry gap — this device may still hold the original bytes */
           }
-        } else {
-          // Cross-device fix: other people's feed drops must not fail on the
-          // owner-gated action. The bytes are public grid content; fetch them
-          // from the storage URL directly (see `storageUrlOf`).
-          await downloadFromStorage(storageUrlOf(post.storageId), post.fileName);
+        }
+        // Cross-device fix: any device, any tab, any session — the backend
+        // mints the live storage URL (`files:getUrl`, then
+        // `posts:publicDropUrl` for uploads older than the registry). The
+        // old client-built `/api/storage/<id>` path is rejected by current
+        // deployments with `InvalidStoragePath`.
+        if (await downloadStored(post.storageId, {
+          postId: post._id,
+          fileName: post.fileName,
+        })) {
           return;
         }
+        // Mint/network failed: fall through to the local vault / relay.
       }
       // Fallback: own drops come out of this device's vault (original bytes).
       if (post.mine) {
@@ -381,6 +429,22 @@ export function DropDialog({
                 {post.payload || post.storageId || post.mine
                   ? "Download"
                   : "Unavailable"}
+              </Button>
+            )}
+            {unlocked && post.storageId && (
+              <Button
+                variant="outline"
+                className="font-semibold"
+                disabled={opening || downloading}
+                aria-label="Open this drop in a new tab"
+                onClick={() => void openFile()}
+              >
+                {opening ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <ExternalLink className="size-4" />
+                )}
+                Open
               </Button>
             )}
             {unlocked && (
