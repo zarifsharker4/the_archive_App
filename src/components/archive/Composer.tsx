@@ -190,18 +190,33 @@ export default function Composer({
       for (const f of ready) {
         const zipData = f.zipData!;
         const relayable = zipData.byteLength <= RELAY_BYTE_CAP;
-        // Universal cross-device access: mirror the compressed bytes to
-        // Convex Storage so ANY device can download the file. Falls back to
-        // the inline relay payload / local vault only if the upload fails.
-        const storageId = await uploadToConvexStorage(zipData, () =>
+        // Mandatory cloud copy: a published drop must be reachable from any
+        // device. First attempt, then one clean retry (the upload URL is
+        // one-shot and its failures can be transient); when neither lands and
+        // the inline relay cannot carry the bytes (oversized file), the drop
+        // is NOT published at all — a half-published, unopenable drop is
+        // exactly the failure this guard exists to prevent.
+        let storageId = await uploadToConvexStorage(zipData, () =>
           generateUploadUrl({}),
         );
+        if (!storageId) {
+          storageId = await uploadToConvexStorage(zipData, () =>
+            generateUploadUrl({}),
+          );
+        }
+        if (!storageId && !relayable) {
+          throw new Error(
+            `Cloud upload failed for ${f.file.name} — nothing was published. Check your connection and try again; the file would otherwise be unreachable from any other device.`,
+          );
+        }
         const attachment = {
           fileName: f.file.name,
           mime: f.file.type || "application/octet-stream",
           originalSize: f.originalSize,
           compressedSize: zipData.byteLength,
           storageId,
+          // With storage in place (or a relayable inline payload as a
+          // smaller-file fallback) the drop always carries a reachable copy.
           payload:
             storageId || !relayable ? undefined : bufToBase64(zipData),
           thumb: f.thumb,

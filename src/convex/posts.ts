@@ -6,6 +6,7 @@ import {
   MAX_PAYLOAD_B64,
   MAX_THUMB_B64,
 } from "./posts.constants";
+import { registerStoredFile } from "./files";
 import { isOwner } from "./referrals";
 import {
   PIN_HASH_RE,
@@ -157,6 +158,15 @@ export const createDrop = mutation({
       onDeviceOnly: args.onDeviceOnly,
       createdAt: Date.now(),
     });
+
+    // Cross-device minting guarantee: feed drops register their storage
+    // object in the `files` registry at creation time, exactly like the message
+    // attachment path. Without this row, `files:getUrl` mints a URL for the
+    // owner only and every OTHER device dead-ends on the cloud copy — the
+    // "never mirrored to cloud storage" failure on a freshly published drop.
+    if (args.storageId) {
+      await registerStoredFile(ctx, args.storageId, userId);
+    }
 
     // Section 6: push a notification to every follower of this account. Only
     // public drops are announced — reserved/PIN-locked vault items stay silent.
