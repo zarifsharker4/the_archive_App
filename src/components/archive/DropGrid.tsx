@@ -10,7 +10,7 @@ import {
 } from "@/lib/drops";
 import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useAction } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import { motion } from "framer-motion";
 import { toast } from "sonner";
 import { Download, Hash, LayoutGrid, List, Loader2, Lock, ShieldCheck } from "lucide-react";
@@ -32,8 +32,17 @@ type FileDownloadAction = (args: { storageId: Id<"_storage"> }) => Promise<unkno
 async function quickDownload(
   post: Post,
   downloadFile: FileDownloadAction,
+  registryUrl?: string | null,
 ): Promise<void> {
   if (post.storageId) {
+    // Signed-in registry mint first (`files:getUrl` via `useQuery` — carries
+    // the caller's Convex Auth session, which the headerless fetches below
+    // cannot): one URL covers both rows and grandfathered uploads, from any
+    // device or tab.
+    if (registryUrl) {
+      await downloadFromStorage(registryUrl, post.fileName);
+      return;
+    }
     if (post.mine) {
       // Owner-owned drop on this account: the authenticated download action
       // mints the storage URL after its ownership check.
@@ -107,6 +116,13 @@ function QuickDownloadButton({
   className?: string;
 }) {
   const downloadFile = useAction(api.files.download);
+  // Authenticated registry mint: carries the Convex Auth session, so even
+  // uploads older than the `files` table mint a URL for any signed-in
+  // member from any device (see `quickDownload`).
+  const registryUrl = useQuery(
+    api.files.getUrl,
+    post.storageId ? { storageId: post.storageId } : "skip",
+  );
   const [busy, setBusy] = useState(false);
 
   const run = async (event: { stopPropagation(): void }) => {
@@ -118,7 +134,7 @@ function QuickDownloadButton({
     }
     setBusy(true);
     try {
-      await quickDownload(post, downloadFile);
+      await quickDownload(post, downloadFile, registryUrl);
     } finally {
       setBusy(false);
     }

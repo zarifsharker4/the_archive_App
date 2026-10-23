@@ -77,6 +77,15 @@ export function DropDialog({
   // was selected (or cleared) — React rejects that as a conditional hook call
   // and takes the whole view down with it.
   const downloadApi = useAction(api.files.download);
+  // Authenticated registry mint (`files:getUrl`). Unlike the headerless
+  // backend fetches inside `resolveStoredUrl`, a `useQuery` call carries the
+  // Convex Auth session, so the backend's grandfather clause lets ANY
+  // signed-in member mint a URL for pre-registry uploads — from this and
+  // every other device — on today's backend, with no local re-upload needed.
+  const registryUrl = useQuery(
+    api.files.getUrl,
+    post?.storageId ? { storageId: post.storageId } : "skip",
+  );
   const [ownerPin, setOwnerPin] = useState("");
   const isMaster = isOwnerTag(me?.tag);
 
@@ -140,6 +149,9 @@ export function DropDialog({
         } catch {
           /* registry gap — the universal resolver is next */
         }
+      }
+      if (!url && registryUrl) {
+        url = registryUrl;
       }
       if (!url) {
         url = await resolveStoredUrl({ storageId: post.storageId, postId: post._id });
@@ -221,15 +233,24 @@ export function DropDialog({
             /* registry gap — this device may still hold the original bytes */
           }
         }
+        // Authenticated first: the signed-in registry query mints for registry
+        // rows AND grandfathered uploads alike, from any device or tab (see
+        // `registryUrl`) — the unauthenticated fetches below cannot.
+        if (registryUrl) {
+          await downloadFromStorage(registryUrl, post.fileName);
+          return;
+        }
         // Cross-device fix: any device, any tab, any session — the backend
         // mints the live storage URL (`files:getUrl`, then
         // `posts:publicDropUrl` for uploads older than the registry). The
         // old client-built `/api/storage/<id>` path is rejected by current
         // deployments with `InvalidStoragePath`.
-        if (await downloadStored(post.storageId, {
-          postId: post._id,
-          fileName: post.fileName,
-        })) {
+        if (
+          await downloadStored(post.storageId, {
+            postId: post._id,
+            fileName: post.fileName,
+          })
+        ) {
           return;
         }
         // Mint/network failed: fall through to the local vault / relay.
