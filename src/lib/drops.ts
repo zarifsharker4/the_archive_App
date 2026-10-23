@@ -152,6 +152,32 @@ export async function resolveStoredUrl(options: {
   return null;
 }
 
+/**
+ * Blob object URL for opening a file from bytes held on this device.
+ *
+ * Last resort of the Open chain: when the backend cannot mint a cloud URL,
+ * the bytes that ARE here (this device's vault copy, or the inline relay
+ * payload) still open — through a `blob:` object URL, which browsers and the
+ * Android/iOS WebViews navigate to natively. Each URL is revoked two minutes
+ * after minting: long enough for the viewer tab to boot, short enough that a
+ * session of opens never leaks memory.
+ */
+const blobUrlRevokeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function localBlobUrl(bytes: Uint8Array, mime?: string): string {
+  const url = URL.createObjectURL(
+    new Blob([bytes as BlobPart], { type: mime || "application/octet-stream" }),
+  );
+  blobUrlRevokeTimers.set(
+    url,
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      blobUrlRevokeTimers.delete(url);
+    }, 2 * 60 * 1000),
+  );
+  return url;
+}
+
 /** Fetch the bytes of a minted storage URL. Null on any transport failure. */
 async function fetchStoredBytes(url: string, fallbackName: string): Promise<Uint8Array | null> {
   try {
@@ -217,11 +243,15 @@ export async function downloadRelayed(
     if (await downloadStored(attach.storageId, { fileName: fallbackName ?? attach.fileName })) {
       return;
     }
-  }
-  if (!attach.payload) {
-    toast.error("File unavailable", {
-      description: `${attach.fileName} was never mirrored to cloud storage.`,
-    });
+  }  if (!attach.payload) {
+    toast.error(
+      attach.storageId ? "Cloud copy unreachable" : "File unavailable",
+      {
+        description: attach.storageId
+          ? `${attach.fileName} has a cloud copy, but the backend could not hand back its URL right now — try again shortly, or fetch it from the device that dropped it.`
+          : `${attach.fileName} was never mirrored to cloud storage.`,
+      },
+    );
     return;
   }
   try {

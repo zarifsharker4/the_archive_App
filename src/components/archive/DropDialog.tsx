@@ -16,12 +16,14 @@ import {
   downloadFromStorage,
   downloadRelayed,
   downloadStored,
+  localBlobUrl,
   rememberUnlock,
   resolveStoredUrl,
   shareDrop,
 } from "@/lib/drops";
 import { isOwnerTag } from "@/lib/owner";
 import { useIsOnline } from "@/hooks/use-offline-queue";
+import { base64ToBytes } from "@/lib/codec";
 import { enqueue } from "@/lib/offline-queue";
 import { getVaultFileByPostId } from "@/lib/vault";
 import {
@@ -142,11 +144,32 @@ export function DropDialog({
       if (!url) {
         url = await resolveStoredUrl({ storageId: post.storageId, postId: post._id });
       }
+      // The cloud could not mint: try the bytes this near device actually
+      // holds before saying no — this device's vault copy for your own drops,
+      // then the inline relay payload for received public drops.
       if (!url) {
-        toast.error("Nothing to open", {
-          description: "This drop has no stored copy — download from the dropping device.",
-        });
-        return;
+        let bytes: Uint8Array | null = null;
+        try {
+          if (post.mine) {
+            const local = await getVaultFileByPostId(post._id);
+            if (local) bytes = new Uint8Array(local.data);
+          }
+          if (!bytes && post.payload && !post.pinHash) {
+            bytes = base64ToBytes(post.payload);
+          }
+        } catch {
+          bytes = null;
+        }
+        if (bytes) {
+          url = localBlobUrl(bytes, post.mime);
+        } else {
+          toast.error("Nothing to open", {
+            description: post.pinHash
+              ? "This PIN-locked drop's bytes stay on the device that dropped it."
+              : "This drop has no stored copy — download from the dropping device.",
+          });
+          return;
+        }
       }
       // A new tab with an isolated window handle, so the drop page cannot
       // reach back into the app's context. Works in every shell — browser
