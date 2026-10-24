@@ -24,29 +24,20 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { api } from "@/convex/_generated/api";
-import { useAuth } from "@/hooks/use-auth";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useIsOnline } from "@/hooks/use-offline-queue";
 import { enqueue } from "@/lib/offline-queue";
-import {
-  createArchiveBackup,
-  downloadArchiveBackup,
-  readBackupFile,
-  restoreVaultFiles,
-} from "@/lib/archive-backup";
 import { useMutation, useQuery } from "convex/react";
 import {
   ArchiveRestore,
-  Download,
   Loader2,
   RotateCcw,
   Search,
   Sparkles,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { toast } from "sonner";
 
@@ -69,7 +60,6 @@ function readStoredView(): ArchiveView {
 
 export function FeedPage() {
   const { openComposer } = useComposer();
-  const { user } = useAuth();
   const feed = useQuery(api.posts.listFeed);
   const trash = useQuery(api.posts.listTrash);
   const restoreDrop = useMutation(api.posts.restoreDrop);
@@ -85,8 +75,6 @@ export function FeedPage() {
   const [view, setView] = useState<ArchiveView>(readStoredView);
   const [showTrash, setShowTrash] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [backupBusy, setBackupBusy] = useState(false);
-  const importRef = useRef<HTMLInputElement>(null);
 
   const changeView = (next: ArchiveView) => {
     setView(next);
@@ -138,54 +126,6 @@ export function FeedPage() {
   }, [feed, debouncedQuery, activeTags]);
 
   const trashCount = (trash ?? []).length;
-
-  const exportBackup = async () => {
-    setBackupBusy(true);
-    try {
-      const mine = (feed ?? []).filter(
-        (post) => !!user?.tag && post.ownerTag === user.tag,
-      );
-      const backup = await createArchiveBackup(
-        mine.map((post) => ({
-          postId: post._id,
-          fileName: post.fileName,
-          mime: post.mime,
-          caption: post.caption,
-          originalSize: post.originalSize,
-          compressedSize: post.compressedSize,
-          thumb: post.thumb,
-          tags: post.tags ?? [],
-          reserved: post.reserved,
-          createdAt: post.createdAt,
-        })),
-        user?.tag,
-      );
-      downloadArchiveBackup(backup);
-      toast.success("Backup exported", {
-        description: `${backup.drops.length} drops · ${backup.vaultFiles.length} vault files`,
-      });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Export failed");
-    } finally {
-      setBackupBusy(false);
-    }
-  };
-
-  const importBackup = async (file: File) => {
-    setBackupBusy(true);
-    try {
-      const backup = await readBackupFile(file);
-      const { written, skipped } = await restoreVaultFiles(backup);
-      toast.success("Backup restored", {
-        description: `${written} files written${skipped ? `, ${skipped} already present` : ""} · ${backup.drops.length} drops listed`,
-      });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Import failed");
-    } finally {
-      setBackupBusy(false);
-      if (importRef.current) importRef.current.value = "";
-    }
-  };
 
   const runTrashAction = async (
     postId: Post["_id"],
@@ -242,7 +182,7 @@ export function FeedPage() {
         </div>
       </header>
 
-      {/* Search + tag filter + backup/trash utilities */}
+      {/* Search + tag filter utilities */}
       <div className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-border bg-card/40 p-3">
         <div className="flex items-center gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2">
@@ -293,42 +233,6 @@ export function FeedPage() {
             )}
           </div>
         )}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            disabled={backupBusy}
-            onClick={() => void exportBackup()}
-          >
-            {backupBusy ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Download className="size-3.5" />
-            )}
-            Export JSON backup
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5"
-            disabled={backupBusy}
-            onClick={() => importRef.current?.click()}
-          >
-            <Upload className="size-3.5" /> Import backup
-          </Button>
-          <input
-            ref={importRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void importBackup(file);
-            }}
-          />
-        </div>
       </div>
 
       {/* Recycle Bin drawer */}
