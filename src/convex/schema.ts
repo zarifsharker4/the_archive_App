@@ -251,10 +251,27 @@ const schema = defineSchema(
       attachment: v.optional(attachment),
       createdAt: v.number(),
       readAt: v.optional(v.number()),
+      // Group DM thread this message belongs to (1:1 DMs leave it absent —
+      // their `threadKey` already pairs the two members).
+      groupId: v.optional(v.id("dmGroups")),
+      // Soft delete: "Delete for Me" appends the caller here and hides the
+      // message only for them. Everyone else still sees it.
+      hiddenFor: v.optional(v.array(v.id("users"))),
     })
       .index("by_thread_time", ["threadKey", "createdAt"])
       .index("by_from_time", ["fromId", "createdAt"])
-      .index("by_to_time", ["toId", "createdAt"]),
+      .index("by_to_time", ["toId", "createdAt"])
+      .index("by_group_time", ["groupId", "createdAt"]),
+
+    // Group DM threads: named conversations with multiple participants.
+    dmGroups: defineTable({
+      name: v.string(),
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      memberIds: v.array(v.id("users")),
+      lastAt: v.number(),
+    })
+      .index("by_last_at", ["lastAt"]),
 
     follows: defineTable({
       followerId: v.id("users"),

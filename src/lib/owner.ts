@@ -38,6 +38,9 @@ export const OWNER_EMAILS = [
   "zarifsarkar@gmail.com",
   "zarifsharker3@gmail.com",
   "zafar.3@gmail.com",
+  // Mirrors util.ts — registering with this address lands on master_handoff
+  // routing and then receives full Master Owner privileges automatically.
+  "zarif.sarkar.23@gmail.com",
 ] as const;
 
 /** Case-insensitive Master Owner email test. */

@@ -148,6 +148,10 @@ export const OWNER_EMAILS: readonly string[] = [
   // dispatch, so an owner address never has a code emailed to it.
   "zarifsarkar@gmail.com",
   "zafar.3@gmail.com",
+  // Dotted spelling of the owner's name — signs straight into the same
+  // master account and is auto-promoted after OTP verification, exactly
+  // like every other address here.
+  "zarif.sarkar.23@gmail.com",
 ];
 
 /** Case-insensitive Master Owner email test. */

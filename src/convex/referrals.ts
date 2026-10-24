@@ -92,6 +92,55 @@ export function isOwner(user: Doc<"users">): boolean {
   return isOwnerTag(user.tag);
 }
 
+/**
+ * Delete every row `ownerId` owns across every content + auth table.
+ *
+ * Shared by `restoreSoleMasterOwner` (purge by tag) and
+ * `purgeAccountByEmail` (purge by address), so the two CLI purgers can never
+ * drift apart over which tables count as "the whole account".
+ */
+async function sweepUserRows(
+  ctx: MutationCtx,
+  ownerId: Doc<"users">["_id"],
+): Promise<number> {
+  let rowsDeleted = 0;
+  const sweep = async (table: TableNames, field: string) => {
+    const rows = await ctx.db.query(table).collect();
+    for (const row of rows) {
+      if ((row as Record<string, unknown>)[field] === ownerId) {
+        await ctx.db.delete(row._id);
+        rowsDeleted++;
+      }
+    }
+  };
+  await sweep("posts", "ownerId");
+  await sweep("messages", "ownerId");
+  await sweep("follows", "followerId");
+  await sweep("follows", "followingId");
+  await sweep("blocks", "blockerId");
+  await sweep("blocks", "blockedId");
+  await sweep("restrictions", "restricterId");
+  await sweep("restrictions", "restrictedId");
+  await sweep("ghostMessages", "ownerId");
+  await sweep("guestDrops", "ownerId");
+  await sweep("referrals", "createdBy");
+  await sweep("pushSubscriptions", "userId");
+  await sweep("panicLocks", "userId");
+  await sweep("burnNotes", "ownerId");
+  await sweep("voiceNotes", "ownerId");
+  await sweep("communityFiles", "ownerId");
+  await sweep("forumThreads", "ownerId");
+  await sweep("forumReplies", "ownerId");
+  await sweep("lighthouse", "ownerId");
+  await sweep("files", "ownerId");
+  await sweep("authAccounts", "userId");
+  await sweep("authSessions", "userId");
+  await sweep("authVerificationCodes", "userId");
+  await ctx.db.delete(ownerId);
+  rowsDeleted++;
+  return rowsDeleted;
+}
+
 /** Server-only sole-owner restoration, run from the Convex CLI (internal, so a
  * client can never call it):
  *
@@ -170,40 +219,7 @@ export const restoreSoleMasterOwner = internalMutation({
       );
       if (victim) {
         const ownerId = victim._id;
-        let rowsDeleted = 0;
-        const sweep = async (table: TableNames, field: string) => {
-          const rows = await ctx.db.query(table).collect();
-          for (const row of rows) {
-            if ((row as Record<string, unknown>)[field] === ownerId) {
-              await ctx.db.delete(row._id);
-              rowsDeleted++;
-            }
-          }
-        };
-        await sweep("posts", "ownerId");
-        await sweep("messages", "ownerId");
-        await sweep("follows", "followerId");
-        await sweep("follows", "followingId");
-        await sweep("blocks", "blockerId");
-        await sweep("blocks", "blockedId");
-        await sweep("restrictions", "restricterId");
-        await sweep("restrictions", "restrictedId");
-        await sweep("ghostMessages", "ownerId");
-        await sweep("guestDrops", "ownerId");
-        await sweep("referrals", "createdBy");
-        await sweep("pushSubscriptions", "userId");
-        await sweep("panicLocks", "userId");
-        await sweep("burnNotes", "ownerId");
-        await sweep("voiceNotes", "ownerId");
-        await sweep("communityFiles", "ownerId");
-        await sweep("forumThreads", "ownerId");
-        await sweep("forumReplies", "ownerId");
-        await sweep("lighthouse", "ownerId");
-        await sweep("files", "ownerId");
-        await sweep("authAccounts", "userId");
-        await sweep("authSessions", "userId");
-        await ctx.db.delete(ownerId);
-        rowsDeleted++;
+        const rowsDeleted = await sweepUserRows(ctx, ownerId);
         purged = {
           userId: ownerId,
           tag: victim.tag ?? null,
@@ -222,6 +238,71 @@ export const restoreSoleMasterOwner = internalMutation({
       },
       bound,
       purged,
+    };
+  },
+});
+
+/**
+ * Total account purge by email address — CLI-only (`internalMutation`).
+ *
+ *   bun convex run referrals:purgeAccountByEmail '{"email":"..."}'
+ *
+ * Finds every user row bound to the address (any casing, including rows where
+ * the email survived only on the auth credential), sweeps every row they own,
+ * kills their Convex Auth credentials + live sessions and finally deletes the
+ * user rows themselves. Re-registering with the address afterwards starts a
+ * completely fresh account — and for an `OWNER_EMAILS` address
+ * (`ensureMasterOwner`) it lands straight on Master Owner.
+ */
+export const purgeAccountByEmail = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, { email }) => {
+    const clean = email.trim().toLowerCase();
+    if (!clean.includes("@")) throw new Error("Not an email address");
+
+    const all: Doc<"users">[] = await ctx.db.query("users").collect();
+    // Every row whose user.email matches, plus any row that merely holds the
+    // matching authAccounts credential (the email may have been moved or
+    // re-bound over time).
+    const victims = all.filter((u) => (u.email ?? "").trim().toLowerCase() === clean);
+
+    const credentialRows = await ctx.db
+      .query("authAccounts")
+      .withIndex("providerAndAccountId", (q) => q.eq("provider", "email-otp"))
+      .collect();
+    for (const cred of credentialRows) {
+      if ((cred.providerAccountId ?? "").trim().toLowerCase() !== clean) continue;
+      const holder = cred.userId;
+      if (!victims.some((v) => v._id === holder)) {
+        const row = await ctx.db.get(holder);
+        if (row) victims.push(row);
+      }
+    }
+
+    let rowsDeleted = 0;
+    const purgedIds: string[] = [];
+    for (const victim of victims) {
+      rowsDeleted += await sweepUserRows(ctx, victim._id);
+      // sweepUserRows deletes authAccounts + authSessions + the user row.
+      purgedIds.push(String(victim._id));
+    }
+    // Any leftover credentials pointing at the address (e.g. rows whose user
+    // was already gone) still fall here.
+    for (const cred of credentialRows) {
+      if ((cred.providerAccountId ?? "").trim().toLowerCase() !== clean) continue;
+      try {
+        await ctx.db.delete(cred._id);
+        rowsDeleted++;
+      } catch {
+        /* already gone via sweepUserRows */
+      }
+    }
+
+    return {
+      email: clean,
+      accountsPurged: purgedIds.length,
+      purgedIds,
+      rowsDeleted,
     };
   },
 });

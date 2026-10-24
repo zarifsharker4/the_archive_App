@@ -60,6 +60,7 @@ import {
 } from "./NotesEngine";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
+import { AccountDrawer } from "./AccountDrawer";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
 const NAV = [
@@ -160,6 +161,9 @@ function Shell() {
   const [chatOpen, setChatOpen] = useState(() => readFlag(DESKTOP_CHAT_KEY, true));
   // Mobile: the collapsible sidebar, opened from the header and swipe-dismissed.
   const [navOpen, setNavOpen] = useState(false);
+  // Mobile: the Account / Profile drawer, opened from the bottom bar's
+  // Account tab (which replaced the old Settings tab).
+  const [accountOpen, setAccountOpen] = useState(false);
 
   useEffect(() => writeFlag(DESKTOP_RAIL_KEY, railCollapsed), [railCollapsed]);
   useEffect(() => writeFlag(DESKTOP_CHAT_KEY, chatOpen), [chatOpen]);
@@ -406,6 +410,18 @@ function Shell() {
             <OfflineBadge pending={pending} online={online} />
             <AmbientMuteButton />
             <PanicLockButton />
+            {/* Settings moved up here from the bottom bar, next to the other
+                top-level system triggers (Panic Lock / Nina). */}
+            <Button
+              variant="ghost"
+              size="icon"
+              asChild
+              aria-label="Settings"
+            >
+              <Link to="/dashboard/settings">
+                <Settings className="size-4" />
+              </Link>
+            </Button>
             <Button
               variant="ghost"
               size="icon"
@@ -485,24 +501,16 @@ function Shell() {
             <span className="w-full truncate">The Grid</span>
           </Link>
 
-          <Link
-            to="/dashboard/settings"
-            aria-label="Settings"
-            aria-current={
-              location.pathname.startsWith("/dashboard/settings")
-                ? "page"
-                : undefined
-            }
-            className={cn(
-              MOBILE_TAB_CLASS,
-              location.pathname.startsWith("/dashboard/settings")
-                ? "text-primary"
-                : "text-muted-foreground hover:text-foreground",
-            )}
+          <button
+            type="button"
+            onClick={() => setAccountOpen(true)}
+            aria-label="Account and profile"
+            aria-expanded={accountOpen}
+            className={cn(MOBILE_TAB_CLASS, "text-muted-foreground hover:text-foreground")}
           >
-            <Settings className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">Settings</span>
-          </Link>
+            <User className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">Account</span>
+          </button>
         </nav>
 
         {/* Collapsible sidebar — swipe in from the left edge or tap the menu
@@ -518,6 +526,10 @@ function Shell() {
             !!user && (user.role === "master_owner" || isOwnerTag(user.tag))
           }
         />
+
+        {/* The Account / Profile drawer — switch profiles, add accounts,
+            log out (session-only) or wipe the local device state. */}
+        <AccountDrawer open={accountOpen} onOpenChange={setAccountOpen} />
       </div>
     </div>
   );

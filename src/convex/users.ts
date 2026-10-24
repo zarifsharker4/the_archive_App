@@ -119,3 +119,27 @@ export const accountExists = query({
     };
   },
 });
+
+/**
+ * Does a registered account already use this email?
+ *
+ * Powers the Account drawer's "Add Account" flow: one call routes the user
+ * straight to the right flow instead of an error round-trip from the OTP
+ * provider. Requires a live session of any kind (so an anonymous script cannot
+ * enumerate addresses), masks nothing because the caller typed the address
+ * themselves, and returns only a boolean.
+ */
+export const emailAccountExists = query({
+  args: { email: v.string() },
+  handler: async (ctx, { email }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return { exists: false };
+    const clean = email.trim().toLowerCase();
+    if (!clean.includes("@")) return { exists: false };
+    const row = await ctx.db
+      .query("users")
+      .withIndex("email", (q) => q.eq("email", clean))
+      .first();
+    return { exists: !!row };
+  },
+});

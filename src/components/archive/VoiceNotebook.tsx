@@ -69,9 +69,13 @@ const LANGS = [
 
 export function VoiceNotebook() {
   const vault = useQuery(api.vault.vault);
+  // Skip while the vault tier is still resolving AND once it resolves to a
+  // non-Pro account: `voiceNotes.listVoiceNotes` bounces non-Pro callers with
+  // a server error, and running that query anyway used to surface a Convex
+  // runtime error in the console on every visit by a free account.
   const notes = useQuery(
     api.voiceNotes.listVoiceNotes,
-    vault?.isPro === false ? "skip" : {},
+    vault?.isPro === true ? {} : "skip",
   );
   const save = useMutation(api.voiceNotes.saveVoiceNote);
   const remove = useMutation(api.voiceNotes.deleteVoiceNote);
@@ -90,8 +94,11 @@ export function VoiceNotebook() {
   // Free accounts see a locked panel, not a broken recorder.
   const locked = vault !== undefined && !vault.isPro;
 
+  const mountedRef = useRef(true);
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       try {
         recognitionRef.current?.abort();
       } catch {
@@ -103,6 +110,14 @@ export function VoiceNotebook() {
   const start = () => {
     const Ctor = getRecognitionCtor();
     if (!Ctor) return;
+    // iOS/Safari surface one recognition session per gesture; a recognizer
+    // left over from a previous session must be discarded first or start()
+    // throws InvalidStateError on the click.
+    try {
+      recognitionRef.current?.abort();
+    } catch {
+      /* nothing was running */
+    }
     const rec = new Ctor();
     rec.lang = lang;
     rec.continuous = true;
@@ -122,14 +137,21 @@ export function VoiceNotebook() {
       setInterim(interimText);
     };
     rec.onerror = (event) => {
+      // Abort fires `onend` after an error; unless we drop the reference here,
+      // a second start() inside the same session re-routes events into a dead
+      // recognizer.
+      recognitionRef.current = null;
       toast.error(
         event.error === "not-allowed"
-          ? "Microphone permission was denied"
+          ? "Microphone permission was denied — enable it in site settings"
           : `Speech recognition error: ${event.error}`,
       );
-      setListening(false);
+      if (mountedRef.current) setListening(false);
     };
-    rec.onend = () => setListening(false);
+    rec.onend = () => {
+      recognitionRef.current = null;
+      if (mountedRef.current) setListening(false);
+    };
 
     recognitionRef.current = rec;
     try {
@@ -138,6 +160,9 @@ export function VoiceNotebook() {
       setStartedAt(Date.now());
       setInterim("");
     } catch {
+      // Every start() failure path must clear the ref too — otherwise a
+      // fresh recorder never replaces the one that failed to start.
+      recognitionRef.current = null;
       toast.error("Could not start the microphone");
     }
   };

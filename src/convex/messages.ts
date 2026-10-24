@@ -38,15 +38,54 @@ export type Conversation = {
 
 export const sendMessage = mutation({
   args: {
-    toTag: v.string(),
+    toTag: v.optional(v.string()),
+    groupId: v.optional(v.id("dmGroups")),
     body: v.optional(v.string()),
     attachment: v.optional(v.object(attachmentArgs)),
   },
-  handler: async (ctx, { toTag, body, attachment }) => {
+  handler: async (ctx, { toTag, groupId, body, attachment }) => {
     const { userId, user } = await requireUser(ctx);
     if (!user.tag) throw new ConvexError("Claim your @tag first");
     if (!body?.trim() && !attachment) throw new ConvexError("Nothing to send");
 
+    if (attachment) {
+      if (attachment.payload && attachment.payload.length > MAX_PAYLOAD_B64) {
+        throw new ConvexError("Attachment exceeds relay cap");
+      }
+      if (attachment.thumb && attachment.thumb.length > MAX_THUMB_B64) {
+        throw new ConvexError("Thumbnail too large");
+      }
+      if (attachment.pinHash && !PIN_HASH_RE.test(attachment.pinHash)) {
+        throw new ConvexError("Invalid PIN hash");
+      }
+    }
+
+    // ── Group DM thread: member check, no block filtering (group owners
+    // manage membership), and every member sees the message.
+    if (groupId) {
+      const group = await ctx.db.get(groupId);
+      if (!group) throw new ConvexError("This group chat no longer exists");
+      if (!group.memberIds.includes(userId)) {
+        throw new ConvexError("You are not a member of this group chat");
+      }
+      const now = Date.now();
+      await ctx.db.patch(groupId, { lastAt: now });
+      return await ctx.db.insert("messages", {
+        threadKey: threadKeyOf(userId, userId),
+        fromId: userId,
+        fromTag: user.tag,
+        // Group messages sit under the group index (`groupId`); `toId` keeps
+        // the row self-addressed so the `users`-typed column stays valid.
+        toId: userId,
+        toTag: group.name,
+        groupId,
+        body,
+        attachment,
+        createdAt: now,
+      });
+    }
+
+    if (!toTag?.trim()) throw new ConvexError("Nothing to send");
     const to = await resolveUserByTag(ctx.db, toTag);
     if (!to || !to.tag) throw new ConvexError(`No inbox found for ${toTag.trim()} — check the tag and try again.`);
     if (to._id === userId) throw new ConvexError("You can't message yourself");
@@ -89,6 +128,62 @@ export const sendMessage = mutation({
       attachment,
       createdAt: Date.now(),
     });
+  },
+});
+
+/**
+ * Create a named Group DM with one or more selected members. The creator is
+ * always the first member and owner; a member who has since been deleted is
+ * skipped so a stale directory row can never break group creation.
+ */
+export const createDmGroup = mutation({
+  args: {
+    name: v.string(),
+    memberTags: v.array(v.string()),
+  },
+  handler: async (ctx, { name, memberTags }) => {
+    const { userId, user } = await requireUser(ctx);
+    if (!user.tag) throw new ConvexError("Claim your @tag first");
+    const clean = name.trim();
+    if (clean.length < 1 || clean.length > 60) {
+      throw new ConvexError("Group name must be 1–60 characters");
+    }
+
+    const resolved = await Promise.all(
+      memberTags.map(async (raw) => {
+        const tag = raw.trim();
+        if (!tag) return null;
+        const found = await resolveUserByTag(ctx.db, tag);
+        if (!found || found._id === userId) return null;
+        return found._id;
+      }),
+    );
+    const memberIds = Array.from(new Set([userId, ...resolved.filter((id) => id !== null)]));
+    if (memberIds.length < 3) {
+      throw new ConvexError("Pick at least two other members for a group chat");
+    }
+
+    return await ctx.db.insert("dmGroups", {
+      name: clean,
+      ownerId: userId,
+      ownerTag: user.tag,
+      memberIds,
+      lastAt: Date.now(),
+    });
+  },
+});
+
+/** The signed-in caller's Group DMs, newest activity first. */
+export const listGroups = query({
+  args: {},
+  handler: async (ctx) => {
+    const { userId } = await requireUser(ctx);
+    const groups = await ctx.db
+      .query("dmGroups")
+      .withIndex("by_last_at")
+      .order("desc")
+      .take(30);
+    return groups.filter((g) => g.memberIds.includes(userId));
   },
 });
 
@@ -220,7 +315,74 @@ export const listMessages = query({
       .order("desc")
       .take(200);
 
-    return rows.reverse();
+    return rows.reverse().filter((m) => !m.hiddenFor?.includes(userId));
+  },
+});
+
+/** Messages of one Group DM, oldest first; soft-deleted rows filtered. */
+export const listGroupMessages = query({
+  args: { groupId: v.id("dmGroups") },
+  handler: async (ctx, { groupId }) => {
+    const { userId } = await requireUser(ctx);
+    const group = await ctx.db.get(groupId);
+    if (!group || !group.memberIds.includes(userId)) return [];
+
+    const rows = await ctx.db
+      .query("messages")
+      .withIndex("by_group_time", (q) => q.eq("groupId", groupId))
+      .order("desc")
+      .take(200);
+
+    return rows.reverse().filter((m) => !m.hiddenFor?.includes(userId));
+  },
+});
+
+/**
+ * Delete for Me — a soft delete: the row is stamped with the caller's id in
+ * `hiddenFor` so only they stop seeing it. Everyone else keeps the message.
+ */
+export const deleteMessageForMe = mutation({
+  args: { messageId: v.id("messages") },
+  handler: async (ctx, { messageId }) => {
+    const { userId } = await requireUser(ctx);
+    const m = await ctx.db.get(messageId);
+    if (!m) return { hidden: false };
+    const visible =
+      m.fromId === userId ||
+      m.toId === userId ||
+      (m.groupId
+        ? ((await ctx.db.get(m.groupId))?.memberIds.includes(userId) ?? false)
+        : false);
+    if (!visible) throw new ConvexError("You cannot delete someone else's copy");
+
+    const hiddenFor = new Set(m.hiddenFor ?? []);
+    hiddenFor.add(userId);
+    await ctx.db.patch(m._id, { hiddenFor: [...hiddenFor] });
+    return { hidden: true };
+  },
+});
+
+/**
+ * Delete for Everyone — a hard delete of the row for all participants. The
+ * sender may always retract; inside a group the group owner may too.
+ */
+export const deleteMessageForEveryone = mutation({
+  args: { messageId: v.id("messages") },
+  handler: async (ctx, { messageId }) => {
+    const { userId } = await requireUser(ctx);
+    const m = await ctx.db.get(messageId);
+    if (!m) return { deleted: false };
+    if (m.groupId) {
+      const group = await ctx.db.get(m.groupId);
+      const mayPurge = m.fromId === userId || group?.ownerId === userId;
+      if (!mayPurge) {
+        throw new ConvexError("Only the sender or the group owner can delete for everyone");
+      }
+    } else if (m.fromId !== userId) {
+      throw new ConvexError("Only the sender can delete for everyone");
+    }
+    await ctx.db.delete(m._id);
+    return { deleted: true };
   },
 });
 

@@ -848,7 +848,8 @@ export function CerebroStudio() {
     }
   };
 
-  // ── AI auto-captions ───────────────────────────────────────────────────
+  // ── AI auto-captions ──────────────────────────────────────────────────────
+  const recognizerRef = useRef<SpeechRecognizer | null>(null);
   const toggleCaptions = () => {
     if (listening) {
       recognizerRef.current?.stop();
@@ -892,7 +893,6 @@ export function CerebroStudio() {
     setListening(true);
     toast.info("AI captions live — narrate and captions drop at the playhead");
   };
-  const recognizerRef = useRef<SpeechRecognizer | null>(null);
 
   // ── Export ─────────────────────────────────────────────────────────────
   const exportMovie = async () => {
