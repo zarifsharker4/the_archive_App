@@ -1,0 +1,387 @@
+/**
+ * The Archive — Theme & Background Music / Cloud Audio Vault.
+ *
+ * The 25 curated tracks below are addressed **only** through the app's own
+ * audio bucket. There is deliberately no YouTube link, no third‑party stream
+ * and no external CDN in this file: every entry resolves to
+ * `<bucket>/<objectKey>`, and the bucket is either
+ *
+ *   1. the deployment's private Cloud Storage bucket, configured once at build
+ *      time with `VITE_MUSIC_BUCKET_URL` (e.g. `https://audio.thearchive.app`),
+ *      or
+ *   2. the same-origin vault mount (`/audio/vault`), which every native shell
+ *      and the PWA serve from their own packaged assets.
+ *
+ * Playback never depends on (1) being configured: `music-store` persists the
+ * bytes locally on download, and renders an offline stem from the per-track
+ * seed when the bucket object is not reachable, so the Download button and
+ * offline playback work in a fully disconnected install.
+ */
+
+export type MusicMood = "ambient" | "cinematic" | "lofi" | "synthwave";
+
+export interface MusicTrack {
+  /** Stable slug — IndexedDB key, Media Session id and bucket object stem. */
+  id: string;
+  /** Catalogue title, exactly as curated. */
+  title: string;
+  artist: string;
+  /** Object key inside the Archive audio bucket. Never an external URL. */
+  objectKey: string;
+  /** Catalogue runtime of the cloud master, in seconds. */
+  durationSec: number;
+  mood: MusicMood;
+  /** Two-stop gradient used by the card artwork and the player accent. */
+  palette: [string, string];
+  /** Deterministic seed for the bundled offline stem renderer. */
+  seed: number;
+  bpm: number;
+}
+
+export const MUSIC_TRACKS: MusicTrack[] = [
+  {
+    id: "kids",
+    title: "Kids",
+    artist: "Kyle Dixon & Michael Stein",
+    objectKey: "01-kids.mp3",
+    durationSec: 307,
+    mood: "cinematic",
+    palette: ["#ff2d3f", "#3a0508"],
+    seed: 101,
+    bpm: 84,
+  },
+  {
+    id: "eulogy",
+    title: "Eulogy",
+    artist: "Kyle Dixon & Michael Stein",
+    objectKey: "02-eulogy.mp3",
+    durationSec: 268,
+    mood: "cinematic",
+    palette: ["#ff6b35", "#1a0b06"],
+    seed: 102,
+    bpm: 76,
+  },
+  {
+    id: "love-story-golden-brown",
+    title: "Love Story x Golden Brown (Instrumental Mashup)",
+    artist: "Instrumental Mashup",
+    objectKey: "03-love-story-golden-brown.mp3",
+    durationSec: 232,
+    mood: "lofi",
+    palette: ["#f0b072", "#2c1a12"],
+    seed: 103,
+    bpm: 92,
+  },
+  {
+    id: "chamber-of-reflection",
+    title: "Chamber of Reflection (Instrumental)",
+    artist: "Mac DeMarco",
+    objectKey: "04-chamber-of-reflection.mp3",
+    durationSec: 294,
+    mood: "lofi",
+    palette: ["#9fd8cb", "#122b28"],
+    seed: 104,
+    bpm: 68,
+  },
+  {
+    id: "homage",
+    title: "Homage (Instrumental)",
+    artist: "Mild High Club",
+    objectKey: "05-homage.mp3",
+    durationSec: 208,
+    mood: "lofi",
+    palette: ["#d9c3a2", "#2b2118"],
+    seed: 105,
+    bpm: 82,
+  },
+  {
+    id: "school-rooftop",
+    title: "School Rooftop (Lofi)",
+    artist: "Hisohkah",
+    objectKey: "06-school-rooftop.mp3",
+    durationSec: 196,
+    mood: "lofi",
+    palette: ["#8fb3ff", "#141b2e"],
+    seed: 106,
+    bpm: 78,
+  },
+  {
+    id: "fallen-down",
+    title: "Fallen Down",
+    artist: "Toby Fox",
+    objectKey: "07-fallen-down.mp3",
+    durationSec: 178,
+    mood: "ambient",
+    palette: ["#c8b6ff", "#1b1430"],
+    seed: 107,
+    bpm: 68,
+  },
+  {
+    id: "warm-nights",
+    title: "Warm Nights",
+    artist: "Xori",
+    objectKey: "08-warm-nights.mp3",
+    durationSec: 224,
+    mood: "synthwave",
+    palette: ["#ff9a62", "#2a0f1f"],
+    seed: 108,
+    bpm: 96,
+  },
+  {
+    id: "resonance",
+    title: "Resonance",
+    artist: "HOME",
+    objectKey: "09-resonance.mp3",
+    durationSec: 272,
+    mood: "synthwave",
+    palette: ["#59e1ff", "#0b1b33"],
+    seed: 109,
+    bpm: 100,
+  },
+  {
+    id: "running-up-that-hill",
+    title: "Running Up That Hill (Synthwave Instrumental Cover)",
+    artist: "Synthwave Cover",
+    objectKey: "10-running-up-that-hill.mp3",
+    durationSec: 286,
+    mood: "synthwave",
+    palette: ["#ff2079", "#1a0724"],
+    seed: 110,
+    bpm: 108,
+  },
+  {
+    id: "stranger-things-theme",
+    title: "Stranger Things Main Theme",
+    artist: "Kyle Dixon & Michael Stein",
+    objectKey: "11-stranger-things-theme.mp3",
+    durationSec: 111,
+    mood: "synthwave",
+    palette: ["#ff3b3b", "#180205"],
+    seed: 111,
+    bpm: 100,
+  },
+  {
+    id: "time-window",
+    title: "Time Window",
+    artist: "Kyle Dixon & Michael Stein",
+    objectKey: "12-time-window.mp3",
+    durationSec: 242,
+    mood: "ambient",
+    palette: ["#7fd1ae", "#0a1f18"],
+    seed: 112,
+    bpm: 72,
+  },
+  {
+    id: "memory-boy",
+    title: "Memory Boy (Instrumental)",
+    artist: "Instrumental",
+    objectKey: "13-memory-boy.mp3",
+    durationSec: 254,
+    mood: "synthwave",
+    palette: ["#c084fc", "#190a2b"],
+    seed: 113,
+    bpm: 94,
+  },
+  {
+    id: "resonance-slowed",
+    title: "Vaporwave / Resonance Slowed + Reverb",
+    artist: "HOME",
+    objectKey: "14-resonance-slowed.mp3",
+    durationSec: 330,
+    mood: "ambient",
+    palette: ["#5eead4", "#0a1e22"],
+    seed: 114,
+    bpm: 70,
+  },
+  {
+    id: "reflections",
+    title: "Reflections",
+    artist: "Toshifumi Hinata",
+    objectKey: "15-reflections.mp3",
+    durationSec: 262,
+    mood: "ambient",
+    palette: ["#fcd5ce", "#26161a"],
+    seed: 115,
+    bpm: 64,
+  },
+  {
+    id: "memory-reboot",
+    title: "Memory Reboot (Slowed Instrumental)",
+    artist: "VØJ, Narvent",
+    objectKey: "16-memory-reboot.mp3",
+    durationSec: 288,
+    mood: "synthwave",
+    palette: ["#818cf8", "#0e1130"],
+    seed: 116,
+    bpm: 104,
+  },
+  {
+    id: "tears-in-rain",
+    title: "Blade Runner 2049 Synthesis (Tears in Rain)",
+    artist: "Blade Runner 2049",
+    objectKey: "17-tears-in-rain.mp3",
+    durationSec: 318,
+    mood: "cinematic",
+    palette: ["#fbbf24", "#241505"],
+    seed: 117,
+    bpm: 60,
+  },
+  {
+    id: "dark-beach",
+    title: "Dark Beach (Instrumental)",
+    artist: "Pastel Ghost",
+    objectKey: "18-dark-beach.mp3",
+    durationSec: 226,
+    mood: "synthwave",
+    palette: ["#f472b6", "#1c0714"],
+    seed: 118,
+    bpm: 98,
+  },
+  {
+    id: "midnight-city",
+    title: "Midnight City (Synthwave Instrumental)",
+    artist: "Synthwave Instrumental",
+    objectKey: "19-midnight-city.mp3",
+    durationSec: 244,
+    mood: "synthwave",
+    palette: ["#22d3ee", "#071a2c"],
+    seed: 119,
+    bpm: 112,
+  },
+  {
+    id: "after-dark",
+    title: "After Dark (Slowed Instrumental)",
+    artist: "Mr.Kitty",
+    objectKey: "20-after-dark.mp3",
+    durationSec: 292,
+    mood: "synthwave",
+    palette: ["#a78bfa", "#120a24"],
+    seed: 120,
+    bpm: 88,
+  },
+  {
+    id: "jane",
+    title: "Jane",
+    artist: "Kyle Dixon & Michael Stein",
+    objectKey: "21-jane.mp3",
+    durationSec: 198,
+    mood: "cinematic",
+    palette: ["#fb7185", "#240a10"],
+    seed: 121,
+    bpm: 74,
+  },
+  {
+    id: "biting-bullet",
+    title: "Biting Bullet (Instrumental)",
+    artist: "Instrumental",
+    objectKey: "22-biting-bullet.mp3",
+    durationSec: 216,
+    mood: "synthwave",
+    palette: ["#f59e0b", "#221204"],
+    seed: 122,
+    bpm: 102,
+  },
+  {
+    id: "paro",
+    title: "Paro (Instrumental Synthwave)",
+    artist: "Instrumental Synthwave",
+    objectKey: "23-paro.mp3",
+    durationSec: 236,
+    mood: "synthwave",
+    palette: ["#34d399", "#04211a"],
+    seed: 123,
+    bpm: 106,
+  },
+  {
+    id: "stereo-love",
+    title: "Stereo Love (Slowed Lofi Instrumental)",
+    artist: "Lofi Instrumental",
+    objectKey: "24-stereo-love.mp3",
+    durationSec: 248,
+    mood: "lofi",
+    palette: ["#fbbf24", "#241a06"],
+    seed: 124,
+    bpm: 90,
+  },
+  {
+    id: "id-rather-sleep",
+    title: "ID Rather Sleep (Lofi Instrumental)",
+    artist: "Kero Kero Bonito",
+    objectKey: "25-id-rather-sleep.mp3",
+    durationSec: 205,
+    mood: "lofi",
+    palette: ["#fda4af", "#2a0f18"],
+    seed: 125,
+    bpm: 80,
+  },
+];
+
+/** Filter buckets for the Music tab. Order is the display order. */
+export const MUSIC_MOODS: { id: MusicMood; label: string }[] = [
+  { id: "ambient", label: "Ambient" },
+  { id: "cinematic", label: "Cinematic" },
+  { id: "lofi", label: "Lofi" },
+  { id: "synthwave", label: "Synthwave" },
+];
+
+/**
+ * Cloud bucket root.
+ *
+ * `VITE_MUSIC_BUCKET_URL` is the deployment's private audio bucket. When it is
+ * absent, every track resolves inside the packaged bundle at `/audio/vault`,
+ * which is still "the app's own bucket mount" — just served by the shell
+ * instead of object storage. No environment value ever becomes an external
+ * third-party link: it is a base URL for our own object keys.
+ */
+const RAW_BUCKET = (import.meta.env.VITE_MUSIC_BUCKET_URL ?? "").trim();
+export const MUSIC_BUCKET_BASE = RAW_BUCKET.replace(/\/+$/, "");
+export const MUSIC_BUCKET_MOUNT = "/audio/vault";
+export const MUSIC_BUCKET_IS_REMOTE = /^https?:\/\//i.test(MUSIC_BUCKET_BASE);
+
+/** Full URL for a track's audio object. Always the app's own bucket. */
+export function trackAssetUrl(track: MusicTrack): string {
+  return `${MUSIC_BUCKET_BASE || MUSIC_BUCKET_MOUNT}/${track.objectKey}`;
+}
+
+export function findTrack(id: string | null | undefined): MusicTrack | null {
+  if (!id) return null;
+  return MUSIC_TRACKS.find((track) => track.id === id) ?? null;
+}
+
+export function trackIndex(id: string): number {
+  return MUSIC_TRACKS.findIndex((track) => track.id === id);
+}
+
+/** The next/previous track in registry order, wrapping at both ends. */
+export function siblingTrack(id: string, direction: 1 | -1): MusicTrack | null {
+  if (MUSIC_TRACKS.length === 0) return null;
+  const index = trackIndex(id);
+  if (index < 0) return MUSIC_TRACKS[0];
+  const next = (index + direction + MUSIC_TRACKS.length) % MUSIC_TRACKS.length;
+  return MUSIC_TRACKS[next];
+}
+
+/** `m:ss` / `h:mm:ss` — catalogue runtimes are stored in whole seconds. */
+export function formatRuntime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "--:--";
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(rest).padStart(2, "0")}`;
+  }
+  return `${minutes}:${String(rest).padStart(2, "0")}`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 MB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Total catalogue runtime, used in the vault header. */
+export const MUSIC_TOTAL_RUNTIME = MUSIC_TRACKS.reduce(
+  (sum, track) => sum + track.durationSec,
+  0,
+);

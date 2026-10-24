@@ -44,6 +44,10 @@ const OFFLINE_URL = "/offline.html";
 function isBypassed(url) {
   return (
     url.pathname.startsWith("/api/") ||
+    // Audio masters are media elements, not cacheable documents: they need
+    // real range requests, and offline copies live in IndexedDB. Caching a
+    // 404/SPA document under an audio URL would poison later downloads.
+    url.pathname.startsWith("/audio/vault/") ||
     url.pathname.includes("convex") ||
     url.pathname.includes("_convex") ||
     url.pathname.startsWith("/.well-known/")

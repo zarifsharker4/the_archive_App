@@ -61,6 +61,7 @@ import {
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { AccountDrawer } from "./AccountDrawer";
+import { MusicDock } from "./MusicDock";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
 const NAV = [
@@ -75,7 +76,12 @@ const NAV = [
   { to: "/dashboard/tools/pdf", label: "Studio", icon: FileOutput, end: true },
   { to: "/dashboard/tools/radar", label: "Radar", icon: Radar, end: true },
   { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true },
-  { to: "/dashboard/themes", label: "Themes", icon: Palette, end: true },
+  {
+    to: "/dashboard/themes",
+    label: "Theme & Background Music",
+    icon: Palette,
+    end: true,
+  },
   { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true },
 ] as const;
 
@@ -106,9 +112,10 @@ const MODULE_NAV = [
  * It replaced a ten-chip strip whose labels could not fit a phone's width, so
  * every label was clipped and the row bled past its container. Four targets at
  * a readable size is what a reachable bottom bar actually holds; the remaining
- * destinations (AI Studio, Themes, Forums, Community, Reserve, Cerebro, Studio,
- * Radar, Shield, Nina) stay reachable from the desktop rail and the module
- * console, and "Create" is not a route at all — it opens the composer, exactly
+ * destinations (AI Studio, Theme & Background Music, Forums, Community,
+ * Reserve, Cerebro, Studio, Radar, Shield, Nina) stay reachable from the
+ * desktop rail and the module console, and "Create" is not a route at all —
+ * it opens the composer, exactly
  * like the desktop rail's "New Drop".
  *
  * One class string for every tap target guarantees the same overflow
@@ -294,7 +301,7 @@ function Shell() {
                 <Link
                   key={to}
                   to={to}
-                  title={railCollapsed ? label : undefined}
+                  title={label}
                   className={cn(
                     "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
                     railCollapsed && "justify-center gap-0 px-0",
@@ -531,6 +538,11 @@ function Shell() {
             log out (session-only) or wipe the local device state. */}
         <AccountDrawer open={accountOpen} onOpenChange={setAccountOpen} />
       </div>
+
+      {/* Background music remote: lives outside the routed <Outlet />, so it
+          stays mounted and keeps playing across every screen. The Music tab
+          already shows the full transport, so the dock hides there. */}
+      <MusicDock hidden={location.pathname.startsWith("/dashboard/themes")} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import Capacitor
 
@@ -7,8 +8,26 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        configureBackgroundAudio()
         return true
+    }
+
+    /// Theme & Background Music.
+    ///
+    /// WKWebView inherits the app's audio session, so the category has to be
+    /// `.playback` for a saved vault track to keep playing with the screen
+    /// locked (and to bypass the ringer switch, which would otherwise silence
+    /// background music). `.mixWithOthers` keeps navigation prompts and other
+    /// apps' audio audible. This pairs with the `audio` entry in UIBackgroundModes.
+    private func configureBackgroundAudio() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+        } catch {
+            // The player still works in the foreground; iOS just keeps its
+            // default session category until the next launch.
+        }
     }
 
     func applicationWillResignActive(_ application: UIApplication) {

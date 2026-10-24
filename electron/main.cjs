@@ -25,6 +25,12 @@ const APP_SCHEME = "archive";
 const APP_HOST = "bundle";
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 
+// Theme & Background Music: the packaged renderer starts a vault track from a
+// real click, but Chromium still applies its autoplay policy to the media
+// element after a source swap. This switch only governs the app's own window;
+// it is applied before `app.ready` so it takes effect on the first document.
+app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+
 // The offline file server lives next door in a module with no Electron
 // imports, so `scripts/verify-native.ts` can test its behaviour directly.
 const { serveArchive } = require("./serve-archive.cjs");
@@ -143,7 +149,7 @@ function buildMenu(win) {
           click: send("go-community"),
         },
         { type: "separator" },
-        { label: "Themes", click: send("go-themes") },
+        { label: "Theme & Background Music", click: send("go-themes") },
         { label: "Profile", click: send("go-profile") },
         {
           label: "Settings",
@@ -186,11 +192,27 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      // Background audio must keep playing (and Media Session position must
+      // keep advancing) after the window is minimised; Chromium otherwise
+      // throttles timers and media in a hidden window.
+      backgroundThrottling: false,
     },
   });
 
-  mainWindow.once("ready-to-show", () => mainWindow.show());
+  // A renderer that never signals `ready-to-show` (failed bundle load, GPU
+  // reset) would otherwise leave an invisible, running window forever.
+  const revealTimer = setTimeout(() => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.show();
+    }
+  }, 4000);
+
+  mainWindow.once("ready-to-show", () => {
+    clearTimeout(revealTimer);
+    mainWindow.show();
+  });
   mainWindow.on("closed", () => {
+    clearTimeout(revealTimer);
     mainWindow = null;
   });
 

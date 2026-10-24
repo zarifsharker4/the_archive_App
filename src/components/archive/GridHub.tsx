@@ -49,7 +49,7 @@ const TILES = [
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users },
   { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Settings },
-  { label: "Themes", tag: "themes", to: "/dashboard/themes", accent: "pink", icon: Palette },
+  { label: "Theme & Background Music", tag: "themes", to: "/dashboard/themes", accent: "pink", icon: Palette },
   { label: "PDF Studio", tag: "pdf", to: "/dashboard/tools/pdf", accent: "amber", icon: FileOutput },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },

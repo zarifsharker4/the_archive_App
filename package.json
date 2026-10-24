@@ -18,11 +18,14 @@
     "preview": "vite preview",
     "typecheck": "tsc -b tsconfig.json",
     "cap:sync": "npm run build && cap sync",
-    "android:build": "npm run build && cap sync android && cd android && ./gradlew assembleDebug",
+    "android:build": "npm run build && cap sync android && node scripts/build-android.mjs assembleDebug",
+    "android:aab": "npm run build && cap sync android && node scripts/build-android.mjs bundleRelease",
     "ios:build": "npm run build && cap sync ios",
+    "ios:archive": "npm run build && cap sync ios && node scripts/build-ios.mjs",
     "desktop:dev": "npm run build && electron .",
     "desktop:build": "npm run build && electron-builder --win nsis portable",
     "desktop:build:dir": "npm run build && electron-builder --dir",
+    "desktop:build:linux": "npm run build && electron-builder --linux AppImage deb",
     "verify:archive-backup": "bun --preload ./scripts/fake-idb-preload.ts scripts/verify-archive-backup.ts",
     "verify:community-storage": "node --import ./scripts/fake-idb-preload.ts scripts/verify-community-storage.ts",
     "verify:themes": "bun scripts/verify-themes.ts",
@@ -37,7 +40,8 @@
     "verify:hooks": "bun scripts/verify-react-hooks.ts",
     "verify:session-migration": "bun scripts/verify-session-migration.ts",
     "verify:native": "bun scripts/verify-native.ts",
-    "verify:master-auth": "bun scripts/verify-master-auth.ts"
+    "verify:master-auth": "bun scripts/verify-master-auth.ts",
+    "verify:music": "bun scripts/verify-music.ts"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",

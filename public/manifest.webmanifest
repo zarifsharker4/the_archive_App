@@ -20,7 +20,7 @@
   "theme_color": "#070203",
   "lang": "en",
   "dir": "ltr",
-  "categories": ["productivity", "social", "utilities"],
+  "categories": ["productivity", "social", "utilities", "music"],
   "iarc_rating_id": "12+",
   "prefer_related_applications": false,
   "related_applications": [
@@ -80,6 +80,13 @@
       "name": "Community Forum",
       "short_name": "Community",
       "url": "/dashboard/community",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Theme & Background Music",
+      "short_name": "Music",
+      "description": "Themes and the 25-track offline music vault",
+      "url": "/dashboard/themes?tab=music",
       "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],

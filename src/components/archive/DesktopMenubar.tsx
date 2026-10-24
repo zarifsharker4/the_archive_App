@@ -363,7 +363,7 @@ export function DesktopMenubar({
             </MenubarItem>
             <MenubarSeparator />
             <MenubarItem onSelect={() => navigate("/dashboard/themes")}>
-              Themes
+              Theme &amp; Background Music
             </MenubarItem>
             <MenubarItem onSelect={() => navigate(profileTo)}>Profile</MenubarItem>
             <MenubarItem onSelect={() => navigate("/dashboard/settings")}>

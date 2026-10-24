@@ -9,9 +9,11 @@
  *      instead of an `<audio fetch>` pipeline. The embed keeps the requested
  *      YouTube URL functional as background audio while staying within the platform's
  *      playback model.
- *   2. **Local bundled tracks** — shipped inside `public/audio/` (for example
- *      `ambient-drone.mp3` / `stranger-kids.mp3`). These start without any
- *      external request or CORS dependency.
+ *   2. **Local bundled track** — `ambient-drone.mp3`, shipped inside
+ *      `public/audio/`. It starts without any external request or CORS
+ *      dependency. (The old `stranger-kids.mp3` alias pointed at a 9-byte
+ *      placeholder that could never decode; both aliases now resolve to the
+ *      real bundled file.)
  *   3. **Custom track URL** — a user-supplied http(s) stream or media file set
  *      in Settings, played through an `<audio loop>` element.
  *   4. **Synthesized drone** — the fallback when the track input is empty or
@@ -29,7 +31,12 @@ const TRACK_KEY = "archive.audio.track";
 export const DEFAULT_TRACK_URL = "https://www.youtube.com/watch?v=MjKSFxu1HCE";
 
 const LOCAL_TRACK = "/audio/ambient-drone.mp3";
-const LOCAL_TRACK_ALT = "/audio/stranger-kids.mp3";
+/** Saved preferences from before the broken second asset was removed. */
+const LEGACY_LOCAL_TRACK = "/audio/stranger-kids.mp3";
+
+function isLocalTrack(value: string): boolean {
+  return value === LOCAL_TRACK || value === LEGACY_LOCAL_TRACK;
+}
 
 export function readMuted(): boolean {
   try {
@@ -60,8 +67,8 @@ export function isValidTrackUrl(
 ): { ok: true; url: string } | { ok: false; error: string } {
   const url = raw.trim();
   if (!url) return { ok: true, url: "" };
-  if (url === "/audio/ambient-drone.mp3" || url === "/audio/stranger-kids.mp3") {
-    return { ok: true, url };
+  if (isLocalTrack(url)) {
+    return { ok: true, url: LOCAL_TRACK };
   }
   if (url.startsWith("/")) {
     return { ok: true, url };
@@ -96,10 +103,10 @@ export type ResolvedTrack =
 
 export function resolveTrackSpec(raw?: string): ResolvedTrack {
   const v = (raw ?? "").trim();
-  if (v === "/audio/ambient-drone.mp3" || v === "/audio/stranger-kids.mp3") {
-    return { kind: "local", url: v };
+  if (isLocalTrack(v)) {
+    return { kind: "local", url: LOCAL_TRACK };
   }
-  if (v === "stranger") return { kind: "local", url: LOCAL_TRACK_ALT };
+  if (v === "stranger") return { kind: "local", url: LOCAL_TRACK };
   if (v === "drone" || v === "") return { kind: "drone" };
 
   let parsed: URL;
@@ -129,13 +136,22 @@ export function resolveTrackSpec(raw?: string): ResolvedTrack {
       videoId = parsed.pathname.split("/").pop() ?? "";
     }
     if (!videoId) {
-      return { kind: "error", error: "Could not find a YouTube video ID in that link" };
+      return {
+        kind: "error",
+        error: "Could not find a YouTube video ID in that link",
+      };
     }
-    return { kind: "youtube", url: `https://www.youtube.com/watch?v=${videoId}` };
+    return {
+      kind: "youtube",
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+    };
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return { kind: "error", error: "Only http:// or https:// links are supported" };
+    return {
+      kind: "error",
+      error: "Only http:// or https:// links are supported",
+    };
   }
 
   return { kind: "custom", url: v };
@@ -150,10 +166,10 @@ export function resolveTrackSpec(raw?: string): ResolvedTrack {
  */
 export function resolveLocalTrack(raw?: string): string | undefined {
   const v = (raw ?? "").trim();
-  if (v === "/audio/ambient-drone.mp3" || v === "/audio/stranger-kids.mp3") {
-    return v;
+  if (isLocalTrack(v)) {
+    return LOCAL_TRACK;
   }
-  if (v === "stranger") return LOCAL_TRACK_ALT;
+  if (v === "stranger") return LOCAL_TRACK;
   if (v === "drone" || v === "") return LOCAL_TRACK;
   return undefined;
 }
@@ -167,6 +183,12 @@ export class AmbientEngine {
   private muted = false;
   private track = "";
   private started = false;
+  /**
+   * Set while the Theme & Background Music player owns the speakers. The
+   * ambient bed must not restart on the next pointerdown mid-track, so this is
+   * checked by every start path and is not a persisted mute.
+   */
+  private suppressed = false;
   private unlockBound = false;
   /** Public so the singleton can be re-wired after first construction. */
   onStateChange: (() => void) | null = null;
@@ -225,12 +247,40 @@ export class AmbientEngine {
     writeMuted(muted);
     try {
       this.applyGain();
-      if (!muted && this.unlocked && !this.started) {
+      if (!muted && this.unlocked && !this.started && !this.suppressed) {
         this.start();
         return;
       }
     } catch {
       /* silent audio is acceptable; a frozen toggle is not */
+    }
+    this.notify();
+  }
+
+  /**
+   * Hand the audio session to the Music Vault player. Unlike `setMuted`, this
+   * persists nothing: closing the player restores the ambient bed exactly as
+   * the user left it.
+   */
+  suspendForMusic() {
+    this.suppressed = true;
+    if (this.started) {
+      try {
+        this.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+    this.notify();
+  }
+
+  /** Give the ambient bed back after the vault player is closed. */
+  resumeAfterMusic() {
+    this.suppressed = false;
+    try {
+      if (this.unlocked && !this.muted && !this.started) this.start();
+    } catch {
+      /* autoplay policy — the next gesture retries */
     }
     this.notify();
   }
@@ -265,7 +315,7 @@ export class AmbientEngine {
     if (this.unlocked) return;
     this.unlocked = true;
     try {
-      if (!this.started && !this.muted) this.start();
+      if (!this.started && !this.muted && !this.suppressed) this.start();
     } catch {
       /* autoplay policy or a blocked context: stay silent */
     }
@@ -325,7 +375,10 @@ export class AmbientEngine {
     const iframe = document.createElement("iframe");
     iframe.src = embed;
     iframe.title = "Background audio embed";
-    iframe.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture");
+    iframe.setAttribute(
+      "allow",
+      "autoplay; encrypted-media; picture-in-picture",
+    );
     iframe.setAttribute("allowfullscreen", "false");
     iframe.hidden = true;
     iframe.loading = "lazy";
@@ -395,15 +448,23 @@ export class AmbientEngine {
     el.setAttribute("playsinline", "");
     el.setAttribute("preload", "auto");
     el.src = this.track;
-    el.addEventListener("error", () => {
-      this.stop();
-      this.startDrone();
-    }, { once: true });
-    el.addEventListener("canplaythrough", () => {
-      if (!this.started) {
-        el.play().catch(() => {});
-      }
-    }, { once: true });
+    el.addEventListener(
+      "error",
+      () => {
+        this.stop();
+        this.startDrone();
+      },
+      { once: true },
+    );
+    el.addEventListener(
+      "canplaythrough",
+      () => {
+        if (!this.started) {
+          el.play().catch(() => {});
+        }
+      },
+      { once: true },
+    );
     try {
       el.play().catch(() => {});
     } catch {
@@ -429,7 +490,7 @@ export class AmbientEngine {
   }
 
   private start() {
-    if (this.started) return;
+    if (this.started || this.suppressed) return;
     this.selectSource();
   }
 
@@ -468,7 +529,8 @@ export class AmbientEngine {
     if (this.ctx) return this.ctx;
     const Ctor: typeof AudioContext | undefined =
       window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
     if (!Ctor) return null;
     try {
       this.ctx = new Ctor();
@@ -487,6 +549,7 @@ export class AmbientEngine {
     this.stop();
     this.unlocked = false;
     this.started = false;
+    this.suppressed = false;
     if (this.unlockBound) {
       window.removeEventListener("pointerdown", this.autoUnlockHandler, false);
       window.removeEventListener("keydown", this.autoUnlockHandler, false);

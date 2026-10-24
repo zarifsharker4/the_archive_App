@@ -70,7 +70,7 @@ export function SettingsHub() {
         </div>
       </header>
 
-      {/* Appearance moved to the standalone Themes tab (Specification Section 1) */}
+      {/* Appearance + background music live in one standalone module. */}
       <Link
         to="/dashboard/themes"
         className="glass flex items-center gap-3 rounded-2xl p-4 transition-colors hover:border-primary/50"
@@ -79,9 +79,11 @@ export function SettingsHub() {
           <Palette className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Themes &amp; Font Size</span>
+          <span className="block text-sm font-semibold">
+            Theme &amp; Background Music
+          </span>
           <span className="block text-xs text-muted-foreground">
-            {THEMES.length} themes and 4 scaling presets
+            {THEMES.length} themes, 25 cloud tracks, 4 scaling presets
           </span>
         </span>
       </Link>

@@ -6,6 +6,8 @@ release/
 # Xcode output (a local `xcodebuild` leaves both of these behind)
 ios/build/
 ios/App/Pods/
+# `npx cap sync ios` copies dist/ into the app bundle; build output, not source
+ios/App/App/public/
 xcuserdata/
 *.tsbuildinfo
 isolate
