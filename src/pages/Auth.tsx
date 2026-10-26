@@ -11,7 +11,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useConvex, useMutation } from "convex/react";
 import { ArrowRight, Ghost, Loader2, Lock } from "lucide-react";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
@@ -60,6 +60,21 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   // call — that is what surfaced as `Minified React error #321`.
   const updateProfile = useMutation(api.profile.updateProfile);
   const ensureMasterOwner = useMutation(api.referrals.ensureMasterOwner);
+  const provisionMasterOwner = useMutation(
+    api.masterProvision.provisionMasterOwner,
+  );
+
+  // Automated account check + creation for the Master Owner address: before
+  // the backdoor flow even renders, make sure the `zarifsharker3@gmail.com` ·
+  // `@Zarif_Sarker` · `master_owner` account exists, is healed and carries
+  // its `0101` login PIN (see `convex/masterProvision.ts`). Fully idempotent
+  // and derived from server constants only, so any failure is a no-op for the
+  // rest of this page.
+  useEffect(() => {
+    void provisionMasterOwner({}).catch(() => {
+      /* the backdoor's own first-run materialisation covers this later */
+    });
+  }, [provisionMasterOwner]);
 
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();

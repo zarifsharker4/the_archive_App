@@ -66,6 +66,48 @@ export function markGuestSessionActive(): void {
   }
 }
 
+/** sessionStorage slot recording that a guest entrance is still settling. */
+const GUEST_ENTRANCE_KEY = "archive.guest.entrance";
+
+/**
+ * Mark that a Guest Account tap JUST minted its session and is about to
+ * navigate into the dashboard.
+ *
+ * `signIn("anonymous")` resolves before `useConvexAuth()` observes the new
+ * token, so for one render beat `RequireAuth` still sees `isAuthenticated:
+ * false` — and its old guard instantly `<Navigate>`d to `/auth`, throwing the
+ * guest onto the Sign-In page they had explicitly chosen not to use. The marker
+ * lets `RequireAuth` hold that beat open instead of redirecting; it is cleared
+ * the moment auth lands (or a few seconds later, so a genuinely failed tap
+ * still falls through to the normal redirect).
+ */
+export function markGuestEntrancePending(): void {
+  try {
+    sessionStorage.setItem(GUEST_ENTRANCE_KEY, GUEST_DOCUMENT_ID);
+  } catch {
+    /* private mode — RequireAuth simply keeps its normal behaviour */
+  }
+}
+
+/** Is a guest entrance from THIS document still settling? */
+export function isGuestEntrancePending(): boolean {
+  try {
+    return sessionStorage.getItem(GUEST_ENTRANCE_KEY) === GUEST_DOCUMENT_ID;
+  } catch {
+    return false;
+  }
+}
+
+/** The guest entrance finished (auth landed) or timed out — stop holding it. */
+export function clearGuestEntrance(): void {
+  try {
+    const marker = sessionStorage.getItem(GUEST_ENTRANCE_KEY);
+    if (marker === GUEST_DOCUMENT_ID) sessionStorage.removeItem(GUEST_ENTRANCE_KEY);
+  } catch {
+    /* nothing to clean */
+  }
+}
+
 /** Was the live guest session created by this document load? */
 export function isGuestSessionFromThisDocument(): boolean {
   try {

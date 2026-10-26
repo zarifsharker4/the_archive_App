@@ -23,7 +23,10 @@ import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
 import { GuestTagDrop } from "@/components/archive/GuestTagDrop";
-import { markGuestSessionActive } from "@/lib/guest-session";
+import {
+  markGuestEntrancePending,
+  markGuestSessionActive,
+} from "@/lib/guest-session";
 import { toast } from "sonner";
 import { useTheme } from "@/lib/theme-provider";
 import { useState, useCallback } from "react";
@@ -183,6 +186,12 @@ export default function Landing() {
       // any navigation so the guard can never race the sign-in; if all
       // allocation attempts below fail, the entrance gate allocates one.
       markGuestSessionActive();
+      // Record that a guest entrance is in flight, so `RequireAuth` holds the
+      // dashboard open for the beat between `signIn` resolving and the auth
+      // provider observing the session — without this, that guard's
+      // `isAuthenticated: false` snapshot bounced the fresh guest onto the
+      // Sign-In page (`/auth`) instead of straight into the dashboard.
+      markGuestEntrancePending();
       handOffSession();
       entered = true;
     } catch {
