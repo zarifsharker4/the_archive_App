@@ -1,7 +1,7 @@
 {
   "name": "the-archive",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.0.2",
   "description": "The Archive — drops on pure OLED black. Native desktop, Android and iOS shells around the same offline bundle.",
   "author": "zarifsharker4",
   "license": "UNLICENSED",
