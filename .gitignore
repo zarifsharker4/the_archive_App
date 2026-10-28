@@ -14,3 +14,6 @@ isolate
 .vercel
 canvas-3.2.3.tgz
 scripts/install-deps.sh
+
+# tokenizer configses and generated auth key material — never commit
+.auth-env-local/

@@ -41,6 +41,7 @@
     "verify:session-migration": "bun scripts/verify-session-migration.ts",
     "verify:native": "bun scripts/verify-native.ts",
     "verify:master-auth": "bun scripts/verify-master-auth.ts",
+    "setup:auth-env": "node scripts/setup-auth-env.mjs",
     "verify:music": "bun scripts/verify-music.ts"
   },
   "dependencies": {

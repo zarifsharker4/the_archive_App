@@ -49,7 +49,22 @@ Why the file: a committed `buildCommand`/`installCommand` in `vercel.json` overr
 From your own machine: `npx convex login` once (opens a browser), then `npx convex deploy` from the repo root. In CI, or any box without a browser, set `CONVEX_DEPLOY_KEY` in the environment instead and it runs non-interactively. From this cloud sandbox neither exists, so the deploy cannot be triggered here — it must come from your machine or from CI.
 
 ## Convex production environment variables
-Set these on the Convex production deployment (`dashing-duck-771`), in Convex Dashboard → Settings → Environment Variables (or via the CLI if you have a deploy key):
+Set these on the Convex production deployment (`dashing-duck-771`), in Convex Dashboard → Settings → Environment Variables (or via the CLI if you have a deploy key with `deployment:env:write`):
+
+Required for ALL sign-in (guests, finisher, master-owner backdoor, tag/PIN):
+- `JWT_PRIVATE_KEY` — RS256 PKCS#8 RSA private key the backend signs session JWTs with
+- `JWKS` — the matching public-key JWK set (`{"keys":[{"kty":"RSA","alg":"RS256","use":"sig","n":"…","e":"AQAB"}]}`)
+
+Required for email/OTP flows:
+- `SITE_URL` — redirect base for auth flows: `https://dashing-duck-771.convex.site`
+
+If `JWT_PRIVATE_KEY` is missing, `auth:signIn` fails with `Missing environment variable `JWT_PRIVATE_KEY`` for **every** token-minting path, which presents itself as broken guest creation and a dead master-owner backdoor. `npx convex deploy` alone does not create these (local `convex dev` sessions generate them for dev deployments only). The one-command fix on any Convex-authenticated machine:
+
+```sh
+npm run setup:auth-env        # generates + sets JWT_PRIVATE_KEY, JWKS, SITE_URL
+```
+
+Or, from a box where the CLI lacks `deployment:env:write`, run `npm run setup:auth-env -- --write-files <dir>` and paste the three files into the dashboard, then delete them.
 
 Required for auth:
 - `VLY_CONVEX_AUTH_ISSUER` = `https://freebuff.com`
