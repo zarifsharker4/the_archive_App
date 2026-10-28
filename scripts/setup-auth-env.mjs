@@ -38,13 +38,19 @@ function siteUrl() {
 }
 
 function convexEnvSet(name, value) {
-  // argv is passed directly (no shell), so PEM newlines and JSON quotes stay intact.
-  const result = spawnSync("npx", ["convex", "env", "set", name, value], {
+  // argv is passed directly (no shell), and `--` stops commander from
+  // mishearing a PEM body as an option flag when a value starts with "-".
+  const result = spawnSync("npx", ["convex", "env", "set", "--", name, value], {
     stdio: ["ignore", "pipe", "pipe"],
     encoding: "utf8",
   });
   const ok = result.status === 0;
-  const text = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+  // A CLI parse error can echo the argv back — strip every value before display.
+  const text = `${result.stdout ?? ""}${result.stderr ?? ""}`
+    .split("\n")
+    .filter((line) => !line.includes(value) && !line.includes("BEGIN"))
+    .join("\n")
+    .trim();
   return { ok, text };
 }
 
@@ -74,19 +80,19 @@ async function main() {
   }
 
   const steps = [
-    ["JWT_PRIVATE_KEY", privateKeyPem],
-    ["JWKS", jwks],
-    ["SITE_URL", site],
+    ["JWT_PRIVATE_KEY", privateKeyPem, "(generated fresh each run)"],
+    ["JWKS", jwks, "(matches the generated private key)"],
+    ["SITE_URL", site, site],
   ];
 
   let failed = false;
-  for (const [name, value] of steps) {
+  for (const [name, value, shown] of steps) {
     const { ok, text } = convexEnvSet(name, value);
     if (ok) {
       console.log(`  ✓ ${name} set (value hidden)`);
     } else {
       failed = true;
-      console.error(`  ✖ ${name}: ${text}`);
+      console.error(`  ✖ ${name}: ${text || `failed to set ${name} via the CLI (${shown})`}`);
     }
   }
 
