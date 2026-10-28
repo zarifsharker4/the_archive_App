@@ -20,7 +20,7 @@
  */
 
 /** The canonical production deployment. Change this only when the backend moves. */
-const PINNED_CONVEX_URL = "https://cheery-starfish-247.convex.cloud";
+const PINNED_CONVEX_URL = "https://dashing-duck-771.convex.cloud";
 
 function normalize(raw: unknown): string | null {
   if (typeof raw !== "string") return null;

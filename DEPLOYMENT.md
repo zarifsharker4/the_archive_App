@@ -5,7 +5,7 @@
 - **Vercel** serves the primary public production frontend.
 - Both environments share one Convex backend so identities, roles, and records persist across hosts.
 
-The backend is **`cheery-starfish-247`** — the deployment `PINNED_CONVEX_URL` in `src/lib/convex-url.ts` points at, and the only one that answers with this repo's functions. If the deployment ever moves, update `PINNED_CONVEX_URL` and the env instructions below **together**; the two must never disagree, because a deploy key aimed at one deployment plus a frontend aimed at another is exactly how `entitlements.proStatus` ends up 404ing.
+The backend is **`dashing-duck-771`** — the deployment `PINNED_CONVEX_URL` in `src/lib/convex-url.ts` points at, `VITE_CONVEX_URL` is expected to name, and the deployment that answers with this repo's functions (`messages:listGroups` was validated live on it). If the deployment ever moves, update `PINNED_CONVEX_URL`, the `VITE_CONVEX_URL` here and on Vercel, and the deploy key target **together**; the two must never disagree, because a deploy key aimed at one deployment plus a frontend aimed at another is exactly how `entitlements.proStatus` ends up 404ing.
 
 > Earlier copies of this file said `third-fish-861`. It resolves, but it answers a bare `Server Error` for a real function (`profile:listDirectory`) *and* for a deliberately fake one (a healthy deployment says "Could not find public function" for the fake one). It therefore does not serve this repo's functions — whether it is empty, half-provisioned or simply unreachable from outside, only the dashboard can say. Do not point Vercel, a deploy key, or the pin at it until it is confirmed there.
 
@@ -13,7 +13,9 @@ The backend is **`cheery-starfish-247`** — the deployment `PINNED_CONVEX_URL` 
 The Vercel GitHub integration deploys on push to `main` with no extra workflow file. Ensure the Vercel project's Production Branch is `main`.
 
 Set this in Vercel → Project Settings → Environment Variables, with **Production** checked:
-- `VITE_CONVEX_URL` = `https://cheery-starfish-247.convex.cloud`
+- `VITE_CONVEX_URL` = `https://dashing-duck-771.convex.cloud`
+
+If a deploy ships without `VITE_CONVEX_URL`, the app now falls back to the same deployment via the updated `PINNED_CONVEX_URL`, so it boots regardless — but keep both set explicitly so frontend and backend version together.
 
 Only `VITE_*` variables are inlined by Vite at build time. `VLY_CONVEX_AUTH_ISSUER` is **not** a Vercel variable: `src/convex/auth.config.ts` reads it on the backend, so it belongs on the Convex deployment (see below). `.env.local` on disk is ignored by Vercel.
 
@@ -22,10 +24,10 @@ If you adopt Option B below, drop `VITE_CONVEX_URL` from Vercel entirely — `co
 If you prefer the build to always target a specific backend regardless of Vercel env, leave `VITE_CONVEX_URL` unset and rely on the pinned URL. That still lets the site boot, but the recommended setup is to pin it explicitly so the frontend and backend are versioned together.
 
 ## Backend on Convex
-`npx convex deploy` is the only thing that pushes functions, the schema and the crons to `cheery-starfish-247`. Nothing does it for you: a Vercel project connected to a repo does **not** deploy Convex on its own (only a project created through Convex's own Vercel Marketplace integration is wired up automatically). Pick one path below and disable the other, or every commit pushes the backend twice.
+`npx convex deploy` is the only thing that pushes functions, the schema and the crons to `dashing-duck-771`. Nothing does it for you: a Vercel project connected to a repo does **not** deploy Convex on its own (only a project created through Convex's own Vercel Marketplace integration is wired up automatically). Pick one path below and disable the other, or every commit pushes the backend twice.
 
 ### Where the deploy key comes from
-Convex Dashboard → open the **`cheery-starfish-247`** deployment → *Deployment Settings → General → Generate Production Deploy Key* → grant it `deployment:deploy`. It is displayed once, so paste it straight into the secret store:
+Convex Dashboard → open the **`dashing-duck-771`** deployment (project `the-archive`) → *Deployment Settings → General → Generate Production Deploy Key* → grant it `deployment:deploy`. It is displayed once, so paste it straight into the secret store:
 
 - **GitHub Actions path** — repo → *Settings → Secrets and variables → Actions → New repository secret*, named exactly `CONVEX_DEPLOY_KEY`, then re-run the failed run. An undefined GitHub secret expands to the empty string, so the workflow executes `npx convex deploy` with no key in a non-interactive runner, where there is no browser to log in with: it fails immediately. That is the bug to fix, not the workflow file.
 - **Vercel path** — Vercel → *Project → Settings → Environment Variables*, key `CONVEX_DEPLOY_KEY`, scoped to **Production**. Also add a *Preview* deploy key (Convex: project *Settings → Generate Preview Deploy Key*) scoped to **Preview**, otherwise preview deployments that run the coupled command fail for want of a key.
@@ -47,11 +49,11 @@ Why the file: a committed `buildCommand`/`installCommand` in `vercel.json` overr
 From your own machine: `npx convex login` once (opens a browser), then `npx convex deploy` from the repo root. In CI, or any box without a browser, set `CONVEX_DEPLOY_KEY` in the environment instead and it runs non-interactively. From this cloud sandbox neither exists, so the deploy cannot be triggered here — it must come from your machine or from CI.
 
 ## Convex production environment variables
-Set these on the Convex production deployment (`cheery-starfish-247`), in Convex Dashboard → Settings → Environment Variables (or via the CLI if you have a deploy key):
+Set these on the Convex production deployment (`dashing-duck-771`), in Convex Dashboard → Settings → Environment Variables (or via the CLI if you have a deploy key):
 
 Required for auth:
 - `VLY_CONVEX_AUTH_ISSUER` = `https://freebuff.com`
-- `CONVEX_SITE_URL` = the deployment's site URL, e.g. `https://cheery-starfish-247.convex.site`
+- `CONVEX_SITE_URL` = the deployment's site URL, e.g. `https://dashing-duck-771.convex.site`
 
 Required for AI assistants:
 - `GEMINI_API_KEY` — Google Gemini key for the Gemini-backed path
