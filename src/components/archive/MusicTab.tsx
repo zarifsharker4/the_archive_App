@@ -11,13 +11,20 @@ import {
   SkipBack,
   SkipForward,
   Trash2,
+  Upload,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Slider } from "@/components/ui/slider";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { useAuth } from "@/hooks/use-auth";
+import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
 import { useMusicPlayer, useMusicProgress } from "@/hooks/use-music-player";
+import { isOwnerTag } from "@/lib/owner";
+import { useMutation } from "convex/react";
 import { getFxEngine } from "@/lib/audio-fx";
 import { getMusicPlayer } from "@/lib/music-player";
 import {
@@ -68,6 +75,72 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
   >({});
   const [ready, setReady] = useState(false);
   const controllers = useRef(new Map<string, AbortController>());
+
+  // Cloud masters: the deployment's Convex Storage is now the primary source, so
+  // the card badge can say whether the *real* track is in the cloud or whether
+  // this build is still falling back to the packaged stem.
+  const cloudLibrary = useCloudMusicLibrary();
+  const cloudById = useMemo(
+    () => new Map((cloudLibrary ?? []).map((row) => [row.trackId, row])),
+    [cloudLibrary],
+  );
+  const cloudCount = cloudById.size;
+
+  const { user } = useAuth();
+  const isMaster = isOwnerTag(user?.tag);
+  const requestUploadUrl = useMutation(api.music.uploadUrl);
+  const attachMaster = useMutation(api.music.attach);
+  const detachMaster = useMutation(api.music.detach);
+  const filePicker = useRef<HTMLInputElement>(null);
+  const [uploadTarget, setUploadTarget] = useState<MusicTrack | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
+
+  /**
+   * Upload an owned master into Convex Storage and bind it to its catalogue id.
+   *
+   * Three steps, all server-authorised: ask for a one-shot upload URL, PUT the
+   * bytes to it, then attach the resulting storage id to the track. Only the
+   * Master Owner can do this (`convex/music.ts`), and the file's size and MIME
+   * are re-checked from Convex's own metadata on attach.
+   */
+  const handleUpload = async (track: MusicTrack, file: File) => {
+    setUploading(track.id);
+    try {
+      const target = await requestUploadUrl({ trackId: track.id });
+      const response = await fetch(target, {
+        method: "POST",
+        headers: { "Content-Type": file.type || "audio/mpeg" },
+        body: file,
+      });
+      if (!response.ok) throw new Error(`Upload failed (${response.status})`);
+      const { storageId } = (await response.json()) as {
+        storageId: Id<"_storage">;
+      };
+      const saved = await attachMaster({ trackId: track.id, storageId });
+      toast.success("Cloud master uploaded", {
+        description: `${track.title} · ${formatBytes(saved.bytes)}`,
+      });
+    } catch (caught) {
+      toast.error("Upload failed", {
+        description:
+          caught instanceof Error ? caught.message : "Try a smaller audio file.",
+      });
+    } finally {
+      setUploading(null);
+      setUploadTarget(null);
+    }
+  };
+
+  const handleDetach = async (track: MusicTrack) => {
+    try {
+      await detachMaster({ trackId: track.id });
+      toast.success("Removed from the cloud library");
+    } catch (caught) {
+      toast.error(
+        caught instanceof Error ? caught.message : "Could not remove that master.",
+      );
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -176,8 +249,10 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {MUSIC_TRACKS.length} curated tracks ·{" "}
-            {formatRuntime(MUSIC_TOTAL_RUNTIME)} of background music · stored in
-            the Archive audio bucket
+            {formatRuntime(MUSIC_TOTAL_RUNTIME)} of background music ·{" "}
+            {cloudCount > 0
+              ? `${cloudCount} master${cloudCount === 1 ? "" : "s"} in Convex cloud storage`
+              : "cloud library empty — bundled loops play until masters are uploaded"}
           </p>
         </div>
         <div className="flex items-center gap-2 rounded-xl border border-border bg-card/60 px-3 py-2 font-mono text-[10px] text-muted-foreground">
@@ -311,6 +386,47 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
                   {downloaded ? "Offline" : "Cloud"}
                 </span>
 
+                {cloudById.has(track.id) && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary"
+                    title="The real master for this track is stored in Convex Storage"
+                  >
+                    <Cloud className="size-3" />
+                    Master
+                  </span>
+                )}
+
+                {isMaster &&
+                  (cloudById.has(track.id) ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleDetach(track)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
+                      aria-label={`Remove the cloud master for ${track.title}`}
+                    >
+                      <Trash2 className="size-3" />
+                      Master
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={uploading === track.id}
+                      onClick={() => {
+                        setUploadTarget(track);
+                        filePicker.current?.click();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-50"
+                      aria-label={`Upload the master audio for ${track.title}`}
+                    >
+                      {uploading === track.id ? (
+                        <Loader2 className="size-3 animate-spin" />
+                      ) : (
+                        <Upload className="size-3" />
+                      )}
+                      Upload
+                    </button>
+                  ))}
+
                 {downloaded ? (
                   <button
                     type="button"
@@ -351,12 +467,29 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
         </p>
       )}
 
+      {/* One hidden picker for the whole list: the card sets the target, the
+          change handler uploads to Convex Storage. */}
+      {isMaster && (
+        <input
+          ref={filePicker}
+          type="file"
+          accept="audio/*,.mp3,.m4a,.ogg,.wav"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            const track = uploadTarget;
+            event.target.value = "";
+            if (file && track) void handleUpload(track, file);
+          }}
+        />
+      )}
+
       <p className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-foreground">
         <Music4 className="mt-0.5 size-3.5 shrink-0" />
-        Masters stream from the Archive audio bucket. If a bucket object is not
-        reachable on this build, Download writes a locally rendered stem to this
-        device instead — either way the saved file plays offline, anywhere in
-        the app.
+        Masters are streamed from Convex cloud storage, so the right track plays
+        on every device. {isMaster
+          ? "You are the Master Owner: use Upload on a track to store the real audio file in the cloud library."
+          : "If a master is missing on this build, Download writes a freshly rendered stem to this device instead — either way the saved file plays offline, anywhere in the app."}
       </p>
 
       {error && (

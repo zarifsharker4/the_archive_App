@@ -11,6 +11,7 @@ import {
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useAccounts } from "@/lib/account-context";
+import { addAccount } from "@/lib/accounts";
 import { purgeEverything } from "@/lib/purge";
 import { RoleBadge, SlotAvatar, TagAvatar } from "./bits";
 import { AddAccountModal } from "./AddAccountModal";
@@ -126,6 +127,23 @@ export function AccountDrawer({
   const proceedWithAdd = () => {
     const clean = email.trim();
     if (!EMAIL_RE.test(clean)) return;
+
+    // Snapshot the live session into its own slot *before* leaving for the
+    // sign-in screen. Convex Auth keeps one token per origin, so without this
+    // adding a second account would overwrite the only snapshot this device
+    // holds and the account being left could never be switched back to.
+    if (user?._id) {
+      try {
+        addAccount(
+          String(user._id),
+          user.tag ?? "anonymous",
+          user.role ?? "free",
+        );
+      } catch {
+        /* private mode — the same-tab session still works */
+      }
+    }
+
     const emailParam = `email=${encodeURIComponent(clean)}`;
     // Existing account → sign-in flow; brand-new address → registration.
     navigate(status?.exists ? `/auth?${emailParam}` : `/auth?mode=signUp&${emailParam}`, {
@@ -207,7 +225,19 @@ export function AccountDrawer({
                             size="sm"
                             variant="outline"
                             className="h-7 shrink-0 text-[11px]"
-                            onClick={() => switchTo(acct.id)}
+                            onClick={() => {
+                              const result = switchTo(acct.id);
+                              if (result === "needs-signin") {
+                                // A placeholder slot (name + avatar, never signed
+                                // in here) is finished by signing in, not by a
+                                // silent sign-out of the current account.
+                                handleClose(false);
+                                navigate("/auth", { replace: false });
+                                toast.info("Sign in to finish adding this account", {
+                                  description: `${acct.tag} has no saved session on this device yet.`,
+                                });
+                              }
+                            }}
                           >
                             Switch
                           </Button>

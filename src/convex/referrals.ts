@@ -93,6 +93,94 @@ export function isOwner(user: Doc<"users">): boolean {
 }
 
 /**
+ * Enforce "one Master Owner, and only this address" on existing data.
+ *
+ * The role used to be reachable from four addresses (`OWNER_EMAILS`), and the
+ * hidden handoff could leave a second `@master_owner` row behind, so a data
+ * sweep is needed as well as the constant change. This is an
+ * `internalMutation`: it can only be run from the Convex CLI or a server-side
+ * caller, never by a client.
+ *
+ * It is deliberately *fail-safe*: if no row is bound to `OWNER_EMAIL` it does
+ * nothing at all and reports `keeper: null`. Demoting every candidate without a
+ * confirmed keeper would permanently lock the owner out of his own app, which
+ * is a far worse failure than a stale duplicate.
+ *
+ *   bun convex run referrals:enforceSingleMasterOwner
+ */
+export const enforceSingleMasterOwner = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const masterEmail = OWNER_EMAIL.trim().toLowerCase();
+    const users = await ctx.db.query("users").collect();
+    const hasMasterEmail = (user: Doc<"users">) =>
+      (user.email ?? "").trim().toLowerCase() === masterEmail;
+
+    const candidates = users.filter(
+      (user) => isOwnerTag(user.tag) || user.role === "master_owner",
+    );
+
+    // Preferred keeper: the owner email *and* an owner handle. Then the owner
+    // email with any handle. Nothing else is ever promoted.
+    const keeper =
+      candidates.find((user) => hasMasterEmail(user) && isOwnerTag(user.tag)) ??
+      candidates.find(hasMasterEmail) ??
+      null;
+
+    if (!keeper) {
+      return {
+        keeper: null,
+        demoted: [],
+        note: `No account is bound to ${OWNER_EMAIL} — nothing changed. Sign in with that address first.`,
+      };
+    }
+
+    const demoted: {
+      userId: Doc<"users">["_id"];
+      tag: string | null;
+      email: string | null;
+    }[] = [];
+
+    for (const user of candidates) {
+      if (user._id === keeper._id) continue;
+      await ctx.db.patch(user._id, {
+        role: "user",
+        ...(isOwnerTag(user.tag)
+          ? { tag: `@released_owner_${String(user._id).slice(-6)}` }
+          : {}),
+      });
+      demoted.push({
+        userId: user._id,
+        tag: user.tag ?? null,
+        email: user.email ?? null,
+      });
+    }
+
+    await ctx.db.patch(keeper._id, {
+      role: "master_owner",
+      tag: OWNER_TAG,
+      quarantined: false,
+      email: keeper.email ?? OWNER_EMAIL,
+    });
+
+    return {
+      keeper: {
+        userId: keeper._id,
+        tag: OWNER_TAG,
+        email: keeper.email ?? OWNER_EMAIL,
+      },
+      demoted,
+      note:
+        demoted.length > 0
+          ? "Demoted every other owner row; the Master role is now exclusive to " +
+            OWNER_EMAIL +
+            "."
+          : `Master role confirmed exclusive to ${OWNER_EMAIL}.`,
+    };
+  },
+});
+
+/**
  * Delete every row `ownerId` owns across every content + auth table.
  *
  * Shared by `restoreSoleMasterOwner` (purge by tag) and

@@ -5,6 +5,8 @@ import { ThemeProvider } from "@/lib/theme-provider";
 import { AccountProvider } from "@/lib/account-context";
 import { AddAccountModal } from "@/components/archive/AddAccountModal";
 import { PanicLockGate } from "@/components/archive/PanicLock";
+import { useAuth } from "@/hooks/use-auth";
+import { isOwnerTag } from "@/lib/owner";
 import { WipedGuard } from "@/components/archive/WipedGuard";
 import { GuestSessionGuard } from "@/components/archive/GuestSessionGuard";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
@@ -82,6 +84,27 @@ const MasterDashboardPage = lazy(() =>
     default: m.MasterDashboard,
   })),
 );
+
+/**
+ * Trash & Quarantine / Master Controls — Master Owner only.
+ *
+ * The tile is already hidden from every other account, and the backend queries
+ * behind this page return empty lists for non-owners, but typing the URL used to
+ * render an empty admin surface in a regular or Co-Owner account. Those accounts
+ * are now sent straight back to The Grid.
+ */
+function MasterOnly({ children }: { children: React.ReactNode }) {
+  const { user, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center text-muted-foreground">
+        <RefreshCw className="size-5 animate-spin" />
+      </div>
+    );
+  }
+  if (!isOwnerTag(user?.tag)) return <Navigate to="/dashboard" replace />;
+  return <>{children}</>;
+}
 const ForumsHubPage = lazy(() =>
   import("./components/archive/ForumsHub.tsx").then((m) => ({
     default: m.ForumsHub,
@@ -564,7 +587,14 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="ai" element={<AIHubPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />
                 <Route path="themes" element={<ThemesPage />} />
-                <Route path="master" element={<MasterDashboardPage />} />
+                <Route
+                  path="master"
+                  element={
+                    <MasterOnly>
+                      <MasterDashboardPage />
+                    </MasterOnly>
+                  }
+                />
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="drop/:postId" element={<DropDetailPage />} />
                 <Route path="u/:tag" element={<ProfilePage />} />

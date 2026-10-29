@@ -1,34 +1,43 @@
 /**
  * Background Audio Engine.
  *
- * Single source of truth for the ambient background audio player. Sources:
+ * Single source of truth for the ambient background audio player. Sources, in
+ * priority order:
  *
- *   1. **Default YouTube background track** — the app's default ambient source.
- *      Because YouTube does not expose raw audio streams to the browser from a
- *      watch URL, this is played through the official YouTube embed iframe player
- *      instead of an `<audio fetch>` pipeline. The embed keeps the requested
- *      YouTube URL functional as background audio while staying within the platform's
- *      playback model.
+ *   1. **The official catalogue's default track** (`defaultAmbientTrackUrl()`):
+ *      the cloud master uploaded through Theme & Background Music → Music
+ *      (Convex Storage) when one exists, otherwise the ambient loop bundled in
+ *      `public/audio/ambient-drone.mp3`.
  *   2. **Local bundled track** — `ambient-drone.mp3`, shipped inside
  *      `public/audio/`. It starts without any external request or CORS
- *      dependency. (The old `stranger-kids.mp3` alias pointed at a 9-byte
- *      placeholder that could never decode; both aliases now resolve to the
- *      real bundled file.)
+ *      dependency.
  *   3. **Custom track URL** — a user-supplied http(s) stream or media file set
  *      in Settings, played through an `<audio loop>` element.
- *   4. **Synthesized drone** — the fallback when the track input is empty or
- *      unresolvable. Built with the Web Audio API (three detuned oscillators +
+ *   4. **Synthesized drone** — the fallback only when the chosen source cannot
+ *      be decoded. Built with the Web Audio API (three detuned oscillators +
  *      slow filter LFO) so the loop is genuinely seamless.
+ *
+ * It used to default to an unrelated third-party YouTube video, which is why
+ * "the wrong random music" played on every screen: the bed started before the
+ * user had chosen anything, and what it started with was not from the official
+ * list. An empty track selection now means *the catalogue default*, resolved at
+ * play time so a newly uploaded cloud master is picked up without a reload.
  *
  * Browsers block audio until a user gesture, so nothing is created until
  * `unlock()` is called from a real interaction. Mute state persists per device.
  */
 
+import { defaultAmbientTrackUrl } from "@/lib/music-vault";
+
 const MUTE_KEY = "archive.audio.muted";
 const TRACK_KEY = "archive.audio.track";
 
-/** Default background audio track URL (YouTube source). */
-export const DEFAULT_TRACK_URL = "https://www.youtube.com/watch?v=MjKSFxu1HCE";
+/**
+ * Sentinel for "no explicit choice". The real URL is resolved per playback from
+ * `defaultAmbientTrackUrl()`, because a signed cloud URL must never be persisted
+ * (it expires) and a newly uploaded master should take effect immediately.
+ */
+export const DEFAULT_TRACK_URL = "";
 
 const LOCAL_TRACK = "/audio/ambient-drone.mp3";
 /** Saved preferences from before the broken second asset was removed. */
@@ -107,7 +116,11 @@ export function resolveTrackSpec(raw?: string): ResolvedTrack {
     return { kind: "local", url: LOCAL_TRACK };
   }
   if (v === "stranger") return { kind: "local", url: LOCAL_TRACK };
-  if (v === "drone" || v === "") return { kind: "drone" };
+  if (v === "drone") return { kind: "drone" };
+  // Empty means "the catalogue default" and is resolved by the engine through
+  // `effectiveSpec()`; a root-relative path is an in-app asset.
+  if (v === "") return { kind: "drone" };
+  if (v.startsWith("/")) return { kind: "local", url: v };
 
   let parsed: URL;
   try {
@@ -220,12 +233,19 @@ export class AmbientEngine {
   }
 
   get currentTrack(): string {
-    const resolved = resolveTrackSpec(this.track);
+    const resolved = resolveTrackSpec(this.effectiveSpec());
     if (resolved.kind === "local") return resolved.url;
     if (resolved.kind === "youtube") return resolved.url;
     if (resolved.kind === "custom") return resolved.url;
     if (resolved.kind === "drone") return "built-in ambient drone";
     return "built-in ambient drone";
+  }
+
+  /** The spec actually played: the user's pick, else the catalogue default. */
+  private effectiveSpec(): string {
+    const chosen = this.track.trim();
+    if (chosen) return chosen;
+    return defaultAmbientTrackUrl();
   }
 
   /** True once audio is actually running (post-gesture). */
@@ -234,12 +254,26 @@ export class AmbientEngine {
   }
 
   get isUsingCustomTrack(): boolean {
-    const resolved = resolveTrackSpec(this.track);
-    return (
-      this.track.length > 0 &&
-      resolved.kind !== "local" &&
-      !(resolved.kind === "youtube" && resolved.url === DEFAULT_TRACK_URL)
-    );
+    const resolved = resolveTrackSpec(this.effectiveSpec());
+    return resolved.kind !== "local" && resolved.kind !== "drone";
+  }
+
+  /**
+   * Re-resolve the default source after the cloud library loads.
+   *
+   * Only affects a device that never picked a track: a chosen custom track is
+   * left playing untouched. This is what swaps the bundled loop for the real
+   * catalogue master as soon as its signed URL is known.
+   */
+  refreshDefaultSource() {
+    if (this.track.trim() || !this.started) return;
+    try {
+      this.stop();
+      if (this.unlocked && !this.muted && !this.suppressed) this.start();
+    } catch {
+      /* autoplay policy — the next gesture retries */
+    }
+    this.notify();
   }
 
   setMuted(muted: boolean) {
@@ -342,7 +376,7 @@ export class AmbientEngine {
   }
 
   private youtubeEmbedUrl(): string | null {
-    const resolved = resolveTrackSpec(this.track);
+    const resolved = resolveTrackSpec(this.effectiveSpec());
     if (resolved.kind !== "youtube") return null;
     let parsed: URL;
     try {
@@ -447,7 +481,7 @@ export class AmbientEngine {
     el.volume = 0.9;
     el.setAttribute("playsinline", "");
     el.setAttribute("preload", "auto");
-    el.src = this.track;
+    el.src = this.effectiveSpec();
     el.addEventListener(
       "error",
       () => {
@@ -476,7 +510,7 @@ export class AmbientEngine {
   }
 
   private selectSource() {
-    const resolved = resolveTrackSpec(this.track);
+    const resolved = resolveTrackSpec(this.effectiveSpec());
     if (resolved.kind === "error") {
       this.startDrone();
       return;

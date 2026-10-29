@@ -9,7 +9,9 @@
  */
 
 import type * as aiKeys from "../aiKeys.js";
+import type * as aiProviders from "../aiProviders.js";
 import type * as aiStudio from "../aiStudio.js";
+import type * as aiUserKeys from "../aiUserKeys.js";
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as auth_DevEmailOTP from "../auth/DevEmailOTP.js";
@@ -35,6 +37,7 @@ import type * as masterApiKey from "../masterApiKey.js";
 import type * as masterProvision from "../masterProvision.js";
 import type * as masterPurge from "../masterPurge.js";
 import type * as messages from "../messages.js";
+import type * as music from "../music.js";
 import type * as notes from "../notes.js";
 import type * as posts from "../posts.js";
 import type * as profile from "../profile.js";
@@ -57,7 +60,9 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   aiKeys: typeof aiKeys;
+  aiProviders: typeof aiProviders;
   aiStudio: typeof aiStudio;
+  aiUserKeys: typeof aiUserKeys;
   attachments: typeof attachments;
   auth: typeof auth;
   "auth/DevEmailOTP": typeof auth_DevEmailOTP;
@@ -83,6 +88,7 @@ declare const fullApi: ApiFromModules<{
   masterProvision: typeof masterProvision;
   masterPurge: typeof masterPurge;
   messages: typeof messages;
+  music: typeof music;
   notes: typeof notes;
   posts: typeof posts;
   profile: typeof profile;

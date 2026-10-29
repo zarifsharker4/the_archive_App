@@ -4,15 +4,13 @@ import { internal } from "./_generated/api";
 import { action, ActionCtx } from "./_generated/server";
 import {
   PROVIDERS,
+  looksLikeKeyRejection,
+  providerChain,
   resolveProviderKey,
   sanitizeKey,
   type Provider,
-} from "./aiStudio";
-import {
-  aiFailureMessage,
-  keyCandidates,
-  type AiKeyCandidate,
-} from "./aiKeys";
+} from "./aiProviders";
+import { aiFailureMessage, keyCandidates } from "./aiKeys";
 
 /**
  * Server-side AI proxy — the buffered half of AI Studio.
@@ -89,29 +87,44 @@ const BOTS = {
 >;
 
 /**
- * Candidate keys for a provider, server-side only, most-preferred first.
+ * The transports and keys one assistant request may attempt, most-preferred
+ * first. Server-side only — no key ever leaves this action.
  *
- * Order: the provider's own deployment env vars (through the shared, sanitised
- * resolver), then the system-wide key the Master Owner saved from
- * Settings → Owner Controls, read through an internal query so it is never
- * exposed as a public function. The second candidate is what makes a rejected
- * deployment key recoverable from inside the app — the live deployment's bound
- * keys were answered 401/403, which failed every message until the owner could
- * save a working key without touching the deployment environment.
+ * Each plan is one transport: the assistant's own endpoint first, then its
+ * `fallback` (see `./aiProviders`). Within a plan the keys are ordered by
+ * `keyCandidates`: the caller's own saved key (an explicit replacement), then
+ * the dedicated deployment key, then the Master Owner's saved system key — the
+ * latter read through an internal query so it is never a public function.
  *
  * An empty list means the call must be refused rather than attempted with an
  * empty bearer token.
  */
-async function resolveKeys(
-  ctx: ActionCtx,
-  provider: Provider,
-): Promise<AiKeyCandidate[]> {
+async function resolvePlans(ctx: ActionCtx, provider: Provider) {
+  let personal: Partial<Record<Provider, string>> = {};
+  const userId = await getAuthUserId(ctx);
+  if (userId) {
+    personal = await ctx.runQuery(internal.aiUserKeys.keysForUser, {
+      subject: String(userId),
+    });
+  }
+
   let masterKey: string | null = null;
-  if (PROVIDERS[provider].allowMasterFallback) {
+  if (providerChain(provider).some((p) => PROVIDERS[p].allowMasterFallback)) {
     const saved = await ctx.runQuery(internal.masterApiKey.readSystemKey, {});
     masterKey = saved ? sanitizeKey(saved) || null : null;
   }
-  return keyCandidates(resolveProviderKey(provider), masterKey);
+
+  return providerChain(provider)
+    .map((p) => ({
+      url: PROVIDERS[p].url,
+      models: PROVIDERS[p].models,
+      keys: keyCandidates(
+        resolveProviderKey(p),
+        PROVIDERS[p].allowMasterFallback ? masterKey : null,
+        personal[p],
+      ),
+    }))
+    .filter((plan) => plan.keys.length > 0);
 }
 
 export const send = action({
@@ -141,10 +154,12 @@ export const send = action({
       BOTS[bot];
     const provider = PROVIDERS[config.provider];
 
-    const candidates = await resolveKeys(ctx, config.provider);
-    if (candidates.length === 0) {
+    const plans = await resolvePlans(ctx, config.provider);
+    if (plans.length === 0) {
       throw new ConvexError(
-        "No AI key is configured for this assistant yet.",
+        "No AI key is configured for this assistant yet. The Master Owner can " +
+          "bind one on the deployment, or you can paste your own key in API " +
+          "Integrations → My AI keys.",
       );
     }
 
@@ -160,69 +175,76 @@ export const send = action({
     // and the Master Owner's saved one.
     let lastStatus = 0;
     let attempts = 0;
-    for (const candidate of candidates) {
-      for (const model of provider.models) {
-        attempts += 1;
-        let response: Response;
-        try {
-          response = await fetch(provider.url, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${candidate.key}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model,
-              messages: [
-                { role: "system", content: system },
-                { role: "user", content: prompt },
-              ],
-            }),
-          });
-        } catch {
-          throw new ConvexError(
-            "Could not reach the AI provider. Check the connection and try again.",
-          );
-        }
-
-        if (!response.ok) {
-          lastStatus = response.status;
-          // Release the socket before the next attempt.
-          await response.body?.cancel().catch(() => undefined);
-          if (
-            response.status === 401 ||
-            response.status === 403 ||
-            response.status === 402
-          ) {
-            break;
+    let lastSource: "personal" | "deployment" | "master" = "deployment";
+    for (const plan of plans) {
+      for (const candidate of plan.keys) {
+        for (const model of plan.models) {
+          attempts += 1;
+          let response: Response;
+          try {
+            response = await fetch(plan.url, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${candidate.key}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                model,
+                messages: [
+                  { role: "system", content: system },
+                  { role: "user", content: prompt },
+                ],
+              }),
+            });
+          } catch {
+            throw new ConvexError(
+              "Could not reach the AI provider. Check the connection and try again.",
+            );
           }
-          continue;
+
+          if (!response.ok) {
+            lastStatus = response.status;
+            lastSource = candidate.source;
+            // Read the failure body once (which also releases the socket): Google
+            // reports an invalid key as a 400 "API key not valid", and treating
+            // that as a model problem burned one request per model before giving
+            // up, while surfacing it as "HTTP 400" instead of "key rejected".
+            const detail = await response
+              .text()
+              .catch(() => "")
+              .then((text) => text.slice(0, 600));
+            if (looksLikeKeyRejection(response.status, detail)) break;
+            if (response.status === 402) break;
+            continue;
+          }
+
+          // A 200 with a non-JSON body must not become an unhandled `SyntaxError`
+          // (which the client only ever sees as "Server Error / Called by client").
+          let data: {
+            choices?: { message?: { content?: string } }[];
+            error?: { message?: string };
+          };
+          try {
+            data = (await response.json()) as typeof data;
+          } catch {
+            lastStatus = response.status;
+            continue;
+          }
+
+          const reply = data.choices?.[0]?.message?.content?.trim();
+          if (reply) return { text: reply };
+
+          // An empty completion with no error field: try the next model rather than
+          // failing the whole request.
+          if (data.error?.message) lastStatus = 502;
         }
-
-        // A 200 with a non-JSON body must not become an unhandled `SyntaxError`
-        // (which the client only ever sees as "Server Error / Called by client").
-        let data: {
-          choices?: { message?: { content?: string } }[];
-          error?: { message?: string };
-        };
-        try {
-          data = (await response.json()) as typeof data;
-        } catch {
-          lastStatus = response.status;
-          continue;
-        }
-
-        const reply = data.choices?.[0]?.message?.content?.trim();
-        if (reply) return { text: reply };
-
-        // An empty completion with no error field: try the next model rather than
-        // failing the whole request.
-        if (data.error?.message) lastStatus = 502;
       }
     }
 
     throw new ConvexError(
-      aiFailureMessage(lastStatus, attempts, provider.models.length),
+      aiFailureMessage(lastStatus, attempts, provider.models.length, {
+        personal: lastSource === "personal",
+      }),
     );
   },
 });

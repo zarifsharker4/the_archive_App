@@ -2,6 +2,15 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { internal } from "./_generated/api";
 import { httpAction, query } from "./_generated/server";
 import { aiFailureMessage, keyCandidates } from "./aiKeys";
+import {
+  PROVIDERS,
+  hasProviderKey,
+  looksLikeKeyRejection,
+  providerChain,
+  resolveProviderKey,
+  sanitizeKey,
+  type Provider,
+} from "./aiProviders";
 
 /**
  * AI STUDIO — the server-side streaming brain shared by Cerebro Studio and the
@@ -27,144 +36,29 @@ import { aiFailureMessage, keyCandidates } from "./aiKeys";
  *     data: {"done":true,"text":"Once upon a time"}
  *     data: {"error":"..."}          ← terminal on failure
  *
- * Both providers are reached through their OpenAI-compatible chat-completions
+ * Every provider is reached through its OpenAI-compatible chat-completions
  * surface (`stream: true`), so there is exactly one upstream parsing path and
- * adding a provider is a data change, not a code change.
+ * adding a provider is a data change (`./aiProviders`), not a code change.
+ *
+ * Key resolution per request, most-preferred first:
+ *
+ *   1. the caller's own saved key for this assistant (`aiUserKeys`) — an
+ *      explicit replacement, so a member paying for their own key never spends
+ *      the owner's credits;
+ *   2. the assistant's dedicated deployment key (the system-wide default);
+ *   3. the Master Owner's saved system-wide key.
+ *
+ * If every key for the assistant is refused, the same prompt and persona are
+ * retried on the assistant's fallback transport (see `PROVIDERS[x].fallback`)
+ * before any error is returned, so one revoked key cannot take a whole
+ * assistant offline.
  */
 
 const MAX_PROMPT_CHARS = 24000;
 const MAX_SYSTEM_CHARS = 8000;
 
-export type Provider = "gemini" | "archive" | "henderson";
-
-interface ProviderConfig {
-  /** OpenAI-compatible chat-completions endpoint. */
-  url: string;
-  /**
-   * Deployment env vars, most-preferred first. Several spellings are accepted
-   * because the same Google key is commonly bound as `GEMINI_API_KEY` or
-   * `GOOGLE_API_KEY` depending on who provisioned it.
-   */
-  envKeys: string[];
-  /**
-   * Models tried in order. A provider 404/400s on an unknown slug, so the
-   * first entry that answers is used; this keeps the studio working when a
-   * model is renamed or retired underneath us.
-   */
-  models: string[];
-  /** Persona prepended when the caller supplies no system prompt. */
-  persona: string;
-  /** Allows the Master Owner's saved OpenRouter key as a last resort. */
-  allowMasterFallback: boolean;
-}
-
-export const PROVIDERS: Record<Provider, ProviderConfig> = {
-  gemini: {
-    url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-    envKeys: ["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"],
-    // Verified against the live deployment: the hardcoded slugs this file used
-    // to name (`gemini-2.5-flash`, `gemini-2.0-flash`) now answer 404 — Google
-    // retires them out from under callers. The `-latest` alias tracks whatever
-    // the current flash model is, and the specific slugs after it are the
-    // documented successors, so the studio keeps working across renames.
-    // `GEMINI_MODEL` may be bound on the deployment to pin one explicitly.
-    models: [
-      ...(process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : []),
-      "gemini-flash-latest",
-      "gemini-3.8-flash",
-      "gemini-3.1-pro-preview",
-    ],
-    persona:
-      "You are Cerebro AI, the editing brain inside Cerebro Studio, a " +
-      "CapCut-class video editor. Answer with concrete, production-ready " +
-      "output — shot lists, timings in seconds, caption text, effect choices. " +
-      "Guide users through video editing workflows and this app's editing " +
-      "features (AI Captions, the multi-track timeline, splits and keyframes, " +
-      "the chroma matte, the VFX pack, the mixer, voiceover and export). If a " +
-      "question is unrelated to editing or the app, briefly identify yourself " +
-      "as the Cerebro Studio copilot and steer back to those topics. " +
-      "Never explain at length when a list or a cue line will do.",
-    allowMasterFallback: false,
-  },
-  archive: {
-    url: "https://openrouter.ai/api/v1/chat/completions",
-    envKeys: ["ARCHIVE_AI_OPENROUTER_KEY", "OPENROUTER_API_KEY"],
-    models: [
-      "openai/gpt-4o-mini",
-      "google/gemini-2.0-flash-001",
-      "meta-llama/llama-3.3-70b-instruct",
-    ],
-    persona:
-      "You are Archive AI, the built-in assistant for The Archive PWA and " +
-      "nothing else. You are an expert on The Archive's features, modules, " +
-      "architecture, routes and files — drops and The Grid, the Reserve, DMs, " +
-      "Forums & Community, the Ghost/Nina project, the PIN & security hub, " +
-      "themes, Cerebro Studio, backups and the Owner purge rules. If a " +
-      "question is about any other topic (general knowledge, homework, " +
-      "coding, current events, opinions), do NOT answer it as a generic " +
-      "assistant: say briefly that you are The Archive app's assistant and " +
-      "steer the user back to what The Archive can do and where to find it. " +
-      "Answer in character, concisely and concretely.",
-    allowMasterFallback: true,
-  },
-  henderson: {
-    url: "https://openrouter.ai/api/v1/chat/completions",
-    envKeys: ["HENDERSON_AI_OPENROUTER_KEY", "OPENROUTER_API_KEY"],
-    models: [
-      "openai/gpt-4o-mini",
-      "meta-llama/llama-3.3-70b-instruct",
-      "google/gemini-2.0-flash-001",
-    ],
-    persona:
-      "You are Henderson AI, a general assistant covering reasoning, code and " +
-      "study help. Answer in character, concisely and concretely.",
-    allowMasterFallback: true,
-  },
-};
-
-function readEnv(name: string): string | undefined {
-  const value = process.env[name];
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-/**
- * Normalise a secret before it is put in an `Authorization` header.
- *
- * Keys get pasted into the deployment environment by hand, so a trailing
- * newline, a pair of surrounding quotes or a copied `Bearer ` prefix is
- * common — and all three make `fetch` reject the request outright with
- * "Header `authorization` has an invalid value", which surfaces to the editor
- * as an unexplained AI failure. Every key on this deployment does in fact carry
- * a trailing newline, so this sanitisation is load-bearing rather than
- * defensive.
- */
-export function sanitizeKey(raw: string): string {
-  let value = raw.trim();
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    value = value.slice(1, -1);
-  }
-  value = value.replace(/^bearer\s+/i, "");
-  // An API key never contains whitespace; strip internal newlines too so a
-  // multi-line paste cannot smuggle an invalid header value through.
-  return value.replace(/\s+/g, "");
-}
-
-/** First bound env key for a provider, sanitised. Never leaves the server. */
-export function resolveProviderKey(provider: Provider): string | undefined {
-  for (const name of PROVIDERS[provider].envKeys) {
-    const key = readEnv(name);
-    if (key) {
-      const clean = sanitizeKey(key);
-      if (clean) return clean;
-    }
-  }
-  return undefined;
-}
+export { PROVIDERS, resolveProviderKey, sanitizeKey };
+export type { Provider };
 
 /** AI streaming allowance per signed-in session (fixed 60s window). */
 const AI_STREAM_LIMIT = 20;
@@ -241,7 +135,10 @@ export const streamAi = httpAction(async (ctx, request) => {
         }),
         {
           status: 429,
-          headers: { ...jsonHeaders(origin), "Retry-After": String(retryAfter) },
+          headers: {
+            ...jsonHeaders(origin),
+            "Retry-After": String(retryAfter),
+          },
         },
       );
     }
@@ -283,25 +180,40 @@ export const streamAi = httpAction(async (ctx, request) => {
   const provider = body.provider;
   const config = PROVIDERS[provider];
 
-  // Deployment key first, then the Master Owner's saved key, so a key the
-  // provider refuses (401/403) can be replaced from inside the app. The saved
-  // key is read through an internal query so it is never exposed as a public
-  // function, and sanitised here too because it arrives through a form field
+  // The caller's own keys (if any) plus the Master Owner's saved fallback key,
+  // read through internal queries so neither can be reached from a browser.
+  // The saved key is sanitised here too because it arrives through a form field
   // where a stray space or a copied `Bearer ` prefix is easy to introduce.
+  const personal = await ctx.runQuery(internal.aiUserKeys.keysForUser, {
+    subject: identity.subject,
+  });
   let masterKey: string | null = null;
-  if (config.allowMasterFallback) {
+  if (providerChain(provider).some((p) => PROVIDERS[p].allowMasterFallback)) {
     const saved = await ctx.runQuery(internal.masterApiKey.readSystemKey, {});
     masterKey = saved ? sanitizeKey(saved) || null : null;
   }
-  const candidates = keyCandidates(resolveProviderKey(provider), masterKey);
 
-  if (candidates.length === 0) {
+  // One plan per transport in the chain (assistant first, its fallback after),
+  // each carrying the keys that may serve it.
+  const plans = providerChain(provider).map((p) => ({
+    url: PROVIDERS[p].url,
+    models: PROVIDERS[p].models,
+    keys: keyCandidates(
+      resolveProviderKey(p),
+      PROVIDERS[p].allowMasterFallback ? masterKey : null,
+      personal[p],
+    ),
+  }));
+  const usable = plans.filter((plan) => plan.keys.length > 0);
+
+  if (usable.length === 0) {
     return new Response(
       JSON.stringify({
         error:
-          "No AI key is configured for this assistant yet. Add it to the " +
-          "deployment environment (GEMINI_API_KEY / HENDERSON_AI_OPENROUTER_KEY / " +
-          "ARCHIVE_AI_OPENROUTER_KEY).",
+          "No AI key is configured for this assistant yet. The Master Owner " +
+          "can set GEMINI_API_KEY / HENDERSON_AI_OPENROUTER_KEY / " +
+          "ARCHIVE_AI_OPENROUTER_KEY on the deployment, or you can paste your " +
+          "own key in API Integrations → My AI keys.",
       }),
       { status: 503, headers: jsonHeaders(origin) },
     );
@@ -328,45 +240,51 @@ export const streamAi = httpAction(async (ctx, request) => {
         let upstream: Response | null = null;
         let lastStatus = 0;
         let attempts = 0;
+        let lastSource: "personal" | "deployment" | "master" = "deployment";
 
-        // Every key against every model, in order. A provider that refuses the
-        // key itself (401/403/402) would refuse every model too, so the next key
-        // is tried immediately; any other failure advances the model list, since
-        // a renamed or retired slug is what usually causes it.
-        keyLoop: for (const candidate of candidates) {
-          for (const model of config.models) {
-            attempts += 1;
-            const attempt = await fetch(config.url, {
-              method: "POST",
-              signal: abort.signal,
-              headers: {
-                Authorization: `Bearer ${candidate.key}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                model,
-                stream: true,
-                messages: [
-                  { role: "system", content: system },
-                  { role: "user", content: prompt },
-                ],
-              }),
-            });
+        // Plan (transport) → key → model. A refused credential (401/403, or
+        // Google's 400 "API key not valid") retires that key immediately,
+        // because it would refuse every model; any other failure advances the
+        // model list, since a renamed or retired slug is what usually causes it.
+        keyLoop: for (const plan of usable) {
+          for (const candidate of plan.keys) {
+            for (const model of plan.models) {
+              attempts += 1;
+              const attempt = await fetch(plan.url, {
+                method: "POST",
+                signal: abort.signal,
+                headers: {
+                  Authorization: `Bearer ${candidate.key}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  model,
+                  stream: true,
+                  messages: [
+                    { role: "system", content: system },
+                    { role: "user", content: prompt },
+                  ],
+                }),
+              });
 
-            if (attempt.ok && attempt.body) {
-              upstream = attempt;
-              break keyLoop;
-            }
-            // Consume/cancel the failed response so the socket is released
-            // before the next attempt.
-            lastStatus = attempt.status;
-            await attempt.body?.cancel().catch(() => {});
-            if (
-              attempt.status === 401 ||
-              attempt.status === 403 ||
-              attempt.status === 402
-            ) {
-              break;
+              if (attempt.ok && attempt.body) {
+                upstream = attempt;
+                break keyLoop;
+              }
+
+              lastStatus = attempt.status;
+              lastSource = candidate.source;
+              // Read the failure body once: it is the only way to tell a
+              // rejected key (Google's 400) from a retired model (404).
+              const detail =
+                attempt.status >= 400
+                  ? await attempt
+                      .text()
+                      .catch(() => "")
+                      .then((text) => text.slice(0, 600))
+                  : "";
+              if (looksLikeKeyRejection(attempt.status, detail)) break;
+              if (attempt.status === 402) break;
             }
           }
         }
@@ -377,6 +295,7 @@ export const streamAi = httpAction(async (ctx, request) => {
               lastStatus,
               attempts,
               config.models.length,
+              { personal: lastSource === "personal" },
             ),
           });
           return;
@@ -467,20 +386,31 @@ export const streamAi = httpAction(async (ctx, request) => {
 });
 
 /**
- * Which assistants have a key bound. Booleans only — a key value never crosses
- * this boundary, so the studio can show "key missing" instead of failing a
- * generation.
+ * Which assistants can answer right now, for the *calling* member.
+ *
+ * Booleans only — a key value never crosses this boundary, so the studios can
+ * show "key missing" instead of failing a generation. A personal key, the
+ * assistant's own deployment key, or a working fallback transport all count as
+ * ready, which is exactly what the request path will do.
  */
 export const keyStatus = query({
   args: {},
   handler: async (ctx): Promise<Record<Provider, boolean>> => {
     const userId = await getAuthUserId(ctx);
-    if (!userId) return { gemini: false, archive: false, henderson: false };
+    const user = userId ? await ctx.db.get(userId) : null;
+    const personal = user?.aiKeys ?? {};
+
+    const ready = (provider: Provider): boolean =>
+      Boolean(sanitizeKey(personal[provider] ?? "")) ||
+      hasProviderKey(provider) ||
+      providerChain(provider)
+        .slice(1)
+        .some((fallback) => hasProviderKey(fallback));
+
     return {
-      gemini: Boolean(resolveProviderKey("gemini")),
-      archive: Boolean(resolveProviderKey("archive")),
-      henderson: Boolean(resolveProviderKey("henderson")),
+      gemini: ready("gemini"),
+      archive: ready("archive"),
+      henderson: ready("henderson"),
     };
   },
 });
-

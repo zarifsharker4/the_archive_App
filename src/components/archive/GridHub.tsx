@@ -1,4 +1,6 @@
 import { Link } from "react-router";
+import { useAuth } from "@/hooks/use-auth";
+import { isOwnerTag } from "@/lib/owner";
 import { cn } from "@/lib/utils";
 import {
   BarChart3,
@@ -82,6 +84,14 @@ interface GridHubProps {
 }
 
 export function GridHub({ onFeedClick }: GridHubProps = {}) {
+  const { user } = useAuth();
+  // Trash & Quarantine is an administrative bin (quarantined accounts' drops
+  // are recovered from it), so the tile is rendered for the Master Owner only.
+  // Regular members and Co-Owners never see the entry point at all; the backend
+  // query behind it is gated the same way.
+  const isMaster = isOwnerTag(user?.tag);
+  const tiles = TILES.filter((tile) => tile.tag !== "trash" || isMaster);
+
   return (
     <div className="mx-auto w-full max-w-5xl px-0 pb-12 pt-2">
       <header className="mb-6 text-center">
@@ -94,7 +104,7 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
       </header>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {TILES.map((tile) => {
+        {tiles.map((tile) => {
           const Icon = tile.icon;
           // "The Feed" tile on the live Grid page: a real event handler that
           // triggers state (the composer opens) rather than a link to the page

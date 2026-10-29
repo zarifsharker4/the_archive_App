@@ -134,6 +134,17 @@ const schema = defineSchema(
       // All standard users and @Guest sessions route through these keys.
       // Stored as plaintext (encrypted at rest by Convex) — only the owner can read/write.
       openrouterApiKey: v.optional(v.string()),
+      // ── Bring-your-own AI keys (see `convex/aiUserKeys.ts`) ──────────
+      // A member's own per-assistant keys. When one is present it *replaces*
+      // the system-wide key for that member's requests only. Never returned to
+      // any client — `keyReport` exposes a mode plus a masked hint.
+      aiKeys: v.optional(
+        v.object({
+          henderson: v.optional(v.string()),
+          archive: v.optional(v.string()),
+          gemini: v.optional(v.string()),
+        }),
+      ),
       // Reference to the panic-lock state row (see `panicLocks`)
       panicLockId: v.optional(v.id("panicLocks")),
 
@@ -172,8 +183,7 @@ const schema = defineSchema(
       ownerId: v.id("users"),
       ownerTag: v.string(),
       createdAt: v.number(),
-    })
-      .index("by_owner", ["ownerId", "createdAt"]),
+    }).index("by_owner", ["ownerId", "createdAt"]),
 
     // Drop metadata. File bytes live in the uploader's local IndexedDB vault;
     // small compressed payloads are mirrored here so the global feed can
@@ -270,8 +280,7 @@ const schema = defineSchema(
       ownerTag: v.string(),
       memberIds: v.array(v.id("users")),
       lastAt: v.number(),
-    })
-      .index("by_last_at", ["lastAt"]),
+    }).index("by_last_at", ["lastAt"]),
 
     follows: defineTable({
       followerId: v.id("users"),
@@ -389,8 +398,7 @@ const schema = defineSchema(
       // incremented on every lock; used to reject stale unlock attempts
       nonce: v.number(),
       restoredAt: v.optional(v.number()),
-    })
-      .index("by_user", ["userId"]),
+    }).index("by_user", ["userId"]),
 
     // ── Burn Notes (Section 9) ──────────────────────────────────────────
     // Self-destruct on first read and/or after a hard 24h expiry.
@@ -424,8 +432,7 @@ const schema = defineSchema(
       language: v.string(),
       durationMs: v.optional(v.number()),
       createdAt: v.number(),
-    })
-      .index("by_owner", ["ownerId", "createdAt"]),
+    }).index("by_owner", ["ownerId", "createdAt"]),
 
     // Community forum: open requests (text, persistent) and shared files.
     //
@@ -468,10 +475,7 @@ const schema = defineSchema(
       name: v.string(),
       description: v.optional(v.string()),
       order: v.number(),
-      kind: v.union(
-        v.literal("global"),
-        v.literal("hawkins"),
-      ),
+      kind: v.union(v.literal("global"), v.literal("hawkins")),
     })
       .index("by_order", ["order"])
       .index("by_slug", ["slug"]),
@@ -530,8 +534,7 @@ const schema = defineSchema(
       unlocked: v.boolean(),
       /** Seconds since epoch the overlay was first activated this day. */
       activatedAt: v.optional(v.number()),
-    })
-      .index("by_date", ["date"]),
+    }).index("by_date", ["date"]),
 
     // Monotonic counters. Today this is only the guest-tag sequence, so every
     // guest entry gets the next `@guest_N` handle without scanning the whole
@@ -564,6 +567,23 @@ const schema = defineSchema(
       .index("by_pin", ["pin"])
       .index("by_tag", ["tag"])
       .index("by_attacher", ["attachedBy"]),
+
+    // ── Cloud background-music masters (see `music.ts`) ────────────────
+    // One row per curated catalogue id. The audio bytes live in Convex Storage;
+    // the row only maps a stable track id ("kids", "eulogy", …) to the uploaded
+    // file, so the frontend can stream or download the *real* track from the
+    // cloud instead of guessing at a bucket path. Upload is Master-owner only.
+    musicTracks: defineTable({
+      /** Stable catalogue id from `src/lib/music-vault.ts`. */
+      trackId: v.string(),
+      storageId: v.id("_storage"),
+      /** Exact byte length of the uploaded master. */
+      bytes: v.number(),
+      /** MIME type as reported at upload (audio/mpeg, audio/mp4, …). */
+      mime: v.string(),
+      uploadedAt: v.number(),
+      uploadedBy: v.optional(v.id("users")),
+    }).index("by_track", ["trackId"]),
 
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as

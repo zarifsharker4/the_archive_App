@@ -238,18 +238,35 @@ export function createAccountSlot(input: {
   writeRegistry(rows);
 }
 
-/** Switch to a saved account. Reloads so Convex Auth re-reads storage. */
-export function switchAccount(id: string): void {
+/**
+ * Switch to a saved account.
+ *
+ * A slot with a snapshotted session is swapped in and the page reloads so Convex
+ * Auth re-reads storage — instant, offline, no round trip.
+ *
+ * A slot with **no** snapshot is a placeholder created by "Add Account" (a name,
+ * an avatar and a label that has never been signed in on this device). That case
+ * used to fall through to `removeItem`, i.e. pressing the slot silently signed the
+ * user out of the account they were already using. It is now reported to the
+ * caller so the UI can send them to the sign-in screen instead.
+ */
+export function switchAccount(
+  id: string,
+): "switched" | "needs-signin" | "missing" {
   const keys = activeKeys();
-  const row = readRegistry().find((r) => r.id === id);
-  if (!keys || !row) return;
-  if (row.jwt) localStorage.setItem(keys.jwtKey, row.jwt);
-  else localStorage.removeItem(keys.jwtKey);
+  const registry = readRegistry();
+  const row = registry.find((r) => r.id === id);
+  if (!row) return "missing";
+  if (!row.jwt) return "needs-signin";
+  if (!keys) return "needs-signin";
+
+  localStorage.setItem(keys.jwtKey, row.jwt);
   if (row.refresh) localStorage.setItem(keys.refreshKey, row.refresh);
   else localStorage.removeItem(keys.refreshKey);
   row.lastUsedAt = Date.now();
-  writeRegistry(readRegistry().map((r) => (r.id === id ? row : r)));
+  writeRegistry(registry.map((r) => (r.id === id ? row : r)));
   window.location.reload();
+  return "switched";
 }
 
 /** Forget an account and drop its snapshot (signs out if it's active). */

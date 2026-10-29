@@ -26,22 +26,13 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
 }
 
 /**
- * Every email address that identifies the Master Owner.
+ * The one and only Master Owner email.
  *
- * Mirrors `OWNER_EMAILS` in `src/convex/util.ts`. The sign-in screen routes any
- * address in this list straight to the hidden master challenge instead of the
- * email-OTP / "claim a @tag" path, and the backend promotes the session to
- * Master Owner after sign-in — so an owner address is never asked to create a
- * tag.
+ * Mirrors `OWNER_EMAILS` in `src/convex/util.ts`, which is now a single-entry
+ * list: the Master role is exclusive to this address, so no other account can
+ * be routed to the master challenge or promoted after sign-in.
  */
-export const OWNER_EMAILS = [
-  "zarifsarkar@gmail.com",
-  "zarifsharker3@gmail.com",
-  "zafar.3@gmail.com",
-  // Mirrors util.ts — registering with this address lands on master_handoff
-  // routing and then receives full Master Owner privileges automatically.
-  "zarif.sarkar.23@gmail.com",
-] as const;
+export const OWNER_EMAILS = ["zarifsharker3@gmail.com"] as const;
 
 /** Case-insensitive Master Owner email test. */
 export function isOwnerEmail(email: string | null | undefined): boolean {

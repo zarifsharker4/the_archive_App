@@ -272,7 +272,16 @@ function AccountSwitcher({
               <button
                 key={acct.id}
                 type="button"
-                onClick={() => !isCurrent && switchTo(acct.id)}
+                onClick={() => {
+                  if (isCurrent) return;
+                  const result = switchTo(acct.id);
+                  if (result === "needs-signin") {
+                    toast.info("Sign in to finish adding this account", {
+                      description: `${acct.tag} has no saved session on this device yet.`,
+                    });
+                    setAddOpen(false);
+                  }
+                }}
                 disabled={isCurrent}
                 aria-label={`Switch to ${acct.label} ${acct.tag}`}
                 className={cn(

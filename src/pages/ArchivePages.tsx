@@ -24,8 +24,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { api } from "@/convex/_generated/api";
+import { useAuth } from "@/hooks/use-auth";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useIsOnline } from "@/hooks/use-offline-queue";
+import { isOwnerTag } from "@/lib/owner";
 import { enqueue } from "@/lib/offline-queue";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -60,8 +62,13 @@ function readStoredView(): ArchiveView {
 
 export function FeedPage() {
   const { openComposer } = useComposer();
+  const { user } = useAuth();
   const feed = useQuery(api.posts.listFeed);
-  const trash = useQuery(api.posts.listTrash);
+  // Trash & Quarantine is Master Owner only. Skipping the subscription (rather
+  // than fetching and hiding) means a regular or co-owner account never even
+  // receives another member's deleted rows.
+  const isMaster = isOwnerTag(user?.tag);
+  const trash = useQuery(api.posts.listTrash, isMaster ? {} : "skip");
   const restoreDrop = useMutation(api.posts.restoreDrop);
   const purgeDrop = useMutation(api.posts.purgeDrop);
   const online = useIsOnline();
@@ -125,7 +132,7 @@ export function FeedPage() {
     });
   }, [feed, debouncedQuery, activeTags]);
 
-  const trashCount = (trash ?? []).length;
+  const trashCount = isMaster ? (trash ?? []).length : 0;
 
   const runTrashAction = async (
     postId: Post["_id"],
@@ -205,15 +212,17 @@ export function FeedPage() {
               </button>
             )}
           </div>
-          <Button
-            variant={showTrash ? "secondary" : "outline"}
-            size="sm"
-            className="shrink-0 gap-1.5"
-            onClick={() => setShowTrash((v) => !v)}
-          >
-            <Trash2 className="size-3.5" />
-            Trash{trashCount > 0 ? ` (${trashCount})` : ""}
-          </Button>
+          {isMaster && (
+            <Button
+              variant={showTrash ? "secondary" : "outline"}
+              size="sm"
+              className="shrink-0 gap-1.5"
+              onClick={() => setShowTrash((v) => !v)}
+            >
+              <Trash2 className="size-3.5" />
+              Trash{trashCount > 0 ? ` (${trashCount})` : ""}
+            </Button>
+          )}
         </div>
 
         {allTags.length > 0 && (
@@ -235,8 +244,8 @@ export function FeedPage() {
         )}
       </div>
 
-      {/* Recycle Bin drawer */}
-      {showTrash && (
+      {/* Recycle Bin drawer — Master Owner only, same as the button above. */}
+      {isMaster && showTrash && (
         <div className="mb-4 rounded-2xl border border-destructive/30 bg-destructive/5 p-3">
           <div className="mb-2 flex items-center gap-2">
             <ArchiveRestore className="size-4 text-destructive" />
@@ -263,6 +272,11 @@ export function FeedPage() {
                   <span className="min-w-0 flex-1 truncate font-mono text-xs">
                     {post.fileName}
                   </span>
+                  {!post.mine && post.ownerTag && (
+                    <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                      {post.ownerTag}
+                    </span>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"

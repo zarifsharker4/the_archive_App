@@ -338,8 +338,79 @@ export const MUSIC_BUCKET_BASE = RAW_BUCKET.replace(/\/+$/, "");
 export const MUSIC_BUCKET_MOUNT = "/audio/vault";
 export const MUSIC_BUCKET_IS_REMOTE = /^https?:\/\//i.test(MUSIC_BUCKET_BASE);
 
-/** Full URL for a track's audio object. Always the app's own bucket. */
+/**
+ * Cloud masters, resolved from Convex Storage (`convex/music.ts`).
+ *
+ * The deployment is the source of truth: whichever catalogue ids have a real
+ * uploaded master get a signed storage URL here, and `trackAssetUrl` prefers it
+ * over the build-time bucket. That is what makes the *correct* track play on
+ * every device instead of a generated stem or an unrelated default.
+ *
+ * Kept module-level (not React state) because the download engine, the ambient
+ * bed and the background player all resolve URLs outside a component tree.
+ */
+const cloudUrls = new Map<string, string>();
+
+/** Replace the known cloud masters. Returns true when anything changed. */
+export function setCloudTrackUrls(
+  rows: readonly { trackId: string; url: string | null }[],
+): boolean {
+  let changed = false;
+  const next = new Map<string, string>();
+  for (const row of rows) {
+    if (!row.url) continue;
+    next.set(row.trackId, row.url);
+  }
+  if (next.size !== cloudUrls.size) changed = true;
+  for (const [id, url] of next) {
+    if (cloudUrls.get(id) !== url) changed = true;
+  }
+  cloudUrls.clear();
+  for (const [id, url] of next) cloudUrls.set(id, url);
+  return changed;
+}
+
+/** The cloud master for a catalogue id, when one has been uploaded. */
+export function cloudTrackUrl(id: string): string | null {
+  return cloudUrls.get(id) ?? null;
+}
+
+/** How many catalogue tracks currently have a real cloud master. */
+export function cloudTrackCount(): number {
+  return cloudUrls.size;
+}
+
+/**
+ * The track the ambient bed plays when the user has not chosen one.
+ *
+ * It is the first entry of the *official* catalogue, never an arbitrary
+ * third-party stream — that default was why unrelated music used to play
+ * everywhere.
+ */
+export const DEFAULT_AMBIENT_TRACK_ID = MUSIC_TRACKS[0]?.id ?? "kids";
+
+/**
+ * The ambient bed's default source.
+ *
+ * Once the owner has uploaded the catalogue master for
+ * `DEFAULT_AMBIENT_TRACK_ID`, that real track plays. Until then the app uses the
+ * ambient loop that ships inside the repo (`public/audio/ambient-drone.mp3`) —
+ * never a third-party stream and never a synthesised drone, which is what used
+ * to make unrelated music appear everywhere.
+ */
+export const BUNDLED_AMBIENT_TRACK = "/audio/ambient-drone.mp3";
+
+export function defaultAmbientTrackUrl(): string {
+  return cloudTrackUrl(DEFAULT_AMBIENT_TRACK_ID) ?? BUNDLED_AMBIENT_TRACK;
+}
+
+/**
+ * Full URL for a track's audio: its cloud master first, then the configured
+ * bucket mount. Always an address the app itself controls.
+ */
 export function trackAssetUrl(track: MusicTrack): string {
+  const cloud = cloudTrackUrl(track.id);
+  if (cloud) return cloud;
   return `${MUSIC_BUCKET_BASE || MUSIC_BUCKET_MOUNT}/${track.objectKey}`;
 }
 

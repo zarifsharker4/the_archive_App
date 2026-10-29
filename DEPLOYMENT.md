@@ -80,12 +80,23 @@ Sign-in email delivery (built-in development transport):
 
 All external email APIs (Resend, the gateway fallback) were removed permanently from the backend. Sign-in codes are delivered by the built-in provider (`src/convex/auth/DevEmailOTP.ts`), which writes the 6-digit code to the deployment's Convex logs under the fixed sender name `Hawkins Lab - The Archive`. No email API key is ever required, and the app's dark emblem (`public/the-archive-badge.svg`) is the canonical branding asset for any future transport.
 
-The AI key resolution order in `src/convex/aiStudio.ts` is:
-1. Per-assistant deployment key (e.g. `GEMINI_API_KEY` / `ARCHIVE_AI_OPENROUTER_KEY` / `HENDERSON_AI_OPENROUTER_KEY`)
-2. Master Owner saved key from the users table, when present
-3. Shared fallback (e.g. `OPENROUTER_API_KEY`)
+The AI key resolution order (shared by `/ai/stream` and `chat:send`, configured once in `src/convex/aiProviders.ts`) is:
+1. **The caller's own key**, when they have saved one in *API Integrations → My AI keys*. This is an explicit replacement, so a member paying for their own key never spends the owner's credits.
+2. The per-assistant deployment key (`HENDERSON_AI_OPENROUTER_KEY` / `ARCHIVE_AI_OPENROUTER_KEY` / `GEMINI_API_KEY`) — the system-wide default, owned by the Master Owner.
+3. The Master Owner's saved system key in the users table (`masterApiKey.readSystemKey`).
+4. The assistant's **fallback transport** (`PROVIDERS[x].fallback`): Archive AI and Cerebro AI retry the same prompt/persona on the Henderson OpenRouter transport when their own dedicated key is refused, so one revoked key cannot take an assistant offline. The API Integrations panel reports that state as `FALLBACK`.
 
-A 401/403/402 from a provider short-circuits to the next candidate and surfaces a message naming which case failed. That is what makes the chat panels readable and recoverable from inside the app.
+A refused credential short-circuits to the next candidate and surfaces a message naming which case failed — 401/403, and Google's `400 "API key not valid"`, are all treated as key rejections rather than model failures. That is what makes the chat panels readable and recoverable from inside the app.
+
+## Background music cloud library
+The 25-track catalogue (`src/lib/music-vault.ts`) resolves audio from Convex Storage first:
+
+- `convex/music.ts` maps a catalogue id to an uploaded master (`musicTracks` table) and returns signed URLs from `music.list`.
+- The Master Owner uploads a master per track directly in *Theme & Background Music → Music* (the `Upload` control on each card, or `Master` to remove one). Files are capped at 40 MB and must be audio.
+- Until a master is uploaded, the app plays the bundled `public/audio/ambient-drone.mp3` loop — never a third-party stream, which is what used to make unrelated music play everywhere.
+- `VITE_MUSIC_BUCKET_URL` is now optional: it is only used for tracks that have no cloud master and no bundled file.
+
+Only upload audio you have the rights to distribute. The app deliberately does not fetch or rip audio from YouTube or any other streaming service.
 
 ## Master Owner fallback
 The Master Owner fallback is active in `src/convex/chat.ts` and `src/convex/aiStudio.ts`. It reads the Master Owner's stored key from the users table when the deployment key is missing or rejected. To make it useful in production:

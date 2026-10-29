@@ -133,26 +133,20 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
 export const OWNER_EMAIL = "zarifsharker3@gmail.com";
 
 /**
- * Every address that identifies the Master Owner.
+ * Every address that identifies the Master Owner — exactly one.
  *
- * Signing in with any of these requires nothing extra to be promoted: the
+ * The Master role is locked to `OWNER_EMAIL` (`zarifsharker3@gmail.com`): no
+ * other account can be promoted to Master Owner, promoted by signing in, or
+ * inherit the tag. Signing in with this address requires nothing extra — the
  * session is granted the owner handle + `role: "master_owner"` by
- * `ensureMasterOwner`, so no "claim a @tag" step is ever shown. The list is
- * deliberately small and explicit — an address only becomes an owner address by
- * being added here.
+ * `ensureMasterOwner`, so no "claim a @tag" step is ever shown.
+ *
+ * The previous list also carried `zarifsarkar@gmail.com`, `zafar.3@gmail.com`
+ * and `zarif.sarkar.23@gmail.com`, which meant any of those mailboxes could be
+ * handed full Master Control. Those aliases are gone; an account that already
+ * holds the role from them is demoted by `referrals.enforceSingleMasterOwner`.
  */
-export const OWNER_EMAILS: readonly string[] = [
-  OWNER_EMAIL,
-  // The address the owner signs in with from the master backdoor: it is routed
-  // to the secret question / answer / PIN challenge instead of the email-OTP
-  // dispatch, so an owner address never has a code emailed to it.
-  "zarifsarkar@gmail.com",
-  "zafar.3@gmail.com",
-  // Dotted spelling of the owner's name — signs straight into the same
-  // master account and is auto-promoted after OTP verification, exactly
-  // like every other address here.
-  "zarif.sarkar.23@gmail.com",
-];
+export const OWNER_EMAILS: readonly string[] = [OWNER_EMAIL];
 
 /** Case-insensitive Master Owner email test. */
 export function isOwnerEmail(email: string | null | undefined): boolean {

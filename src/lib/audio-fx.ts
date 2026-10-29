@@ -61,13 +61,38 @@ class FxEngine {
     this.enabled = readFxEnabled();
   }
 
+  /**
+   * React subscribers, so a control can show the live on/off state.
+   *
+   * Declared as stable arrow properties for `useSyncExternalStore`, which
+   * resubscribes on every render when the reference changes. Without this the
+   * header control had to poll the singleton to know whether effects were on.
+   */
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private listeners = new Set<() => void>();
+
+  /** Stable snapshot string for `useSyncExternalStore`. */
+  getSnapshot = (): string => (this.enabled ? "1" : "0");
+
+  private notify() {
+    this.listeners.forEach((listener) => listener());
+  }
+
   get isEnabled(): boolean {
     return this.enabled;
   }
 
   setEnabled(enabled: boolean) {
+    if (this.enabled === enabled) return;
     this.enabled = enabled;
     writeFxEnabled(enabled);
+    this.notify();
   }
 
   private ensureCtx(): AudioContext | null {

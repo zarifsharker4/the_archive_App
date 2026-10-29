@@ -28,7 +28,12 @@ interface AccountContextValue {
   addSlot: (slot: { id: string; tag: string; label: string; avatar: string }) => void;
   updateSlot: (id: string, meta: { tag?: string; label?: string; avatar?: string }) => void;
   remove: (id: string) => void;
-  switchTo: (id: string) => void;
+  /**
+   * Swap in a saved session. `needs-signin` means the slot has never been
+   * signed in on this device — the caller should route to `/auth` rather than
+   * treating the press as a no-op.
+   */
+  switchTo: (id: string) => "switched" | "needs-signin" | "missing";
   /** "+ Add Account" modal visibility. */
   addOpen: boolean;
   setAddOpen: (open: boolean) => void;

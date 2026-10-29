@@ -9,7 +9,7 @@ import {
 } from "@/components/archive/SettingsHub";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   Activity,
   BarChart3,
@@ -20,7 +20,9 @@ import {
   Radio,
   ShieldCheck,
 } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { toast } from "sonner";
 
 /**
  * The Grid's module console.
@@ -211,78 +213,235 @@ function AnalyticsPanel() {
   );
 }
 
+type AiProviderId = "henderson" | "archive" | "gemini";
+
 /**
- * API Integrations: real provider-key status + link to the manager.
+ * The three assistants and the credential each one needs.
  *
- * This page used to report "no system key" for OpenRouter even when the
- * assistant's key WAS bound, because it only ever looked at the Master Owner's
- * saved fallback key and never at the deployment environment. Every assistant
- * is now reported from its own binding (`aiStudio.keyStatus`, booleans only — a
- * key value never crosses the wire), with the saved key shown purely as the
- * fallback it actually is.
+ * `label` names the provider the user must sign up with, because pasting an
+ * OpenRouter key into the Cerebro field is the single most common mistake here —
+ * the backend rejects that combination explicitly as well.
+ */
+const AI_KEY_ROWS: {
+  id: AiProviderId;
+  label: string;
+  help: string;
+  placeholder: string;
+}[] = [
+  {
+    id: "henderson",
+    label: "OpenRouter — Henderson AI",
+    help: "General assistant",
+    placeholder: "sk-or-v1-…",
+  },
+  {
+    id: "archive",
+    label: "OpenRouter — Archive AI",
+    help: "The Archive expert",
+    placeholder: "sk-or-v1-…",
+  },
+  {
+    id: "gemini",
+    label: "Google AI Studio — Cerebro AI",
+    help: "Video editing copilot",
+    placeholder: "AIza…",
+  },
+];
+
+/**
+ * API Integrations — system key status plus the per-user key replacement.
+ *
+ * Two distinct things are reported here, and they used to be conflated:
+ *
+ *   1. **Which key serves each assistant right now**, from `aiUserKeys.keyReport`
+ *      — your own key, the Master Owner's system-wide key, a fallback
+ *      transport, or nothing. Modes and masked hints only; no key value ever
+ *      crosses the wire.
+ *   2. **How to replace it.** The system-wide keys belong to the Master Owner
+ *      and are the default for everybody. A member who pays for their own key can
+ *      paste it here and it replaces the system key *for their requests only*;
+ *      removing it drops them straight back onto the system key. Nothing about
+ *      the owner's keys is ever exposed, and no member can edit another's.
  */
 function ApiIntegrationPanel() {
-  const bound = useQuery(api.aiStudio.keyStatus);
-  const savedKey = useQuery(api.masterApiKey.getOpenRouterKey);
-  const systemFallback = typeof savedKey === "string" && savedKey.length > 0;
+  const report = useQuery(api.aiUserKeys.keyReport);
+  const saveKey = useMutation(api.aiUserKeys.saveKey);
+  const removeKey = useMutation(api.aiUserKeys.removeKey);
+  const [editing, setEditing] = useState<AiProviderId | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState<AiProviderId | null>(null);
 
-  const rows = [
-    { id: "henderson", label: "OpenRouter — Henderson AI", env: bound?.henderson },
-    { id: "archive", label: "OpenRouter — Archive AI", env: bound?.archive },
-    { id: "gemini", label: "Google Gemini — Cerebro AI", env: bound?.gemini },
-  ] as const;
+  const submit = async (provider: AiProviderId) => {
+    const key = draft.trim();
+    if (!key || busy) return;
+    setBusy(provider);
+    try {
+      const saved = await saveKey({ provider, key });
+      toast.success("Your key is now in use", {
+        description: `${saved.hint} replaces the system key for your requests only.`,
+      });
+      setDraft("");
+      setEditing(null);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not save that key.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const clear = async (provider: AiProviderId) => {
+    if (busy) return;
+    setBusy(provider);
+    try {
+      await removeKey({ provider });
+      toast.success("Back on the system key");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not remove that key.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <>
-      {rows.map((row) => {
-        const pending = row.env === undefined;
-        const connected = row.env === true;
+      {AI_KEY_ROWS.map((row) => {
+        const state = report?.[row.id];
+        const pending = state === undefined;
+        const mode = state?.mode ?? "none";
+        const personal = mode === "personal";
+
         const status = pending
           ? "checking…"
-          : connected
-            ? "deployment key bound"
-            : systemFallback
-              ? "falls back to the system-wide key"
-              : "no key bound — this assistant is offline";
+          : mode === "personal"
+            ? `your key ${state?.hint ?? ""}`
+            : mode === "system"
+              ? "system key — Master Owner default"
+              : mode === "fallback"
+                ? `served by ${state?.via ?? "fallback"} (dedicated key unavailable)`
+                : "no key — this assistant is offline";
+
         const badge = pending
           ? "…"
-          : connected
-            ? "CONNECTED"
-            : systemFallback
-              ? "FALLBACK"
-              : "NOT SET";
+          : mode === "personal"
+            ? "MINE"
+            : mode === "system"
+              ? "CONNECTED"
+              : mode === "fallback"
+                ? "FALLBACK"
+                : "NOT SET";
+
+        const healthy = mode === "personal" || mode === "system";
+
         return (
           <section
             key={row.id}
-            className="glass flex flex-wrap items-center gap-4 rounded-2xl p-4"
+            className="glass rounded-2xl p-4"
+            aria-label={row.label}
           >
-            <span className="glow-cyan flex size-10 items-center justify-center rounded-xl bg-primary/10">
-              <KeyRound className="size-5 text-primary" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">{row.label}</p>
-              <p className="font-mono text-[11px] text-muted-foreground">{status}</p>
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="glow-cyan flex size-10 items-center justify-center rounded-xl bg-primary/10">
+                <KeyRound className="size-5 text-primary" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">{row.label}</p>
+                <p className="font-mono text-[11px] text-muted-foreground">
+                  {status}
+                </p>
+              </div>
+              <span
+                className={
+                  healthy || (!pending && mode === "fallback")
+                    ? "rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[10px] text-primary"
+                    : "rounded-full bg-muted px-2.5 py-1 font-mono text-[10px] text-muted-foreground"
+                }
+              >
+                {badge}
+              </span>
             </div>
-            <span
-              className={
-                connected || (!pending && systemFallback)
-                  ? "rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[10px] text-primary"
-                  : "rounded-full bg-muted px-2.5 py-1 font-mono text-[10px] text-muted-foreground"
-              }
-            >
-              {badge}
-            </span>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {editing === row.id ? (
+                <>
+                  <input
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void submit(row.id);
+                      if (e.key === "Escape") {
+                        setEditing(null);
+                        setDraft("");
+                      }
+                    }}
+                    autoFocus
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={row.placeholder}
+                    aria-label={`${row.label} API key`}
+                    className="min-w-0 flex-1 rounded-lg border border-border bg-input px-3 py-2 font-mono text-xs outline-none focus:border-primary/60"
+                  />
+                  <Button
+                    size="sm"
+                    disabled={!draft.trim() || busy === row.id}
+                    onClick={() => void submit(row.id)}
+                  >
+                    {busy === row.id ? "Saving…" : "Use my key"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setEditing(null);
+                      setDraft("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(row.id);
+                      setDraft("");
+                    }}
+                  >
+                    <KeyRound className="size-3.5" />
+                    {personal ? "Replace my key" : "Use my own key"}
+                  </Button>
+                  {personal && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy === row.id}
+                      onClick={() => void clear(row.id)}
+                    >
+                      Remove — back to system key
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+
+            <p className="mt-2 font-mono text-[10px] text-muted-foreground/80">
+              {row.help} · keys are stored server-side and never shown again
+            </p>
           </section>
         );
       })}
+
       <section className="glass rounded-2xl p-4">
         <p className="text-xs text-muted-foreground">
-          The primary keys are read from the deployment environment
-          (GEMINI_API_KEY, HENDERSON_AI_OPENROUTER_KEY,
-          ARCHIVE_AI_OPENROUTER_KEY) and are never exposed to a browser. The
-          optional system-wide OpenRouter key below is a fallback for any
-          assistant without its own binding, and only the Master Owner can read,
-          set or remove it.
+          The default keys are the Master Owner&apos;s system-wide keys and are
+          never exposed to a browser. Paste your own paid key above to replace
+          one for your account only — your usage is then billed to you, and
+          removing it puts you straight back on the system key.
         </p>
         <Button asChild variant="outline" className="mt-3 font-semibold">
           <Link to="/dashboard/settings">Open the key manager</Link>

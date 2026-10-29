@@ -60,6 +60,7 @@ import {
 } from "./NotesEngine";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
+import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
 import { AccountDrawer } from "./AccountDrawer";
 import { MusicDock } from "./MusicDock";
 
@@ -197,6 +198,12 @@ function Shell() {
   const chatMatch = location.pathname.match(/^\/dashboard\/messages\/(.+)$/);
   const chatTag = chatMatch ? decodeURIComponent(chatMatch[1]) : null;
   const isChatDeepLink = chatMatch !== null;
+
+  // Cloud music masters: subscribe once for the whole shell so the catalogue's
+  // module-level URL registry is populated before the ambient bed starts. The
+  // engine re-resolves its default source when the set of masters changes, so a
+  // freshly uploaded track is what plays — not an unrelated default.
+  useCloudMusicLibrary();
 
   // Audio: start the ambient engine on the first real gesture (browsers block
   // audio before one) and wire the global interactive-FX listener. Both are

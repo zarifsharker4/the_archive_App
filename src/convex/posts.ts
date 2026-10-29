@@ -10,6 +10,7 @@ import { registerStoredFile } from "./files";
 import { isOwner } from "./referrals";
 import {
   PIN_HASH_RE,
+  isOwnerTag,
   pinHashMatches,
   requireUser,
   resolveUserByTag,
@@ -333,19 +334,26 @@ export const deleteDrop = mutation({
   },
 });
 
-/** Everything in the current user's Recycle Bin, newest first. */
+/**
+ * The Trash & Quarantine bin — Master Owner only.
+ *
+ * This used to hand every signed-in member their own Recycle Bin. Trash &
+ * Quarantine is an administrative surface (it is the place where quarantined
+ * accounts' drops are recovered), so it is now gated on the Master tag and
+ * returns an empty list for everyone else. Nothing is destroyed by that: a
+ * member's deleted drop keeps `deletedAt` and stays recoverable by the owner
+ * (`restoreDrop` accepts the owner for any row), it is simply not exposed in a
+ * regular or co-owner account any more.
+ */
 export const listTrash = query({
   args: {},
   handler: async (ctx) => {
-    const { userId } = await requireUser(ctx);
-    const rows = await ctx.db
-      .query("posts")
-      .withIndex("by_owner", (q) => q.eq("ownerId", userId))
-      .order("desc")
-      .collect();
+    const { user } = await requireUser(ctx);
+    if (!isOwnerTag(user.tag)) return [];
+    const rows = await ctx.db.query("posts").order("desc").take(500);
     return rows
       .filter((p) => !!p.deletedAt)
-      .map((p) => ({ ...p, mine: true }));
+      .map((p) => ({ ...p, mine: p.ownerId === user._id }));
   },
 });
 
@@ -353,10 +361,12 @@ export const listTrash = query({
 export const restoreDrop = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
-    const { userId } = await requireUser(ctx);
+    const { userId, user } = await requireUser(ctx);
     const post = await ctx.db.get(postId);
     if (!post) throw new Error("Drop not found");
-    if (post.ownerId !== userId) throw new Error("Not your drop");
+    if (post.ownerId !== userId && !isOwnerTag(user.tag)) {
+      throw new Error("Not your drop");
+    }
     await ctx.db.patch(postId, { deletedAt: undefined });
     return { restored: true };
   },
@@ -366,10 +376,12 @@ export const restoreDrop = mutation({
 export const purgeDrop = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
-    const { userId } = await requireUser(ctx);
+    const { userId, user } = await requireUser(ctx);
     const post = await ctx.db.get(postId);
     if (!post) return { purged: false };
-    if (post.ownerId !== userId) throw new Error("Not your drop");
+    if (post.ownerId !== userId && !isOwnerTag(user.tag)) {
+      throw new Error("Not your drop");
+    }
     const versions = await ctx.db
       .query("postVersions")
       .withIndex("by_post", (q) => q.eq("postId", postId))

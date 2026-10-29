@@ -17,7 +17,7 @@
 export interface AiKeyCandidate {
   key: string;
   /** Where the key came from. Diagnostic only; never surfaced with the value. */
-  source: "deployment" | "master";
+  source: "deployment" | "master" | "personal";
 }
 
 function clean(raw: string | null | undefined): string | null {
@@ -29,14 +29,24 @@ function clean(raw: string | null | undefined): string | null {
 /**
  * Ordered, de-duplicated keys one AI request may use.
  *
- * Deployment key first — it is the configured answer — then the Master Owner's
- * saved key. Identical or blank values collapse, so the same credential is never
- * billed twice for one message.
+ * A key the caller saved for themselves is an **explicit replacement**, not a
+ * first preference: a user who pastes their own paid key expects their key to
+ * be the one that is billed, so their key is the only candidate when present.
+ * Without one, the deployment key (the system-wide default) is tried first and
+ * the Master Owner's saved key second — so a key the provider refuses can be
+ * replaced from inside the app without deployment access.
+ *
+ * Identical or blank values collapse, so the same credential is never billed
+ * twice for one message.
  */
 export function keyCandidates(
   deploymentKey: string | null | undefined,
   masterKey: string | null | undefined,
+  personalKey?: string | null,
 ): AiKeyCandidate[] {
+  const personal = clean(personalKey);
+  if (personal) return [{ key: personal, source: "personal" }];
+
   const candidates: AiKeyCandidate[] = [];
   const seen = new Set<string>();
 
@@ -67,9 +77,16 @@ export function aiFailureMessage(
   lastStatus: number,
   attempts: number,
   modelsPerKey: number,
+  options: { personal?: boolean } = {},
 ): string {
   const everyKeyRejected = modelsPerKey > 0 && attempts > modelsPerKey;
 
+  if ((lastStatus === 401 || lastStatus === 403) && options.personal) {
+    return (
+      "Your own AI key was rejected by the provider. Update or remove it in " +
+      "API Integrations → My AI keys to fall back to the system key."
+    );
+  }
   if (lastStatus === 401 || lastStatus === 403) {
     return everyKeyRejected
       ? "The AI provider rejected both the deployment key and the Master Owner's saved key. " +

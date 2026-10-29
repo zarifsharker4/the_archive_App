@@ -1,0 +1,159 @@
+import { v } from "convex/values";
+import { mutation, query, type MutationCtx } from "./_generated/server";
+import { isOwnerTag, requireUser } from "./util";
+
+/**
+ * CLOUD BACKGROUND-MUSIC LIBRARY.
+ *
+ * The Theme & Background Music catalogue (`src/lib/music-vault.ts`) addresses 25
+ * fixed tracks by a stable id ("kids", "eulogy", …). Until now the audio had to
+ * live either in an object bucket configured at build time
+ * (`VITE_MUSIC_BUCKET_URL`) or in the packaged `/audio/vault` mount — so on the
+ * live deployment nothing resolved, the player fell back to a generated stem,
+ * and the ambient bed played a random unrelated track.
+ *
+ * This module makes Convex Storage the source of truth instead:
+ *
+ *   • `musicTracks` maps a catalogue id to an uploaded file in `_storage`;
+ *   • `list` resolves those files to signed URLs so any member can stream or
+ *     download the **real** track from the cloud, on any device;
+ *   • `uploadUrl` + `attach` let the Master Owner put an owned master in place
+ *     from inside the app — no rebuild, no bucket env var;
+ *   • `detach` removes a row (and its bytes) again.
+ *
+ * Only a catalogue id is accepted, so storage cannot be used as a general file
+ * dump, and every write is Master-owner only. The catalogue itself (title,
+ * artist, palette, runtime) stays in the frontend registry — the database only
+ * answers "which file is this track".
+ */
+
+/** Ids the frontend may ask for: lowercase slug, bounded length. */
+const TRACK_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/** 40 MB per master — comfortably above a lossless 6-minute track. */
+const MAX_BYTES = 40 * 1024 * 1024;
+
+const AUDIO_MIME_RE = /^audio\/[a-z0-9.+-]+$/i;
+
+async function requireMaster(ctx: MutationCtx) {
+  const { userId, user } = await requireUser(ctx);
+  if (!isOwnerTag(user.tag)) {
+    throw new Error("Only the Master Owner can manage the cloud music library.");
+  }
+  return userId;
+}
+
+/**
+ * Every track that currently has a cloud master, with a playable URL.
+ *
+ * Guests and regular members both read this: it only exposes the app's own
+ * catalogue audio, never an upload URL or another member's data. A storage URL
+ * that cannot be signed (the object was deleted out from under the row) is
+ * reported as `url: null` so the client falls back instead of failing.
+ */
+export const list = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireUser(ctx);
+    const rows = await ctx.db.query("musicTracks").collect();
+    const tracks = [];
+    for (const row of rows) {
+      const url = await ctx.storage.getUrl(row.storageId);
+      tracks.push({
+        trackId: row.trackId,
+        url,
+        bytes: row.bytes,
+        mime: row.mime,
+        uploadedAt: row.uploadedAt,
+      });
+    }
+    tracks.sort((a, b) => a.trackId.localeCompare(b.trackId));
+    return tracks;
+  },
+});
+
+/** Upload target for one master. Master Owner only. */
+export const uploadUrl = mutation({
+  args: { trackId: v.string() },
+  handler: async (ctx, { trackId }) => {
+    await requireMaster(ctx);
+    const id = trackId.trim().toLowerCase();
+    if (!TRACK_ID_RE.test(id)) throw new Error("Unknown catalogue track id.");
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/**
+ * Bind an uploaded file to a catalogue id, replacing any previous master.
+ *
+ * The previous blob is deleted on replacement so re-uploading does not quietly
+ * accumulate storage. Size and MIME come from Convex's own metadata rather than
+ * the client's claim, so a mislabelled upload cannot masquerade as audio.
+ */
+export const attach = mutation({
+  args: {
+    trackId: v.string(),
+    storageId: v.id("_storage"),
+  },
+  handler: async (ctx, { trackId, storageId }) => {
+    const userId = await requireMaster(ctx);
+    const id = trackId.trim().toLowerCase();
+    if (!TRACK_ID_RE.test(id)) throw new Error("Unknown catalogue track id.");
+
+    const meta = await ctx.db.system.get(storageId);
+    if (!meta) throw new Error("That upload was not found — try again.");
+    if (meta.size <= 0) throw new Error("That file is empty.");
+    if (meta.size > MAX_BYTES) {
+      throw new Error("That track is larger than the 40 MB limit.");
+    }
+    if (!AUDIO_MIME_RE.test(meta.contentType ?? "")) {
+      throw new Error("That file is not audio — upload an MP3, M4A or OGG.");
+    }
+
+    const existing = await ctx.db
+      .query("musicTracks")
+      .withIndex("by_track", (q) => q.eq("trackId", id))
+      .first();
+
+    if (existing) {
+      if (existing.storageId !== storageId) {
+        await ctx.storage.delete(existing.storageId);
+      }
+      await ctx.db.patch(existing._id, {
+        storageId,
+        bytes: meta.size,
+        mime: meta.contentType ?? "audio/mpeg",
+        uploadedAt: Date.now(),
+        uploadedBy: userId,
+      });
+    } else {
+      await ctx.db.insert("musicTracks", {
+        trackId: id,
+        storageId,
+        bytes: meta.size,
+        mime: meta.contentType ?? "audio/mpeg",
+        uploadedAt: Date.now(),
+        uploadedBy: userId,
+      });
+    }
+
+    return { trackId: id, bytes: meta.size };
+  },
+});
+
+/** Remove a cloud master (and its bytes). Master Owner only. */
+export const detach = mutation({
+  args: { trackId: v.string() },
+  handler: async (ctx, { trackId }) => {
+    await requireMaster(ctx);
+    const id = trackId.trim().toLowerCase();
+    const existing = await ctx.db
+      .query("musicTracks")
+      .withIndex("by_track", (q) => q.eq("trackId", id))
+      .first();
+    if (!existing) return { removed: false };
+    await ctx.db.delete(existing._id);
+    await ctx.storage.delete(existing.storageId);
+    return { removed: true };
+  },
+});
