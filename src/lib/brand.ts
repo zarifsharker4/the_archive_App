@@ -26,11 +26,11 @@ export const brand: {
   },
   author: "The Archive",
   emailSender: {
-    name: "Hawkins Lab The Archive",
+    name: "Hawkins Lab - The Archive",
     address: process.env.CONVEX_EMAIL_FROM ?? "noreply@thearchive.app",
     replyTo: process.env.CONVEX_EMAIL_FROM ?? "noreply@thearchive.app",
     footer:
-      "This message was sent by Hawkins Lab The Archive on behalf of the account that triggered it.\nIf you did not request this code, ignore it.",
+      "This message was sent by Hawkins Lab - The Archive on behalf of the account that triggered it.\nIf you did not request this code, ignore it.",
   },
   badge: "/the-archive-badge.svg",
   logoUrl: "/the-archive-badge.svg",

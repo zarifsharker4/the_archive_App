@@ -76,10 +76,9 @@ Required for AI assistants:
   - `OPENROUTER_API_KEY` as a shared fallback for Archive AI and Henderson AI
   - or per-assistant keys: `ARCHIVE_AI_OPENROUTER_KEY`, `HENDERSON_AI_OPENROUTER_KEY`
 
-Optional but recommended for sign-in email delivery:
-- `RESEND_API_KEY`
-- `EMAIL_FROM`
-- or `VLY_INTEGRATION_KEY` as a fallback transport
+Sign-in email delivery (built-in development transport):
+
+All external email APIs (Resend, the gateway fallback) were removed permanently from the backend. Sign-in codes are delivered by the built-in provider (`src/convex/auth/DevEmailOTP.ts`), which writes the 6-digit code to the deployment's Convex logs under the fixed sender name `Hawkins Lab - The Archive`. No email API key is ever required, and the app's dark emblem (`public/the-archive-badge.svg`) is the canonical branding asset for any future transport.
 
 The AI key resolution order in `src/convex/aiStudio.ts` is:
 1. Per-assistant deployment key (e.g. `GEMINI_API_KEY` / `ARCHIVE_AI_OPENROUTER_KEY` / `HENDERSON_AI_OPENROUTER_KEY`)
