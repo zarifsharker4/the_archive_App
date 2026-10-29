@@ -1,3 +1,4 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { isOwnerTag, requireUser } from "./util";
@@ -54,7 +55,12 @@ async function requireMaster(ctx: MutationCtx) {
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    await requireUser(ctx);
+    // Returns an empty library instead of throwing when the session has not
+    // attached yet. `useQuery` re-throws a query error during render, and the
+    // app shell subscribes to this list on mount — a throw here would blank the
+    // whole dashboard for the few milliseconds before auth settles.
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
     const rows = await ctx.db.query("musicTracks").collect();
     const tracks = [];
     for (const row of rows) {
