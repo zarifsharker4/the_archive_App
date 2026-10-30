@@ -580,7 +580,6 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="api" element={<Navigate to="/dashboard/modules/api" replace />} />
                 <Route path="trash" element={<Navigate to="/dashboard/master" replace />} />
                 <Route path="tools/studio" element={<ToolRoute toolKey="studio"><ArchiveStudioPage /></ToolRoute>} />
-                {/* The PDF Studio route was replaced by Archive Studio. */}
                 <Route path="tools/pdf" element={<Navigate to="/dashboard/tools/studio" replace />} />
                 <Route path="tools/cerebro" element={<ToolRoute toolKey="cerebro"><CerebroStudio /></ToolRoute>} />
                 <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />

@@ -668,7 +668,7 @@ function HawkinsBanner({ open }: { open: boolean }) {
 
 // ── Category tabs ────────────────────────────────────────────────────────────
 
-function CategoryTabs({ selected, onChange, showHawkins }: { selected: string; onChange: (slug: string) => void; showHawkins: boolean }) {
+function CategoryTabs({ selected, onChange, showHawkins, counts }: { selected: string; onChange: (slug: string) => void; showHawkins: boolean; counts: Record<string, number> | null }) {
   const tabs = CATEGORIES.filter((c) => showHawkins || c.kind !== "hawkins");
   return (
     // Horizontal strip: every pill stays on one line at a fixed height, the
@@ -695,6 +695,19 @@ function CategoryTabs({ selected, onChange, showHawkins }: { selected: string; o
             )}
           >
             {cat.name}
+            {typeof counts?.[cat.slug] === "number" && (
+              <span
+                className={cn(
+                  "ml-0.5 inline-flex shrink-0 items-center rounded-full px-1.5 py-px font-mono text-[10px] leading-snug tabular-nums",
+                  selected === cat.slug
+                    ? "bg-primary/15 text-primary"
+                    : "bg-muted text-muted-foreground",
+                )}
+                aria-label={`${counts?.[cat.slug]} ${counts?.[cat.slug] === 1 ? "thread" : "threads"}`}
+              >
+                {counts?.[cat.slug]}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -717,6 +730,7 @@ export function ForumsHub() {
   const showHawkins = me ? isThursday() : false;
 
   const listResult = useQuery(api.forums.listThreads, { categorySlug });
+  const countsResult = useQuery(api.forums.categoryCounts) as Record<string, number> | undefined;
   const listData = listResult as { category: ForumCategory; threads: ThreadSummary[] } | undefined;
   const threads = listData?.threads ?? [];
 
@@ -754,14 +768,14 @@ export function ForumsHub() {
           </p>
         </div>
         <span className="shrink-0 rounded-full border border-border bg-card/40 px-3 py-1 font-mono text-[10px] text-muted-foreground">
-          {CATEGORIES.length} categories
+          {CATEGORIES.length} categories{countsResult ? ` · ${Object.values(countsResult).reduce((a, b) => a + b, 0)} threads` : ""}
         </span>
       </header>
 
       {isHawkins && !showHawkins && <HawkinsBanner open={false} />}
       {!isHawkins && showHawkins && <ThursdayBanner activated={!!thursdayState?.unlocked} />}
 
-      <CategoryTabs selected={categorySlug} onChange={(slug) => { setCategorySlug(slug); setDetailId(null); }} showHawkins={showHawkins} />
+      <CategoryTabs selected={categorySlug} onChange={(slug) => { setCategorySlug(slug); setDetailId(null); }} showHawkins={showHawkins} counts={countsResult ?? null} />
 
       {(!isHawkins || showHawkins) && <ThreadComposer category={cat} onCreated={() => {}} />}
 

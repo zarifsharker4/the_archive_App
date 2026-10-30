@@ -21,8 +21,8 @@ import { Share } from "@capacitor/share";
  *     FileProvider, so no FileProvider wiring of our own is required).
  *
  * Every previous `saveBlob` / `downloadBlob` call site routes through this
- * helper, so one function fixes the silent-download failure for the Slide →
- * PDF Studio, drop downloads, voice-note exports, QR cards and VHS captures
+ * helper, so one function fixes the silent-download failure for the Slide
+ * export, drop downloads, voice-note exports, QR cards and VHS captures
  * all at once.
  */
 

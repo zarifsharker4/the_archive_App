@@ -26,6 +26,24 @@ export const listCategories = query({
   handler: async () => CATEGORIES,
 });
 
+/** Live thread count per category, keyed by slug — for pill badges and the header. */
+export const categoryCounts = query({
+  args: {},
+  handler: async (ctx) => {
+    const counts: Record<string, number> = {};
+    for (const cat of CATEGORIES) {
+      // Matches the listThreads cap so what the badge shows and what the
+      // category page can render always agree.
+      const rows = await ctx.db
+        .query("forumThreads")
+        .withIndex("by_category_created", (q) => q.eq("categorySlug", cat.slug))
+        .take(200);
+      counts[cat.slug] = rows.length;
+    }
+    return counts;
+  },
+});
+
 export const listThreads = query({
   args: { categorySlug: v.string() },
   handler: async (ctx, { categorySlug }) => {
