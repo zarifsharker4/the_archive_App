@@ -34,7 +34,7 @@ import { saveBlob } from "@/lib/zip";
 import { formatBytes, kindIconOf, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { uploadToConvexStorage } from "@/lib/storage";
-import { downloadFromStorage } from "@/lib/drops";
+import { downloadFromStorage, downloadStored } from "@/lib/drops";
 
 interface CommunityEntry {
   _id: Id<"communityFiles">;
@@ -185,21 +185,25 @@ export function CommunityPage() {
   const download = useCallback(
     async (row: CommunityEntry) => {
       // Path 1: cloud storage — the canonical, universally downloadable copy.
-      // Owner-owned community files go through the authenticated download path
-      // so a stranger holding the storage id cannot fetch them; public guest
-      // drops stay on the public storage URL by design.
+      // The authenticated action first; when it refuses (a non-owner on an
+      // older upload whose registry row is missing), the registry mint
+      // (`files:getUrl`, any signed-in member) still hands back the bytes
+      // instead of dead-ending on a permission toast.
       if (row.storageId) {
+        let served = false;
         try {
           const url = await downloadApi({ storageId: row.storageId as Id<"_storage"> });
           if (url) {
             await downloadFromStorage(url, row.fileName ?? undefined);
             await recordDownload({ id: row._id });
-            return;
+            served = true;
           }
-        } catch (err) {
-          toast.error(
-            err instanceof Error ? err.message : "You do not have permission to download this file.",
-          );
+        } catch {
+          /* permission / registry gap — the registry mint below still runs */
+        }
+        if (served) return;
+        if (await downloadStored(row.storageId, { fileName: row.fileName ?? "community-file" })) {
+          await recordDownload({ id: row._id });
           return;
         }
       }

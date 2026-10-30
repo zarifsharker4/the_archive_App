@@ -4,7 +4,6 @@ import {
   DrawerClose,
   DrawerContent,
   DrawerDescription,
-  DrawerFooter,
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
@@ -35,6 +34,13 @@ import { toast } from "sonner";
 import { useAuthActions } from "@convex-dev/auth/react";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Bottom-sheet geometry: 80% of the screen on open, full screen pulled up.
+ * Vaul interprets these fractions directly, and exposes them as drag targets —
+ * pull down from 80% to dismiss, pull up (or scroll) to reach 100%.
+ */
+const ACCOUNT_SNAP_POINTS = [0.8, 1];
 
 /**
  * Resize an uploaded picture to a small square JPEG data URL — small enough
@@ -247,6 +253,12 @@ export function AccountDrawer({
   const navigate = useNavigate();
   const { accounts, remove, switchTo } = useAccounts();
 
+  // Bottom-sheet sizing: 80% of the screen initially, drag up to full screen.
+  // The two snap points are fractions the vaul drawer understands natively —
+  // dragging the handle (or the header) moves between them, dragging the 80%
+  // snap down past the close threshold dismisses the sheet entirely, and
+  // dragging up from 80% expands it full-screen.
+  const [snap, setSnap] = useState<number | string | null>(ACCOUNT_SNAP_POINTS[0]);
   const [loggingOut, setLoggingOut] = useState(false);
   const [wiping, setWiping] = useState(false);
   const [showAddFlow, setShowAddFlow] = useState(false);
@@ -273,6 +285,12 @@ export function AccountDrawer({
       setEmail("");
     }
   };
+
+  // Reopening always lands on the standard 80% snap — a full-screen session
+  // left over from the previous open would hide the app above the sheet.
+  if (open && snap !== ACCOUNT_SNAP_POINTS[0] && snap !== ACCOUNT_SNAP_POINTS[1]) {
+    setSnap(ACCOUNT_SNAP_POINTS[0]);
+  }
 
   // Sign out without touching local data: purge.ts's account sweep is only
   // used by the wipe button below.
@@ -350,13 +368,37 @@ export function AccountDrawer({
 
   return (
     <>
-      <Drawer open={open} onOpenChange={handleClose} direction="bottom">
-        <DrawerContent id="account-drawer" className="max-h-[92dvh] overflow-y-auto">
-          <DrawerHeader className="border-b border-border/70 text-left">
-            <DrawerTitle className="text-base font-bold">Account</DrawerTitle>
-            <DrawerDescription>
-              Switch profiles, add accounts, or end this session
-            </DrawerDescription>
+      <Drawer
+        open={open}
+        onOpenChange={handleClose}
+        direction="bottom"
+        snapPoints={ACCOUNT_SNAP_POINTS}
+        activeSnapPoint={snap}
+        setActiveSnapPoint={setSnap}
+        repositionInputs={false}
+      >
+        <DrawerContent
+          id="account-drawer"
+          className="h-[100dvh] max-h-[100dvh] overflow-y-auto rounded-t-2xl pb-[max(env(safe-area-inset-bottom),0.75rem)]"
+        >
+          <DrawerHeader className="sticky top-0 z-10 flex flex-row items-start justify-between gap-3 border-b border-border/70 bg-background/95 text-left backdrop-blur">
+            <div className="min-w-0">
+              <DrawerTitle className="text-base font-bold">Account</DrawerTitle>
+              <DrawerDescription className="flex flex-wrap items-center gap-x-2">
+                Switch profiles, add accounts, or end this session
+              </DrawerDescription>
+            </div>
+            {/* Explicit, always-visible close — theme-adaptive via tokens. */}
+            <DrawerClose asChild>
+              <button
+                type="button"
+                aria-label="Close account panel"
+                title="Close"
+                className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted/60 text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+              >
+                <X className="size-4" />
+              </button>
+            </DrawerClose>
           </DrawerHeader>
 
           {/* ── Active profile ─────────────────────────────────────────── */}
@@ -584,13 +626,6 @@ export function AccountDrawer({
             </p>
           </div>
 
-          <DrawerFooter className="pt-0">
-            <DrawerClose asChild>
-              <Button variant="outline" className="w-full">
-                Close
-              </Button>
-            </DrawerClose>
-          </DrawerFooter>
         </DrawerContent>
       </Drawer>
       {/* Kept mounted: the switcher's "Add" flow can open it too. */}

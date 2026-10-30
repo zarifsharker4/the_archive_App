@@ -1,5 +1,5 @@
 import { api } from "@/convex/_generated/api";
-import { setCloudTrackUrls } from "@/lib/music-vault";
+import { registerCustomTracks, setCloudTrackUrls } from "@/lib/music-vault";
 import { useQuery } from "convex/react";
 import { useEffect, useRef } from "react";
 import { getAmbientEngine } from "@/lib/audio";
@@ -23,6 +23,10 @@ export function useCloudMusicLibrary() {
 
   useEffect(() => {
     if (!library) return;
+    // Owner-added tracks first: findTrack() and the player resolve sources
+    // from the module maps, so the registry must be current before anything
+    // reacts to the new library snapshot.
+    registerCustomTracks(library);
     const changed = setCloudTrackUrls(
       library.map((row) => ({ trackId: row.trackId, url: row.url })),
     );

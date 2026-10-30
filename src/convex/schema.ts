@@ -465,7 +465,8 @@ const schema = defineSchema(
     })
       .index("by_created", ["createdAt"])
       .index("by_owner", ["ownerId", "createdAt"])
-      .index("by_purge", ["purgeAt"]),
+      .index("by_purge", ["purgeAt"])
+      .index("by_storage", ["storageId"]),
 
     // Forums: multi-category community board with threaded replies, code
     // snippets, inline links and file attachments. Built on top of the same
@@ -574,7 +575,7 @@ const schema = defineSchema(
     // file, so the frontend can stream or download the *real* track from the
     // cloud instead of guessing at a bucket path. Upload is Master-owner only.
     musicTracks: defineTable({
-      /** Stable catalogue id from `src/lib/music-vault.ts`. */
+      /** Stable catalogue id from `src/lib/music-vault.ts`, or `custom-…`. */
       trackId: v.string(),
       storageId: v.id("_storage"),
       /** Exact byte length of the uploaded master. */
@@ -583,6 +584,15 @@ const schema = defineSchema(
       mime: v.string(),
       uploadedAt: v.number(),
       uploadedBy: v.optional(v.id("users")),
+      /** True for Master-Owner-added tracks outside the fixed catalogue. */
+      custom: v.optional(v.boolean()),
+      /** Metadata carried by custom tracks so every client can render them. */
+      title: v.optional(v.string()),
+      artist: v.optional(v.string()),
+      /** One of the four catalogue moods (see `MusicMood`). */
+      mood: v.optional(v.string()),
+      bpm: v.optional(v.number()),
+      durationSec: v.optional(v.number()),
     }).index("by_track", ["trackId"]),
 
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,

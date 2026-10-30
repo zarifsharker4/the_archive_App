@@ -31,6 +31,17 @@ import { isOwnerTag, requireUser } from "./util";
 /** Ids the frontend may ask for: lowercase slug, bounded length. */
 const TRACK_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
+/** Custom (owner-added) tracks address the module with `custom-…` ids. */
+const CUSTOM_PREFIX = "custom-";
+
+const MOODS = ["ambient", "cinematic", "lofi", "synthwave"] as const;
+
+function cleanMeta(rawText: string | undefined, max: number): string | undefined {
+  const value = (rawText ?? "").trim();
+  return value ? value.slice(0, max) : undefined;
+}
+
+
 /** 40 MB per master — comfortably above a lossless 6-minute track. */
 const MAX_BYTES = 40 * 1024 * 1024;
 
@@ -71,6 +82,12 @@ export const list = query({
         bytes: row.bytes,
         mime: row.mime,
         uploadedAt: row.uploadedAt,
+        custom: row.custom,
+        title: row.title,
+        artist: row.artist,
+        mood: row.mood,
+        bpm: row.bpm,
+        durationSec: row.durationSec,
       });
     }
     tracks.sort((a, b) => a.trackId.localeCompare(b.trackId));
@@ -84,7 +101,19 @@ export const uploadUrl = mutation({
   handler: async (ctx, { trackId }) => {
     await requireMaster(ctx);
     const id = trackId.trim().toLowerCase();
+    if (id.startsWith(CUSTOM_PREFIX)) {
+      throw new Error("Custom tracks upload through the custom flow.");
+    }
     if (!TRACK_ID_RE.test(id)) throw new Error("Unknown catalogue track id.");
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Upload target for one owner-added track. Master Owner only. */
+export const uploadCustomUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireMaster(ctx);
     return await ctx.storage.generateUploadUrl();
   },
 });
@@ -104,6 +133,7 @@ export const attach = mutation({
   handler: async (ctx, { trackId, storageId }) => {
     const userId = await requireMaster(ctx);
     const id = trackId.trim().toLowerCase();
+    if (id.startsWith(CUSTOM_PREFIX)) throw new Error("Custom tracks attach through attachCustom.");
     if (!TRACK_ID_RE.test(id)) throw new Error("Unknown catalogue track id.");
 
     const meta = await ctx.db.system.get(storageId);
@@ -141,6 +171,86 @@ export const attach = mutation({
         uploadedAt: Date.now(),
         uploadedBy: userId,
       });
+    }
+
+    return { trackId: id, bytes: meta.size };
+  },
+});
+
+/**
+ * Bind an uploaded file to a NEW owner-added track.
+ *
+ * Custom tracks live in the same `musicTracks` table under a `custom-…` id so
+ * `music.list` publishes them to every user reactively — the vault counter and
+ * every open Music tab update the moment the master saves. The server keeps
+ * the only copy of the metadata (title, artist, mood, bpm, runtime), so every
+ * device renders the same card whatever the uploader typed.
+ */
+export const attachCustom = mutation({
+  args: {
+    trackId: v.string(),
+    storageId: v.id("_storage"),
+    title: v.string(),
+    artist: v.string(),
+    mood: v.string(),
+    bpm: v.optional(v.number()),
+    durationSec: v.number(),
+  },
+  handler: async (ctx, { trackId, storageId, title, artist, mood, bpm, durationSec }) => {
+    const userId = await requireMaster(ctx);
+    const id = trackId.trim().toLowerCase();
+    if (!id.startsWith(CUSTOM_PREFIX) || !TRACK_ID_RE.test(id)) {
+      throw new Error("Custom track ids must start with custom-.");
+    }
+    const meta = await ctx.db.system.get(storageId);
+    if (!meta) throw new Error("That upload was not found — try again.");
+    if (meta.size <= 0) throw new Error("That file is empty.");
+    if (meta.size > MAX_BYTES) {
+      throw new Error("That track is larger than the 40 MB limit.");
+    }
+    if (!AUDIO_MIME_RE.test(meta.contentType ?? "")) {
+      throw new Error("That file is not audio — upload an MP3, M4A or OGG.");
+    }
+    const cleanTitle = cleanMeta(title, 80);
+    if (!cleanTitle) throw new Error("Give the track a title.");
+    const cleanMood = (MOODS as readonly string[]).includes(mood)
+      ? mood
+      : "ambient";
+    const cleanBpm = typeof bpm === "number" && Number.isFinite(bpm) ? Math.round(bpm) : undefined;
+    if (cleanBpm !== undefined && (cleanBpm < 20 || cleanBpm > 400)) {
+      throw new Error("BPM must be between 20 and 400.");
+    }
+    if (!Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 3600) {
+      throw new Error("Duration must be under one hour.");
+    }
+
+    const existing = await ctx.db
+      .query("musicTracks")
+      .withIndex("by_track", (q) => q.eq("trackId", id))
+      .first();
+
+    const fields = {
+      trackId: id,
+      storageId,
+      bytes: meta.size,
+      mime: meta.contentType ?? "audio/mpeg",
+      uploadedAt: Date.now(),
+      uploadedBy: userId,
+      custom: true,
+      title: cleanTitle,
+      artist: cleanMeta(artist, 60) ?? "Archive Vault",
+      mood: cleanMood,
+      bpm: cleanBpm,
+      durationSec: Math.round(durationSec),
+    };
+
+    if (existing) {
+      if (existing.storageId !== storageId) {
+        await ctx.storage.delete(existing.storageId);
+      }
+      await ctx.db.patch(existing._id, fields);
+    } else {
+      await ctx.db.insert("musicTracks", fields);
     }
 
     return { trackId: id, bytes: meta.size };

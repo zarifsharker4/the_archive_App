@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { DatabaseWriter } from "./_generated/server";
 import { internalMutation, mutation, query } from "./_generated/server";
+import { registerStoredFile } from "./files";
 import { isOwnerTag, requireUser } from "./util";
 
 const TITLE_MAX = 140;
@@ -124,6 +125,16 @@ export const registerFile = mutation({
       downloads: 0,
       createdAt: Date.now(),
     });
+
+    // Cross-device guarantee: community uploads are shared files by design
+    // ("every device can download it now"), so the storage object gets its
+    // `files` registry row at registration time. Without this row the
+    // authenticated download path dead-ends for every non-owner — exactly the
+    // "fetched on another account, file missing" bug.
+    if (args.storageId) {
+      await registerStoredFile(ctx, args.storageId, userId);
+    }
+
     return id;
   },
 });

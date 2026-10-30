@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
-import { isOwnerTag } from "@/lib/owner";
+import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
 import { cn } from "@/lib/utils";
 import {
   BarChart3,
@@ -33,7 +33,17 @@ import {
  * `/dashboard/modules/:module` console. Nothing here can fall through to the
  * 404 sector page.
  */
-const TILES = [
+interface Tile {
+  label: string;
+  tag: string;
+  to: string;
+  accent: "cyan" | "pink" | "emerald" | "amber" | "neutral";
+  icon: typeof Droplets;
+  /** Rendered as a small badge — administrative tiles mark themselves. */
+  subtitle?: string;
+}
+
+const TILES: Tile[] = [
   { label: "The Feed", tag: "drop", to: "/dashboard", accent: "cyan", icon: Droplets },
   { label: "DMs", tag: "dms", to: "/dashboard/messages", accent: "cyan", icon: MessagesSquare },
   { label: "Henderson AI", tag: "henderson", to: "/dashboard/ai", accent: "cyan", icon: Pentagon },
@@ -44,9 +54,7 @@ const TILES = [
   { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
   { label: "Security PIN Hub", tag: "pin", to: "/dashboard/modules/pin", accent: "emerald", icon: Lock },
   { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users },
-  { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3 },
   { label: "API Integrations", tag: "api", to: "/dashboard/modules/api", accent: "cyan", icon: KeyRound },
-  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame },
   { label: "Nina Project", tag: "nina", to: "/dashboard/nina", accent: "cyan", icon: Ghost },
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users },
@@ -55,7 +63,11 @@ const TILES = [
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },
-] as const;
+  // The two administrative tiles are pinned to the very bottom of The Grid and
+  // rendered for the Master Owner only — never for members or Co-Owners.
+  { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3, subtitle: "Master Owner Only" },
+  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame, subtitle: "Master Owner Only" },
+];
 
 const ACCENTS = {
   cyan: "border-primary/20 hover:bg-primary/5",
@@ -85,12 +97,15 @@ interface GridHubProps {
 
 export function GridHub({ onFeedClick }: GridHubProps = {}) {
   const { user } = useAuth();
-  // Trash & Quarantine is an administrative bin (quarantined accounts' drops
-  // are recovered from it), so the tile is rendered for the Master Owner only.
-  // Regular members and Co-Owners never see the entry point at all; the backend
-  // query behind it is gated the same way.
-  const isMaster = isOwnerTag(user?.tag);
-  const tiles = TILES.filter((tile) => tile.tag !== "trash" || isMaster);
+  // The two administrative tiles (Trash & Quarantine, Analytics & Performance)
+  // are rendered for the Master Owner only. Regular members and Co-Owners
+  // never see the entry points at all; every backend query and page behind
+  // them is gated the same way, so hiding the tiles is presentation, not the
+  // security boundary itself.
+  const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email);
+  const tiles = TILES.filter(
+    (tile) => isMaster || (tile.tag !== "trash" && tile.tag !== "stats"),
+  );
 
   return (
     <div className="mx-auto w-full max-w-5xl px-0 pb-12 pt-2">
@@ -131,13 +146,18 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
               <span className="font-mono text-[10px] text-muted-foreground">
                 {tile.tag}
               </span>
+              {"subtitle" in tile && tile.subtitle && (
+                <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-px font-mono text-[9px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  {tile.subtitle}
+                </span>
+              )}
             </>
           );
 
           if (asButton) {
             return (
               <button
-                key={tile.tag}
+                key={tile.to}
                 type="button"
                 onClick={onFeedClick}
                 aria-label="Open the upload and sharing hub"
@@ -149,7 +169,7 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
           }
 
           return (
-            <Link key={tile.tag} to={tile.to} className={classes}>
+            <Link key={tile.to} to={tile.to} className={classes}>
               {inner}
             </Link>
           );

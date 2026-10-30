@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
+import { registerStoredFile } from "./files";
 import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
 import {
   PIN_HASH_RE,
@@ -57,6 +58,14 @@ export const sendMessage = mutation({
       }
       if (attachment.pinHash && !PIN_HASH_RE.test(attachment.pinHash)) {
         throw new ConvexError("Invalid PIN hash");
+      }
+
+      // Cross-device guarantee (same as the grid-drop path): the uploaded
+      // storage object gets a `files` registry row at send time, so any
+      // signed-in member or receiving account can resolve the real bytes from
+      // `files:getUrl` — never "never mirrored to cloud storage".
+      if (attachment.storageId) {
+        await registerStoredFile(ctx, attachment.storageId, userId);
       }
     }
 

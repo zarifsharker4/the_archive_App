@@ -181,7 +181,17 @@ export const downloadCheck = internalMutation({
     if (row.ownerId !== userId) {
       // Master-owner override: the master may download any registered file.
       const me = await ctx.db.get(userId);
-      if (!me || !isOwnerTag(me.tag)) return null;
+      if (!me || !isOwnerTag(me.tag)) {
+        // Community shares are shared files by design — registered with a
+        // communityFiles row and a 24h TTL, downloadable by every member of
+        // the wall ("every device can download it now"). A storage id that
+        // no community doc points at stays owner-private.
+        const shared = await ctx.db
+          .query("communityFiles")
+          .withIndex("by_storage", (q) => q.eq("storageId", storageId))
+          .first();
+        if (!shared || shared.purged || shared.downloadable === false) return null;
+      }
     }
     return { ok: true };
   },

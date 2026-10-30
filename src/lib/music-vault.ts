@@ -416,7 +416,7 @@ export function trackAssetUrl(track: MusicTrack): string {
 
 export function findTrack(id: string | null | undefined): MusicTrack | null {
   if (!id) return null;
-  return MUSIC_TRACKS.find((track) => track.id === id) ?? null;
+  return MUSIC_TRACKS.find((track) => track.id === id) ?? customTracks.get(id) ?? null;
 }
 
 export function trackIndex(id: string): number {
@@ -432,7 +432,94 @@ export function siblingTrack(id: string, direction: 1 | -1): MusicTrack | null {
   return MUSIC_TRACKS[next];
 }
 
-/** `m:ss` / `h:mm:ss` — catalogue runtimes are stored in whole seconds. */
+/**
+ * Master-Owner-added tracks (`custom-…` ids, see `convex/music.ts`).
+ *
+ * The catalogue above is fixed at build time, but the Music Vault must accept
+ * new uploads and delete them again, live. Those rows arrive through the
+ * reactive `music.list` query with their metadata stored server-side, so the
+ * registry below turns each row into a regular `MusicTrack`-shaped object that
+ * the player, the download engine and this tab all treat like any catalogue
+ * track — the artist's field name and title line render the same, `trackAssetUrl`
+ * resolves to the stored cloud master, and offline-capable playback comes out
+ * of the same code path.
+ *
+ * Kept outside React state for the same reason the other module-level maps
+ * are: the background player resolves sources outside the component tree.
+ */
+const customTracks = new Map<string, MusicTrack>();
+
+/** Shape of one custom row as returned by `music.list`. */
+export interface CustomTrackRow {
+  trackId: string;
+  bytes: number;
+  custom?: boolean;
+  title?: string;
+  artist?: string;
+  mood?: string;
+  bpm?: number;
+  durationSec?: number;
+}
+
+/** Deterministic gradient pairs reused between card palettes. */
+const CUSTOM_PALETTES: [string, string][] = [
+  ["#00c2b8", "#0b2a2a"],
+  ["#8f7bd6", "#14103a"],
+  ["#ff5f6d", "#3a0a12"],
+  ["#f0b072", "#2c1a12"],
+  ["#6ba3ff", "#081a33"],
+];
+
+/** Tiny deterministic hash so every custom track gets stable art + stem seed. */
+function hashId(id: string): number {
+  let hash = 7;
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  return hash;
+}
+
+/**
+ * Sync the custom registry with a fresh `music.list` payload. Rows are
+ * removed when they leave the cloud (the Master deleted them), so the vault
+ * counter and the card grid react instantly across devices.
+ */
+export function registerCustomTracks(rows: readonly CustomTrackRow[]): void {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (!row.custom || !row.trackId) continue;
+    seen.add(row.trackId);
+    const seed = 101 + (hashId(row.trackId) % 900);
+    const mood = (row.mood ?? "ambient") as MusicMood;
+    customTracks.set(row.trackId, {
+      id: row.trackId,
+      title: row.title ?? row.trackId,
+      artist: row.artist ?? "Archive Vault",
+      objectKey: `${row.trackId}.mp3`,
+      // The row's own runtime wins; the byte count is else a rough
+      // 24 kB/s estimate that is good enough for a progress bar.
+      durationSec:
+        row.durationSec && row.durationSec > 0
+          ? Math.round(row.durationSec)
+          : Math.max(30, Math.round((row.bytes ?? 0) / 24_000)),
+      mood,
+      palette: CUSTOM_PALETTES[hashId(row.trackId) % CUSTOM_PALETTES.length],
+      seed,
+      bpm: row.bpm && row.bpm > 0 ? Math.round(row.bpm) : 90,
+    });
+  }
+  for (const id of [...customTracks.keys()]) {
+    if (!seen.has(id)) customTracks.delete(id);
+  }
+}
+
+/** Tracks the owner added from inside the app, newest id first. */
+export function customTrackList(): MusicTrack[] {
+  return [...customTracks.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Total tracks the vault advertises: catalogue + owner-added. */
+export function totalTrackCount(): number {
+  return MUSIC_TRACKS.length + customTracks.size;
+}
 export function formatRuntime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return "--:--";
   const total = Math.round(seconds);

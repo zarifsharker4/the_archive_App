@@ -8,6 +8,7 @@ import {
   Music4,
   Pause,
   Play,
+  Plus,
   SkipBack,
   SkipForward,
   Trash2,
@@ -15,8 +16,22 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Slider } from "@/components/ui/slider";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -35,11 +50,14 @@ import {
   type DownloadedTrack,
 } from "@/lib/music-store";
 import {
+  customTrackList,
+  registerCustomTracks,
+  findTrack,
   formatBytes,
   formatRuntime,
   MUSIC_MOODS,
-  MUSIC_TOTAL_RUNTIME,
   MUSIC_TRACKS,
+  totalTrackCount,
   type MusicMood,
   type MusicTrack,
 } from "@/lib/music-vault";
@@ -80,18 +98,38 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
   // the card badge can say whether the *real* track is in the cloud or whether
   // this build is still falling back to the packaged stem.
   const cloudLibrary = useCloudMusicLibrary();
+  // Owner-added tracks register before anything computes a track list: the
+  // module map is consulted by the player and MediaSession outside React, so
+  // it must be current even when nothing re-renders.
+  if (cloudLibrary) registerCustomTracks(cloudLibrary);
   const cloudById = useMemo(
     () => new Map((cloudLibrary ?? []).map((row) => [row.trackId, row])),
     [cloudLibrary],
   );
   const cloudCount = cloudById.size;
 
+  /** Catalogue + owner-added tracks, refreshed whenever the cloud list moves. */
+  const allTracks = useMemo(
+    () => [...MUSIC_TRACKS, ...customTrackList()],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the registry is
+    // populated from cloudLibrary above, so it is the true dependency.
+    [cloudLibrary],
+  );
+  const totalTracks = totalTrackCount();
+  const totalRuntime = useMemo(
+    () => allTracks.reduce((sum, t) => sum + t.durationSec, 0),
+    [allTracks],
+  );
+
   const { user } = useAuth();
   const isMaster = isOwnerTag(user?.tag);
   const requestUploadUrl = useMutation(api.music.uploadUrl);
+  const requestCustomUploadUrl = useMutation(api.music.uploadCustomUrl);
   const attachMaster = useMutation(api.music.attach);
+  const attachCustomMaster = useMutation(api.music.attachCustom);
   const detachMaster = useMutation(api.music.detach);
   const filePicker = useRef<HTMLInputElement>(null);
+  const customFilePicker = useRef<HTMLInputElement>(null);
   const [uploadTarget, setUploadTarget] = useState<MusicTrack | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
 
@@ -134,11 +172,111 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
   const handleDetach = async (track: MusicTrack) => {
     try {
       await detachMaster({ trackId: track.id });
-      toast.success("Removed from the cloud library");
+      toast.success(
+        cloudById.has(track.id) ? "Removed from the cloud library" : "Track deleted",
+        { description: track.title },
+      );
     } catch (caught) {
       toast.error(
         caught instanceof Error ? caught.message : "Could not remove that master.",
       );
+    }
+  };
+
+  // ── Add Music (Master Owner only) ──────────────────────────────────────
+  const [addOpen, setAddOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({
+    title: "",
+    artist: "",
+    mood: "ambient" as MusicMood,
+    bpm: "90",
+    durationSec: "",
+  });
+  const [addFile, setAddFile] = useState<File | null>(null);
+
+  /** Read the runtime straight from the file's audio metadata. */
+  const detectDuration = (file: File) => {
+    const url = URL.createObjectURL(file);
+    const probe = new Audio();
+    const done = () => URL.revokeObjectURL(url);
+    probe.onloadedmetadata = () => {
+      if (Number.isFinite(probe.duration) && probe.duration > 0) {
+        setForm((f) => ({ ...f, durationSec: String(Math.round(probe.duration)) }));
+      }
+      done();
+    };
+    probe.onerror = done;
+    probe.src = url;
+  };
+
+  const slugOf = (title: string): string =>
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "track";
+
+  const handleAddMusic = async () => {
+    if (adding) return;
+    const title = form.title.trim();
+    if (!title) {
+      toast.error("Give the track a title");
+      return;
+    }
+    if (!addFile) {
+      toast.error("Pick an audio file first");
+      return;
+    }
+    const durationSec = Number(form.durationSec);
+    if (!Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 3600) {
+      toast.error("Set a duration under one hour", {
+        description: "It fills in automatically from the file's metadata.",
+      });
+      return;
+    }
+    // A unique stable id; a title shared with an existing track gets a
+    // numeric suffix instead of overwriting someone's row.
+    const base = `custom-${slugOf(title)}`;
+    let trackId = base;
+    for (let n = 2; allTracks.some((t) => t.id === trackId); n++) {
+      trackId = `${base}-${n}`;
+    }
+
+    setAdding(true);
+    try {
+      const target = await requestCustomUploadUrl({});
+      const response = await fetch(target, {
+        method: "POST",
+        headers: { "Content-Type": addFile.type || "audio/mpeg" },
+        body: addFile,
+      });
+      if (!response.ok) throw new Error(`Upload failed (${response.status})`);
+      const { storageId } = (await response.json()) as {
+        storageId: Id<"_storage">;
+      };
+      const bpm = Number(form.bpm) || undefined;
+      const saved = await attachCustomMaster({
+        trackId,
+        storageId,
+        title,
+        artist: form.artist.trim(),
+        mood: form.mood,
+        bpm,
+        durationSec: Math.round(durationSec),
+      });
+      toast.success("Track added to the vault", {
+        description: `${title} · ${formatBytes(saved.bytes)}`,
+      });
+      setAddOpen(false);
+      setForm({ title: "", artist: "", mood: "ambient", bpm: "90", durationSec: "" });
+      setAddFile(null);
+    } catch (caught) {
+      toast.error("Could not add the track", {
+        description: caught instanceof Error ? caught.message : "Try again.",
+      });
+    } finally {
+      setAdding(false);
     }
   };
 
@@ -170,9 +308,9 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
   const visible = useMemo(
     () =>
       filter === "all"
-        ? MUSIC_TRACKS
-        : MUSIC_TRACKS.filter((track) => track.mood === filter),
-    [filter],
+        ? allTracks
+        : allTracks.filter((track) => track.mood === filter),
+    [filter, allTracks],
   );
 
   const downloadedCount = Object.keys(downloads).length;
@@ -248,20 +386,34 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
             Music Vault
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {MUSIC_TRACKS.length} curated tracks ·{" "}
-            {formatRuntime(MUSIC_TOTAL_RUNTIME)} of background music ·{" "}
+            {totalTracks} tracks · {MUSIC_TRACKS.length} curated +{" "}
+            {totalTracks - MUSIC_TRACKS.length} yours ·{" "}
+            {formatRuntime(totalRuntime)} ·{" "}
             {cloudCount > 0
-              ? `${cloudCount} master${cloudCount === 1 ? "" : "s"} in Convex cloud storage`
+              ? `${cloudCount}/${totalTracks} streamed from the cloud`
               : "cloud library empty — bundled loops play until masters are uploaded"}
           </p>
         </div>
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-card/60 px-3 py-2 font-mono text-[10px] text-muted-foreground">
-          <HardDrive className="size-3.5 text-primary" />
-          <span>
-            {downloadedCount}/{MUSIC_TRACKS.length} offline
-          </span>
-          <span className="opacity-40">·</span>
-          <span>{formatBytes(downloadedBytes)}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {isMaster && (
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 font-mono text-[11px] font-semibold text-primary transition-colors hover:bg-primary/20"
+              aria-label="Add a music track to the vault"
+            >
+              <Plus className="size-3.5" />
+              Add Music
+            </button>
+          )}
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-card/60 px-3 py-2 font-mono text-[10px] text-muted-foreground">
+            <HardDrive className="size-3.5 text-primary" />
+            <span>
+              {downloadedCount}/{totalTracks} offline
+            </span>
+            <span className="opacity-40">·</span>
+            <span>{formatBytes(downloadedBytes)}</span>
+          </div>
         </div>
       </header>
 
@@ -276,7 +428,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
         <FilterChip
           active={filter === "all"}
           label="All"
-          count={MUSIC_TRACKS.length}
+          count={allTracks.length}
           onClick={() => setFilter("all")}
         />
         {MUSIC_MOODS.map((mood) => (
@@ -285,7 +437,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
             active={filter === mood.id}
             label={mood.label}
             count={
-              MUSIC_TRACKS.filter((track) => track.mood === mood.id).length
+              allTracks.filter((track) => track.mood === mood.id).length
             }
             onClick={() => setFilter(mood.id)}
           />
@@ -397,7 +549,24 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
                 )}
 
                 {isMaster &&
-                  (cloudById.has(track.id) ? (
+                  (track.id.startsWith("custom-") ? (
+                    // Owner-added track: the delete button removes the row and
+                    // its bytes; the vault counter and every client list update
+                    // the moment the mutation lands.
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`Delete “${track.title}” from the cloud vault?`)) {
+                          void handleDetach(track);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/5 px-2 py-1 font-mono text-[10px] text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
+                      aria-label={`Delete ${track.title} from the vault`}
+                    >
+                      <Trash2 className="size-3" />
+                      Delete
+                    </button>
+                  ) : cloudById.has(track.id) ? (
                     <button
                       type="button"
                       onClick={() => void handleDetach(track)}
@@ -484,11 +653,144 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
         />
       )}
 
+      {/* ── Add Music form (Master Owner only) ────────────────────────────── */}
+      {isMaster && (
+        <Dialog open={addOpen} onOpenChange={setAddOpen}>
+          <DialogContent className="max-w-md rounded-2xl p-5">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base font-bold">
+                <Plus className="size-4 text-primary" /> Add Music to the Vault
+              </DialogTitle>
+              <DialogDescription>
+                The track uploads to Convex Storage and appears in every user's
+                vault immediately. Master Owner only.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3">
+              <label className="block">
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Title *
+                </span>
+                <input
+                  value={form.title}
+                  onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                  maxLength={80}
+                  placeholder="Track name"
+                  autoFocus
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Artist
+                </span>
+                <input
+                  value={form.artist}
+                  onChange={(e) => setForm((f) => ({ ...f, artist: e.target.value }))}
+                  maxLength={60}
+                  placeholder="Artist or source"
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                />
+              </label>
+
+              <div>
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Category
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {MUSIC_MOODS.map((mood) => (
+                    <FilterChip
+                      key={mood.id}
+                      active={form.mood === mood.id}
+                      label={mood.label}
+                      count={0}
+                      onClick={() => setForm((f) => ({ ...f, mood: mood.id }))}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                    Duration (s)
+                  </span>
+                  <input
+                    value={form.durationSec}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, durationSec: e.target.value.replace(/\D/g, "") }))
+                    }
+                    inputMode="numeric"
+                    placeholder="auto"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                    BPM (optional)
+                  </span>
+                  <input
+                    value={form.bpm}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, bpm: e.target.value.replace(/\D/g, "") }))
+                    }
+                    inputMode="numeric"
+                    placeholder="90"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                  />
+                </label>
+              </div>
+
+              <label className="block">
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Audio file *
+                </span>
+                <input
+                  type="file"
+                  accept="audio/*,.mp3,.m4a,.ogg,.wav"
+                  onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                    const file = event.target.files?.[0] ?? null;
+                    setAddFile(file);
+                    if (file) detectDuration(file);
+                  }}
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-primary/10 file:px-2 file:py-1 file:font-mono file:text-[11px] file:text-primary outline-none focus:border-primary"
+                />
+                <span className="mt-1 block text-[10px] text-muted-foreground">
+                  MP3 / M4A / OGG / WAV · up to 40 MB
+                </span>
+              </label>
+            </div>
+
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                disabled={adding}
+                onClick={() => void handleAddMusic()}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+              >
+                {adding ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
+                {adding ? "Uploading…" : "Add to vault"}
+              </button>
+              <button
+                type="button"
+                disabled={adding}
+                onClick={() => setAddOpen(false)}
+                className="rounded-lg border border-border px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+
       <p className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-foreground">
         <Music4 className="mt-0.5 size-3.5 shrink-0" />
         Masters are streamed from Convex cloud storage, so the right track plays
         on every device. {isMaster
-          ? "You are the Master Owner: use Upload on a track to store the real audio file in the cloud library."
+          ? "You are the Master Owner: use Upload on a catalogue track, or Add Music above to publish an entirely new track to every user's vault — Delete removes it everywhere, instantly."
           : "If a master is missing on this build, Download writes a freshly rendered stem to this device instead — either way the saved file plays offline, anywhere in the app."}
       </p>
 
@@ -529,7 +831,7 @@ function FilterChip({
       )}
     >
       {label}
-      <span className="ml-1.5 opacity-60">{count}</span>
+      {count > 0 && <span className="ml-1.5 opacity-60">{count}</span>}
     </button>
   );
 }
@@ -553,9 +855,7 @@ function NowPlayingPanel() {
   const player = getMusicPlayer();
   const { trackId, status, duration, volume, offline } = useMusicPlayer();
   const position = useMusicProgress();
-  const track = trackId
-    ? MUSIC_TRACKS.find((entry) => entry.id === trackId)
-    : null;
+  const track = trackId ? findTrack(trackId) : null;
   const total = duration > 0 ? duration : (track?.durationSec ?? 0);
   const playing = status === "playing";
 
