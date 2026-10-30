@@ -13,7 +13,6 @@ import {
   Bot,
   CloudOff,
   Disc,
-  FileOutput,
   Fingerprint,
   Flame,
   Ghost,
@@ -35,6 +34,7 @@ import {
   Sparkles,
   User,
   Users,
+  Wand2,
 } from "lucide-react";
 
 import { DesktopMenubar } from "@/components/archive/DesktopMenubar";
@@ -74,7 +74,7 @@ const NAV = [
   { to: "/dashboard/community", label: "Community", icon: Users, end: true },
   { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
   { to: "/dashboard/tools/cerebro", label: "Cerebro", icon: Sparkles, end: true },
-  { to: "/dashboard/tools/pdf", label: "Studio", icon: FileOutput, end: true },
+  { to: "/dashboard/tools/studio", label: "Archive Studio", icon: Wand2, end: true },
   { to: "/dashboard/tools/radar", label: "Radar", icon: Radar, end: true },
   { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true },
   {

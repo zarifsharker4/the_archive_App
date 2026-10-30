@@ -8,7 +8,6 @@ import {
   Cog,
   Disc,
   Droplets,
-  FileOutput,
   Fingerprint,
   Flame,
   Ghost,
@@ -23,6 +22,7 @@ import {
   Radio,
   Settings,
   Users,
+  Wand2,
 } from "lucide-react";
 
 /**
@@ -52,7 +52,7 @@ const TILES = [
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users },
   { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Settings },
   { label: "Theme & Background Music", tag: "themes", to: "/dashboard/themes", accent: "pink", icon: Palette },
-  { label: "PDF Studio", tag: "pdf", to: "/dashboard/tools/pdf", accent: "amber", icon: FileOutput },
+  { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },
 ] as const;

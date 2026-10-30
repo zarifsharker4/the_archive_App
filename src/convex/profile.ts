@@ -21,6 +21,10 @@ import {
 } from "./util";
 
 const BIO_MAX = 280;
+/** Display-name cap — long enough for real names, short enough for any UI. */
+const NAME_MAX = 40;
+/** Profile-picture data-URL budget (≈90 KB decoded) — we re-encode client-side. */
+const IMAGE_MAX = 120_000;
 
 /** Key of the monotonic guest-tag sequence in the `counters` table. */
 const GUEST_TAG_COUNTER = "guestTagSeq";
@@ -113,8 +117,18 @@ export const tagAvailable = query({
 });
 
 export const updateProfile = mutation({
-  args: { tag: v.optional(v.string()), bio: v.optional(v.string()) },
-  handler: async (ctx, { tag, bio }) => {
+  args: {
+    tag: v.optional(v.string()),
+    bio: v.optional(v.string()),
+    /** Display name shown next to the @tag across the app. */
+    name: v.optional(v.string()),
+    /**
+     * Profile picture as a small data URL. Send `""` to remove the picture
+     * entirely; omit the argument to leave it untouched.
+     */
+    image: v.optional(v.string()),
+  },
+  handler: async (ctx, { tag, bio, name, image }) => {
     const { userId, user } = await requireUser(ctx);
 
     if (tag !== undefined) {
@@ -148,12 +162,30 @@ export const updateProfile = mutation({
       }
     }
 
-    const patch: { tag?: string; bio?: string } = {};
+    const patch: { tag?: string; bio?: string; name?: string; image?: string } = {};
     // Always stored lowercase, so the `by_tag` index resolves any casing a
     // visitor types without falling back to a scan.
     if (tag !== undefined) patch.tag = normalizeTag(tag).toLowerCase();
     if (bio !== undefined) {
       patch.bio = bio.trim().slice(0, BIO_MAX);
+    }
+    if (name !== undefined) {
+      const clean = name.trim().slice(0, NAME_MAX);
+      // An empty submission clears the display name (the @tag takes over).
+      patch.name = clean.length > 0 ? clean : undefined;
+    }
+    if (image !== undefined) {
+      if (image.length === 0) {
+        patch.image = undefined; // explicit removal
+      } else {
+        if (!image.startsWith("data:image/")) {
+          throw new Error("Profile pictures must be image files");
+        }
+        if (image.length > IMAGE_MAX) {
+          throw new Error("That picture is too large — try a smaller crop");
+        }
+        patch.image = image;
+      }
     }
     if (Object.keys(patch).length > 0) {
       await ctx.db.patch(userId, patch);

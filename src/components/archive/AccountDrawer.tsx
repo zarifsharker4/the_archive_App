@@ -16,22 +16,215 @@ import { purgeEverything } from "@/lib/purge";
 import { RoleBadge, SlotAvatar, TagAvatar } from "./bits";
 import { AddAccountModal } from "./AddAccountModal";
 import { cn } from "@/lib/utils";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   Loader2,
   LogOut,
+  Pencil,
   Plus,
   Trash2,
   UserPlus,
+  X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useAuthActions } from "@convex-dev/auth/react";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Resize an uploaded picture to a small square JPEG data URL — small enough
+ * to live inside the users row without pushing documents near the 1 MB cap.
+ */
+async function toAvatarDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Please choose an image file");
+  }
+  if (file.size > 10 * 1024 * 1024) throw new Error("That image is too large (10 MB max)");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not read that image"));
+      el.src = url;
+    });
+    const size = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable");
+    // Cover-fit: fill the square with the most interesting centre of the image.
+    const scale = Math.max(size / img.width, size / img.height);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(
+      img,
+      (size - img.width * scale) / 2,
+      (size - img.height * scale) / 2,
+      img.width * scale,
+      img.height * scale,
+    );
+    return canvas.toDataURL("image/jpeg", 0.85);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * The "Edit Account" panel — display name + profile picture, with a clean
+ * two-letter default avatar when no picture is set.
+ */
+function EditAccountPanel({
+  user,
+  onDone,
+}: {
+  user: NonNullable<ReturnType<typeof useAuth>["user"]>;
+  onDone: () => void;
+}) {
+  const updateProfile = useMutation(api.profile.updateProfile);
+  const [name, setName] = useState(user.name ?? "");
+  // undefined = untouched · string = new picture · null = picture removed
+  const [draftImage, setDraftImage] = useState<string | null | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const previewImage =
+    draftImage === undefined ? (user.image ?? null) : draftImage === null ? null : draftImage;
+
+  const pickFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      setDraftImage(await toAvatarDataUrl(file));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not use that image");
+    } finally {
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const args: { name?: string; image?: string } = {};
+      const trimmed = name.trim().slice(0, 40);
+      if (trimmed !== (user.name ?? "")) args.name = trimmed;
+      if (draftImage === null) args.image = "";
+      else if (typeof draftImage === "string") args.image = draftImage;
+      if (args.name !== undefined || args.image !== undefined) {
+        await updateProfile(args);
+      }
+      toast.success("Account updated");
+      onDone();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update account");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-primary/25 bg-primary/5 p-3">
+      <div className="flex items-center justify-between">
+        <p className="flex items-center gap-2 text-xs font-semibold">
+          <Pencil className="size-3.5 text-primary" /> Edit Account
+        </p>
+        <button
+          type="button"
+          aria-label="Close edit panel"
+          className="text-muted-foreground transition-colors hover:text-foreground"
+          onClick={onDone}
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+
+      <div className="mt-3 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          aria-label="Change profile picture"
+          className="group relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        >
+          <TagAvatar
+            tag={user.tag ?? "?"}
+            image={previewImage}
+            name={name || user.name}
+            className="size-14 text-sm"
+          />
+          <span className="absolute -bottom-0.5 -right-0.5 flex size-6 items-center justify-center rounded-full border border-border bg-background text-muted-foreground transition-colors group-hover:text-primary">
+            <Camera className="size-3.5" />
+          </span>
+        </button>
+        <div className="min-w-0 flex-1">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => void pickFile(e.target.files?.[0])}
+          />
+          <label
+            htmlFor="edit-account-name"
+            className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+          >
+            Display name
+          </label>
+          <input
+            id="edit-account-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={40}
+            placeholder="Your display name"
+            className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+          />
+          <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+            your @tag {user.tag ?? ""} never changes
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1.5 text-[11px]"
+          disabled={busy || !previewImage}
+          onClick={() => setDraftImage(null)}
+        >
+          <Trash2 className="size-3" /> Remove picture
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 gap-1.5 text-[11px]"
+          disabled={busy}
+          onClick={() => fileRef.current?.click()}
+        >
+          <Camera className="size-3" /> Upload picture
+        </Button>
+        <Button
+          size="sm"
+          className="ml-auto h-8 gap-1.5 text-[11px]"
+          disabled={busy}
+          onClick={() => void save()}
+        >
+          {busy ? <Loader2 className="size-3 animate-spin" /> : <CheckCircle2 className="size-3" />}
+          Save changes
+        </Button>
+      </div>
+      <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
+        pictures are cropped square and compressed on-device before upload
+      </p>
+    </div>
+  );
+}
 
 /**
  * The Account / Profile drawer — the destination of the bottom bar's Account
@@ -58,6 +251,8 @@ export function AccountDrawer({
   const [wiping, setWiping] = useState(false);
   const [showAddFlow, setShowAddFlow] = useState(false);
   const [email, setEmail] = useState("");
+  // Inline "Edit Account" panel (display name + profile picture).
+  const [editing, setEditing] = useState(false);
 
   // The "Add Account" flow prompts for an email and routes to the matching
   // auth flow: no account exists → registration; one exists → sign-in.
@@ -74,6 +269,7 @@ export function AccountDrawer({
     onOpenChange(next);
     if (!next) {
       setShowAddFlow(false);
+      setEditing(false);
       setEmail("");
     }
   };
@@ -169,6 +365,7 @@ export function AccountDrawer({
               <TagAvatar
                 tag={user?.tag ?? "?"}
                 image={user?.image ?? null}
+                name={user?.name}
                 className="size-11 text-xs"
               />
               <div className="min-w-0 flex-1">
@@ -178,12 +375,33 @@ export function AccountDrawer({
                     active
                   </span>
                 </p>
+                {user?.name && (
+                  <p className="truncate text-xs text-foreground">{user.name}</p>
+                )}
                 <p className="truncate text-[11px] text-muted-foreground">
                   {user?.email ?? "local session"}
                 </p>
               </div>
               {user && <RoleBadge user={user} />}
             </div>
+
+            {/* Explicit "Edit Account" entry point — name + picture. */}
+            {!editing ? (
+              <Button
+                variant="outline"
+                className="mt-2 w-full gap-2"
+                disabled={!user}
+                onClick={() => setEditing(true)}
+              >
+                <Pencil className="size-4" /> Edit Account
+              </Button>
+            ) : (
+              user && (
+                <div className="mt-2">
+                  <EditAccountPanel user={user} onDone={() => setEditing(false)} />
+                </div>
+              )
+            )}
           </div>
 
           {/* ── Profile switcher ───────────────────────────────────────── */}

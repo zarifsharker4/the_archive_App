@@ -61,7 +61,7 @@ const MessagesPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => (
 const ProfilePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ProfilePage })));
 const ReservePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ReservePage })));
 const GhostInboxPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GhostInboxPage })));
-const PdfToolPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.PdfToolPage })));
+const ArchiveStudioPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ArchiveStudioPage })));
 const CerebroStudio = lazy(() => import("./components/archive/CerebroStudio.tsx").then((m) => ({ default: m.CerebroStudio })));
 const RadarDrop = lazy(() => import("./components/archive/RadarDrop.tsx").then((m) => ({ default: m.RadarDrop })));
 const StegoShield = lazy(() => import("./components/archive/StegoShield.tsx").then((m) => ({ default: m.StegoShield })));
@@ -296,7 +296,7 @@ class RootErrorBoundary extends React.Component<
 
 /**
  * Per-route crash recovery for the tool screens (Cerebro Studio, Radar, Shield,
- * the PDF studio…).
+ * the Archive Studio…).
  *
  * The old single "reload" snag screen was exactly what soft-locked non-premium
  * users on Cerebro Studio / Voice Notebook: a renderer crash — or a lazy chunk
@@ -579,7 +579,9 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="stats" element={<Navigate to="/dashboard/modules/analytics" replace />} />
                 <Route path="api" element={<Navigate to="/dashboard/modules/api" replace />} />
                 <Route path="trash" element={<Navigate to="/dashboard/master" replace />} />
-                <Route path="tools/pdf" element={<ToolRoute toolKey="pdf"><PdfToolPage /></ToolRoute>} />
+                <Route path="tools/studio" element={<ToolRoute toolKey="studio"><ArchiveStudioPage /></ToolRoute>} />
+                {/* The PDF Studio route was replaced by Archive Studio. */}
+                <Route path="tools/pdf" element={<Navigate to="/dashboard/tools/studio" replace />} />
                 <Route path="tools/cerebro" element={<ToolRoute toolKey="cerebro"><CerebroStudio /></ToolRoute>} />
                 <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />
                 <Route path="tools/shield" element={<ToolRoute toolKey="shield"><StegoShield /></ToolRoute>} />

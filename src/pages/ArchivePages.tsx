@@ -12,7 +12,7 @@ import { ChatPanel } from "@/components/archive/ChatPanel";
 import { GhostInbox } from "@/components/archive/GhostInbox";
 import { ProfileView } from "@/components/archive/ProfileView";
 import { ReserveView } from "@/components/archive/ReserveView";
-import { SlideToPdf } from "@/components/archive/SlideToPdf";
+import { ArchiveStudio } from "@/components/archive/ArchiveStudio";
 import { useComposer } from "@/components/archive/composer-context";
 import { Button } from "@/components/ui/button";
 import {
@@ -376,8 +376,8 @@ export function GhostInboxPage() {
   return <GhostInbox />;
 }
 
-// ── Slide → PDF studio ──────────────────────────────────────────────────────
-export function PdfToolPage() {
+// ── Archive Studio (converted tools hub) ────────────────────────────────
+export function ArchiveStudioPage() {
   const { openComposer } = useComposer();
-  return <SlideToPdf onSendToFeed={(file) => openComposer({ file })} />;
+  return <ArchiveStudio onSendToFeed={(file) => openComposer({ file })} />;
 }

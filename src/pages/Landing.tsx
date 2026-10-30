@@ -73,8 +73,8 @@ const FEATURES = [
   },
   {
     icon: FileOutput,
-    title: "Slide → PDF studio",
-    body: "Combine slides and screenshots into one formatted PDF on shared lab PCs, then drop it straight to the grid.",
+    title: "Archive Studio",
+    body: "Convert images, slides, PDFs, long images, video and audio in every direction — all on-device, then drop the result straight to the grid.",
     accent: "pink",
   },
   {

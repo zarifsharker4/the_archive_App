@@ -90,10 +90,13 @@ export function TagAvatar({
   tag,
   image,
   className,
+  /** Display name — its first two letters outshine the @tag when present. */
+  name,
 }: {
   tag: string;
   image?: string | null;
   className?: string;
+  name?: string | null;
 }) {
   if (image) {
     return (
@@ -104,6 +107,10 @@ export function TagAvatar({
       />
     );
   }
+  // Default avatar: the first two letters of the user's display name when we
+  // have one, otherwise the first two characters of the @tag (minus the @).
+  const nameInitials = (name ?? "").trim().replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2);
+  const initials = (nameInitials.length > 0 ? nameInitials : tag.replace(/^@/, "").slice(0, 2)).toUpperCase();
   const hue = [...tag].reduce((s, c) => (s * 31 + c.charCodeAt(0)) % 360, 7);
   return (
     <span
@@ -118,7 +125,7 @@ export function TagAvatar({
         color: `hsl(${hue} 95% 70%)`,
       }}
     >
-      {tag.slice(1, 3).toUpperCase()}
+      {initials}
     </span>
   );
 }
