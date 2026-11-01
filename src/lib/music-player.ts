@@ -419,8 +419,43 @@ class MusicPlayer {
   }
 
   /**
-   * A streaming source failed. Download once, then retry from the local copy;
-   * if that already happened, surface a real error instead of looping.
+   * Start playback from a copy already on this device.
+   *
+   * `url` comes from `createPlaybackUrl()` and is a blob URL the caller released
+   * ownership of. Returns false when the element refuses it, so the caller can
+   * still try the network path.
+   */
+  private async playSavedCopy(track: MusicTrack, url: string): Promise<boolean> {
+    const el = this.element;
+    if (!el) {
+      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      return false;
+    }
+    // Supersede any in-flight source resolution and reclaim the previous blob.
+    this.requestToken += 1;
+    this.primeToken += 1;
+    this.priming = false;
+    this.releaseObjectUrl();
+    if (url.startsWith("blob:")) this.objectUrl = url;
+    el.src = url;
+    el.volume = this.state.volume;
+    this.setState({ offline: true, duration: track.durationSec });
+    this.updateMediaSession(track);
+    try {
+      await el.play();
+      this.fallbackAttempted.delete(track.id);
+      this.setState({ status: "playing", error: null });
+      getFxEngine().play("switch");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A streaming source failed. The documented chain is cloud → IndexedDB copy →
+   * bundled stem, so an existing device copy is tried *before* another transfer;
+   * if a download already happened, surface a real error instead of looping.
    */
   private async handleMediaError(): Promise<void> {
     const track = findTrack(this.state.trackId);
@@ -438,8 +473,17 @@ class MusicPlayer {
     this.fallbackAttempted.add(track.id);
     this.setState({ status: "loading", error: null });
     try {
+      // 1. Replay the copy already saved on this device, if there is one.
+      const saved = await createPlaybackUrl(track.id);
+      if (saved && (await this.playSavedCopy(track, saved))) return;
+
+      // 2. No usable local copy: download once (bucket, else bundled render)
+      //    and play that file directly. Re-resolving the track would hand back
+      //    the cloud URL that just failed.
       await downloadTrack(track);
-      await this.play(track);
+      const downloaded = await createPlaybackUrl(track.id);
+      if (downloaded && (await this.playSavedCopy(track, downloaded))) return;
+      this.fail("The vault stream and the offline renderer both failed");
     } catch {
       this.fail("The vault stream and the offline renderer both failed");
     }

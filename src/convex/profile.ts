@@ -198,9 +198,24 @@ export const getByTag = query({
   args: { tag: v.string() },
   handler: async (ctx, { tag }) => {
     const found = await resolveUserByTag(ctx.db, tag);
-    return found && !isQuarantined(found) ? found : null;
+    if (!found || isQuarantined(found)) return null;
+    // Public profile surface: anyone (signed in or not) can resolve a handle
+    // here, so the stored provider credentials must never travel with it. This
+    // mirrors the `getMe` boundary below; the Master's keys are only readable
+    // through the Master-gated `masterApiKey` queries.
+    return withoutCredentials(found);
   },
 });
+
+/** A user row with every stored provider credential removed. */
+function withoutCredentials(user: Doc<"users">): Doc<"users"> {
+  return {
+    ...user,
+    openrouterApiKey: undefined,
+    harringtonApiKey: undefined,
+    aiKeys: undefined,
+  };
+}
 
 export const getMe = query({
   args: {},
@@ -213,12 +228,7 @@ export const getMe = query({
     const handle = (user.tag ?? "").trim().replace(/^@+/, "").toLowerCase();
     const owner = handle === "zarif_sarker" || handle === "master_owner";
     if (owner) return user;
-    return {
-      ...user,
-      openrouterApiKey: undefined,
-      harringtonApiKey: undefined,
-      aiKeys: undefined,
-    };
+    return withoutCredentials(user);
   },
 });
 

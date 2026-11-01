@@ -36,6 +36,8 @@ export interface MusicTrack {
   /** Deterministic seed for the bundled offline stem renderer. */
   seed: number;
   bpm: number;
+  /** Server upload time (ms) for owner-added tracks; absent in the catalogue. */
+  uploadedAt?: number;
 }
 
 export const MUSIC_TRACKS: MusicTrack[] = [
@@ -392,27 +394,25 @@ export const DEFAULT_AMBIENT_TRACK_ID = MUSIC_TRACKS[0]?.id ?? "kids";
 /**
  * The ambient bed's default source.
  *
- * Once the owner has uploaded the catalogue master for
- * `DEFAULT_AMBIENT_TRACK_ID`, that real track plays. Until then the app uses the
- * ambient loop that ships inside the repo (`public/audio/ambient-drone.mp3`) —
- * never a third-party stream and never a synthesised drone, which is what used
+ * An owner-uploaded master wins, then the catalogue's own default master, then
+ * the ambient loop that ships inside the repo (`public/audio/ambient-drone.mp3`)
+ * — never a third-party stream and never a synthesised drone, which is what used
  * to make unrelated music appear everywhere.
  */
 export const BUNDLED_AMBIENT_TRACK = "/audio/ambient-drone.mp3";
 
 export function defaultAmbientTrackUrl(): string {
-  // 1. The catalogue's own default master, when the owner uploaded one.
+  // 1. A track the owner uploaded from inside the app, newest first. A master
+  //    the owner deliberately added is a stronger signal for the bed than the
+  //    fixed catalogue default, so it outranks `kids.mp3` when both exist.
+  //    `customTrackList()` is ordered by the server's upload timestamp, so
+  //    "newest" is the most recently uploaded file, not the largest id.
+  const uploaded = customTrackList().find((track) => cloudTrackUrl(track.id));
+  if (uploaded) return cloudTrackUrl(uploaded.id) as string;
+
+  // 2. The catalogue's own default master, when the owner uploaded one.
   const catalogueMaster = cloudTrackUrl(DEFAULT_AMBIENT_TRACK_ID);
   if (catalogueMaster) return catalogueMaster;
-
-  // 2. Otherwise, a track the owner uploaded from inside the app. This is the
-  //    half of the "my upload still plays the default" bug that lived here:
-  //    the ambient bed resolved only the fixed catalogue id and ignored every
-  //    `custom-…` master, so a fresh upload was never what the app played.
-  const uploaded = [...customTrackList()]
-    .reverse()
-    .find((track) => cloudTrackUrl(track.id));
-  if (uploaded) return cloudTrackUrl(uploaded.id) as string;
 
   // 3. The loop packaged inside the app, so a build with no masters still has
   //    one predictable, first-party source.
@@ -482,6 +482,8 @@ const customTracks = new Map<string, MusicTrack>();
 export interface CustomTrackRow {
   trackId: string;
   bytes: number;
+  /** Server-side upload timestamp, used to order owner-added tracks. */
+  uploadedAt?: number;
   custom?: boolean;
   title?: string;
   artist?: string;
@@ -533,6 +535,7 @@ export function registerCustomTracks(rows: readonly CustomTrackRow[]): void {
       palette: CUSTOM_PALETTES[hashId(row.trackId) % CUSTOM_PALETTES.length],
       seed,
       bpm: row.bpm && row.bpm > 0 ? Math.round(row.bpm) : 90,
+      uploadedAt: row.uploadedAt,
     });
   }
   for (const id of [...customTracks.keys()]) {
@@ -540,9 +543,18 @@ export function registerCustomTracks(rows: readonly CustomTrackRow[]): void {
   }
 }
 
-/** Tracks the owner added from inside the app, newest id first. */
+/**
+ * Tracks the owner added from inside the app, newest upload first.
+ *
+ * Ordering uses the server's `uploadedAt`, not the id string: ids are generated
+ * client-side (`custom-<slug>-<random>`), so comparing them never told us which
+ * master was actually newest. The id is only a deterministic tie-breaker.
+ */
 export function customTrackList(): MusicTrack[] {
-  return [...customTracks.values()].sort((a, b) => a.id.localeCompare(b.id));
+  return [...customTracks.values()].sort(
+    (a, b) =>
+      (b.uploadedAt ?? 0) - (a.uploadedAt ?? 0) || a.id.localeCompare(b.id),
+  );
 }
 
 /** Total tracks the vault advertises: catalogue + owner-added. */
