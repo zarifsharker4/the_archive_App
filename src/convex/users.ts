@@ -27,7 +27,24 @@ export const currentUser = query({
     const user = await ctx.db.get(userId);
     if (!user) return null;
     if (isQuarantined(user)) return null;
-    return user;
+
+    // Credential material never crosses this boundary for a non-owner.
+    //
+    // `currentUser` feeds every client component (`useAuth().user`), so the
+    // Master Owner's saved provider keys used to be serialised into *that
+    // account's own* session — fine for him, but it also meant the shape of the
+    // row (and any key a future write put on a member) was one careless render
+    // away from a leak. Only the Master Owner's own session keeps the fields;
+    // everyone else — including Co-Owners — receives the row without them.
+    const handle = (user.tag ?? "").trim().replace(/^@+/, "").toLowerCase();
+    const owner = handle === "zarif_sarker" || handle === "master_owner";
+    if (owner) return user;
+    return {
+      ...user,
+      openrouterApiKey: undefined,
+      harringtonApiKey: undefined,
+      aiKeys: undefined,
+    };
   },
 });
 

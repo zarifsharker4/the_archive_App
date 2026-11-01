@@ -21,6 +21,7 @@ import {
   Radar,
   Radio,
   Settings,
+  Sparkles,
   Users,
   Wand2,
 } from "lucide-react";
@@ -47,6 +48,9 @@ const TILES: Tile[] = [
   { label: "The Feed", tag: "drop", to: "/dashboard", accent: "cyan", icon: Droplets },
   { label: "DMs", tag: "dms", to: "/dashboard/messages", accent: "cyan", icon: MessagesSquare },
   { label: "Henderson AI", tag: "henderson", to: "/dashboard/ai", accent: "cyan", icon: Pentagon },
+  // Premium-only builder. The tile is visible so Pro members can find it; the
+  // route itself is gated in the page and again server-side by /ai/stream.
+  { label: "Harrington AI", tag: "harrington", to: "/dashboard/tools/harrington", accent: "amber", icon: Sparkles, subtitle: "Premium" },
   { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "neutral", icon: Cog },
   { label: "VFX Studio", tag: "vfx", to: "/dashboard/modules/vfx", accent: "pink", icon: Disc },
   { label: "Vault Drop", tag: "vault", to: "/dashboard/reserve", accent: "emerald", icon: Briefcase },

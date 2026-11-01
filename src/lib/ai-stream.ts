@@ -11,13 +11,31 @@ import { CONVEX_HTTP_URL } from "./convex-url";
  * request is authorised with the caller's Convex identity token.
  */
 
-export type AiProvider = "gemini" | "archive" | "henderson";
+export type AiProvider = "gemini" | "archive" | "henderson" | "harrington";
+
+/**
+ * One attachment sent alongside a prompt.
+ *
+ * Images travel as a data URL because the provider's chat-completions surface
+ * accepts `image_url` content parts; text files are inlined by the caller into
+ * the prompt itself. Nothing is uploaded to the deployment.
+ */
+export interface AiAttachment {
+  name: string;
+  mime: string;
+  /** `data:image/…;base64,…` for images. */
+  dataUrl?: string;
+  /** Decoded text for text/source attachments. */
+  text?: string;
+}
 
 export interface StreamAiOptions {
   provider: AiProvider;
   prompt: string;
   /** Overrides the provider's default persona. */
   system?: string;
+  /** Images/text the model should analyse with the prompt. */
+  attachments?: AiAttachment[];
   /** Convex identity JWT (`useAuthToken()`), or null when signed out. */
   token: string | null;
   signal?: AbortSignal;
@@ -44,6 +62,14 @@ export const AI_STREAM_ENDPOINT = `${CONVEX_HTTP_URL}/ai/stream`;
  */
 export async function streamAi(options: StreamAiOptions): Promise<string> {
   const { provider, prompt, system, token, signal, onDelta } = options;
+  const attachments = (options.attachments ?? [])
+    .filter((attachment) => Boolean(attachment.dataUrl))
+    .slice(0, 6)
+    .map((attachment) => ({
+      name: attachment.name.slice(0, 120),
+      mime: attachment.mime,
+      dataUrl: attachment.dataUrl as string,
+    }));
 
   if (!token) {
     throw new Error("Sign in to use AI Studio.");
@@ -58,7 +84,12 @@ export async function streamAi(options: StreamAiOptions): Promise<string> {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ provider, prompt, system }),
+      body: JSON.stringify({
+        provider,
+        prompt,
+        system,
+        ...(attachments.length > 0 ? { attachments } : {}),
+      }),
     });
   } catch (error) {
     if (signal?.aborted) return "";

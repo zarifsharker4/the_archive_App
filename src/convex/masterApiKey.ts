@@ -82,6 +82,109 @@ export const getOpenRouterKey = query({
  * what makes them the right home for a value that must reach the model API but
  * never a browser.
  */
+/**
+ * Harrington AI's dedicated master key (Gemini / Google AI Studio).
+ *
+ * Same guard as the OpenRouter key: only the Master Owner can read or write it,
+ * and every ordinary member simply inherits it server-side. Regular users and
+ * Co-Owners never receive it in any response — the read queries below are
+ * Master-gated, and `users.currentUser` strips the field for non-owners.
+ */
+export const setHarringtonKey = mutation({
+  args: { key: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await requireMasterOwner(ctx);
+    const clean = args.key.trim();
+    if (clean.length < 16) {
+      throw new Error("That does not look like a full API key.");
+    }
+    await ctx.db.patch(userId, { harringtonApiKey: clean });
+    return { success: true };
+  },
+});
+
+export const removeHarringtonKey = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireMasterOwner(ctx);
+    await ctx.db.patch(userId, { harringtonApiKey: undefined });
+    return { success: true };
+  },
+});
+
+/** Read the Harrington master key (Master Owner only; null for everyone else). */
+export const getHarringtonKey = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const user = await ctx.db.get(userId);
+    if (!user || !isMaster(user)) return null;
+    return user.harringtonApiKey ?? null;
+  },
+});
+
+/** Server-side read of the Harrington key for the streaming endpoint. */
+export const readHarringtonKey = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<string | null> => {
+    const user = await findOwnerUser(ctx.db);
+    const key = (user?.harringtonApiKey ?? "").trim();
+    return key.length > 0 ? key : null;
+  },
+});
+
+/**
+ * Which master keys exist, for the Master Owner's own key manager.
+ *
+ * Booleans and masked hints only — enough for the owner to see that all four
+ * assistants have a key without shipping the secrets into a dashboard view.
+ * The full values stay reachable through the dedicated, Master-gated queries.
+ */
+export const getKeyOverview = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const user = await ctx.db.get(userId);
+    if (!user || !isMaster(user)) return null;
+
+    const mask = (value: string | undefined) => {
+      const key = (value ?? "").trim();
+      if (!key) return null;
+      if (key.length <= 12) return "••••••";
+      return `${key.slice(0, 6)}…${key.slice(-4)}`;
+    };
+
+    return {
+      openrouter: mask(user.openrouterApiKey),
+      harrington: mask(user.harringtonApiKey),
+      // Deployment-bound keys are never readable by anyone; they are reported
+      // as a presence flag so the owner can tell "bound" from "missing".
+      deployment: {
+        gemini: Boolean(
+          (process.env.GEMINI_API_KEY ??
+            process.env.GOOGLE_API_KEY ??
+            "").trim(),
+        ),
+        henderson: Boolean(
+          (process.env.HENDERSON_AI_OPENROUTER_KEY ??
+            process.env.OPENROUTER_API_KEY ??
+            "").trim(),
+        ),
+        archive: Boolean(
+          (process.env.ARCHIVE_AI_OPENROUTER_KEY ??
+            process.env.OPENROUTER_API_KEY ??
+            "").trim(),
+        ),
+        harrington: Boolean(
+          (process.env.HARRINGTON_AI_API_KEY ?? "").trim(),
+        ),
+      },
+    };
+  },
+});
+
 export const readSystemKey = internalQuery({
   args: {},
   handler: async (ctx): Promise<string | null> => {

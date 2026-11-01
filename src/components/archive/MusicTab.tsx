@@ -9,6 +9,8 @@ import {
   Pause,
   Play,
   Plus,
+  Repeat,
+  Repeat1,
   SkipBack,
   SkipForward,
   Trash2,
@@ -853,7 +855,8 @@ function progressLabel(progress: DownloadProgress): string {
 /** Full player panel for the Music tab (the dock covers the rest of the app). */
 function NowPlayingPanel() {
   const player = getMusicPlayer();
-  const { trackId, status, duration, volume, offline } = useMusicPlayer();
+  const { trackId, status, duration, volume, offline, loopMode, autoNext } =
+    useMusicPlayer();
   const position = useMusicProgress();
   const track = trackId ? findTrack(trackId) : null;
   const total = duration > 0 ? duration : (track?.durationSec ?? 0);
@@ -964,6 +967,57 @@ function NowPlayingPanel() {
         />
         <span className="ml-auto font-mono text-[10px] text-muted-foreground">
           {Math.round(volume * 100)}%
+        </span>
+      </div>
+
+      {/* ── Loop / repeat / auto-advance ────────────────────────────────
+          Repeat One replays the current track in place; Repeat All keeps
+          walking the whole vault (curated + uploaded) forever; auto-play
+          next advances once at the end of a track. All three persist. */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-2.5">
+        <button
+          type="button"
+          onClick={() => player.cycleLoopMode()}
+          aria-pressed={loopMode !== "off"}
+          aria-label={`Repeat mode: ${loopMode}. Tap to change.`}
+          title="Repeat — off → all → one"
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[10px] transition-colors",
+            loopMode !== "off"
+              ? "border-primary/60 bg-primary/10 text-primary"
+              : "border-border text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {loopMode === "one" ? (
+            <Repeat1 className="size-3.5" />
+          ) : (
+            <Repeat className="size-3.5" />
+          )}
+          {loopMode === "one"
+            ? "Loop one"
+            : loopMode === "all"
+              ? "Loop all"
+              : "Loop off"}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => player.setAutoNext(!autoNext)}
+          aria-pressed={autoNext}
+          aria-label={`Auto-play next track: ${autoNext ? "on" : "off"}`}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-[10px] transition-colors",
+            autoNext
+              ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-400"
+              : "border-border text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <SkipForward className="size-3.5" />
+          Auto-next {autoNext ? "on" : "off"}
+        </button>
+
+        <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+          {offline ? "offline copy" : "streaming from cloud"}
         </span>
       </div>
     </div>

@@ -1,6 +1,11 @@
 import { useAuthToken } from "@convex-dev/auth/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { extractJson, streamAi, type AiProvider } from "@/lib/ai-stream";
+import {
+  extractJson,
+  streamAi,
+  type AiAttachment,
+  type AiProvider,
+} from "@/lib/ai-stream";
 
 /**
  * React binding for the AI Studio stream.
@@ -14,6 +19,8 @@ export interface RunAiArgs {
   provider: AiProvider;
   prompt: string;
   system?: string;
+  /** Images (data URLs) or text files the model should read with the prompt. */
+  attachments?: AiAttachment[];
   /** Called once the stream ends with the full text (never on abort). */
   onComplete?: (text: string) => void;
 }
@@ -46,7 +53,7 @@ export function useAiStream() {
   }, []);
 
   const run = useCallback(
-    async ({ provider, prompt, system, onComplete }: RunAiArgs) => {
+    async ({ provider, prompt, system, attachments, onComplete }: RunAiArgs) => {
       // A new request supersedes the previous one instead of racing it.
       abortRef.current?.abort();
       const controller = new AbortController();
@@ -61,6 +68,7 @@ export function useAiStream() {
           provider,
           prompt,
           system,
+          attachments,
           token,
           signal: controller.signal,
           onDelta: (_delta, sofar) => {

@@ -355,14 +355,16 @@ function UniversalConverter({ onSendToFeed }: { onSendToFeed?: (file: File) => v
               type="button"
               onClick={() => pickPair(i)}
               className={cn(
-                "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 font-mono text-[11px] transition-colors",
+                "inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-left font-mono text-[11px] leading-tight whitespace-normal transition-colors",
                 i === pairIdx
                   ? "border-primary/60 bg-primary/10 text-primary"
                   : "border-border text-muted-foreground hover:text-foreground",
               )}
             >
-              <Icon className="size-3.5" />
-              {p.a.label} ↔ {p.b.label}
+              <Icon className="size-3.5 shrink-0" />
+              <span className="min-w-0 break-words">
+                {p.a.label} ↔ {p.b.label}
+              </span>
             </button>
           );
         })}
@@ -441,7 +443,7 @@ function UniversalConverter({ onSendToFeed }: { onSendToFeed?: (file: File) => v
 
       {/* Page setup only applies to the images/slides → PDF direction. */}
       {pair.id === "imagePdf" && direction === "aToB" && (
-        <div className="glass flex flex-wrap items-end gap-3 rounded-2xl p-4">
+        <div className="glass flex min-w-0 flex-wrap items-end gap-3 rounded-2xl p-4">
           <div className="min-w-[9rem] flex-1">
             <label className="mb-1.5 block font-mono text-[11px] text-muted-foreground">
               PAGE
@@ -601,7 +603,7 @@ function VideoToAudioConverter({ onSendToFeed }: { onSendToFeed?: (file: File) =
               onClick={() => setTarget(t.id)}
               title={t.available ? undefined : `${t.label} encoding is not supported in this browser`}
               className={cn(
-                "h-9 rounded-full border px-4 font-mono text-xs transition-colors",
+                "min-h-9 max-w-full rounded-full border px-4 py-1.5 text-left font-mono text-xs leading-tight whitespace-normal transition-colors",
                 !t.available && "cursor-not-allowed opacity-35",
                 t.available
                   ? target === t.id
@@ -846,7 +848,7 @@ export function ArchiveStudio({ onSendToFeed }: { onSendToFeed?: (file: File) =>
 
   return (
     <div className="px-4 py-6 sm:px-6">
-      <header className="mb-5">
+      <header className="mb-5 min-w-0">
         <h1 className="flex items-center gap-2 text-xl font-black tracking-tight sm:text-2xl">
           Archive <span className="neon-cyan text-primary">Studio</span>
         </h1>
@@ -855,7 +857,10 @@ export function ArchiveStudio({ onSendToFeed }: { onSendToFeed?: (file: File) =>
         </p>
       </header>
 
-      <nav className="mb-5 flex gap-1.5" aria-label="Archive Studio tools">
+      <nav
+        className="mb-5 flex flex-wrap gap-1.5"
+        aria-label="Archive Studio tools"
+      >
         {TABS.map((t) => {
           const Icon = t.icon;
           return (
@@ -865,14 +870,14 @@ export function ArchiveStudio({ onSendToFeed }: { onSendToFeed?: (file: File) =>
               onClick={() => setTab(t.id)}
               aria-current={tab === t.id}
               className={cn(
-                "inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors",
+                "inline-flex h-9 min-w-0 max-w-full shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors",
                 tab === t.id
                   ? "border-primary/60 bg-primary/10 text-primary"
                   : "border-border text-muted-foreground hover:text-foreground",
               )}
             >
-              <Icon className="size-3.5" />
-              <span className="whitespace-nowrap">{t.label}</span>
+              <Icon className="size-3.5 shrink-0" />
+              <span className="truncate">{t.label}</span>
             </button>
           );
         })}

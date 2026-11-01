@@ -134,6 +134,10 @@ const schema = defineSchema(
       // All standard users and @Guest sessions route through these keys.
       // Stored as plaintext (encrypted at rest by Convex) — only the owner can read/write.
       openrouterApiKey: v.optional(v.string()),
+      // Harrington AI's own master key (Gemini / Google AI Studio). Kept on a
+      // separate field from `openrouterApiKey` because the two providers have
+      // different endpoints, and surfaced only through Master-gated queries.
+      harringtonApiKey: v.optional(v.string()),
       // ── Bring-your-own AI keys (see `convex/aiUserKeys.ts`) ──────────
       // A member's own per-assistant keys. When one is present it *replaces*
       // the system-wide key for that member's requests only. Never returned to
@@ -143,6 +147,7 @@ const schema = defineSchema(
           henderson: v.optional(v.string()),
           archive: v.optional(v.string()),
           gemini: v.optional(v.string()),
+          harrington: v.optional(v.string()),
         }),
       ),
       // Reference to the panic-lock state row (see `panicLocks`)

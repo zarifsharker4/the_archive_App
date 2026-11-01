@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { BadgeCheck, Copy, Crown, KeyRound, Link2, Palette, Plus, Repeat, Shield, Trash2, UserCog, Users, Lock, Unlock } from "lucide-react";
+import { BadgeCheck, Copy, Crown, KeyRound, Link2, Palette, Plus, Repeat, Shield, Sparkles, Trash2, UserCog, Users, Lock, Unlock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -624,10 +624,17 @@ function OwnerPanel() {
   const [coPin, setCoPin] = useState("");
   const [coBusy, setCoBusy] = useState(false);
 
-  // System-Wide API Key management
+  // System-Wide API Key management — Master Owner only, by construction:
+  // this panel is rendered behind `me?.isOwner`, and every query/mutation it
+  // calls re-checks the owner tag server-side. Regular members and Co-Owners
+  // never mount this component and never receive a key value.
   const systemOpenRouterKey = useQuery(api.masterApiKey.getOpenRouterKey);
   const setSystemOpenRouterKey = useMutation(api.masterApiKey.setOpenRouterKey);
   const removeSystemOpenRouterKey = useMutation(api.masterApiKey.removeOpenRouterKey);
+  const harringtonKey = useQuery(api.masterApiKey.getHarringtonKey);
+  const setHarringtonKey = useMutation(api.masterApiKey.setHarringtonKey);
+  const removeHarringtonKey = useMutation(api.masterApiKey.removeHarringtonKey);
+  const keyOverview = useQuery(api.masterApiKey.getKeyOverview);
   const [apiSaving] = useState(false);
 
   return (
@@ -886,6 +893,66 @@ function OwnerPanel() {
           removeKey={removeSystemOpenRouterKey}
           saving={apiSaving}
         />
+
+        {keyOverview && (
+          <div className="mt-3 space-y-1 rounded-xl border border-border bg-background/60 p-3 font-mono text-[10px] text-muted-foreground">
+            <p className="text-[10px] uppercase tracking-widest">
+              key visibility — master only
+            </p>
+            <p>
+              Cerebro AI (Gemini):{" "}
+              {keyOverview.deployment.gemini ? "deployment key bound" : "no deployment key"}
+            </p>
+            <p>
+              Henderson AI (OpenRouter):{" "}
+              {keyOverview.deployment.henderson ? "deployment key bound" : "falls back to the saved OpenRouter key"}
+            </p>
+            <p>
+              Archive AI (OpenRouter):{" "}
+              {keyOverview.deployment.archive ? "deployment key bound" : "falls back to the saved OpenRouter key"}
+            </p>
+            <p>
+              Harrington AI (Gemini):{" "}
+              {keyOverview.deployment.harrington
+                ? "deployment key bound"
+                : keyOverview.harrington
+                  ? "master key saved"
+                  : "no key configured"}
+            </p>
+            <p className="pt-1 text-[9px] leading-4 normal-case tracking-normal">
+              These keys are never sent to a member or a Co-Owner. Their
+              settings only ever show whether an assistant is ready.
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* ── Harrington AI master key (Master Owner only) ──────────────────
+          Harrington runs on its own Google AI Studio credential, so it needs
+          its own field — an OpenRouter key cannot serve it. Pro users inherit
+          this key automatically; a Pro user can still override it in API
+          Integrations → My AI keys. */}
+      <div className="mt-5 border-t border-border pt-4">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <Sparkles className="size-3.5 text-amber-400" />
+          Harrington AI Master Key
+          <span className="font-mono text-[10px] text-muted-foreground">(Master Owner only)</span>
+        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          The default key every Pro account&apos;s Harrington AI runs on. Stored
+          server-side; hidden from members and Co-Owners.
+        </p>
+
+        <SystemApiKeyManager
+          currentKey={harringtonKey}
+          setKey={setHarringtonKey}
+          removeKey={removeHarringtonKey}
+          saving={apiSaving}
+          title="Harrington AI key"
+          placeholder="AQ.… or AIza…"
+          hint="(Google AI Studio key)"
+          note="Used by Harrington AI for every Pro account. Members can still paste their own key in API Integrations, which replaces this one for their requests only."
+        />
       </div>
     </section>
   );
@@ -914,11 +981,20 @@ export function SystemApiKeyManager({
   setKey,
   removeKey,
   saving,
+  title = "OpenRouter API Key",
+  placeholder = "Paste your OpenRouter API key here...",
+  hint = "(sk-or-... or eyJ...)",
+  note = "This key is used by Henderson AI and Archive AI chatbots. Standard users and @Guest sessions route through this key automatically — no per-user setup required.",
 }: {
   currentKey: string | null | undefined;
   setKey: (args: { key: string }) => Promise<{ success: boolean }>;
   removeKey: (args: Record<string, never>) => Promise<{ success: boolean }>;
   saving: boolean;
+  /** Field label — one manager per assistant family. */
+  title?: string;
+  placeholder?: string;
+  hint?: string;
+  note?: string;
 }) {
   const [keyValue, setKeyValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -980,18 +1056,20 @@ export function SystemApiKeyManager({
 
       {/* Key input (masked) */}
       <div className="rounded-xl border border-border bg-background p-3">
-        <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-          <KeyRound className="size-3.5" />
-          OpenRouter API Key
-          <span className="ml-1 font-mono text-[10px] text-muted-foreground">(sk-or-... or eyJ...)</span>
+        <label className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+          <KeyRound className="size-3.5 shrink-0" />
+          {title}
+          <span className="ml-1 font-mono text-[10px] text-muted-foreground">
+            {hint}
+          </span>
         </label>
         <div className="mt-2 flex gap-2">
           <input
             value={keyValue}
             onChange={(e) => setKeyValue(e.target.value)}
-            placeholder="Paste your OpenRouter API key here..."
+            placeholder={placeholder}
             type="password"
-            aria-label="OpenRouter API Key"
+            aria-label={title}
             className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary"
           />
           <button
@@ -1024,10 +1102,7 @@ export function SystemApiKeyManager({
       )}
 
       {/* Info note */}
-      <p className="text-[10px] text-muted-foreground">
-        This key is used by Henderson AI and Archive AI chatbots. Standard users and
-        @Guest sessions route through this key automatically — no per-user setup required.
-      </p>
+      <p className="text-[10px] leading-4 text-muted-foreground">{note}</p>
     </div>
   );
 }

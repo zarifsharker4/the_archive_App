@@ -674,11 +674,11 @@ function CategoryTabs({ selected, onChange, showHawkins, counts }: { selected: s
     // Horizontal strip: every pill stays on one line at a fixed height, the
     // list scrolls cleanly, and edge fades hint there is more — no more
     // wrapping/overlapping text from cramped buttons.
-    <div className="relative">
+    <div className="relative min-w-0">
       <div
         role="tablist"
         aria-label="Forum categories"
-        className="flex gap-2 overflow-x-auto pb-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 gap-2 overflow-x-auto pb-1.5 pr-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {tabs.map((cat) => (
           <button
@@ -688,13 +688,13 @@ function CategoryTabs({ selected, onChange, showHawkins, counts }: { selected: s
             aria-selected={selected === cat.slug}
             onClick={() => onChange(cat.slug)}
             className={cn(
-              "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-4 whitespace-nowrap text-[12px] font-medium capitalize transition-colors",
+              "flex h-9 max-w-[15rem] shrink-0 items-center gap-1.5 rounded-full border px-4 text-[12px] font-medium capitalize transition-colors",
               selected === cat.slug
                 ? "border-primary/60 bg-primary/10 text-primary"
                 : "border-border bg-card/30 text-muted-foreground hover:border-primary/40 hover:text-foreground",
             )}
           >
-            {cat.name}
+            <span className="truncate whitespace-nowrap">{cat.name}</span>
             {typeof counts?.[cat.slug] === "number" && (
               <span
                 className={cn(
@@ -761,13 +761,13 @@ export function ForumsHub() {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5 px-3 pb-8 pt-4">
       <header className="flex flex-wrap items-end justify-between gap-2 pb-1">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold tracking-tight">Forums</h1>
           <p className="font-mono text-xs text-muted-foreground">
             Multi-category community board — post, reply, share files and links.
           </p>
         </div>
-        <span className="shrink-0 rounded-full border border-border bg-card/40 px-3 py-1 font-mono text-[10px] text-muted-foreground">
+        <span className="max-w-full shrink-0 truncate rounded-full border border-border bg-card/40 px-3 py-1 font-mono text-[10px] text-muted-foreground">
           {CATEGORIES.length} categories{countsResult ? ` · ${Object.values(countsResult).reduce((a, b) => a + b, 0)} threads` : ""}
         </span>
       </header>

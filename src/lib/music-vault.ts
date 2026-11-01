@@ -401,7 +401,22 @@ export const DEFAULT_AMBIENT_TRACK_ID = MUSIC_TRACKS[0]?.id ?? "kids";
 export const BUNDLED_AMBIENT_TRACK = "/audio/ambient-drone.mp3";
 
 export function defaultAmbientTrackUrl(): string {
-  return cloudTrackUrl(DEFAULT_AMBIENT_TRACK_ID) ?? BUNDLED_AMBIENT_TRACK;
+  // 1. The catalogue's own default master, when the owner uploaded one.
+  const catalogueMaster = cloudTrackUrl(DEFAULT_AMBIENT_TRACK_ID);
+  if (catalogueMaster) return catalogueMaster;
+
+  // 2. Otherwise, a track the owner uploaded from inside the app. This is the
+  //    half of the "my upload still plays the default" bug that lived here:
+  //    the ambient bed resolved only the fixed catalogue id and ignored every
+  //    `custom-…` master, so a fresh upload was never what the app played.
+  const uploaded = [...customTrackList()]
+    .reverse()
+    .find((track) => cloudTrackUrl(track.id));
+  if (uploaded) return cloudTrackUrl(uploaded.id) as string;
+
+  // 3. The loop packaged inside the app, so a build with no masters still has
+  //    one predictable, first-party source.
+  return BUNDLED_AMBIENT_TRACK;
 }
 
 /**
@@ -423,13 +438,27 @@ export function trackIndex(id: string): number {
   return MUSIC_TRACKS.findIndex((track) => track.id === id);
 }
 
+/**
+ * Every playable track, in vault order: the curated catalogue first, then the
+ * Master Owner's uploaded tracks.
+ *
+ * This — not `MUSIC_TRACKS` — is what the player steps through. The catalogue
+ * alone was why a newly uploaded custom track was never reached by Next, Loop
+ * or auto-advance: playback fell straight back to catalogue track #1 ("Kids"),
+ * which is exactly the "it still plays the default track" report.
+ */
+export function allMusicTracks(): MusicTrack[] {
+  return [...MUSIC_TRACKS, ...customTrackList()];
+}
+
 /** The next/previous track in registry order, wrapping at both ends. */
 export function siblingTrack(id: string, direction: 1 | -1): MusicTrack | null {
-  if (MUSIC_TRACKS.length === 0) return null;
-  const index = trackIndex(id);
-  if (index < 0) return MUSIC_TRACKS[0];
-  const next = (index + direction + MUSIC_TRACKS.length) % MUSIC_TRACKS.length;
-  return MUSIC_TRACKS[next];
+  const list = allMusicTracks();
+  if (list.length === 0) return null;
+  const index = list.findIndex((track) => track.id === id);
+  if (index < 0) return list[0];
+  const next = (index + direction + list.length) % list.length;
+  return list[next];
 }
 
 /**

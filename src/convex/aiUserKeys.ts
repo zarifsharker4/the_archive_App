@@ -28,12 +28,18 @@ import { requireUser } from "./util";
  *     or newline can never produce an invalid header.
  */
 
-export const PROVIDER_IDS = ["henderson", "archive", "gemini"] as const;
+export const PROVIDER_IDS = [
+  "henderson",
+  "archive",
+  "gemini",
+  "harrington",
+] as const;
 
 const providerValidator = v.union(
   v.literal("henderson"),
   v.literal("archive"),
   v.literal("gemini"),
+  v.literal("harrington"),
 );
 
 /**
@@ -94,12 +100,20 @@ export const saveKey = mutation({
     }
     // Cheap sanity checks per provider so a pasted URL or the wrong provider's
     // key fails loudly here instead of as an opaque 401 later.
-    if (provider === "gemini" && clean.startsWith("sk-or-")) {
+    if (
+      (provider === "gemini" || provider === "harrington") &&
+      clean.startsWith("sk-or-")
+    ) {
       throw new Error(
-        "That is an OpenRouter key. Cerebro AI needs a Google AI Studio key.",
+        provider === "harrington"
+          ? "That is an OpenRouter key. Harrington AI needs a Google AI Studio key (AQ.… or AIza…)."
+          : "That is an OpenRouter key. Cerebro AI needs a Google AI Studio key.",
       );
     }
-    if (provider !== "gemini" && clean.startsWith("AIza")) {
+    if (
+      (provider === "henderson" || provider === "archive") &&
+      (clean.startsWith("AIza") || clean.startsWith("AQ."))
+    ) {
       throw new Error(
         "That is a Google key. Henderson AI and Archive AI need an OpenRouter key.",
       );
@@ -171,6 +185,7 @@ export const keyReport = query({
       henderson: stateFor("henderson"),
       archive: stateFor("archive"),
       gemini: stateFor("gemini"),
+      harrington: stateFor("harrington"),
     };
   },
 });
@@ -179,5 +194,6 @@ export const keyReport = query({
 export function fallbackLabel(provider: Provider): string {
   if (provider === "gemini") return "Cerebro AI";
   if (provider === "archive") return "Archive AI";
+  if (provider === "harrington") return "Harrington AI";
   return "Henderson AI";
 }

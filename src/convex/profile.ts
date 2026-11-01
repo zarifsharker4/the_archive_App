@@ -206,7 +206,19 @@ export const getMe = query({
   args: {},
   handler: async (ctx) => {
     const { user } = await requireUser(ctx);
-    return user;
+    // Same boundary as `users.currentUser`: a member (and a Co-Owner) never
+    // receives stored provider credentials, only the Master Owner's own session
+    // keeps them. The Master key manager reads its values from the dedicated,.
+    // Master-gated `masterApiKey` queries instead of this profile row.
+    const handle = (user.tag ?? "").trim().replace(/^@+/, "").toLowerCase();
+    const owner = handle === "zarif_sarker" || handle === "master_owner";
+    if (owner) return user;
+    return {
+      ...user,
+      openrouterApiKey: undefined,
+      harringtonApiKey: undefined,
+      aiKeys: undefined,
+    };
   },
 });
 

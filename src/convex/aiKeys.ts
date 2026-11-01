@@ -91,7 +91,7 @@ export function aiFailureMessage(
     return everyKeyRejected
       ? "The AI provider rejected both the deployment key and the Master Owner's saved key. " +
           "Save a working key in Settings → Owner Controls, or set OPENROUTER_API_KEY / " +
-          "GEMINI_API_KEY on the deployment."
+          "GEMINI_API_KEY / HARRINGTON_AI_API_KEY on the deployment."
       : "The AI provider rejected the configured key. The Master Owner can save a working key in " +
           "Settings → Owner Controls.";
   }

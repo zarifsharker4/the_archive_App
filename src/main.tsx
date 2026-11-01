@@ -97,7 +97,7 @@ function MasterOnly({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
   if (isLoading) {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center text-muted-foreground">
+      <div className="flex min-h-[40dvh] items-center justify-center text-muted-foreground">
         <RefreshCw className="size-5 animate-spin" />
       </div>
     );
@@ -112,6 +112,14 @@ const ForumsHubPage = lazy(() =>
 );
 const AIHubPage = lazy(() =>
   import("./components/archive/AIHub.tsx").then((m) => ({ default: m.AIHub })),
+);
+// Harrington AI — the premium multimodal builder. The component itself is the
+// Pro gate (it renders the upgrade surface for a free/non-Pro session), and
+// `/ai/stream` refuses the provider server-side.
+const HarringtonAIPage = lazy(() =>
+  import("./components/archive/HarringtonAI.tsx").then((m) => ({
+    default: m.HarringtonAI,
+  })),
 );
 const DropDetailPage = lazy(() =>
   import("./pages/DropDetailPage.tsx").then((m) => ({ default: m.DropDetailPage })),
@@ -582,6 +590,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="tools/studio" element={<ToolRoute toolKey="studio"><ArchiveStudioPage /></ToolRoute>} />
                 <Route path="tools/pdf" element={<Navigate to="/dashboard/tools/studio" replace />} />
                 <Route path="tools/cerebro" element={<ToolRoute toolKey="cerebro"><CerebroStudio /></ToolRoute>} />
+                <Route path="tools/harrington" element={<ToolRoute toolKey="harrington"><HarringtonAIPage /></ToolRoute>} />
                 <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />
                 <Route path="tools/shield" element={<ToolRoute toolKey="shield"><StegoShield /></ToolRoute>} />
                 <Route path="community" element={<CommunityPage />} />

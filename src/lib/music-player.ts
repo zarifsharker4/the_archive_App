@@ -21,6 +21,7 @@ import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { createPlaybackUrl, downloadTrack } from "@/lib/music-store";
 import {
+  cloudTrackUrl,
   findTrack,
   MUSIC_BUCKET_IS_REMOTE,
   MUSIC_TRACKS,
@@ -30,8 +31,18 @@ import {
 } from "@/lib/music-vault";
 
 const VOLUME_KEY = "archive.music.volume";
+const LOOP_KEY = "archive.music.loop";
+const AUTO_NEXT_KEY = "archive.music.auto-next";
 
 export type MusicStatus = "idle" | "loading" | "playing" | "paused" | "error";
+
+/**
+ * Repeat behaviour, independent of auto-advance:
+ *   off — stop at the end of the track;
+ *   all — advance to the next track forever (a continuous radio loop);
+ *   one — replay the same track seamlessly, without re-resolving its source.
+ */
+export type MusicLoopMode = "off" | "all" | "one";
 
 export interface MusicPlayerState {
   trackId: string | null;
@@ -41,6 +52,9 @@ export interface MusicPlayerState {
   error: string | null;
   /** True when the active source is a locally saved file. */
   offline: boolean;
+  loopMode: MusicLoopMode;
+  /** Auto-play the next track when the current one ends (independent toggle). */
+  autoNext: boolean;
 }
 
 function readVolume(): number {
@@ -59,6 +73,29 @@ function writeVolume(volume: number): void {
   } catch {
     /* private mode */
   }
+}
+
+function readLoopMode(): MusicLoopMode {
+  try {
+    const raw = localStorage.getItem(LOOP_KEY);
+    if (raw === "off" || raw === "all" || raw === "one") return raw;
+  } catch {
+    /* private mode */
+  }
+  return "off";
+}
+
+function readAutoNext(): boolean {
+  try {
+    const raw = localStorage.getItem(AUTO_NEXT_KEY);
+    if (raw === "0") return false;
+    if (raw === "1") return true;
+  } catch {
+    /* private mode */
+  }
+  // Default on: background music that stops after one track is rarely what a
+  // user wants, and the Music tab exposes a one-tap toggle to turn it off.
+  return true;
 }
 
 class MusicPlayer {
@@ -82,6 +119,8 @@ class MusicPlayer {
     duration: 0,
     error: null,
     offline: false,
+    loopMode: readLoopMode(),
+    autoNext: readAutoNext(),
   };
 
   private listeners = new Set<() => void>();
@@ -104,6 +143,8 @@ class MusicPlayer {
     duration: 0,
     error: null,
     offline: false,
+    loopMode: "off",
+    autoNext: true,
   });
 
   subscribeProgress = (listener: () => void): (() => void) => {
@@ -172,7 +213,7 @@ class MusicPlayer {
       }
     });
     el.addEventListener("ended", () => {
-      void this.next();
+      void this.handleEnded();
     });
     el.addEventListener("error", () => {
       if (this.priming) return;
@@ -236,6 +277,47 @@ class MusicPlayer {
     this.syncPlaybackState("none");
   }
 
+  /**
+   * End of a track: honour Repeat One, Repeat All, or auto-play next.
+   *
+   * Before this existed every ended event advanced blindly to the next
+   * catalogue entry, so a single uploaded track could never loop and the last
+   * track wrapped to the first one no matter what the user had chosen.
+   */
+  private async handleEnded(): Promise<void> {
+    const el = this.element;
+    if (this.state.loopMode === "one") {
+      // Replay in place: no source re-resolution, so the loop is seamless.
+      try {
+        if (el) {
+          el.currentTime = 0;
+          this.setProgress(0);
+          await el.play();
+        }
+        this.setState({ status: "playing", error: null });
+        return;
+      } catch {
+        // Some shells refuse a programmatic replay at the very end; fall
+        // through to a full re-play of the same track instead.
+        const current = findTrack(this.state.trackId);
+        if (current) {
+          await this.play(current);
+          return;
+        }
+      }
+    }
+
+    if (this.state.loopMode === "all" || this.state.autoNext) {
+      await this.next();
+      return;
+    }
+
+    // No repeat and no auto-advance: park on the finished track.
+    this.setProgress(this.state.duration);
+    this.setState({ status: "paused" });
+    this.syncPlaybackState("paused");
+  }
+
   /** Play a track, resolving the best available source. */
   async play(track: MusicTrack): Promise<void> {
     const token = ++this.requestToken;
@@ -258,14 +340,39 @@ class MusicPlayer {
     }
     this.releaseObjectUrl();
 
+    // Source resolution, in order:
+    //   1. the real cloud master (streamed immediately — nothing is downloaded
+    //      first, so an upload plays the moment it is tapped);
+    //   2. the locally saved copy in IndexedDB, when this device is offline or
+    //      the cloud master is missing;
+    //   3. the build's bucket mount / bundled stem.
+    //
+    // Downloading before playing was the second half of the "wrong track"
+    // bug: every play blocked on a full transfer, and any transfer failure
+    // silently rendered a synthetic stem that sounded like a default loop.
     let url: string | null = null;
     let offline = false;
+    const cloud = cloudTrackUrl(track.id);
+    const online =
+      typeof navigator === "undefined" || navigator.onLine !== false;
+
     try {
-      url = await createPlaybackUrl(track.id);
-      offline = url !== null;
+      if (cloud && online) {
+        url = cloud;
+        offline = false;
+      } else {
+        url = await createPlaybackUrl(track.id);
+        offline = url !== null;
+      }
+
+      if (!url && cloud) {
+        url = cloud;
+        offline = false;
+      }
 
       if (!url && !MUSIC_BUCKET_IS_REMOTE) {
-        // No cloud bucket on this build: materialise the vault file now.
+        // No cloud master and no remote bucket on this build: materialise the
+        // vault file once so the track can stream from the same-origin mount.
         await downloadTrack(track);
         url = await createPlaybackUrl(track.id);
         offline = url !== null;
@@ -399,6 +506,33 @@ class MusicPlayer {
     if (this.element) this.element.volume = next;
     writeVolume(next);
     this.setState({ volume: next });
+  }
+
+  /** Set the repeat mode and persist it for the next launch. */
+  setLoopMode(mode: MusicLoopMode): void {
+    try {
+      localStorage.setItem(LOOP_KEY, mode);
+    } catch {
+      /* private mode */
+    }
+    this.setState({ loopMode: mode });
+  }
+
+  /** off → all → one → off, for a single-button repeat control. */
+  cycleLoopMode(): void {
+    const order: MusicLoopMode[] = ["off", "all", "one"];
+    const index = order.indexOf(this.state.loopMode);
+    this.setLoopMode(order[(index + 1) % order.length]);
+  }
+
+  /** Toggle automatic advance to the next track at the end of one. */
+  setAutoNext(autoNext: boolean): void {
+    try {
+      localStorage.setItem(AUTO_NEXT_KEY, autoNext ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+    this.setState({ autoNext });
   }
 
   /** Stop playback, release the source and give the ambient bed back. */

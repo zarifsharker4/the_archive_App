@@ -213,7 +213,7 @@ function AnalyticsPanel() {
   );
 }
 
-type AiProviderId = "henderson" | "archive" | "gemini";
+type AiProviderId = "henderson" | "archive" | "gemini" | "harrington";
 
 /**
  * The three assistants and the credential each one needs.
@@ -245,6 +245,12 @@ const AI_KEY_ROWS: {
     label: "Google AI Studio — Cerebro AI",
     help: "Video editing copilot",
     placeholder: "AIza…",
+  },
+  {
+    id: "harrington",
+    label: "Google AI Studio — Harrington AI",
+    help: "Premium multimodal builder (Pro accounts)",
+    placeholder: "AQ.… or AIza…",
   },
 ];
 

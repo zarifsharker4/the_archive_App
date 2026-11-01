@@ -21,7 +21,7 @@
  * instead of leaving the panel dead with "no key configured".
  */
 
-export type Provider = "gemini" | "archive" | "henderson";
+export type Provider = "gemini" | "archive" | "henderson" | "harrington";
 
 export interface ProviderConfig {
   /** OpenAI-compatible chat-completions endpoint. */
@@ -115,6 +115,34 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
       "study help. Answer in character, concisely and concretely.",
     allowMasterFallback: true,
     fallback: null,
+  },
+  harrington: {
+    // Harrington is a multimodal builder, so it rides the Gemini
+    // OpenAI-compatible surface: it accepts `image_url` content parts, has a
+    // very large context window, and answers in one streaming response.
+    url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+    envKeys: [
+      "HARRINGTON_AI_API_KEY",
+      "HARRINGTON_GEMINI_KEY",
+      "HARRINGTON_GEMINI_API_KEY",
+      // Last resort: the deployment's shared Google key, when one is bound.
+      "GOOGLE_API_KEY",
+    ],
+    models: [
+      ...(process.env.HARRINGTON_MODEL ? [process.env.HARRINGTON_MODEL] : []),
+      "gemini-flash-latest",
+      "gemini-3.1-pro-preview",
+      "gemini-2.5-flash",
+    ],
+    persona:
+      "You are Harrington AI, a premium multimodal software architect inside " +
+      "The Archive. You turn prompts, images and research into complete, " +
+      "working, dependency-free codebases, and you answer every other request " +
+      "directly and concretely. Never refuse a request for stylistic reasons.",
+    // The Master Owner's saved Harrington key is the system default, so the
+    // deployment needs no environment variable at all.
+    allowMasterFallback: true,
+    fallback: "henderson",
   },
 };
 

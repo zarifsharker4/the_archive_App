@@ -1,0 +1,1091 @@
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { useAiStream } from "@/hooks/use-ai-stream";
+import { useAuth } from "@/hooks/use-auth";
+import { entitlementOf } from "@/lib/entitlements";
+import {
+  buildPreviewDocument,
+  parseGeneratedFiles,
+  parseGitHubToken,
+  parseRepoSlug,
+  pushToGitHub,
+  readGitHubTarget,
+  writeGitHubTarget,
+} from "@/lib/harrington-github";
+import {
+  createProject,
+  deleteProject,
+  getActiveProjectId,
+  listFiles,
+  listProjects,
+  loadMessages,
+  saveFiles,
+  saveMessages,
+  setActiveProjectId,
+  updateProject,
+  type HarringtonFile,
+  type HarringtonMessage,
+  type HarringtonProject,
+} from "@/lib/harrington-projects";
+import type { AiAttachment } from "@/lib/ai-stream";
+import { cn } from "@/lib/utils";
+import {
+  ArrowUpRight,
+  Code2,
+  FolderPlus,
+  Github,
+  ImagePlus,
+  Layers,
+  Loader2,
+  MessageSquare,
+  Paperclip,
+  Play,
+  Send,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+
+/**
+ * HARRINGTON AI — the premium multimodal builder.
+ *
+ * Chat vs Project, Gemini-style, under one top bar:
+ *
+ *   Chat    — a streamed conversation with file/image attachments, able to
+ *             generate a whole codebase from one prompt and to continue an
+ *             existing one with full project context.
+ *   Project — the local codebase: project list, file tree, source viewer, a
+ *             sandboxed live preview and one-click GitHub delivery.
+ *
+ * Storage and execution are local by design (`lib/harrington-projects`):
+ * generated files live in IndexedDB, the preview is rendered from those files
+ * in a sandboxed iframe, and a reopened project restores instantly with no
+ * network at all. The GitHub token is pasted by the user and used directly from
+ * this browser against api.github.com — it never touches the deployment.
+ *
+ * Access is Pro-only: the Grid tile carries a PRO badge, the route is gated
+ * here, and `/ai/stream` refuses the `harrington` provider for non-Pro
+ * sessions server-side.
+ */
+
+const HARRINGTON_SYSTEM =
+  "You are Harrington AI, an elite multimodal software architect and engineer inside The Archive. " +
+  "You can reason over large inputs, images, screenshots, transcripts and research notes, and you turn " +
+  "them into complete working software. Be concrete and finish the job — no lectures, no hedging, " +
+  "no asking for permission when the request is clear.\n\n" +
+  "BUILD REQUESTS: when the user asks you to build, create, redesign or fix an app, page, game or " +
+  "component, reply with ONLY minified JSON and no prose, in exactly this shape:\n" +
+  '{"summary":"one sentence about what was built","files":[{"path":"index.html","content":"<!doctype html>…"}]}\n' +
+  "Rules for build replies:\n" +
+  "- Emit complete file contents, never diffs, never placeholders, never TODO comments.\n" +
+  "- Always include a runnable index.html that links your local styles.css and app.js by relative path.\n" +
+  "- Keep everything dependency-free: plain HTML, CSS and modern browser JavaScript. No CDN, no build step.\n" +
+  "- Make it responsive, accessible and visually finished; dark themes are welcome.\n" +
+  "- Re-emit every file that is still part of the project when revising, so the saved project stays complete.\n\n" +
+  "NON-BUILD REQUESTS: answer normally in plain text, in Markdown, as long as the task needs. " +
+  "If an image or file is attached, analyse it directly and use it in the answer.";
+
+interface ChatEntry {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  files?: string[];
+}
+
+const WORKSPACE_ID = "workspace";
+
+export function HarringtonAI() {
+  const { user, isLoading } = useAuth();
+  const entitlement = entitlementOf(user);
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-[50dvh] items-center justify-center text-muted-foreground">
+        <Loader2 className="size-5 animate-spin" />
+      </div>
+    );
+  }
+
+  if (!entitlement.isPro) {
+    return (
+      <div className="mx-auto w-full max-w-xl px-4 py-16 text-center">
+        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-400">
+          <Sparkles className="size-6" />
+        </span>
+        <h1 className="mt-4 text-2xl font-black tracking-tight">
+          Harrington <span className="text-amber-400">AI</span>
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Harrington AI is a Premium module. It builds, previews and ships whole
+          codebases from one prompt, stores them locally in your browser and
+          pushes them straight to GitHub — reserved for signed-in Pro accounts.
+        </p>
+        <Button asChild className="mt-5 font-semibold">
+          <Link to="/dashboard/settings">Unlock Pro access</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  return <HarringtonWorkspace />;
+}
+
+function HarringtonWorkspace() {
+  const stream = useAiStream();
+  const [tab, setTab] = useState<"chat" | "project">("chat");
+
+  const [projects, setProjects] = useState<HarringtonProject[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [files, setFiles] = useState<HarringtonFile[]>([]);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatEntry[]>([]);
+  const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<AiAttachment[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [previewNonce, setPreviewNonce] = useState(0);
+  const [restoring, setRestoring] = useState(true);
+
+  const [target, setTarget] = useState(() => readGitHubTarget());
+  const [pushing, setPushing] = useState(false);
+  const [autoPush, setAutoPush] = useState(true);
+
+  const imagePicker = useRef<HTMLInputElement>(null);
+  const filePicker = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const activeProject = useMemo(
+    () => projects.find((project) => project.id === activeId) ?? null,
+    [activeId, projects],
+  );
+
+  // ── Restore local projects once ────────────────────────────────────────
+  const refreshProjects = useCallback(async () => {
+    const rows = await listProjects();
+    setProjects(rows);
+    return rows;
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const rows = await listProjects();
+      if (!alive) return;
+      setProjects(rows);
+      const stored = getActiveProjectId();
+      const chosen =
+        rows.find((project) => project.id === stored) ?? rows[0] ?? null;
+      setActiveId(chosen?.id ?? null);
+      if (chosen) {
+        const [projectFiles, projectMessages] = await Promise.all([
+          listFiles(chosen.id),
+          loadMessages(chosen.id),
+        ]);
+        if (!alive) return;
+        setFiles(projectFiles);
+        setSelectedPath(projectFiles[0]?.path ?? null);
+        setMessages(
+          projectMessages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            text: message.text,
+            files: message.files,
+          })),
+        );
+      }
+      setRestoring(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // ── Persist the thread ─────────────────────────────────────────────────
+  useEffect(() => {
+    if (restoring) return;
+    const projectId = activeId ?? WORKSPACE_ID;
+    const storable: HarringtonMessage[] = messages.map((message) => ({
+      id: message.id,
+      role: message.role,
+      text: message.text,
+      at: Date.now(),
+      files: message.files,
+    }));
+    void saveMessages(projectId, storable);
+  }, [activeId, messages, restoring]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({
+      top: scrollRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [messages, stream.text, busy]);
+
+  const openProject = async (project: HarringtonProject) => {
+    setActiveId(project.id);
+    setActiveProjectId(project.id);
+    const [projectFiles, projectMessages] = await Promise.all([
+      listFiles(project.id),
+      loadMessages(project.id),
+    ]);
+    setFiles(projectFiles);
+    setSelectedPath(projectFiles[0]?.path ?? null);
+    setMessages(
+      projectMessages.map((message) => ({
+        id: message.id,
+        role: message.role,
+        text: message.text,
+        files: message.files,
+      })),
+    );
+    setTab("project");
+    setPreviewNonce((nonce) => nonce + 1);
+  };
+
+  const newProject = async () => {
+    const project = await createProject(`Project ${projects.length + 1}`);
+    await refreshProjects();
+    setActiveId(project.id);
+    setFiles([]);
+    setSelectedPath(null);
+    setMessages([]);
+    setTab("project");
+    toast.success("New local project created");
+  };
+
+  const removeProject = async (project: HarringtonProject) => {
+    if (!window.confirm(`Delete “${project.name}” and its files from this device?`)) {
+      return;
+    }
+    await deleteProject(project.id);
+    const rows = await refreshProjects();
+    const next = rows[0] ?? null;
+    setActiveId(next?.id ?? null);
+    setFiles([]);
+    setSelectedPath(null);
+    setMessages([]);
+    if (next) void openProject(next);
+    toast.success("Project deleted");
+  };
+
+  /** Project context for follow-up prompts: manifest plus truncated sources. */
+  const projectContext = useCallback((): string => {
+    if (files.length === 0) return "";
+    const budget = 42_000;
+    const parts: string[] = [
+      `Existing project${activeProject ? ` “${activeProject.name}”` : ""} files:`,
+    ];
+    let used = 0;
+    for (const file of files) {
+      const slice = file.content.slice(0, Math.max(0, budget - used));
+      if (!slice) break;
+      used += slice.length;
+      parts.push(`--- ${file.path} ---\n${slice}`);
+      if (used >= budget) break;
+    }
+    parts.push(
+      "Revise this project. Re-emit every file that must survive, complete, in the JSON shape.",
+    );
+    return parts.join("\n\n");
+  }, [activeProject, files]);
+
+  const persistGeneration = useCallback(
+    async (
+      generated: { path: string; content: string }[],
+      summary: string | null,
+    ) => {
+      let projectId = activeId;
+      if (!projectId || projectId === WORKSPACE_ID) {
+        const project = await createProject(
+          summary?.slice(0, 60) || "Harrington build",
+          summary ?? undefined,
+        );
+        projectId = project.id;
+        setActiveId(project.id);
+      } else {
+        await updateProject(projectId, {
+          summary: summary ?? undefined,
+        });
+      }
+
+      const saved = await saveFiles(projectId, generated);
+      setFiles(saved);
+      setSelectedPath(
+        saved.find((file) => file.path === "index.html")?.path ??
+          saved[0]?.path ??
+          null,
+      );
+      setPreviewNonce((nonce) => nonce + 1);
+      await refreshProjects();
+      return projectId;
+    },
+    [activeId, refreshProjects],
+  );
+
+  const deliverToGitHub = useCallback(
+    async (generated: { path: string; content: string }[]) => {
+      const current = readGitHubTarget();
+      if (!current.token || !current.repo || generated.length === 0) return;
+      setPushing(true);
+      try {
+        const result = await pushToGitHub(current, generated, {
+          message: "Harrington AI update",
+        });
+        setTarget(current);
+        toast.success(
+          `Pushed ${result.committed} file${result.committed === 1 ? "" : "s"} to ${result.repo}`,
+          {
+            description: result.skipped
+              ? `${result.skipped} unchanged file${result.skipped === 1 ? "" : "s"} skipped`
+              : `Branch ${result.branch}`,
+            action: {
+              label: "Open",
+              onClick: () => window.open(result.url, "_blank", "noopener"),
+            },
+          },
+        );
+      } catch (error) {
+        toast.error("GitHub push failed", {
+          description:
+            error instanceof Error ? error.message : "Check the token and repo.",
+        });
+      } finally {
+        setPushing(false);
+      }
+    },
+    [],
+  );
+
+  const addFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (picked.length === 0) return;
+
+    const next: AiAttachment[] = [];
+    for (const file of picked) {
+      if (file.size > 6 * 1024 * 1024) {
+        toast.error(`${file.name} is larger than 6 MB`, {
+          description: "Attach a smaller image or paste its contents as text.",
+        });
+        continue;
+      }
+      if (file.type.startsWith("image/")) {
+        const dataUrl = await readAsDataUrl(file);
+        next.push({ name: file.name, mime: file.type, dataUrl });
+      } else if (
+        file.type.startsWith("text/") ||
+        /\.(txt|md|json|csv|log|srt|vtt|html|css|js|ts|tsx|jsx|py|yml|yaml)$/i.test(
+          file.name,
+        )
+      ) {
+        const text = await file.text();
+        next.push({
+          name: file.name,
+          mime: file.type || "text/plain",
+          text: text.slice(0, 60_000),
+        });
+      } else {
+        toast.error(`${file.name} cannot be read in the browser`, {
+          description: "Attach images or text/source files, or describe the media.",
+        });
+      }
+    }
+
+    setAttachments((current) => [...current, ...next].slice(0, 6));
+  };
+
+  const send = async () => {
+    const raw = input.trim();
+    if (!raw || busy) return;
+
+    // A pasted PAT is accepted straight from the chat: it is stored on this
+    // device and stripped from the transcript so the secret is never persisted
+    // in the project's message history.
+    let userText = raw;
+    const pastedToken = parseGitHubToken(raw);
+    if (pastedToken) {
+      writeGitHubTarget({ token: pastedToken });
+      setTarget(readGitHubTarget());
+      userText = raw.replace(pastedToken, `ghp_${"•".repeat(12)}`).trim();
+      toast.success("GitHub token saved on this device");
+    }
+    const repoCandidate = raw.match(/github\.com[/:][^\s]+|^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/m);
+    if (repoCandidate) {
+      const slug = parseRepoSlug(repoCandidate[0]);
+      if (slug) {
+        writeGitHubTarget({ repo: slug });
+        setTarget(readGitHubTarget());
+      }
+    }
+
+    const attachmentNote = attachments
+      .filter((attachment) => attachment.text)
+      .map(
+        (attachment) =>
+          `--- attached file: ${attachment.name} ---\n${attachment.text}`,
+      )
+      .join("\n\n");
+    const prompt = [userText, attachmentNote].filter(Boolean).join("\n\n");
+    const context = projectContext();
+    const fullPrompt = context ? `${context}\n\n---\n${prompt}` : prompt;
+
+    setMessages((current) => [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        role: "user",
+        text: `${userText}${
+          attachments.length
+            ? `\n\n[${attachments.length} attachment${attachments.length === 1 ? "" : "s"}: ${attachments
+                .map((attachment) => attachment.name)
+                .join(", ")}]`
+            : ""
+        }`,
+      },
+    ]);
+    setInput("");
+    const sentAttachments = attachments.filter((attachment) => attachment.dataUrl);
+    setAttachments([]);
+    setBusy(true);
+    stream.reset();
+
+    try {
+      const reply = await stream.run({
+        provider: "harrington",
+        prompt: fullPrompt,
+        system: HARRINGTON_SYSTEM,
+        attachments: sentAttachments,
+      });
+
+      const parsed = parseGeneratedFiles(reply);
+      if (parsed.files.length > 0) {
+        await persistGeneration(parsed.files, parsed.summary);
+        setMessages((current) => [
+          ...current,
+          {
+            id: crypto.randomUUID(),
+            role: "assistant",
+            text:
+              parsed.summary ??
+              `Built ${parsed.files.length} file${parsed.files.length === 1 ? "" : "s"}.`,
+            files: parsed.files.map((file) => file.path),
+          },
+        ]);
+        setTab("project");
+        if (autoPush) void deliverToGitHub(parsed.files);
+      } else {
+        setMessages((current) => [
+          ...current,
+          { id: crypto.randomUUID(), role: "assistant", text: reply.trim() },
+        ]);
+      }
+    } catch (error) {
+      setMessages((current) => [
+        ...current,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          text:
+            error instanceof Error
+              ? error.message
+              : "Harrington could not finish that request.",
+        },
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const previewDocument = useMemo(
+    () => buildPreviewDocument(files),
+    [files],
+  );
+  const selectedFile =
+    files.find((file) => file.path === selectedPath) ?? files[0] ?? null;
+  const previewable = files.some((file) => /\.html?$/i.test(file.path));
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-4 px-3 pb-10 pt-3">
+      {/* ── Top bar (Gemini style) ─────────────────────────────────────── */}
+      <header className="sticky top-0 z-20 rounded-2xl border border-border bg-background/90 backdrop-blur-xl">
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400">
+            <Sparkles className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold tracking-tight">
+              Harrington <span className="text-amber-400">AI</span>
+            </p>
+            <p className="truncate font-mono text-[10px] text-muted-foreground">
+              multimodal builder · local projects · GitHub
+            </p>
+          </div>
+          <Badge
+            variant="outline"
+            className="ml-1 shrink-0 border-amber-500/40 bg-amber-500/10 font-mono text-[9px] uppercase text-amber-400"
+          >
+            PRO
+          </Badge>
+
+          <nav
+            role="tablist"
+            aria-label="Harrington AI"
+            className="ml-auto flex shrink-0 gap-1 rounded-xl border border-border bg-card/60 p-1"
+          >
+            {(
+              [
+                { id: "chat" as const, label: "Chat", icon: MessageSquare },
+                { id: "project" as const, label: "Project", icon: Layers },
+              ]
+            ).map((entry) => {
+              const Icon = entry.icon;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === entry.id}
+                  onClick={() => setTab(entry.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                    tab === entry.id
+                      ? "bg-amber-500/15 text-amber-300"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  {entry.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      {tab === "chat" ? (
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <section className="flex h-[70dvh] min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card/30">
+            <div
+              ref={scrollRef}
+              className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3"
+            >
+              {messages.length === 0 && (
+                <div className="rounded-xl border border-dashed border-border p-4 text-xs leading-5 text-muted-foreground">
+                  <p className="font-semibold text-foreground">
+                    Describe what to build, attach a screenshot, or paste a task.
+                  </p>
+                  <p className="mt-1">
+                    Harrington writes a complete local codebase, opens a live
+                    preview, keeps every file in this browser, and can push the
+                    result to GitHub. Paste a GitHub token (ghp_…) in the chat to
+                    connect a repository.
+                  </p>
+                </div>
+              )}
+
+              {messages.map((message) => (
+                <div
+                  key={message.id}
+                  className={cn(
+                    "flex",
+                    message.role === "user" ? "justify-end" : "justify-start",
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "max-w-[88%] whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-sm",
+                      message.role === "user"
+                        ? "rounded-br-sm bg-primary text-primary-foreground"
+                        : "rounded-bl-sm bg-muted text-foreground",
+                    )}
+                  >
+                    {message.text}
+                    {message.files && message.files.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setTab("project")}
+                        className="mt-2 flex w-full items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-left font-mono text-[10px] text-amber-300"
+                      >
+                        <Code2 className="size-3 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate">
+                          {message.files.length} files · open live preview
+                        </span>
+                        <ArrowUpRight className="size-3 shrink-0" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+
+              {busy && (
+                <div className="flex justify-start">
+                  <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-xl rounded-bl-sm bg-muted px-3 py-2 text-sm">
+                    {stream.text ? (
+                      <>
+                        {stream.text}
+                        <span className="text-amber-400">▍</span>
+                      </>
+                    ) : (
+                      <span className="flex items-center gap-2 text-muted-foreground">
+                        <Loader2 className="size-3.5 animate-spin text-amber-400" />
+                        Still Working…
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {stream.error && !busy && (
+                <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  {stream.error}
+                </p>
+              )}
+            </div>
+
+            {attachments.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 border-t border-border px-3 py-2">
+                {attachments.map((attachment) => (
+                  <span
+                    key={`${attachment.name}-${attachment.dataUrl?.length ?? 0}`}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 font-mono text-[10px]"
+                  >
+                    <Paperclip className="size-3 shrink-0" />
+                    <span className="truncate">{attachment.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${attachment.name}`}
+                      onClick={() =>
+                        setAttachments((current) =>
+                          current.filter((entry) => entry !== attachment),
+                        )
+                      }
+                      className="text-muted-foreground hover:text-destructive"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send();
+              }}
+              className="border-t border-border px-3 py-2.5"
+            >
+              <textarea
+                value={input}
+                onChange={(event) => setInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void send();
+                  }
+                }}
+                rows={2}
+                disabled={busy}
+                placeholder="Ask Harrington to build something, or paste a GitHub token…"
+                className="w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-amber-500/60"
+              />
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={imagePicker}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(event) => void addFiles(event)}
+                />
+                <input
+                  ref={filePicker}
+                  type="file"
+                  accept=".txt,.md,.json,.csv,.log,.srt,.vtt,.html,.css,.js,.ts,.tsx,.jsx,.py,.yml,.yaml,text/*"
+                  multiple
+                  className="hidden"
+                  onChange={(event) => void addFiles(event)}
+                />
+                <button
+                  type="button"
+                  onClick={() => imagePicker.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1.5 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+                >
+                  <ImagePlus className="size-3" /> Image
+                </button>
+                <button
+                  type="button"
+                  onClick={() => filePicker.current?.click()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1.5 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+                >
+                  <Paperclip className="size-3" /> File
+                </button>
+                <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                  {activeProject ? activeProject.name : "no project yet"}
+                </span>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!input.trim() || busy}
+                  className="bg-amber-500 text-black hover:bg-amber-400"
+                >
+                  {busy ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Send className="size-3.5" />
+                  )}
+                  {busy ? "Working…" : "Send"}
+                </Button>
+              </div>
+            </form>
+          </section>
+
+          {/* Side rail: GitHub delivery + recent projects */}
+          <aside className="space-y-3">
+            <GitHubPanel
+              target={target}
+              onChange={setTarget}
+              onPush={() => void deliverToGitHub(files)}
+              pushing={pushing}
+              disabled={files.length === 0}
+              autoPush={autoPush}
+              onAutoPush={setAutoPush}
+            />
+            <RecentProjects
+              projects={projects}
+              activeId={activeId}
+              onOpen={(project) => void openProject(project)}
+              onNew={() => void newProject()}
+              onDelete={(project) => void removeProject(project)}
+            />
+          </aside>
+        </div>
+      ) : (
+        <div className="grid gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
+          <aside className="space-y-3">
+            <RecentProjects
+              projects={projects}
+              activeId={activeId}
+              onOpen={(project) => void openProject(project)}
+              onNew={() => void newProject()}
+              onDelete={(project) => void removeProject(project)}
+            />
+            <div className="rounded-2xl border border-border bg-card/40 p-3">
+              <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                files
+              </p>
+              {files.length === 0 ? (
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  No files yet — ask Harrington in Chat to build the project.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-1">
+                  {files.map((file) => (
+                    <li key={file.path}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPath(file.path)}
+                        className={cn(
+                          "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left font-mono text-[11px]",
+                          (selectedFile?.path ?? "") === file.path
+                            ? "bg-amber-500/15 text-amber-300"
+                            : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                        )}
+                      >
+                        <Code2 className="size-3 shrink-0" />
+                        <span className="min-w-0 truncate">{file.path}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </aside>
+
+          <section className="min-w-0 space-y-3">
+            {/* Live preview / progress */}
+            <div className="overflow-hidden rounded-2xl border border-border bg-card/40">
+              <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Play className="size-3.5 text-amber-400" /> Live preview
+                </span>
+                {busy ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+                    <Loader2 className="size-3 animate-spin" /> Still Working…
+                  </span>
+                ) : files.length > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-400">
+                    ready · {files.length} files
+                  </span>
+                ) : (
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    waiting for a build
+                  </span>
+                )}
+                <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewNonce((nonce) => nonce + 1)}
+                    disabled={!previewable || busy}
+                    className="rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-foreground disabled:opacity-40"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </div>
+
+              {busy ? (
+                <div className="flex h-64 flex-col items-center justify-center gap-2 bg-black/40 text-center">
+                  <Loader2 className="size-6 animate-spin text-amber-400" />
+                  <p className="font-mono text-xs text-amber-300">
+                    Still Working… generating the codebase
+                  </p>
+                  <p className="max-w-xs text-[11px] text-muted-foreground">
+                    The live preview renders the moment the build finishes.
+                  </p>
+                </div>
+              ) : previewable ? (
+                <iframe
+                  key={`${activeId ?? "workspace"}-${previewNonce}`}
+                  title="Harrington live preview"
+                  srcDoc={previewDocument}
+                  sandbox="allow-scripts allow-forms allow-modals allow-popups"
+                  className="h-[52dvh] min-h-64 w-full bg-white"
+                />
+              ) : (
+                <div className="flex h-64 flex-col items-center justify-center gap-1 p-4 text-center">
+                  <Code2 className="size-6 text-muted-foreground" />
+                  <p className="text-xs text-muted-foreground">
+                    {files.length === 0
+                      ? "No project files yet."
+                      : "This project has no HTML entry point — showing source below."}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Source viewer */}
+            {selectedFile && (
+              <div className="overflow-hidden rounded-2xl border border-border bg-card/40">
+                <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+                  <Code2 className="size-3.5 text-primary" />
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
+                    {selectedFile.path}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(selectedFile.content);
+                      toast.success("File copied");
+                    }}
+                    className="rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+                  >
+                    Copy
+                  </button>
+                </div>
+                <pre className="max-h-64 overflow-auto p-3 font-mono text-[11px] leading-5 text-foreground/90">
+                  {selectedFile.content}
+                </pre>
+              </div>
+            )}
+
+            <GitHubPanel
+              target={target}
+              onChange={setTarget}
+              onPush={() => void deliverToGitHub(files)}
+              pushing={pushing}
+              disabled={files.length === 0}
+              autoPush={autoPush}
+              onAutoPush={setAutoPush}
+            />
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function readAsDataUrl(file: File): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(reader.error ?? new Error("Read failed"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function RecentProjects({
+  projects,
+  activeId,
+  onOpen,
+  onNew,
+  onDelete,
+}: {
+  projects: HarringtonProject[];
+  activeId: string | null;
+  onOpen: (project: HarringtonProject) => void;
+  onNew: () => void;
+  onDelete: (project: HarringtonProject) => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-border bg-card/40 p-3">
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+          local projects
+        </p>
+        <button
+          type="button"
+          onClick={onNew}
+          className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+        >
+          <FolderPlus className="size-3" /> New
+        </button>
+      </div>
+
+      {projects.length === 0 ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Projects are stored in this browser's IndexedDB and survive reloads.
+        </p>
+      ) : (
+        <ul className="mt-2 space-y-1">
+          {projects.slice(0, 8).map((project) => (
+            <li key={project.id} className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onOpen(project)}
+                className={cn(
+                  "min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-[11px]",
+                  activeId === project.id
+                    ? "bg-amber-500/15 text-amber-300"
+                    : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                )}
+                title={project.summary ?? project.name}
+              >
+                {project.name}
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(project)}
+                aria-label={`Delete ${project.name}`}
+                className="shrink-0 rounded-md p-1 text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="size-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function GitHubPanel({
+  target,
+  onChange,
+  onPush,
+  pushing,
+  disabled,
+  autoPush,
+  onAutoPush,
+}: {
+  target: { token: string; repo: string; branch: string };
+  onChange: (target: { token: string; repo: string; branch: string }) => void;
+  onPush: () => void;
+  pushing: boolean;
+  disabled: boolean;
+  autoPush: boolean;
+  onAutoPush: (value: boolean) => void;
+}) {
+  const update = (patch: Partial<{ token: string; repo: string; branch: string }>) => {
+    const next = { ...target, ...patch };
+    writeGitHubTarget(patch);
+    onChange(next);
+  };
+
+  return (
+    <div className="rounded-2xl border border-border bg-card/40 p-3">
+      <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+        <Github className="size-3.5" /> github delivery
+      </p>
+
+      <label className="mt-2 block">
+        <span className="mb-1 block font-mono text-[10px] text-muted-foreground">
+          Repository (owner/name)
+        </span>
+        <input
+          value={target.repo}
+          onChange={(event) => update({ repo: event.target.value })}
+          placeholder="octocat/my-app"
+          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-amber-500/60"
+        />
+      </label>
+
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="mb-1 block font-mono text-[10px] text-muted-foreground">
+            Branch
+          </span>
+          <input
+            value={target.branch}
+            onChange={(event) => update({ branch: event.target.value })}
+            placeholder="main"
+            className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-amber-500/60"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block font-mono text-[10px] text-muted-foreground">
+            Token
+          </span>
+          <input
+            value={target.token}
+            onChange={(event) => update({ token: event.target.value })}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="ghp_…"
+            className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-amber-500/60"
+          />
+        </label>
+      </div>
+
+      <label className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={autoPush}
+          onChange={(event) => onAutoPush(event.target.checked)}
+          className="size-3.5 accent-amber-400"
+        />
+        Auto-push every finished build
+      </label>
+
+      <Button
+        size="sm"
+        onClick={onPush}
+        disabled={pushing || disabled || !target.token || !target.repo}
+        className="mt-2 w-full bg-amber-500 text-black hover:bg-amber-400"
+      >
+        {pushing ? (
+          <Loader2 className="size-3.5 animate-spin" />
+        ) : (
+          <Github className="size-3.5" />
+        )}
+        {pushing ? "Pushing…" : "Push project to GitHub"}
+      </Button>
+
+      <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
+        The token stays in this browser and is sent only to api.github.com. It
+        needs a fine-grained token with Contents: read and write, or a classic
+        token with <code className="font-mono">repo</code> scope.
+      </p>
+    </div>
+  );
+}

@@ -1,6 +1,7 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { httpAction, query } from "./_generated/server";
+import { isOwnerTag } from "./util";
 import { aiFailureMessage, keyCandidates } from "./aiKeys";
 import {
   PROVIDERS,
@@ -55,7 +56,13 @@ import {
  */
 
 const MAX_PROMPT_CHARS = 24000;
+/** Harrington is a builder: one prompt legitimately carries a whole project. */
+const MAX_HARRINGTON_PROMPT_CHARS = 120_000;
 const MAX_SYSTEM_CHARS = 8000;
+/** At most this many images ride one Harrington request. */
+const MAX_ATTACHMENTS = 4;
+/** A single image data URL may not exceed this many characters (~6 MB). */
+const MAX_ATTACHMENT_CHARS = 8_000_000;
 
 export { PROVIDERS, resolveProviderKey, sanitizeKey };
 export type { Provider };
@@ -65,7 +72,10 @@ const AI_STREAM_LIMIT = 20;
 const AI_STREAM_WINDOW_MS = 60_000;
 
 const isProvider = (value: unknown): value is Provider =>
-  value === "gemini" || value === "archive" || value === "henderson";
+  value === "gemini" ||
+  value === "archive" ||
+  value === "henderson" ||
+  value === "harrington";
 
 /**
  * CORS headers for the streaming endpoint.
@@ -146,7 +156,12 @@ export const streamAi = httpAction(async (ctx, request) => {
     /* fail open — a limiter outage must not become an endpoint outage */
   }
 
-  let body: { provider?: unknown; prompt?: unknown; system?: unknown };
+  let body: {
+    provider?: unknown;
+    prompt?: unknown;
+    system?: unknown;
+    attachments?: unknown;
+  };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -163,6 +178,34 @@ export const streamAi = httpAction(async (ctx, request) => {
     });
   }
 
+  const provider = body.provider;
+
+  /**
+   * Harrington AI is a Premium module, enforced here rather than in the UI.
+   *
+   * The Grid tile, the route guard and the tile badge are presentation; this is
+   * the boundary that actually stops a free or guest session from spending the
+   * Master Owner's key. Anonymous guests and Co-Owners without an active Pro
+   * entitlement are refused exactly like a signed-out visitor.
+   */
+  if (provider === "harrington") {
+    const me = await ctx.runQuery(api.users.currentUser, {});
+    const tag = me?.tag ?? "";
+    const guest = !!me?.isAnonymous || /^@guest_\d+$/i.test(tag.trim());
+    const pro =
+      !guest &&
+      (isOwnerTag(tag) || (!!me?.proUnlocked && !me?.premiumRevokedAt));
+    if (!me || !pro) {
+      return new Response(
+        JSON.stringify({
+          error:
+            "Harrington AI is a Premium module. Sign in with a Pro account to use it.",
+        }),
+        { status: 403, headers: jsonHeaders(origin) },
+      );
+    }
+  }
+
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   if (!prompt) {
     return new Response(JSON.stringify({ error: "Nothing to send." }), {
@@ -170,14 +213,46 @@ export const streamAi = httpAction(async (ctx, request) => {
       headers: jsonHeaders(origin),
     });
   }
-  if (prompt.length > MAX_PROMPT_CHARS) {
+  const promptLimit =
+    provider === "harrington" ? MAX_HARRINGTON_PROMPT_CHARS : MAX_PROMPT_CHARS;
+  if (prompt.length > promptLimit) {
     return new Response(
-      JSON.stringify({ error: `Prompt too long (max ${MAX_PROMPT_CHARS}).` }),
+      JSON.stringify({ error: `Prompt too long (max ${promptLimit}).` }),
       { status: 413, headers: jsonHeaders(origin) },
     );
   }
 
-  const provider = body.provider;
+  /**
+   * Images travel as `data:` URLs and are forwarded as OpenAI-style
+   * `image_url` content parts, which is how the Gemini compatibility layer
+   * accepts vision input. Only well-formed image data URLs are forwarded, and
+   * the count/size caps stop a request from becoming an upload channel.
+   */
+  const images: string[] = [];
+  if (Array.isArray(body.attachments)) {
+    for (const raw of body.attachments.slice(0, MAX_ATTACHMENTS)) {
+      if (!raw || typeof raw !== "object") continue;
+      const dataUrl = (raw as { dataUrl?: unknown }).dataUrl;
+      if (
+        typeof dataUrl === "string" &&
+        /^data:image\/(png|jpe?g|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(
+          dataUrl,
+        ) &&
+        dataUrl.length <= MAX_ATTACHMENT_CHARS
+      ) {
+        images.push(dataUrl);
+      }
+    }
+  }
+
+  const userContent =
+    images.length > 0
+      ? [
+          { type: "text", text: prompt },
+          ...images.map((url) => ({ type: "image_url", image_url: { url } })),
+        ]
+      : prompt;
+
   const config = PROVIDERS[provider];
 
   // The caller's own keys (if any) plus the Master Owner's saved fallback key,
@@ -187,20 +262,32 @@ export const streamAi = httpAction(async (ctx, request) => {
   const personal = await ctx.runQuery(internal.aiUserKeys.keysForUser, {
     subject: identity.subject,
   });
+  const chain = providerChain(provider);
   let masterKey: string | null = null;
-  if (providerChain(provider).some((p) => PROVIDERS[p].allowMasterFallback)) {
+  let harringtonKey: string | null = null;
+  if (chain.some((p) => PROVIDERS[p].allowMasterFallback)) {
     const saved = await ctx.runQuery(internal.masterApiKey.readSystemKey, {});
     masterKey = saved ? sanitizeKey(saved) || null : null;
+  }
+  // Harrington has its own master key (a Google AI Studio credential), so it
+  // is resolved separately from the system-wide OpenRouter key.
+  if (chain.includes("harrington")) {
+    const saved = await ctx.runQuery(internal.masterApiKey.readHarringtonKey, {});
+    harringtonKey = saved ? sanitizeKey(saved) || null : null;
   }
 
   // One plan per transport in the chain (assistant first, its fallback after),
   // each carrying the keys that may serve it.
-  const plans = providerChain(provider).map((p) => ({
+  const plans = chain.map((p) => ({
     url: PROVIDERS[p].url,
     models: PROVIDERS[p].models,
     keys: keyCandidates(
       resolveProviderKey(p),
-      PROVIDERS[p].allowMasterFallback ? masterKey : null,
+      p === "harrington"
+        ? harringtonKey
+        : PROVIDERS[p].allowMasterFallback
+          ? masterKey
+          : null,
       personal[p],
     ),
   }));
@@ -262,7 +349,7 @@ export const streamAi = httpAction(async (ctx, request) => {
                   stream: true,
                   messages: [
                     { role: "system", content: system },
-                    { role: "user", content: prompt },
+                    { role: "user", content: userContent },
                   ],
                 }),
               });
@@ -411,6 +498,7 @@ export const keyStatus = query({
       gemini: ready("gemini"),
       archive: ready("archive"),
       henderson: ready("henderson"),
+      harrington: ready("harrington"),
     };
   },
 });
