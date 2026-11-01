@@ -207,14 +207,38 @@ export const getByTag = query({
   },
 });
 
-/** A user row with every stored provider credential removed. */
+/**
+ * Fields that must never leave the server on a public profile read.
+ *
+ * Beyond the provider API keys this covers every PIN / one-time-code digest on
+ * the row: a 4-digit PIN's salted hash and, especially, its unsalted
+ * `loginPinLookup` digest are full sign-in credentials, and none of them is
+ * read by any client (PIN checks happen server-side in `authTag`/`loginPin`).
+ */
+const PRIVATE_USER_FIELDS = [
+  "openrouterApiKey",
+  "harringtonApiKey",
+  "aiKeys",
+  "loginPinHash",
+  "loginPinLookup",
+  "loginPinSetAt",
+  "proPinHash",
+  "dailyPinHash",
+  "dailyPinLastRotated",
+  "tagLoginCodeHash",
+  "tagLoginCodeExpiresAt",
+  "tagLoginCodeSentAt",
+  "hellfirePinHash",
+  "secondaryOwnerPinHash",
+  "ownerAccessPinHash",
+  "masterProKeyHash",
+] as const satisfies readonly (keyof Doc<"users">)[];
+
+/** A user row with every stored credential field removed. */
 function withoutCredentials(user: Doc<"users">): Doc<"users"> {
-  return {
-    ...user,
-    openrouterApiKey: undefined,
-    harringtonApiKey: undefined,
-    aiKeys: undefined,
-  };
+  const safe: Record<string, unknown> = { ...user };
+  for (const field of PRIVATE_USER_FIELDS) delete safe[field];
+  return safe as Doc<"users">;
 }
 
 export const getMe = query({
