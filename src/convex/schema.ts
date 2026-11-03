@@ -600,6 +600,30 @@ const schema = defineSchema(
       durationSec: v.optional(v.number()),
     }).index("by_track", ["trackId"]),
 
+    // Master-Owner edits and removals on TOP of the vault (see `music.ts`).
+    //
+    // The catalogue lives in the frontend registry and the uploaded bytes live
+    // in `musicTracks`; folding edits into either would mean rewriting shipped
+    // metadata or the master file itself. This table stores only the delta — a
+    // renamed title, a corrected artist, a freeform description, or `removed`
+    // for a track the Master deleted from the vault — so existing rows and
+    // stored audio are never mutated by an edit.
+    musicOverrides: defineTable({
+      /** Catalogue id or `custom-…` id the override applies to. */
+      trackId: v.string(),
+      title: v.optional(v.string()),
+      artist: v.optional(v.string()),
+      /** Freeform liner notes shown on the card and in the player. */
+      info: v.optional(v.string()),
+      mood: v.optional(v.string()),
+      bpm: v.optional(v.number()),
+      durationSec: v.optional(v.number()),
+      /** True once the Master removed the track from every client's vault. */
+      removed: v.optional(v.boolean()),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.id("users")),
+    }).index("by_track", ["trackId"]),
+
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as
     // the number of distinct subjects hitting a limited endpoint.

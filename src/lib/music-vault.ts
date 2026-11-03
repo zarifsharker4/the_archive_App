@@ -36,6 +36,8 @@ export interface MusicTrack {
   /** Deterministic seed for the bundled offline stem renderer. */
   seed: number;
   bpm: number;
+  /** Freeform liner notes set by the Master Owner, when one exists. */
+  info?: string;
   /** Server upload time (ms) for owner-added tracks; absent in the catalogue. */
   uploadedAt?: number;
 }
@@ -407,12 +409,25 @@ export function defaultAmbientTrackUrl(): string {
   //    fixed catalogue default, so it outranks `kids.mp3` when both exist.
   //    `customTrackList()` is ordered by the server's upload timestamp, so
   //    "newest" is the most recently uploaded file, not the largest id.
-  const uploaded = customTrackList().find((track) => cloudTrackUrl(track.id));
+  const uploaded = customTrackList().find(
+    (track) => !isTrackRemoved(track.id) && cloudTrackUrl(track.id),
+  );
   if (uploaded) return cloudTrackUrl(uploaded.id) as string;
 
-  // 2. The catalogue's own default master, when the owner uploaded one.
-  const catalogueMaster = cloudTrackUrl(DEFAULT_AMBIENT_TRACK_ID);
-  if (catalogueMaster) return catalogueMaster;
+  // 2. The catalogue's own default master, when the owner uploaded one — but
+  //    never a track the Master deleted from the vault.
+  const defaultMaster = cloudTrackUrl(DEFAULT_AMBIENT_TRACK_ID);
+  if (defaultMaster && !isTrackRemoved(DEFAULT_AMBIENT_TRACK_ID)) {
+    return defaultMaster;
+  }
+
+  // 2b. Any other catalogue master the owner uploaded, in catalogue order.
+  const otherMaster = MUSIC_TRACKS.filter(
+    (track) => !isTrackRemoved(track.id),
+  )
+    .map((track) => cloudTrackUrl(track.id))
+    .find((url): url is string => Boolean(url));
+  if (otherMaster) return otherMaster;
 
   // 3. The loop packaged inside the app, so a build with no masters still has
   //    one predictable, first-party source.
@@ -431,7 +446,9 @@ export function trackAssetUrl(track: MusicTrack): string {
 
 export function findTrack(id: string | null | undefined): MusicTrack | null {
   if (!id) return null;
-  return MUSIC_TRACKS.find((track) => track.id === id) ?? customTracks.get(id) ?? null;
+  const base =
+    MUSIC_TRACKS.find((track) => track.id === id) ?? customTracks.get(id) ?? null;
+  return base ? applyTrackOverride(base) : null;
 }
 
 export function trackIndex(id: string): number {
@@ -448,7 +465,7 @@ export function trackIndex(id: string): number {
  * which is exactly the "it still plays the default track" report.
  */
 export function allMusicTracks(): MusicTrack[] {
-  return [...MUSIC_TRACKS, ...customTrackList()];
+  return buildTrackList();
 }
 
 /** The next/previous track in registry order, wrapping at both ends. */
@@ -544,6 +561,99 @@ export function registerCustomTracks(rows: readonly CustomTrackRow[]): void {
 }
 
 /**
+ * Master-Owner overrides on top of the vault.
+ *
+ * Renames, corrected artists, liner notes and deletions live server-side (see
+ * `music.overrides` in `convex/music.ts`) and are applied at read time, so the
+ * curated catalogue and the stored masters are never rewritten. Kept outside
+ * React state for the same reason the other module maps are: the player and
+ * Media Session resolve tracks outside the component tree.
+ */
+const trackOverrides = new Map<string, TrackOverride>();
+
+/** Catalogue ids the Master removed from every client's vault. */
+const removedTrackIds = new Set<string>();
+
+export interface TrackOverride {
+  trackId: string;
+  title?: string;
+  artist?: string;
+  info?: string;
+  mood?: string;
+  bpm?: number;
+  durationSec?: number;
+  removed: boolean;
+}
+
+/** Shape of one override row as returned by `music.overrides`. */
+export interface TrackOverrideRow {
+  trackId: string;
+  title?: string;
+  artist?: string;
+  info?: string;
+  mood?: string;
+  bpm?: number;
+  durationSec?: number;
+  removed?: boolean;
+}
+
+/** Apply the Master's edits (if any) to a track before it is rendered. */
+function applyTrackOverride(track: MusicTrack): MusicTrack {
+  const override = trackOverrides.get(track.id);
+  if (!override) return track;
+  return {
+    ...track,
+    title: override.title ?? track.title,
+    artist: override.artist ?? track.artist,
+    info: override.info ?? track.info,
+    mood: (override.mood as MusicMood | undefined) ?? track.mood,
+    bpm: override.bpm ?? track.bpm,
+    durationSec: override.durationSec ?? track.durationSec,
+  };
+}
+
+/**
+ * Sync the override registry with a fresh `music.overrides` payload.
+ *
+ * Rows are replaced wholesale each time, so clearing an edit server-side (or a
+ * restore) is reflected without a reload, and a removed track disappears from
+ * every list built by this module.
+ */
+export function registerTrackOverrides(
+  rows: readonly TrackOverrideRow[],
+): void {
+  trackOverrides.clear();
+  removedTrackIds.clear();
+  for (const row of rows) {
+    if (!row.trackId) continue;
+    trackOverrides.set(row.trackId, {
+      trackId: row.trackId,
+      title: row.title,
+      artist: row.artist,
+      info: row.info,
+      mood: row.mood,
+      bpm: row.bpm,
+      durationSec: row.durationSec,
+      removed: row.removed === true,
+    });
+    if (row.removed === true) removedTrackIds.add(row.trackId);
+  }
+}
+
+/** True when the Master deleted this track from the vault. */
+export function isTrackRemoved(id: string): boolean {
+  return removedTrackIds.has(id);
+}
+
+/** Curated catalogue + owner-added tracks, minus anything deleted. */
+function buildTrackList(): MusicTrack[] {
+  return [
+    ...MUSIC_TRACKS.filter((track) => !removedTrackIds.has(track.id)),
+    ...customTrackList().filter((track) => !removedTrackIds.has(track.id)),
+  ];
+}
+
+/**
  * Tracks the owner added from inside the app, newest upload first.
  *
  * Ordering uses the server's `uploadedAt`, not the id string: ids are generated
@@ -551,15 +661,17 @@ export function registerCustomTracks(rows: readonly CustomTrackRow[]): void {
  * master was actually newest. The id is only a deterministic tie-breaker.
  */
 export function customTrackList(): MusicTrack[] {
-  return [...customTracks.values()].sort(
-    (a, b) =>
-      (b.uploadedAt ?? 0) - (a.uploadedAt ?? 0) || a.id.localeCompare(b.id),
-  );
+  return [...customTracks.values()]
+    .map(applyTrackOverride)
+    .sort(
+      (a, b) =>
+        (b.uploadedAt ?? 0) - (a.uploadedAt ?? 0) || a.id.localeCompare(b.id),
+    );
 }
 
-/** Total tracks the vault advertises: catalogue + owner-added. */
+/** Total tracks the vault advertises: catalogue + owner-added, minus deleted. */
 export function totalTrackCount(): number {
-  return MUSIC_TRACKS.length + customTracks.size;
+  return buildTrackList().length;
 }
 export function formatRuntime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return "--:--";

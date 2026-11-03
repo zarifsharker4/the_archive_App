@@ -257,6 +257,173 @@ export const attachCustom = mutation({
   },
 });
 
+/**
+ * Master-Owner edits and removals on top of the vault, readable by everyone.
+ *
+ * Only the delta lives here: the curated catalogue stays in the frontend
+ * registry and the audio bytes stay in `musicTracks`, so editing a title or
+ * deleting a track never rewrites a shipped catalogue entry or touches the
+ * stored master of another track.
+ */
+export const overrides = query({
+  args: {},
+  handler: async (ctx) => {
+    // Same guard as `list`: an unauthenticated first paint returns an empty
+    // delta instead of throwing, so the dashboard never blanks on mount.
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
+    const rows = await ctx.db.query("musicOverrides").collect();
+    return rows
+      .map((row) => ({
+        trackId: row.trackId,
+        title: row.title,
+        artist: row.artist,
+        info: row.info,
+        mood: row.mood,
+        bpm: row.bpm,
+        durationSec: row.durationSec,
+        removed: row.removed === true,
+        updatedAt: row.updatedAt,
+      }))
+      .sort((a, b) => a.trackId.localeCompare(b.trackId));
+  },
+});
+
+/**
+ * Edit a track's metadata (title, artist, liner notes, category, BPM, runtime).
+ *
+ * Works for both curated catalogue tracks and owner-added ones: the change is
+ * stored in `musicOverrides` and published to every client through
+ * `music.overrides`, while the original catalogue entry and the uploaded master
+ * stay exactly as they were. Master Owner only.
+ */
+export const updateMeta = mutation({
+  args: {
+    trackId: v.string(),
+    title: v.string(),
+    artist: v.optional(v.string()),
+    info: v.optional(v.string()),
+    mood: v.optional(v.string()),
+    bpm: v.optional(v.number()),
+    durationSec: v.optional(v.number()),
+  },
+  handler: async (ctx, { trackId, title, artist, info, mood, bpm, durationSec }) => {
+    const userId = await requireMaster(ctx);
+    const id = trackId.trim().toLowerCase();
+    if (!TRACK_ID_RE.test(id)) throw new Error("Unknown track id.");
+
+    const cleanTitle = cleanMeta(title, 80);
+    if (!cleanTitle) throw new Error("Give the track a title.");
+
+    let cleanMood: string | undefined;
+    if (mood !== undefined) {
+      if (!(MOODS as readonly string[]).includes(mood)) {
+        throw new Error("Unknown category.");
+      }
+      cleanMood = mood;
+    }
+
+    let cleanBpm: number | undefined;
+    if (bpm !== undefined) {
+      if (!Number.isFinite(bpm)) throw new Error("BPM must be a number.");
+      cleanBpm = Math.round(bpm);
+      if (cleanBpm < 20 || cleanBpm > 400) {
+        throw new Error("BPM must be between 20 and 400.");
+      }
+    }
+
+    let cleanDuration: number | undefined;
+    if (durationSec !== undefined) {
+      if (!Number.isFinite(durationSec)) {
+        throw new Error("Duration must be a number.");
+      }
+      cleanDuration = Math.round(durationSec);
+      if (cleanDuration <= 0 || cleanDuration > 3600) {
+        throw new Error("Duration must be under one hour.");
+      }
+    }
+
+    const fields = {
+      title: cleanTitle,
+      artist: cleanMeta(artist, 60),
+      info: cleanMeta(info, 400),
+      mood: cleanMood,
+      bpm: cleanBpm,
+      durationSec: cleanDuration,
+      updatedAt: Date.now(),
+      updatedBy: userId,
+    };
+
+    const existing = await ctx.db
+      .query("musicOverrides")
+      .withIndex("by_track", (q) => q.eq("trackId", id))
+      .first();
+
+    if (existing) {
+      // `removed` is deliberately untouched: editing must never resurrect a
+      // track the Master deleted from the vault.
+      await ctx.db.patch(existing._id, fields);
+    } else {
+      await ctx.db.insert("musicOverrides", { trackId: id, ...fields });
+    }
+
+    return { trackId: id };
+  },
+});
+
+/**
+ * Permanently remove a track from the vault.
+ *
+ * Curated catalogue tracks are hidden with a `removed` override so every
+ * client stops listing and playing them; owner-added tracks lose their row and
+ * their bytes outright. Either way only THIS track is affected — no other
+ * master, row or file is touched. Master Owner only.
+ */
+export const deleteTrack = mutation({
+  args: { trackId: v.string() },
+  handler: async (ctx, { trackId }) => {
+    const userId = await requireMaster(ctx);
+    const id = trackId.trim().toLowerCase();
+    if (!TRACK_ID_RE.test(id)) throw new Error("Unknown track id.");
+
+    const master = await ctx.db
+      .query("musicTracks")
+      .withIndex("by_track", (q) => q.eq("trackId", id))
+      .first();
+    if (master) {
+      await ctx.db.delete(master._id);
+      await ctx.storage.delete(master.storageId);
+    }
+
+    const existing = await ctx.db
+      .query("musicOverrides")
+      .withIndex("by_track", (q) => q.eq("trackId", id))
+      .first();
+
+    if (id.startsWith(CUSTOM_PREFIX)) {
+      // The track no longer exists anywhere: keep no tombstone behind.
+      if (existing) await ctx.db.delete(existing._id);
+      return { trackId: id, removed: true };
+    }
+
+    const fields = {
+      title: undefined,
+      artist: undefined,
+      info: undefined,
+      mood: undefined,
+      bpm: undefined,
+      durationSec: undefined,
+      removed: true,
+      updatedAt: Date.now(),
+      updatedBy: userId,
+    };
+    if (existing) await ctx.db.patch(existing._id, fields);
+    else await ctx.db.insert("musicOverrides", { trackId: id, ...fields });
+
+    return { trackId: id, removed: true };
+  },
+});
+
 /** Remove a cloud master (and its bytes). Master Owner only. */
 export const detach = mutation({
   args: { trackId: v.string() },

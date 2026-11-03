@@ -1,11 +1,18 @@
-import { Check, Lock, Music4, Palette, RotateCcw, Type } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Check, Ghost, Lock, Music4, Palette, RotateCcw, Sun, Type } from "lucide-react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router";
+import { motion } from "framer-motion";
 import { useTheme } from "@/lib/theme-provider";
 import { THEMES, type ThemeGroup, type ThemeName } from "@/lib/themes";
 import { getFxEngine } from "@/lib/audio-fx";
+import {
+  isUpsideDown,
+  setUpsideDown,
+  subscribeUpsideDown,
+} from "@/lib/realm";
 import { MUSIC_TRACKS } from "@/lib/music-vault";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { MusicTab } from "./MusicTab";
 
@@ -77,6 +84,7 @@ export function ThemesTab() {
         </TabsList>
 
         <TabsContent value="themes" className="space-y-6">
+          <InterfaceProjection />
           <ThemeGallery />
         </TabsContent>
 
@@ -87,6 +95,134 @@ export function ThemesTab() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/**
+ * Dual-UI System selector (Settings → Theme & Background Music).
+ *
+ * Offers the two interface projections: the default "Right Side Up" UI and the
+ * experimental "Upside Down" alternative. Choosing a projection switches
+ * instantly, with no reload: in the Upside Down, the standard background music
+ * yields to an eerie ambient bed, drifting spores and a crimson-vignette dim
+ * cover the screen, and a draggable floating switch appears at the top of the
+ * app until it is toggled off again. A fresh entry always lands Right Side Up —
+ * the choice never outlives the session.
+ */
+function InterfaceProjection() {
+  const upsideDown = useSyncExternalStore(
+    subscribeUpsideDown,
+    isUpsideDown,
+    () => false,
+  );
+
+  const pick = (next: boolean) => {
+    if (next === upsideDown) return;
+    setUpsideDown(next);
+    getFxEngine().play(next ? "danger" : "switch");
+    toast.success(
+      next
+        ? "Entered the Upside Down — the floating switch at the top leaves again."
+        : "Back on the Right Side Up.",
+    );
+  };
+
+  return (
+    <section
+      aria-label="Interface projection"
+      className="glass rounded-2xl p-4 sm:p-5"
+    >
+      <div className="mb-1 flex items-center gap-2">
+        <Ghost className="size-4 text-[var(--neon-2)]" />
+        <h2 className="text-base font-semibold">Dual-UI System</h2>
+      </div>
+      <p className="mb-3 text-xs text-muted-foreground">
+        Two projections of the same app. The Upside Down replaces the background
+        music with eerie ambience — radio static, whispers, vinyl crackle — dims
+        the screen under crimson shadows, drifts spores that flee your touch,
+        and adds a draggable floating switch to drop back out. It never carries
+        over to the next session.
+      </p>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <ProjectionCard
+          active={!upsideDown}
+          onClick={() => pick(false)}
+          icon={Sun}
+          title="Right Side Up"
+          blurb="The default retro-terminal UI. Standard themes and background music."
+          accent="cyan"
+        />
+        <ProjectionCard
+          active={upsideDown}
+          onClick={() => pick(true)}
+          icon={Ghost}
+          title="Upside Down"
+          blurb="Experimental: eerie ambience, spores, crimson vignette, glitchy shifts."
+          accent="crimson"
+        />
+      </div>
+
+      <motion.p
+        key={upsideDown ? "ud" : "rsu"}
+        initial={{ opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3 }}
+        className="mt-3 rounded-xl border border-border bg-background/60 px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+      >
+        Active projection: {upsideDown ? "Upside Down" : "Right Side Up"}
+      </motion.p>
+    </section>
+  );
+}
+
+function ProjectionCard({
+  active,
+  onClick,
+  icon: Icon,
+  title,
+  blurb,
+  accent,
+}: {
+  active: boolean;
+  onClick: () => void;
+  icon: typeof Ghost;
+  title: string;
+  blurb: string;
+  accent: "cyan" | "crimson";
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "flex items-start gap-3 rounded-2xl border p-4 text-left transition-all",
+        active
+          ? "border-primary/70 bg-primary/10"
+          : "border-border bg-card/50 hover:border-primary/40",
+      )}
+    >
+      <span
+        className={cn(
+          "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border",
+          accent === "cyan"
+            ? "border-primary/40 bg-primary/10 text-primary"
+            : "border-rose-500/50 bg-rose-500/10 text-rose-400",
+        )}
+      >
+        <Icon className="size-4" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold">{title}</span>
+        <span className="mt-0.5 block text-xs text-muted-foreground">{blurb}</span>
+      </span>
+      {active && (
+        <span className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <Check className="size-3.5" />
+        </span>
+      )}
+    </button>
   );
 }
 

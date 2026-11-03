@@ -1,5 +1,9 @@
 import { api } from "@/convex/_generated/api";
-import { registerCustomTracks, setCloudTrackUrls } from "@/lib/music-vault";
+import {
+  registerCustomTracks,
+  registerTrackOverrides,
+  setCloudTrackUrls,
+} from "@/lib/music-vault";
 import { useQuery } from "convex/react";
 import { useEffect, useRef } from "react";
 import { getAmbientEngine } from "@/lib/audio";
@@ -19,7 +23,16 @@ import { getAmbientEngine } from "@/lib/audio";
  */
 export function useCloudMusicLibrary() {
   const library = useQuery(api.music.list);
+  // Master-Owner edits and deletions, applied on top of the catalogue at read
+  // time. Subscribed here (not only in the Music tab) so a renamed or deleted
+  // track is reflected by the player, the ambient bed and every list at once.
+  const overrides = useQuery(api.music.overrides);
   const lastCount = useRef(-1);
+
+  useEffect(() => {
+    if (!overrides) return;
+    registerTrackOverrides(overrides);
+  }, [overrides]);
 
   useEffect(() => {
     if (!library) return;

@@ -17,3 +17,6 @@ scripts/install-deps.sh
 
 # tokenizer configses and generated auth key material — never commit
 .auth-env-local/
+
+# local dev-server log
+.dev-server.log

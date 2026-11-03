@@ -1,0 +1,120 @@
+import { AnimatePresence, motion } from "framer-motion";
+import { useEffect, useSyncExternalStore } from "react";
+import { getAmbientEngine } from "@/lib/audio";
+import { getRealmAmbience } from "@/lib/realm-ambience";
+import {
+  isUpsideDown,
+  subscribeUpsideDown,
+} from "@/lib/realm";
+import { SporeField } from "./SporeField";
+import { UpsideDownSwitch } from "./UpsideDownSwitch";
+
+/**
+ * Mounts the Dual-UI System: children render unchanged — the default "Right
+ * Side Up" UI — and only while the Upside Down projection is active does the
+ * provider stamp `<html data-realm="upside-down">` (which powers the realm
+ * styling in index.css), fade in the dimmer + crimson vignette + drifting
+ * spores, dock the draggable floating switch, and swap the audio session:
+ *
+ *   • the standard background-music bed is suspended the same way the Music
+ *     Vault player suspends it (`suspendForMusic`), so nothing standard plays;
+ *   • the eerie Upside Down ambience starts entirely;
+ *   • on leaving, the ambience stops and the standard bed resumes exactly as
+ *     the user left it (`resumeAfterMusic`).
+ *
+ * The last effect guards against late resume attempts: if the vault player (or
+ * anything else) restarts the standard bed while the Upside Down is active, it
+ * is suspended again — the alternate mode never plays standard music.
+ */
+export function RealmProvider({ children }: { children: React.ReactNode }) {
+  const active = useSyncExternalStore(
+    subscribeUpsideDown,
+    isUpsideDown,
+    () => false,
+  );
+
+  // Mirror the projection onto <html> for the realm-scoped styling (glitch
+  // shifts, dimmed chrome details). Removed the instant the mode leaves, so the
+  // default UI renders with no extra attribute attached.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (active) root.dataset.realm = "upside-down";
+    else delete root.dataset.realm;
+    return () => {
+      delete root.dataset.realm;
+    };
+  }, [active]);
+
+  // The audio session swap. Activation always originates from a user gesture
+  // (the settings card or the floating switch), so the AudioContext is created
+  // inside that gesture and autoplay policy never blocks it.
+  useEffect(() => {
+    const ambience = getRealmAmbience();
+    const bed = getAmbientEngine();
+    if (active) {
+      bed.suspendForMusic();
+      ambience.start();
+    } else {
+      ambience.stop();
+      bed.resumeAfterMusic();
+    }
+  }, [active]);
+
+  // Late standard-bed restarts (a vault track closing, a mute toggle) must not
+  // resurrect normal background music inside the Upside Down. The snapshot
+  // changes exactly once per start/stop, so this settles rather than loops.
+  const bedSnapshot = useSyncExternalStore(
+    getAmbientEngine().subscribe,
+    getAmbientEngine().getSnapshot,
+    () => "00",
+  );
+  const bedRunning = bedSnapshot[1] === "1";
+  useEffect(() => {
+    if (active && bedRunning) getAmbientEngine().suspendForMusic();
+  }, [active, bedRunning]);
+
+  return (
+    <>
+      {children}
+      <AnimatePresence>
+        {active && (
+          <motion.div
+            key="upside-down-layer"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.8, ease: "easeInOut" }}
+          >
+            <AtmosphereLayers />
+            <SporeField />
+            <UpsideDownSwitch />
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
+/**
+ * Lighting: a subtle darkening wash plus a deep crimson vignette creeping in
+ * from the edges. Everything is `pointer-events-none`, so the entire interface
+ * beneath stays fully interactive — barely-readable would be a bug.
+ */
+function AtmosphereLayers() {
+  return (
+    <div aria-hidden className="pointer-events-none fixed inset-0 z-[60]">
+      {/* Slightly reduced screen lighting — moody, not black. A slow breathe
+          keeps it alive without drawing attention to itself. */}
+      <div className="realm-dim absolute inset-0" />
+      {/* Deep crimson vignette shadows. */}
+      <div className="realm-vignette absolute inset-0" />
+      {/* One faint scanline shimmer during the swap-in, like a reality tear. */}
+      <motion.div
+        className="realm-tear absolute inset-0"
+        initial={{ opacity: 0.55 }}
+        animate={{ opacity: 0 }}
+        transition={{ duration: 1.6, ease: "easeOut" }}
+      />
+    </div>
+  );
+}

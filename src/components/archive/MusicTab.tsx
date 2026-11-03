@@ -7,6 +7,7 @@ import {
   Loader2,
   Music4,
   Pause,
+  Pencil,
   Play,
   Plus,
   Repeat,
@@ -52,13 +53,13 @@ import {
   type DownloadedTrack,
 } from "@/lib/music-store";
 import {
+  allMusicTracks,
   customTrackList,
   registerCustomTracks,
   findTrack,
   formatBytes,
   formatRuntime,
   MUSIC_MOODS,
-  MUSIC_TRACKS,
   totalTrackCount,
   type MusicMood,
   type MusicTrack,
@@ -110,18 +111,14 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
   );
   const cloudCount = cloudById.size;
 
-  /** Catalogue + owner-added tracks, refreshed whenever the cloud list moves. */
-  const allTracks = useMemo(
-    () => [...MUSIC_TRACKS, ...customTrackList()],
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the registry is
-    // populated from cloudLibrary above, so it is the true dependency.
-    [cloudLibrary],
-  );
+  // `allMusicTracks()` (not the raw catalogue) applies the Master's edits and
+  // drops the tracks they deleted. It rebuilds on every render, which is cheap
+  // for a few dozen rows and makes a rename or deletion show up immediately —
+  // the cloud list and the overrides arrive as separate reactive queries.
+  const allTracks = allMusicTracks();
   const totalTracks = totalTrackCount();
-  const totalRuntime = useMemo(
-    () => allTracks.reduce((sum, t) => sum + t.durationSec, 0),
-    [allTracks],
-  );
+  const curatedCount = totalTracks - customTrackList().length;
+  const totalRuntime = allTracks.reduce((sum, t) => sum + t.durationSec, 0);
 
   const { user } = useAuth();
   const isMaster = isOwnerTag(user?.tag);
@@ -129,9 +126,9 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
   const requestCustomUploadUrl = useMutation(api.music.uploadCustomUrl);
   const attachMaster = useMutation(api.music.attach);
   const attachCustomMaster = useMutation(api.music.attachCustom);
-  const detachMaster = useMutation(api.music.detach);
+  const updateTrackMeta = useMutation(api.music.updateMeta);
+  const deleteTrack = useMutation(api.music.deleteTrack);
   const filePicker = useRef<HTMLInputElement>(null);
-  const customFilePicker = useRef<HTMLInputElement>(null);
   const [uploadTarget, setUploadTarget] = useState<MusicTrack | null>(null);
   const [uploading, setUploading] = useState<string | null>(null);
 
@@ -171,17 +168,99 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
     }
   };
 
-  const handleDetach = async (track: MusicTrack) => {
+  /**
+   * Permanently delete a track from the vault.
+   *
+   * Curated tracks get a `removed` override (plus their master bytes, when one
+   * was uploaded); owner-added tracks lose their row and bytes outright. Every
+   * client sees the grid shrink immediately, and playback stops if the deleted
+   * track is the one playing.
+   */
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const handleDelete = async (track: MusicTrack) => {
+    if (deletingId) return;
+    const confirmed = window.confirm(
+      track.id.startsWith("custom-")
+        ? `Permanently delete “${track.title}” and its uploaded audio? This cannot be undone.`
+        : `Permanently remove “${track.title}” from the vault for every user? Its uploaded master, if any, is deleted too. This cannot be undone.`,
+    );
+    if (!confirmed) return;
+    setDeletingId(track.id);
     try {
-      await detachMaster({ trackId: track.id });
-      toast.success(
-        cloudById.has(track.id) ? "Removed from the cloud library" : "Track deleted",
-        { description: track.title },
-      );
+      await deleteTrack({ trackId: track.id });
+      if (trackId === track.id) player.stop();
+      toast.success("Track deleted from the vault", { description: track.title });
     } catch (caught) {
-      toast.error(
-        caught instanceof Error ? caught.message : "Could not remove that master.",
-      );
+      toast.error("Could not delete that track", {
+        description: caught instanceof Error ? caught.message : "Try again.",
+      });
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  // ── Edit Track (Master Owner only) ──────────────────────────────────────
+  const [editTarget, setEditTarget] = useState<MusicTrack | null>(null);
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [editForm, setEditForm] = useState({
+    title: "",
+    artist: "",
+    info: "",
+    mood: "ambient" as MusicMood,
+    bpm: "",
+    durationSec: "",
+  });
+
+  const openEdit = (track: MusicTrack) => {
+    setEditForm({
+      title: track.title,
+      artist: track.artist,
+      info: track.info ?? "",
+      mood: track.mood,
+      bpm: String(track.bpm ?? ""),
+      durationSec: String(track.durationSec ?? ""),
+    });
+    setEditTarget(track);
+  };
+
+  /**
+   * Save the Master's edits.
+   *
+   * The change is stored as an override (see `music.updateMeta`), so the
+   * curated catalogue entry and the uploaded master keep their original bytes
+   * and are never rewritten by an edit.
+   */
+  const handleSaveMeta = async () => {
+    if (!editTarget || savingMeta) return;
+    const title = editForm.title.trim();
+    if (!title) {
+      toast.error("Give the track a title");
+      return;
+    }
+    const bpm = Number(editForm.bpm);
+    const durationSec = Number(editForm.durationSec);
+    setSavingMeta(true);
+    try {
+      await updateTrackMeta({
+        trackId: editTarget.id,
+        title,
+        artist: editForm.artist.trim() || undefined,
+        info: editForm.info.trim() || undefined,
+        mood: editForm.mood,
+        bpm: Number.isFinite(bpm) && bpm > 0 ? bpm : undefined,
+        durationSec:
+          Number.isFinite(durationSec) && durationSec > 0
+            ? durationSec
+            : undefined,
+      });
+      toast.success("Track details updated", { description: title });
+      setEditTarget(null);
+    } catch (caught) {
+      toast.error("Could not save those details", {
+        description: caught instanceof Error ? caught.message : "Try again.",
+      });
+    } finally {
+      setSavingMeta(false);
     }
   };
 
@@ -303,17 +382,14 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
   useEffect(() => {
     if (!ready || !initialTrackId || deepLinkHandled.current) return;
     deepLinkHandled.current = true;
-    const track = MUSIC_TRACKS.find((entry) => entry.id === initialTrackId);
+    const track = findTrack(initialTrackId);
     if (track) void player.play(track);
   }, [ready, initialTrackId, player]);
 
-  const visible = useMemo(
-    () =>
-      filter === "all"
-        ? allTracks
-        : allTracks.filter((track) => track.mood === filter),
-    [filter, allTracks],
-  );
+  const visible =
+    filter === "all"
+      ? allTracks
+      : allTracks.filter((track) => track.mood === filter);
 
   const downloadedCount = Object.keys(downloads).length;
   const downloadedBytes = Object.values(downloads).reduce(
@@ -388,8 +464,8 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
             Music Vault
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            {totalTracks} tracks · {MUSIC_TRACKS.length} curated +{" "}
-            {totalTracks - MUSIC_TRACKS.length} yours ·{" "}
+            {totalTracks} tracks · {curatedCount} curated +{" "}
+            {totalTracks - curatedCount} yours ·{" "}
             {formatRuntime(totalRuntime)} ·{" "}
             {cloudCount > 0
               ? `${cloudCount}/${totalTracks} streamed from the cloud`
@@ -502,6 +578,11 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     {track.artist}
                   </p>
+                  {track.info && (
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-muted-foreground/80">
+                      {track.info}
+                    </p>
+                  )}
                   <p className="mt-1 flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
                     <span>
                       {formatRuntime(
@@ -516,7 +597,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span
                   className={cn(
                     "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px]",
@@ -550,53 +631,58 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
                   </span>
                 )}
 
-                {isMaster &&
-                  (track.id.startsWith("custom-") ? (
-                    // Owner-added track: the delete button removes the row and
-                    // its bytes; the vault counter and every client list update
-                    // the moment the mutation lands.
+                {/* Master Owner controls. Curated tracks keep their Upload /
+                    Replace action (attaching a new master swaps the bytes and
+                    deletes only the previous blob for THAT track); Edit writes
+                    metadata as an override, and Delete removes the track from
+                    every user's vault. */}
+                {isMaster && !track.id.startsWith("custom-") && (
+                  <button
+                    type="button"
+                    disabled={uploading === track.id}
+                    onClick={() => {
+                      setUploadTarget(track);
+                      filePicker.current?.click();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-50"
+                    aria-label={`Upload the master audio for ${track.title}`}
+                  >
+                    {uploading === track.id ? (
+                      <Loader2 className="size-3 animate-spin" />
+                    ) : (
+                      <Upload className="size-3" />
+                    )}
+                    {cloudById.has(track.id) ? "Replace" : "Upload"}
+                  </button>
+                )}
+
+                {isMaster && (
+                  <>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm(`Delete “${track.title}” from the cloud vault?`)) {
-                          void handleDetach(track);
-                        }
-                      }}
+                      onClick={() => openEdit(track)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                      aria-label={`Edit the details for ${track.title}`}
+                    >
+                      <Pencil className="size-3" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === track.id}
+                      onClick={() => void handleDelete(track)}
                       className="inline-flex items-center gap-1 rounded-lg border border-destructive/40 bg-destructive/5 px-2 py-1 font-mono text-[10px] text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
                       aria-label={`Delete ${track.title} from the vault`}
                     >
-                      <Trash2 className="size-3" />
-                      Delete
-                    </button>
-                  ) : cloudById.has(track.id) ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleDetach(track)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
-                      aria-label={`Remove the cloud master for ${track.title}`}
-                    >
-                      <Trash2 className="size-3" />
-                      Master
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={uploading === track.id}
-                      onClick={() => {
-                        setUploadTarget(track);
-                        filePicker.current?.click();
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-50"
-                      aria-label={`Upload the master audio for ${track.title}`}
-                    >
-                      {uploading === track.id ? (
+                      {deletingId === track.id ? (
                         <Loader2 className="size-3 animate-spin" />
                       ) : (
-                        <Upload className="size-3" />
+                        <Trash2 className="size-3" />
                       )}
-                      Upload
+                      Delete
                     </button>
-                  ))}
+                  </>
+                )}
 
                 {downloaded ? (
                   <button
@@ -653,6 +739,153 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
             if (file && track) void handleUpload(track, file);
           }}
         />
+      )}
+
+      {/* ── Edit Track (Master Owner only) ────────────────────────────────── */}
+      {isMaster && (
+        <Dialog
+          open={editTarget !== null}
+          onOpenChange={(open) => {
+            if (!open && !savingMeta) setEditTarget(null);
+          }}
+        >
+          <DialogContent className="max-w-md rounded-2xl p-5">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base font-bold">
+                <Pencil className="size-4 text-primary" /> Edit Track Details
+              </DialogTitle>
+              <DialogDescription>
+                Rename the track, correct the artist, or write a short note. The
+                change reaches every user's vault instantly and never rewrites
+                the stored audio file.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-3">
+              <label className="block">
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Song title *
+                </span>
+                <input
+                  value={editForm.title}
+                  onChange={(e) =>
+                    setEditForm((f) => ({ ...f, title: e.target.value }))
+                  }
+                  maxLength={80}
+                  autoFocus
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Artist
+                </span>
+                <input
+                  value={editForm.artist}
+                  onChange={(e) =>
+                    setEditForm((f) => ({ ...f, artist: e.target.value }))
+                  }
+                  maxLength={60}
+                  placeholder="Artist or source"
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                />
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Information
+                </span>
+                <textarea
+                  value={editForm.info}
+                  onChange={(e) =>
+                    setEditForm((f) => ({ ...f, info: e.target.value }))
+                  }
+                  rows={3}
+                  maxLength={400}
+                  placeholder="Liner notes shown under the track on every device"
+                  className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                />
+              </label>
+
+              <div>
+                <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  Category
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {MUSIC_MOODS.map((mood) => (
+                    <FilterChip
+                      key={mood.id}
+                      active={editForm.mood === mood.id}
+                      label={mood.label}
+                      count={0}
+                      onClick={() => setEditForm((f) => ({ ...f, mood: mood.id }))}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                    Duration (s)
+                  </span>
+                  <input
+                    value={editForm.durationSec}
+                    onChange={(e) =>
+                      setEditForm((f) => ({
+                        ...f,
+                        durationSec: e.target.value.replace(/\D/g, ""),
+                      }))
+                    }
+                    inputMode="numeric"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                    BPM
+                  </span>
+                  <input
+                    value={editForm.bpm}
+                    onChange={(e) =>
+                      setEditForm((f) => ({
+                        ...f,
+                        bpm: e.target.value.replace(/\D/g, ""),
+                      }))
+                    }
+                    inputMode="numeric"
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="mt-2 flex gap-2">
+              <button
+                type="button"
+                disabled={savingMeta}
+                onClick={() => void handleSaveMeta()}
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+              >
+                {savingMeta ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Check className="size-4" />
+                )}
+                {savingMeta ? "Saving…" : "Save details"}
+              </button>
+              <button
+                type="button"
+                disabled={savingMeta}
+                onClick={() => setEditTarget(null)}
+                className="rounded-lg border border-border px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* ── Add Music form (Master Owner only) ────────────────────────────── */}
@@ -792,7 +1025,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
         <Music4 className="mt-0.5 size-3.5 shrink-0" />
         Masters are streamed from Convex cloud storage, so the right track plays
         on every device. {isMaster
-          ? "You are the Master Owner: use Upload on a catalogue track, or Add Music above to publish an entirely new track to every user's vault — Delete removes it everywhere, instantly."
+          ? "You are the Master Owner: Upload publishes a master for a catalogue track, Edit renames or re-describes any track, Add Music publishes an entirely new one, and Delete removes it from every user's vault for good."
           : "If a master is missing on this build, Download writes a freshly rendered stem to this device instead — either way the saved file plays offline, anywhere in the app."}
       </p>
 

@@ -3,6 +3,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { AccountProvider } from "@/lib/account-context";
+import { RealmProvider } from "@/components/realm/RealmProvider";
 import { AddAccountModal } from "@/components/archive/AddAccountModal";
 import { PanicLockGate } from "@/components/archive/PanicLock";
 import { useAuth } from "@/hooks/use-auth";
@@ -525,6 +526,7 @@ createRoot(document.getElementById("root")!).render(
       </ToolbarErrorBoundary>
       <ConvexAuthProvider client={convex}>
         <ThemeProvider>
+        <RealmProvider>
         <AccountProvider>
         <BrowserRouter>
           <RouteSyncer />
@@ -620,6 +622,7 @@ createRoot(document.getElementById("root")!).render(
         <AddAccountModal />
         <Toaster />
         </AccountProvider>
+        </RealmProvider>
         </ThemeProvider>
       </ConvexAuthProvider>
     </RootErrorBoundary>

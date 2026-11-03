@@ -1414,3 +1414,103 @@ html[data-mode="mobile"] button {
     min-height: calc(100dvh - var(--titlebar-height));
   }
 }
+
+/* ── Dual-UI System: the Upside Down realm ───────────────────────────
+ * Every rule in this block is scoped under html[data-realm="upside-down"],
+ * which exists only while the alternate Experimental UI projection is active.
+ * The Default / "Right Side Up" UI never matches any of these selectors, so its
+ * rendering is byte-for-byte identical to before. */
+/* Glitchy reality shifts: the app chrome jitters by a pixel or two in brief,
+ * rare bursts while core navigation stays fully functional and readable. */
+@keyframes realm-slip {
+  0%, 91.9%, 94.1%, 100% { transform: none; }
+  92% { transform: translateX(-2px) skewX(-0.4deg); }
+  93% { transform: translateX(1px) translateY(-1px); }
+  95% { transform: translateY(1px) skewY(0.3deg); }
+  96% { transform: none; }
+}
+
+html[data-realm="upside-down"] {
+  /* each chrome section gets a different phase so the slips never sync */
+  #root aside { animation: realm-slip 9s steps(1) infinite; }
+  #root header { animation: realm-slip 11s steps(1) 2.5s infinite; }
+  #root nav { animation: realm-slip 13s steps(1) 5s infinite; }
+
+  /* Alternate-dimension details: the app badge hangs inverted. The moodier
+     lighting itself comes from the pointer-transparent atmosphere layers. */
+  #root img[src*="the-archive-badge"] { transform: scaleY(-1); }
+}
+
+/* Lighting layers rendered by <RealmProvider> above everything, but purely
+ * pointer-transparent: no tap is ever lost to the atmosphere. */
+.realm-dim {
+  background: rgb(6 2 4 / 0.3);
+  animation: realm-breathe 7s ease-in-out infinite;
+}
+
+@keyframes realm-breathe {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 1; }
+}
+
+.realm-vignette {
+  background:
+    radial-gradient(
+      120% 90% at 50% 42%,
+      transparent 42%,
+      rgb(96 6 16 / 0.28) 72%,
+      rgb(44 2 8 / 0.52) 100%
+    ),
+    radial-gradient(
+      140% 110% at 50% 50%,
+      transparent 55%,
+      rgb(60 0 10 / 0.24) 88%
+    );
+}
+
+/* A single vertical tear shimmer during the swap-in. */
+.realm-tear {
+  background: linear-gradient(
+    90deg,
+    transparent 46%,
+    rgb(255 46 92 / 0.1) 49.6%,
+    rgb(220 220 255 / 0.14) 50%,
+    rgb(255 46 92 / 0.1) 50.4%,
+    transparent 54%
+  );
+  filter: blur(1px);
+}
+
+/* The draggable floating switch — exists only inside the Upside Down. */
+.realm-switch {
+  background:
+    radial-gradient(120% 160% at 30% 20%, rgb(90 8 22 / 0.95), rgb(34 3 14 / 0.98));
+  border: 1px solid rgb(255 70 100 / 0.55);
+  box-shadow:
+    0 0 18px rgb(190 24 54 / 0.4),
+    inset 0 0 12px rgb(255 100 120 / 0.18);
+}
+
+.realm-switch:active,
+.realm-switch:focus-visible {
+  box-shadow:
+    0 0 26px rgb(190 24 54 / 0.65),
+    inset 0 0 14px rgb(255 100 120 / 0.3);
+}
+
+.realm-switch-knob {
+  background:
+    radial-gradient(circle at 32% 30%, #ffd7de, #ff5879 55%, #a30827 100%);
+  box-shadow: 0 0 10px rgb(255 70 100 / 0.7);
+  filter: saturate(1.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-realm="upside-down"] #root aside,
+  html[data-realm="upside-down"] #root header,
+  html[data-realm="upside-down"] #root nav,
+  .realm-dim,
+  .realm-switch-knob {
+    animation: none;
+  }
+}
