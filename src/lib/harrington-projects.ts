@@ -221,7 +221,11 @@ export async function listFiles(projectId: string): Promise<HarringtonFile[]> {
       index.getAll(projectId) as IDBRequest<FileRecord[]>,
     );
     return rows
-      .map(({ key: _key, ...file }) => file)
+      .map((row) => {
+        const { key: _key, ...file } = row;
+        void _key;
+        return file;
+      })
       .sort((a, b) => {
         if (a.path === "index.html") return -1;
         if (b.path === "index.html") return 1;
@@ -272,7 +276,11 @@ export async function saveFiles(
     previewable: rows.some((row) => /\.html?$/i.test(row.path)),
   });
 
-  return rows.map(({ key: _key, ...file }) => file);
+  return rows.map((row) => {
+    const { key: _key, ...file } = row;
+    void _key;
+    return file;
+  });
 }
 
 /** Paths are project-relative and cannot escape the project root. */

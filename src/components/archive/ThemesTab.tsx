@@ -24,7 +24,7 @@ const FILTERS: { id: ThemeGroup | "all"; label: string }[] = [
 ];
 
 /**
- * Theme & Background Music (Specification Sections 1 & 2).
+ * Themes, Music, UI & Scaling Presets (Specification Sections 1 & 2).
  *
  * One top-level module with two primary tabs:
  *
@@ -60,7 +60,7 @@ export function ThemesTab() {
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
           <Palette className="size-5 text-primary" />
-          Theme &amp; Background Music
+          Themes, Music, UI &amp; Scaling Presets
         </h1>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {THEMES.length} themes · applied instantly · {MUSIC_TRACKS.length}{" "}
@@ -70,7 +70,7 @@ export function ThemesTab() {
 
       <Tabs value={tab} onValueChange={selectTab} className="gap-5">
         <TabsList
-          aria-label="Theme and background music"
+          aria-label="Themes, music, UI and scaling presets"
           className="grid h-12 w-full max-w-md grid-cols-2 rounded-2xl p-1"
         >
           <TabsTrigger value="themes" className="gap-2 text-sm">
@@ -99,14 +99,14 @@ export function ThemesTab() {
 }
 
 /**
- * Dual-UI System selector (Settings → Theme & Background Music).
+ * Dual-UI System selector (Settings → Themes, Music, UI & Scaling Presets).
  *
  * Offers the two interface projections: the default "Right Side Up" UI and the
  * experimental "Upside Down" alternative. Choosing a projection switches
  * instantly, with no reload: in the Upside Down, the standard background music
  * yields to an eerie ambient bed, drifting spores and a crimson-vignette dim
- * cover the screen, and a draggable floating switch appears at the top of the
- * app until it is toggled off again. A fresh entry always lands Right Side Up —
+ * cover the screen, and the screen stays completely clean while the mode is
+ * active. This selector is the only way back out. A fresh entry always lands Right Side Up —
  * the choice never outlives the session.
  */
 function InterfaceProjection() {
@@ -122,7 +122,7 @@ function InterfaceProjection() {
     getFxEngine().play(next ? "danger" : "switch");
     toast.success(
       next
-        ? "Entered the Upside Down — the floating switch at the top leaves again."
+        ? "Entered the Upside Down — leave again from this selector."
         : "Back on the Right Side Up.",
     );
   };
@@ -140,7 +140,7 @@ function InterfaceProjection() {
         Two projections of the same app. The Upside Down replaces the background
         music with eerie ambience — radio static, whispers, vinyl crackle — dims
         the screen under crimson shadows, drifts spores that flee your touch,
-        and adds a draggable floating switch to drop back out. It never carries
+        and leaves the screen completely clean while it is active. It never carries
         over to the next session.
       </p>
 
@@ -253,9 +253,15 @@ function ThemeGallery() {
 
   return (
     <>
-      {/* ── Filter + reset ─────────────────────────────────────────────── */}
+      {/* ── Filter + reset ────────────────────────────────────────────────── */}
+      {/* Horizontally scrollable on narrow screens (smooth sideways momentum
+          alongside the vertical card flow); it wraps on wide screens. */}
       <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Filter themes" className="flex gap-1.5">
+        <div
+          role="tablist"
+          aria-label="Filter themes"
+          className="-mx-1 flex max-w-full gap-1.5 overflow-x-auto px-1 pb-1 sm:overflow-visible"
+        >
           {FILTERS.map((f) => (
             <button
               key={f.id}

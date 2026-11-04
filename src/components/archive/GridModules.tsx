@@ -2,7 +2,6 @@ import { AudioSettings } from "@/components/archive/AudioSettings";
 import { GridHub } from "@/components/archive/GridHub";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
-import { ProVideoEditor } from "@/components/archive/ProVideoEditor";
 import {
   DailyPinRedeem,
   ProPanel,
@@ -32,10 +31,6 @@ import { toast } from "sonner";
  * new tile can never fall through to the 404 sector page.
  */
 const MODULE_TITLES: Record<string, { title: string; blurb: string }> = {
-  vfx: {
-    title: "VFX Studio",
-    blurb: "Cut, sequence and render clips without leaving the console.",
-  },
   audio: {
     title: "Audio Command",
     blurb: "Background ambience, interface FX and per-surface mixing.",
@@ -95,7 +90,6 @@ export function GridModulePage() {
         <p className="font-mono text-xs text-muted-foreground">{meta.blurb}</p>
       </header>
 
-      {key === "vfx" && <ProVideoEditor />}
       {key === "audio" && (
         <>
           <MaxRadio />

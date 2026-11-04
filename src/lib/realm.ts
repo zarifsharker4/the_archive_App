@@ -2,7 +2,7 @@
  * The Dual-UI System — "Right Side Up" vs. "Upside Down".
  *
  * A pure state module: it owns whether the alternate Experimental UI projection
- * is active and where the user parked the draggable floating switch. It renders
+ * is active. It renders
  * nothing and touches no DOM of the default UI; the <RealmProvider> reads it
  * and mounts the atmosphere layers only while the Upside Down is active.
  *
@@ -17,7 +17,6 @@
  */
 
 const PROJECTION_KEY = "archive.realm.projection";
-const SWITCH_POSITION_KEY = "archive.realm.switch-position";
 const PROJECTION_EVENT = "archive:realm-projection";
 
 /** Session-scoped mirror, so private-mode WebViews still toggle. */
@@ -35,7 +34,7 @@ export function isUpsideDown(): boolean {
 
 /**
  * Enter or leave the Upside Down. Fires the projection event so every
- * subscriber (provider, settings cards, the floating switch) re-renders in the
+ * subscriber (provider, settings cards) re-renders in the
  * same tick — the transition is animated, never a reload.
  */
 export function setUpsideDown(on: boolean): void {
@@ -56,43 +55,4 @@ export function setUpsideDown(on: boolean): void {
 export function subscribeUpsideDown(listener: () => void): () => void {
   window.addEventListener(PROJECTION_EVENT, listener);
   return () => window.removeEventListener(PROJECTION_EVENT, listener);
-}
-
-export interface RealmSwitchPosition {
-  x: number;
-  y: number;
-}
-
-/**
- * Where the user dragged the floating switch during this session. Falls back
- * to the default docked spot (top center) whenever nothing was persisted or
- * the stored numbers are unusable.
- */
-export function readSwitchPosition(): RealmSwitchPosition | null {
-  try {
-    const raw = sessionStorage.getItem(SWITCH_POSITION_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<RealmSwitchPosition>;
-    if (
-      typeof parsed.x === "number" &&
-      Number.isFinite(parsed.x) &&
-      Math.abs(parsed.x) < 100000 &&
-      typeof parsed.y === "number" &&
-      Number.isFinite(parsed.y) &&
-      Math.abs(parsed.y) < 100000
-    ) {
-      return { x: parsed.x, y: parsed.y };
-    }
-  } catch {
-    /* malformed or unavailable — default position */
-  }
-  return null;
-}
-
-export function writeSwitchPosition(position: RealmSwitchPosition): void {
-  try {
-    sessionStorage.setItem(SWITCH_POSITION_KEY, JSON.stringify(position));
-  } catch {
-    /* private mode — the switch just resets next session */
-  }
 }

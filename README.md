@@ -330,7 +330,7 @@ The app is a static Vite SPA backed by Convex, so a deploy only needs the built
 1. **Import the repo** in Vercel. `vercel.json` already sets the framework, the
    build command (`npm run build`), the output directory (`dist`), asset cache
    headers, and the catch-all rewrite that sends every deep link
-   (`/dashboard/ghost`, `/dashboard/modules/vfx`, `/ghost/@tag`, …) to
+   (`/dashboard/ghost`, `/dashboard/tools/cerebro`, `/ghost/@tag`, …) to
    `index.html`. Without that rewrite Vercel answers `404 NOT_FOUND` for direct
    URL navigation and refreshes.
 2. **Add the environment variable** in *Settings → Environment Variables*:

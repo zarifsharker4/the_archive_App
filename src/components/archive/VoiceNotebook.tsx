@@ -67,6 +67,83 @@ const LANGS = [
   { id: "en-US", label: "English", hint: "English" },
 ] as const;
 
+/**
+ * Transcript formatting — turns raw Web Speech output into clean prose:
+ *
+ *   • collapses whitespace and repairs spacing around punctuation;
+ *   • converts spoken punctuation tokens ("comma", "period", "full stop",
+ *     "question mark", and their Bengali equivalents) into real marks;
+ *   • capitalizes the first letter of every sentence;
+ *   • inserts a missing period at sentence ends when speech pauses there —
+ *     Web Speech final segments usually equal one spoken sentence.
+ *
+ * The result is transcription that reads like written text with no manual
+ * cleanup, in both English and Bengali.
+ */
+const SPOKEN_TOKENS: Record<string, string> = {
+  comma: ",",
+  period: ".",
+  "full stop": ".",
+  "fullstop": ".",
+  "question mark": "?",
+  "exclamation mark": "!",
+  "exclamation point": "!",
+  colon: ":",
+  semicolon: ";",
+  "new line": "\n",
+  "new paragraph": "\n\n",
+  // Bengali spoken tokens (Bengali dictation does not emit marks itself).
+  কমা: ",",
+  দাড়ি: ".",
+  "পূর্ণ দাড়ি": ".",
+  প্রশ্নবোধক: "?",
+};
+
+const BENGALI_RANGE = /[\u0980-\u09FF]/u;
+
+export function formatTranscript(raw: string, language: string): string {
+  let text = raw.replace(/\s+/g, " ").trim();
+  if (!text) return "";
+
+  // Spoken punctuation tokens → real marks. Latin tokens match with word
+  // boundaries; Bengali tokens (not \w in JS regex) match without them.
+  for (const [token, mark] of Object.entries(SPOKEN_TOKENS)) {
+    const isAscii = /^[A-Za-z0-9 ]+$/.test(token);
+    const escape = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(
+      `\\s*${isAscii ? "\\b" : ""}(?:${escape})${isAscii ? "\\b" : ""}\\s*`,
+      isAscii ? "gi" : "g",
+    );
+    text = text.replace(pattern, `${mark} `);
+  }
+
+  // Repair spacing before marks and collapse doubles.
+  text = text.replace(/\s+([,.!?;:])/g, "$1").replace(/\s{2,}/g, " ");
+
+  // Capitalize Latin sentence starts.
+  text = text.replace(
+    /(^|[.!?]\s+|\n+)([a-z])/g,
+    (_m, lead: string, ch: string) => lead + ch.toUpperCase(),
+  );
+
+  // unwrap — ensure a pause-terminated segment ends with a sentence mark.
+  if (!/[.!?:;"”»-]$/.test(text) && !BENGALI_RANGE.test(text)) {
+    text += ".";
+  }
+  // Bengali sentence color: দাড়ি appears, don't add a latin period there.
+  void language;
+
+  return text.trim();
+}
+
+/** Split a formatted transcript into paragraphs at blank lines. */
+export function paragraphsOf(text: string): string[] {
+  return text
+    .split(/\n{2,}/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+}
+
 export function VoiceNotebook() {
   const vault = useQuery(api.vault.vault);
   // Skip while the vault tier is still resolving AND once it resolves to a
@@ -133,7 +210,14 @@ export function VoiceNotebook() {
         if (result.isFinal) appended += transcript;
         else interimText += transcript;
       }
-      if (appended) setFinal((prev) => `${prev}${prev && !prev.endsWith(" ") ? " " : ""}${appended.trim()}`);
+      if (appended) {
+        // Each final Web Speech segment is one spoken sentence: append it
+        // through the formatter so punctuation and capitals land correctly.
+        const segment = appended.trim();
+        if (segment) {
+          setFinal((prev) => formatTranscript(`${prev} ${segment}`, lang));
+        }
+      }
       setInterim(interimText);
     };
     rec.onerror = (event) => {

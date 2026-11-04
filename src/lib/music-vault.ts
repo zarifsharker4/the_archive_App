@@ -1,5 +1,5 @@
 /**
- * The Archive — Theme & Background Music / Cloud Audio Vault.
+ * The Archive — Themes, Music, UI & Scaling Presets / Cloud Audio Vault.
  *
  * The 25 curated tracks below are addressed **only** through the app's own
  * audio bucket. There is deliberately no YouTube link, no third‑party stream

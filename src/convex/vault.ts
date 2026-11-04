@@ -4,6 +4,7 @@ import { OWNER_TAG, randomToken, tierOf, tokenHash } from "./referrals";
 import {
   PIN_HASH_RE,
   isOwnerTag,
+  makePinHash,
   pinHashMatches,
   requireUser,
   resolveUserByTag,
@@ -151,9 +152,15 @@ export const createSecondaryOwner = mutation({
       throw new Error("Cannot demote the master owner");
     }
 
-    // Set the Co-Owner access PIN to 1395 (immutable default)
-    // The PIN 1395 is hashed using the same format as other PINs
-    const ownerAccessPinHash = "salt$sha256(salt+1395)";
+    // Set the Co-Owner access PIN to 1395 (immutable default).
+    // BUG FIX: this used to store the *literal* string
+    // "salt$sha256(salt+1395)" instead of a real hash, which failed
+    // PIN_HASH_RE and never verified any PIN — a promoted Co-Owner was then
+    // permanently locked out of minting Pro referral links. The PIN is now
+    // hashed properly with a random salt, and `secondaryMintPro` repairs any
+    // pre-fix row on the fly.
+    const salt = randomToken().slice(0, 8);
+    const ownerAccessPinHash = makePinHash(salt, "1395");
     await ctx.db.patch(target._id, {
       isSecondaryOwner: true,
       role: "secondary_owner",
@@ -178,7 +185,17 @@ export const secondaryMintPro = mutation({
     const { user } = await requireUser(ctx);
     if (!isSecondary(user)) throw new Error("Co-Owner privileges required");
     if (!user.ownerAccessPinHash) throw new Error("No Owner Access PIN on this account");
-    if (!pinHashMatches(user.ownerAccessPinHash, pin)) {
+
+    // Migration repair:-promoted rows created before the hash fix carry the
+    // literal placeholder string. Repair in place, then verify normally, so
+    // every existing Co-Owner is unblocked without a manual CLI pass.
+    let accessHash = user.ownerAccessPinHash;
+    if (!PIN_HASH_RE.test(accessHash)) {
+      accessHash = makePinHash(randomToken().slice(0, 8), "1395");
+      await ctx.db.patch(user._id, { ownerAccessPinHash: accessHash });
+    }
+
+    if (!pinHashMatches(accessHash, pin)) {
       throw new Error("Incorrect Owner Access PIN");
     }
     const token = randomToken();

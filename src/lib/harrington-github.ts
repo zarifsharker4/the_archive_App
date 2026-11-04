@@ -197,7 +197,8 @@ ${listing}
   // Inline local scripts (both forms of the closing tag).
   html = html.replace(
     /<script([^>]*)\ssrc=["']([^"']+)["']([^>]*)>\s*<\/script>/gi,
-    (match, _a: string, src: string, _b: string) => {
+    (match: string, _attr: string, src: string, tail: string) => {
+      void tail;
       const path = stripRelative(src);
       const js = byPath.get(path);
       return js ? `<script>\n${js}\n</script>` : match;

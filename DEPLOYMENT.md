@@ -76,6 +76,22 @@ Required for AI assistants:
   - `OPENROUTER_API_KEY` as a shared fallback for Archive AI and Henderson AI
   - or per-assistant keys: `ARCHIVE_AI_OPENROUTER_KEY`, `HENDERSON_AI_OPENROUTER_KEY`
 
+Required for the Harrington AI 5-sector multi-agent pipeline (11-key pool):
+
+- `OPENROUTER_API_KEY` — doubles as the pipeline's primary sector key
+- `HARRINGTON_OR_KEY_01` … `HARRINGTON_OR_KEY_10` — the ten secondary sector
+  orchestration keys (OpenRouter keys). Define them on the Convex deployment
+  environment (Convex Dashboard → Settings → Variables), never in code or the
+  repo: the pipeline reads them server-side via `src/convex/harringtonAgents.ts`
+  and never returns a key value to any client.
+- `HARRINGTON_AGENT_MODEL` — optional; the OpenRouter model id every sector
+  agent uses (default `openrouter/auto`).
+
+The pipeline degrades gracefully: whatever subset of the 11 credentials is
+present is the pool it uses, and it refuses cleanly with setup instructions
+when none are configured. Sector seats degrade from 5+2+2 to a smaller fan-out
+the same way.
+
 Sign-in email delivery (built-in development transport):
 
 All external email APIs (Resend, the gateway fallback) were removed permanently from the backend. Sign-in codes are delivered by the built-in provider (`src/convex/auth/DevEmailOTP.ts`), which writes the 6-digit code to the deployment's Convex logs under the fixed sender name `Hawkins Lab - The Archive`. No email API key is ever required, and the app's dark emblem (`public/the-archive-badge.svg`) is the canonical branding asset for any future transport.
@@ -92,7 +108,9 @@ A refused credential short-circuits to the next candidate and surfaces a message
 The 25-track catalogue (`src/lib/music-vault.ts`) resolves audio from Convex Storage first:
 
 - `convex/music.ts` maps a catalogue id to an uploaded master (`musicTracks` table) and returns signed URLs from `music.list`.
-- The Master Owner uploads a master per track directly in *Theme & Background Music → Music* (the `Upload` control on each card, or `Master` to remove one). Files are capped at 40 MB and must be audio.
+- The Master Owner uploads a master per track directly in *Themes, Music,
+  UI & Scaling Presets → Music* (the `Upload` control on each card, or
+  `Master` to remove one). Files are capped at 40 MB and must be audio.
 - Until a master is uploaded, the app plays the bundled `public/audio/ambient-drone.mp3` loop — never a third-party stream, which is what used to make unrelated music play everywhere.
 - `VITE_MUSIC_BUCKET_URL` is now optional: it is only used for tracks that have no cloud master and no bundled file.
 

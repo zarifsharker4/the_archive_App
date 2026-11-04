@@ -6,7 +6,7 @@ import { isQuarantined, requireUser, type AuthedCtx } from "./util";
 /**
  * Server-side Pro entitlement.
  *
- * Pro tools (Cerebro Studio / 3D Studio, VFX Studio, the Voice Notebook) must
+ * Pro tools (3D Studio, the Voice Notebook, Harrington AI) must
  * never be opened by flipping a client-side flag. Two things enforce that:
  *
  *   - `proStatus` is the only tier the UI is allowed to trust. It is computed

@@ -3,6 +3,8 @@ import { Button } from "@/components/ui/button";
 import { useAiStream } from "@/hooks/use-ai-stream";
 import { useAuth } from "@/hooks/use-auth";
 import { entitlementOf } from "@/lib/entitlements";
+import { useAction } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import {
   buildPreviewDocument,
   parseGeneratedFiles,
@@ -31,17 +33,21 @@ import type { AiAttachment } from "@/lib/ai-stream";
 import { cn } from "@/lib/utils";
 import {
   ArrowUpRight,
+  Bug,
   Code2,
   FolderPlus,
   Github,
   ImagePlus,
   Layers,
+  ListChecks,
   Loader2,
   MessageSquare,
   Paperclip,
   Play,
   Send,
+  ShieldCheck,
   Sparkles,
+  Split,
   Trash2,
   X,
 } from "lucide-react";
@@ -104,6 +110,79 @@ interface ChatEntry {
 
 const WORKSPACE_ID = "workspace";
 
+// ── The 5-sector multi-agent pipeline (11-key pool) ───────────────────────
+
+interface SectorState {
+  id: number;
+  label: string;
+  agents: number;
+  icon: typeof Bug;
+  stage: "idle" | "running" | "done" | "failed";
+  detail?: string;
+}
+
+const SECTOR_BLUEPRINT: SectorState[] = [
+  {
+    id: 1,
+    label: "Prompt & Task Breakdown",
+    agents: 1,
+    icon: Split,
+    stage: "idle",
+  },
+  {
+    id: 2,
+    label: "Coding & Architecture",
+    agents: 5,
+    icon: Code2,
+    stage: "idle",
+  },
+  {
+    id: 3,
+    label: "Bug Fixing & Resolution",
+    agents: 2,
+    icon: Bug,
+    stage: "idle",
+  },
+  {
+    id: 4,
+    label: "Security & Stress Testing",
+    agents: 2,
+    icon: ShieldCheck,
+    stage: "idle",
+  },
+  {
+    id: 5,
+    label: "User Status Reporter",
+    agents: 1,
+    icon: ListChecks,
+    stage: "idle",
+  },
+];
+
+/** Build-flavoured prompts go through the 5-sector pipeline; chat doesn't. */
+function isBuildPrompt(raw: string): boolean {
+  return /\b(build|create|make|design|develop|generate|implement|code|app|application|game|website|web app|landing page|dashboard|editor|calculator|tool page|feature)\b/i.test(
+    raw,
+  );
+}
+
+interface PipelineTask {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+interface PipelineResult {
+  summary: string;
+  tasks: PipelineTask[];
+  files: { path: string; content: string }[];
+  fixes: string[];
+  checks: { name: string; status: string; detail: string }[];
+  falseAlarms: string[];
+  report: string;
+  poolSize: number;
+}
+
 export function HarringtonAI() {
   const { user, isLoading } = useAuth();
   const entitlement = entitlementOf(user);
@@ -142,6 +221,17 @@ export function HarringtonAI() {
 
 function HarringtonWorkspace() {
   const stream = useAiStream();
+  // Sector pipeline actions — each tier is its own action so the UI can track
+  // real, honest stage progress between calls.
+  const planBuild = useAction(api.harringtonAgents.planBuild);
+  const runEngineering = useAction(api.harringtonAgents.engineeringSectors);
+  const runRepair = useAction(api.harringtonAgents.repairSectors);
+  const runValidation = useAction(api.harringtonAgents.validationSectors);
+  const runStatusReport = useAction(api.harringtonAgents.statusReport);
+  const [pipelineMode, setPipelineMode] = useState(true);
+  const [sectors, setSectors] = useState<SectorState[]>(SECTOR_BLUEPRINT);
+  const [sectorsActive, setSectorsActive] = useState(false);
+  const [pipelinePool, setPipelinePool] = useState(11);
   const [tab, setTab] = useState<"chat" | "project">("chat");
 
   const [projects, setProjects] = useState<HarringtonProject[]>([]);
@@ -263,7 +353,11 @@ function HarringtonWorkspace() {
   };
 
   const removeProject = async (project: HarringtonProject) => {
-    if (!window.confirm(`Delete “${project.name}” and its files from this device?`)) {
+    if (
+      !window.confirm(
+        `Delete “${project.name}” and its files from this device?`,
+      )
+    ) {
       return;
     }
     await deleteProject(project.id);
@@ -356,7 +450,9 @@ function HarringtonWorkspace() {
       } catch (error) {
         toast.error("GitHub push failed", {
           description:
-            error instanceof Error ? error.message : "Check the token and repo.",
+            error instanceof Error
+              ? error.message
+              : "Check the token and repo.",
         });
       } finally {
         setPushing(false);
@@ -395,12 +491,129 @@ function HarringtonWorkspace() {
         });
       } else {
         toast.error(`${file.name} cannot be read in the browser`, {
-          description: "Attach images or text/source files, or describe the media.",
+          description:
+            "Attach images or text/source files, or describe the media.",
         });
       }
     }
 
     setAttachments((current) => [...current, ...next].slice(0, 6));
+  };
+
+  /** Drive the whole 5-sector pipeline, updating the sector grid per stage. */
+  const runPipeline = async (
+    fullPrompt: string,
+    context: string,
+  ): Promise<PipelineResult> => {
+    const setStage = (
+      id: number,
+      stage: SectorState["stage"],
+      detail?: string,
+    ) =>
+      setSectors((current) =>
+        current.map((s) =>
+          s.id === id ? { ...s, stage, detail: detail ?? s.detail } : s,
+        ),
+      );
+    setSectors(SECTOR_BLUEPRINT.map((s) => ({ ...s })));
+    setSectorsActive(true);
+
+    // Sector 1 — prompt & task breakdown
+    setStage(1, "running");
+    const plan = await planBuild({
+      prompt: fullPrompt.slice(0, 40_000),
+      context: context.slice(0, 24_000),
+    });
+    setPipelinePool(plan.poolSize);
+    setStage(
+      1,
+      "done",
+      plan.tasks
+        .map((t) => t.title)
+        .slice(0, 3)
+        .join(", ") || undefined,
+    );
+
+    // Sector 2 — five engineers in parallel
+    setStage(2, "running");
+    const engineering = await runEngineering({
+      tasks: plan.tasks,
+      context: context.slice(0, 30_000),
+      planSummary: plan.summary,
+    });
+    setStage(
+      2,
+      "done",
+      `${engineering.files.length} files · ${engineering.agents.filter((a) => a.ok).length}/5 agents`,
+    );
+
+    // Sector 3 — two repair agents
+    setStage(3, "running");
+    let fixes: string[] = [];
+    let currentFiles = engineering.files;
+    if (engineering.files.length > 0) {
+      const repaired = await runRepair({
+        files: engineering.files,
+        tasks: plan.tasks,
+      });
+      fixes = repaired.fixes;
+      currentFiles = repaired.files;
+      setStage(
+        3,
+        "done",
+        repaired.fixes.length
+          ? `${repaired.fixes.length} repairs`
+          : "no bugs found",
+      );
+    } else {
+      setStage(3, "failed", "no code to review");
+    }
+
+    // Sector 4 — two validation / stress agents
+    setStage(4, "running");
+    let checks: { name: string; status: string; detail: string }[] = [];
+    let falseAlarms: string[] = [];
+    if (currentFiles.length > 0) {
+      const validated = await runValidation({
+        files: currentFiles,
+        tasks: plan.tasks,
+      });
+      checks = validated.checks;
+      falseAlarms = validated.falseAlarms;
+      currentFiles = validated.files;
+      setStage(
+        4,
+        "done",
+        checks.length > 0
+          ? `${checks.filter((c) => c.status === "pass").length}/${checks.length} checks pass`
+          : undefined,
+      );
+    } else {
+      setStage(4, "failed");
+    }
+
+    // Sector 5 — the status reporter
+    setStage(5, "running");
+    const reported = await runStatusReport({
+      planSummary: plan.summary,
+      tasks: plan.tasks,
+      fixes,
+      checks,
+      fileCount: currentFiles.length,
+      falseAlarms,
+    });
+    setStage(5, "done", "report ready");
+
+    return {
+      summary: plan.summary,
+      tasks: plan.tasks,
+      files: currentFiles,
+      fixes,
+      checks,
+      falseAlarms,
+      report: reported.report,
+      poolSize: plan.poolSize,
+    };
   };
 
   const send = async () => {
@@ -418,7 +631,9 @@ function HarringtonWorkspace() {
       userText = raw.replace(pastedToken, `ghp_${"•".repeat(12)}`).trim();
       toast.success("GitHub token saved on this device");
     }
-    const repoCandidate = raw.match(/github\.com[/:][^\s]+|^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/m);
+    const repoCandidate = raw.match(
+      /github\.com[/:][^\s]+|^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/m,
+    );
     if (repoCandidate) {
       const slug = parseRepoSlug(repoCandidate[0]);
       if (slug) {
@@ -453,42 +668,87 @@ function HarringtonWorkspace() {
       },
     ]);
     setInput("");
-    const sentAttachments = attachments.filter((attachment) => attachment.dataUrl);
+    const sentAttachments = attachments.filter(
+      (attachment) => attachment.dataUrl,
+    );
     setAttachments([]);
     setBusy(true);
     stream.reset();
 
     try {
-      const reply = await stream.run({
-        provider: "harrington",
-        prompt: fullPrompt,
-        system: HARRINGTON_SYSTEM,
-        attachments: sentAttachments,
-      });
-
-      const parsed = parseGeneratedFiles(reply);
-      if (parsed.files.length > 0) {
-        await persistGeneration(parsed.files, parsed.summary);
-        setMessages((current) => [
-          ...current,
-          {
-            id: crypto.randomUUID(),
-            role: "assistant",
-            text:
-              parsed.summary ??
-              `Built ${parsed.files.length} file${parsed.files.length === 1 ? "" : "s"}.`,
-            files: parsed.files.map((file) => file.path),
-          },
-        ]);
-        setTab("project");
-        if (autoPush) void deliverToGitHub(parsed.files);
+      if (pipelineMode && isBuildPrompt(userText)) {
+        // ── 5-sector multi-agent build (11-key pool) ─────────────────────
+        const result = await runPipeline(fullPrompt, context);
+        if (result.files.length > 0) {
+          await persistGeneration(
+            result.files,
+            result.summary || "Harrington sector build",
+          );
+          const passing = result.checks.filter(
+            (c) => c.status === "pass",
+          ).length;
+          const sectorSummaryLine = [
+            `S1 plan · S2 ${result.files.length} files · S3 ${result.fixes.length} repairs`,
+            `S4 ${passing}/${result.checks.length} checks pass · S5 report done`,
+            `pool: ${result.poolSize} OpenRouter key${result.poolSize === 1 ? "" : "s"}`,
+          ].join(" · ");
+          setMessages((current) => [
+            ...current,
+            {
+              id: crypto.randomUUID(),
+              role: "assistant",
+              text: `${result.report}\n\n— pipeline —\n${sectorSummaryLine}`,
+              files: result.files.map((file) => file.path),
+            },
+          ]);
+          setTab("project");
+          if (autoPush) void deliverToGitHub(result.files);
+        } else {
+          setMessages((current) => [
+            ...current,
+            {
+              id: crypto.randomUUID(),
+              role: "assistant",
+              text:
+                result.report ||
+                "The sector pipeline finished without producing files. Try rephrasing the request or switch the pipeline off for single-agent mode.",
+            },
+          ]);
+        }
       } else {
-        setMessages((current) => [
-          ...current,
-          { id: crypto.randomUUID(), role: "assistant", text: reply.trim() },
-        ]);
+        // ── single-agent streamed chat (original path) ───────────────────
+        const reply = await stream.run({
+          provider: "harrington",
+          prompt: fullPrompt,
+          system: HARRINGTON_SYSTEM,
+          attachments: sentAttachments,
+        });
+
+        const parsed = parseGeneratedFiles(reply);
+        if (parsed.files.length > 0) {
+          await persistGeneration(parsed.files, parsed.summary);
+          setMessages((current) => [
+            ...current,
+            {
+              id: crypto.randomUUID(),
+              role: "assistant",
+              text:
+                parsed.summary ??
+                `Built ${parsed.files.length} file${parsed.files.length === 1 ? "" : "s"}.`,
+              files: parsed.files.map((file) => file.path),
+            },
+          ]);
+          setTab("project");
+          if (autoPush) void deliverToGitHub(parsed.files);
+        } else {
+          setMessages((current) => [
+            ...current,
+            { id: crypto.randomUUID(), role: "assistant", text: reply.trim() },
+          ]);
+        }
       }
     } catch (error) {
+      setSectorsActive(false);
       setMessages((current) => [
         ...current,
         {
@@ -502,13 +762,11 @@ function HarringtonWorkspace() {
       ]);
     } finally {
       setBusy(false);
+      window.setTimeout(() => setSectorsActive(false), 4000);
     }
   };
 
-  const previewDocument = useMemo(
-    () => buildPreviewDocument(files),
-    [files],
-  );
+  const previewDocument = useMemo(() => buildPreviewDocument(files), [files]);
   const selectedFile =
     files.find((file) => file.path === selectedPath) ?? files[0] ?? null;
   const previewable = files.some((file) => /\.html?$/i.test(file.path));
@@ -541,12 +799,10 @@ function HarringtonWorkspace() {
             aria-label="Harrington AI"
             className="ml-auto flex shrink-0 gap-1 rounded-xl border border-border bg-card/60 p-1"
           >
-            {(
-              [
-                { id: "chat" as const, label: "Chat", icon: MessageSquare },
-                { id: "project" as const, label: "Project", icon: Layers },
-              ]
-            ).map((entry) => {
+            {[
+              { id: "chat" as const, label: "Chat", icon: MessageSquare },
+              { id: "project" as const, label: "Project", icon: Layers },
+            ].map((entry) => {
               const Icon = entry.icon;
               return (
                 <button
@@ -581,13 +837,14 @@ function HarringtonWorkspace() {
               {messages.length === 0 && (
                 <div className="rounded-xl border border-dashed border-border p-4 text-xs leading-5 text-muted-foreground">
                   <p className="font-semibold text-foreground">
-                    Describe what to build, attach a screenshot, or paste a task.
+                    Describe what to build, attach a screenshot, or paste a
+                    task.
                   </p>
                   <p className="mt-1">
                     Harrington writes a complete local codebase, opens a live
                     preview, keeps every file in this browser, and can push the
-                    result to GitHub. Paste a GitHub token (ghp_…) in the chat to
-                    connect a repository.
+                    result to GitHub. Paste a GitHub token (ghp_…) in the chat
+                    to connect a repository.
                   </p>
                 </div>
               )}
@@ -677,6 +934,12 @@ function HarringtonWorkspace() {
               </div>
             )}
 
+            {/* 5-sector pipeline status grid — real stage state, one card
+                per sector with its agent count. While idle it stays collapsed. */}
+            {sectorsActive && (
+              <SectorGrid sectors={sectors} poolSize={pipelinePool} />
+            )}
+
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -732,6 +995,18 @@ function HarringtonWorkspace() {
                 <span className="ml-auto font-mono text-[10px] text-muted-foreground">
                   {activeProject ? activeProject.name : "no project yet"}
                 </span>
+                <label
+                  className="ml-1 flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2 py-1.5 font-mono text-[10px] text-muted-foreground"
+                  title="Build prompts run through the 5-sector multi-agent pipeline (11-key pool)"
+                >
+                  <input
+                    type="checkbox"
+                    checked={pipelineMode}
+                    onChange={(event) => setPipelineMode(event.target.checked)}
+                    className="size-3.5 accent-amber-400"
+                  />
+                  pipeline
+                </label>
                 <Button
                   type="submit"
                   size="sm"
@@ -914,6 +1189,76 @@ function HarringtonWorkspace() {
   );
 }
 
+/** The live 5-sector status grid for the multi-agent pipeline. */
+function SectorGrid({
+  sectors,
+  poolSize,
+}: {
+  sectors: SectorState[];
+  poolSize: number;
+}) {
+  return (
+    <div
+      role="status"
+      className="mt-2 mx-3 mb-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3"
+    >
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-bold text-amber-300">
+          Sector pipeline — running
+        </span>
+        <span className="font-mono text-[10px] text-muted-foreground">
+          {SECTOR_BLUEPRINT.reduce((sum, s) => sum + s.agents, 0)} agents · pool{" "}
+          {poolSize > 0
+            ? `${poolSize} key${poolSize === 1 ? "" : "s"}`
+            : "no deployment keys configured"}
+        </span>
+      </div>
+      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+        {sectors.map((sector) => {
+          const Icon = sector.icon;
+          return (
+            <div
+              key={sector.id}
+              className={cn(
+                "flex items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors",
+                sector.stage === "done"
+                  ? "border-emerald-500/40 bg-emerald-500/5"
+                  : sector.stage === "running"
+                    ? "border-amber-500/50 bg-amber-500/10"
+                    : sector.stage === "failed"
+                      ? "border-destructive/40 bg-destructive/5"
+                      : "border-border bg-card/40",
+              )}
+            >
+              <Icon
+                className={cn(
+                  "mt-0.5 size-3.5 shrink-0",
+                  sector.stage === "running"
+                    ? "animate-pulse text-amber-400"
+                    : "",
+                )}
+              />
+              <div className="min-w-0">
+                <p className="flex items-baseline gap-1.5 text-[11px] font-semibold">
+                  <span className="font-mono text-[9px] text-muted-foreground">
+                    S{sector.id}
+                  </span>
+                  {sector.label}
+                </p>
+                <p className="font-mono text-[9px] text-muted-foreground">
+                  {sector.agents} agent{sector.agents === 1 ? "" : "s"}
+                  {sector.detail ? ` · ${sector.detail}` : ""}
+                  {sector.stage === "running" ? " · working…" : ""}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -1005,7 +1350,9 @@ function GitHubPanel({
   autoPush: boolean;
   onAutoPush: (value: boolean) => void;
 }) {
-  const update = (patch: Partial<{ token: string; repo: string; branch: string }>) => {
+  const update = (
+    patch: Partial<{ token: string; repo: string; branch: string }>,
+  ) => {
     const next = { ...target, ...patch };
     writeGitHubTarget(patch);
     onChange(next);

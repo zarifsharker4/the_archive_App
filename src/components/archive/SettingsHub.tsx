@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
-import { GhostMode, NotesEngine } from "@/components/archive/NotesEngine";
+import { PanicLockSettingsCard } from "@/components/archive/PanicLock";
+import { NotesEngine } from "@/components/archive/NotesEngine";
 import { Vault } from "@/components/archive/Vault";
 import { HellfirePanel } from "@/components/archive/HellfirePanel";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
@@ -80,7 +81,7 @@ export function SettingsHub() {
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">
-            Theme &amp; Background Music
+            Themes, Music, UI & Scaling Presets
           </span>
           <span className="block text-xs text-muted-foreground">
             {THEMES.length} themes, 25 cloud tracks, 4 scaling presets
@@ -144,9 +145,13 @@ export function SettingsHub() {
       {/* Section 7 — Pro-exclusive voice notebook */}
       <VoiceNotebook />
 
-      {/* Section 9 — burn notes + decoy dashboard */}
+      {/* Privacy Shield (Panic Lock 2.0): the fake-code-editor duress disguise.
+          The trigger lives ONLY here now — no stealth icon sits in app chrome. */}
+      <PanicLockSettingsCard />
+
+      {/* Section 9 — burn notes. The legacy decoy dashboard was removed:
+          Privacy Shield (Settings → Privacy Shield) covers duress now. */}
       <NotesEngine />
-      <GhostMode />
 
       {/* Section 2 — ambient background audio + custom track link */}
       <AudioSettings />

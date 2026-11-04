@@ -5,7 +5,6 @@ import { cn } from "@/lib/utils";
 import {
   BarChart3,
   Briefcase,
-  Cog,
   Disc,
   Droplets,
   Fingerprint,
@@ -16,6 +15,7 @@ import {
   Lock,
   MessagesSquare,
   MessageSquare,
+  Mic,
   Palette,
   Pentagon,
   Radar,
@@ -51,8 +51,11 @@ const TILES: Tile[] = [
   // Premium-only builder. The tile is visible so Pro members can find it; the
   // route itself is gated in the page and again server-side by /ai/stream.
   { label: "Harrington AI", tag: "harrington", to: "/dashboard/tools/harrington", accent: "amber", icon: Sparkles, subtitle: "Premium" },
-  { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "neutral", icon: Cog },
-  { label: "VFX Studio", tag: "vfx", to: "/dashboard/modules/vfx", accent: "pink", icon: Disc },
+  // Cerebro Studio absorbed the old VFX Studio module: the full CapCut-class
+  // editing suite now runs from one console, and every Pro feature on it is
+  // unlocked for free.
+  { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "pink", icon: Disc, subtitle: "All Pro · Free" },
+  { label: "Voice Notebook", tag: "voice", to: "/dashboard/tools/voice", accent: "amber", icon: Mic, subtitle: "Premium" },
   { label: "Vault Drop", tag: "vault", to: "/dashboard/reserve", accent: "emerald", icon: Briefcase },
   { label: "Audio Command", tag: "audio", to: "/dashboard/modules/audio", accent: "pink", icon: Radio },
   { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
@@ -63,7 +66,7 @@ const TILES: Tile[] = [
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users },
   { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Settings },
-  { label: "Theme & Background Music", tag: "themes", to: "/dashboard/themes", accent: "pink", icon: Palette },
+  { label: "Themes, Music, UI & Scaling Presets", tag: "themes", to: "/dashboard/themes", accent: "pink", icon: Palette },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },

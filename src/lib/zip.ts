@@ -13,24 +13,38 @@ export interface CompressionResult {
 /**
  * Client-side compression engine: wraps the raw file into a JSZip archive
  * (DEFLATE, level 9) before any state commit, shrinking text/code/document
- * payloads by 50–80%. Already-compressed media shows ~0% and is stored as-is.
+ * payloads by 50–80%.
+ *
+ * STORAGE FIX — no artificial drain: for incompressible payloads (photos,
+ * video, music, archives) the ZIP wrapper itself added its container overhead
+ * on top of the file, which used to charge an extra ~1–2% of storage that the
+ * file never occupied. Every stored drop must now cost strictly the file's
+ * real byte size: when DEFLATE produces no win (result ≥ the original), the
+ * raw original bytes are stored as-is and `compressedSize === originalSize`.
+ * The restore path (`saveZipOrRaw`) already falls back to writing the raw
+ * blob when the payload is not an archive, so raw-stored files unpack
+ * exactly as before.
  */
 export async function compressFile(file: File): Promise<CompressionResult> {
   const buf = await file.arrayBuffer();
+  const originalSize = buf.byteLength;
   const zip = new JSZip();
   zip.file(file.name, buf);
-  const data = await zip.generateAsync({
+  const zipped = await zip.generateAsync({
     type: "arraybuffer",
     compression: "DEFLATE",
     compressionOptions: { level: 9 },
   });
-  const originalSize = buf.byteLength;
-  const compressedSize = data.byteLength;
+  if (zipped.byteLength >= originalSize) {
+    // No real win — keep the strictly-real raw bytes instead of paying the
+    // archive overhead (the old artificial 1–2% storage drain).
+    return { data: buf, originalSize, compressedSize: originalSize, ratio: 0 };
+  }
   return {
-    data,
+    data: zipped,
     originalSize,
-    compressedSize,
-    ratio: originalSize > 0 ? Math.max(0, 1 - compressedSize / originalSize) : 0,
+    compressedSize: zipped.byteLength,
+    ratio: originalSize > 0 ? Math.max(0, 1 - zipped.byteLength / originalSize) : 0,
   };
 }
 

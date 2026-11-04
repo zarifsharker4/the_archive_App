@@ -1,17 +1,13 @@
 import { CerebroAI, type CerebroAiClipSpec, type CerebroAiPatchSpec } from "./CerebroAI";
-import { UpgradeModal } from "@/components/archive/UpgradeModal";
 import { Button } from "@/components/ui/button";
-import { api } from "@/convex/_generated/api";
 import { formatBytes } from "@/lib/format";
 import { saveExport } from "@/lib/native-save";
-import { useQuery } from "convex/react";
 import {
   Download,
+  Drama,
   Film,
   KeyRound,
   Layers,
-  Lock,
-  Loader2,
   Mic,
   Music,
   Pause,
@@ -27,21 +23,36 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 /**
- * CEREBRO STUDIO — the Archive's CapCut-class editing engine.
+ * CEREBRO STUDIO — the Archive's CapCut-Pro-class editing engine.
+ *
+ * Every professional feature is unlocked for FREE, for every account — there
+ * is no Pro gate anywhere in this module. (The standalone VFX Studio module
+ * was merged into this studio and permanently deleted; its layer effects and
+ * sticker/trim workflow live here now.)
+ *
+ * Layout: a CapCut Pro-style dark workspace — slim media tool rail, centered
+ * preview with transport, clip inspector on the right, and a zoomable
+ * multi-track timeline with a second ruler and magnetic playhead at the
+ * bottom. Colors ride the active theme variables throughout.
  *
  * Tracks:      video · audio · text · overlay, all frame-accurate (30 fps).
- * Timeline:    trim, split at playhead, speed curves 0.1x–10x, keyframes.
+ * Timeline:    trim, split at playhead, speed ramps 0.1x–10x, keyframe
+ *              opacity/scale ramps, visual transitions (fade / flash),
+ *              zoomable playhead ruler.
  * Audio:       per-track mixer, live waveform, voiceover recorder, denoise
- *              chain, pitch modulation, fade-in/out ramps.
+ *              chain, pitch shifts, fade ramps, and a built-in SFX rack
+ *              (procedurally rendered whoosh / glitch / boom / laser / coin).
  * AI text:     speech-to-text auto-captions, kinetic neon captions, and
  *              text-behind-subject compositing via the chroma matte.
- * Vision:      real-time chroma key / subject isolation + the Stranger
- *              Things & FROM VFX pack (spores, Mind Flayer glitches, 1985
- *              Hawkins scanlines, Talisman runes).
- * Export:      canvas + master audio → WebM, saved locally (and uploadable
- *              to universal cloud storage from the composer).
+ * Stickers:    emoji sticker clips rendered at display size over the frame.
+ * Vision:      real-time chroma key / subject isolation + the Upside-Down
+ *              VFX pack (spores, Mind Flayer glitches, 1985 Hawkins VHS
+ *              scanlines, Talisman runes, retro scan + upside-down flip).
+ * Export:      canvas + master audio → WebM at 480p / 720p / 1080p, saved
+ *              locally (and uploadable to cloud storage from the composer).
  */
 
 const FPS = 30;
@@ -71,9 +82,13 @@ interface Clip {
   chromaOn: boolean;
   chromaColor: string;
   chromaTolerance: number; // 0–255
-  vfx: string[]; // spores | flayer | vhs | runes
+  vfx: string[]; // spores | flayer | vhs | runes | scan | udflip
   text: string;
+  sticker: string; // emoji glyph when this text clip is a sticker
   behind: boolean; // text-behind-subject composite
+  transition: "none" | "fade" | "flash"; // transition into this clip
+  rampFrom: number; // speed ramp multiplier at clip start
+  rampTo: number; // speed ramp multiplier at clip end
   keyframes: Keyframe[];
   src?: string; // object URL for media clips
   locked: boolean; // overlay track: skip rendering while locked
@@ -81,7 +96,7 @@ interface Clip {
   brightness: number; // -1..1
   contrast: number; // 0.5..2
   saturation: number; // 0..2
-  blurMask: boolean; // pixelate/censor the top-left region
+  blurMask: boolean; // pixelate/censor a region
   blurMaskRect: string; // "x,y,w,h" in %
 }
 
@@ -90,7 +105,32 @@ const VFX_OPTIONS = [
   { id: "flayer", label: "Mind Flayer Glitch" },
   { id: "vhs", label: "1985 Hawkins VHS" },
   { id: "runes", label: "FROM Talisman Runes" },
+  // Merged from the old standalone VFX Studio layer rack.
+  { id: "scan", label: "Retron Scanlines" },
+  { id: "udflip", label: "Upside-Down Flip" },
 ] as const;
+
+const TRANSITION_OPTIONS = [
+  { id: "none", label: "cut" },
+  { id: "fade", label: "cross-dissolve" },
+  { id: "flash", label: "flash" },
+] as const;
+
+const RAMP_PRESETS = [
+  { id: "none", label: "constant", from: 1, to: 1 },
+  { id: "accel", label: "accelerate", from: 0.25, to: 3 },
+  { id: "brake", label: "decelerate", from: 3, to: 0.25 },
+  { id: "bullet", label: "bullet-time dip", from: 1, to: 0.3 },
+] as const;
+
+/** Export presets — 480p preview-class, 720p social, 1080p full HD. */
+const EXPORT_PRESETS = [
+  { label: "480p", width: 854, height: 480 },
+  { label: "720p HD", width: 1280, height: 720 },
+  { label: "1080p Full HD", width: 1920, height: 1080 },
+] as const;
+
+const STICKER_SET = ["👻", "🔥", "⚡", "❤️", "😂", "🎉", "🌙", "⭐", "💀", "🎙️"];
 
 function baseClip(partial: Partial<Clip> & { track: TrackKind; name: string }): Clip {
   return {
@@ -108,7 +148,11 @@ function baseClip(partial: Partial<Clip> & { track: TrackKind; name: string }): 
     chromaTolerance: 90,
     vfx: [],
     text: "",
+    sticker: "",
     behind: false,
+    transition: "none",
+    rampFrom: 1,
+    rampTo: 1,
     keyframes: [],
     locked: false,
     muted: false,
@@ -139,6 +183,12 @@ function interpKeyframes(kfs: Keyframe[], frame: number): { opacity: number; sca
     }
   }
   return { opacity: 1, scale: 1 };
+}
+
+/** Effective speed at a local frame, folding in the speed-ramp envelope. */
+function rampedSpeed(clip: Clip, local: number): number {
+  const progress = Math.max(0, Math.min(1, local / Math.max(1, clip.duration)));
+  return clip.speed * (clip.rampFrom + (clip.rampTo - clip.rampFrom) * progress);
 }
 
 // ── VFX pack ─────────────────────────────────────────────────────────────────
@@ -227,6 +277,38 @@ function drawVHS(ctx: CanvasRenderingContext2D, w: number, h: number, t: number)
   ctx.restore();
 }
 
+/** The 1985 Hawkins VHS look at its own lower opacity (no timestamp). */
+function drawScanlines(ctx: CanvasRenderingContext2D, w: number, h: number, t: number) {
+  ctx.save();
+  ctx.fillStyle = "rgba(0,0,0,0.18)";
+  for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+  const bandY = (t * 0.05 + 300) % (h * 1.2);
+  const g = ctx.createLinearGradient(0, bandY - 24, 0, bandY + 24);
+  g.addColorStop(0, "rgba(255,255,255,0)");
+  g.addColorStop(0.5, "rgba(255,255,255,0.06)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, bandY - 24, w, 48);
+  ctx.globalCompositeOperation = "screen";
+  ctx.fillStyle = "rgba(0,255,255,0.04)";
+  ctx.fillRect(-2, 0, w, h);
+  ctx.restore();
+}
+
+/** Upside-Down flip: the whole composed frame mirrors vertically. */
+function drawUdFlip(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  try {
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.translate(0, h);
+    ctx.scale(1, -1);
+    ctx.drawImage(ctx.canvas, 0, 0, w, h, 0, 0, w, h);
+    ctx.restore();
+  } catch {
+    /* self-draw unsupported on some shells */
+  }
+}
+
 const RUNES = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ";
 function drawRunes(ctx: CanvasRenderingContext2D, w: number, h: number, t: number) {
   ctx.save();
@@ -284,15 +366,155 @@ function getSpeechCtor(): SpeechRecognizerCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+// ── SFX rack: procedural sound effects rendered to WAV ──────────────────────
+
+/**
+ * The studio's sound-effects rack. Each effect is synthesized in an
+ * OfflineAudioContext — WebAudio DSP, no samples, no network — then encoded
+ * as a 16-bit WAV blob and dropped onto the audio track as a real clip.
+ */
+type SfxId = "whoosh" | "glitch" | "boom" | "laser" | "coin";
+
+const SFX_OPTIONS: { id: SfxId; label: string }[] = [
+  { id: "whoosh", label: "Whoosh" },
+  { id: "glitch", label: "Glitch" },
+  { id: "boom", label: "Boom" },
+  { id: "laser", label: "Laser" },
+  { id: "coin", label: "Coin" },
+];
+
+function encodeWav(buffer: AudioBuffer): Blob {
+  const numCh = buffer.numberOfChannels;
+  const len = buffer.length;
+  const data = new ArrayBuffer(44 + len * numCh * 2);
+  const view = new DataView(data);
+  const writeStr = (off: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + len * numCh * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numCh, true);
+  view.setUint32(24, buffer.sampleRate, true);
+  view.setUint32(28, buffer.sampleRate * numCh * 2, true);
+  view.setUint16(32, numCh * 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, len * numCh * 2, true);
+  const chans: Float32Array[] = [];
+  for (let c = 0; c < numCh; c++) chans.push(buffer.getChannelData(c));
+  let off = 44;
+  for (let i = 0; i < len; i++) {
+    for (let c = 0; c < numCh; c++) {
+      const v = Math.max(-1, Math.min(1, chans[c][i]));
+      view.setInt16(off, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+      off += 2;
+    }
+  }
+  return new Blob([data], { type: "audio/wav" });
+}
+
+async function renderSfx(kind: SfxId): Promise<Blob> {
+  const sampleRate = 44100;
+  const seconds = kind === "boom" ? 1.1 : kind === "whoosh" ? 0.7 : 0.5;
+  const length = Math.ceil(sampleRate * seconds);
+  const OfflineCtx =
+    window.OfflineAudioContext ??
+    (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext })
+      .webkitOfflineAudioContext;
+  const ctx = new OfflineCtx(1, length, sampleRate);
+  const out = ctx.createGain();
+  out.gain.value = 0.85;
+  out.connect(ctx.destination);
+
+  if (kind === "whoosh" || kind === "glitch") {
+    // Filtered noise sweeping up/down.
+    const bufferSize = 2 * sampleRate;
+    const noiseBuf = ctx.createBuffer(1, bufferSize, sampleRate);
+    const nd = noiseBuf.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) nd[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = kind === "whoosh" ? "bandpass" : "highpass";
+    filter.Q.value = kind === "whoosh" ? 1.2 : 0.8;
+    filter.frequency.setValueAtTime(kind === "whoosh" ? 300 : 6000, 0);
+    filter.frequency.exponentialRampToValueAtTime(kind === "whoosh" ? 4200 : 400, seconds);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, 0);
+    g.gain.exponentialRampToValueAtTime(0.9, seconds * 0.35);
+    g.gain.exponentialRampToValueAtTime(0.001, seconds);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(out);
+    src.start(0);
+    if (kind === "glitch") {
+      // Stuttered square blits on top.
+      const osc = ctx.createOscillator();
+      osc.type = "square";
+      const og = ctx.createGain();
+      og.gain.value = 0.05;
+      for (let i = 0; i < 6; i++) {
+        const at = (seconds / 6) * i;
+        osc.frequency.setValueAtTime(240 + i * 180, at);
+        og.gain.setValueAtTime(i % 2 ? 0.02 : 0.12, at);
+      }
+      osc.connect(og);
+      og.connect(out);
+      osc.start(0);
+      osc.stop(seconds);
+    }
+  } else if (kind === "boom") {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(120, 0);
+    osc.frequency.exponentialRampToValueAtTime(30, seconds);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(1, 0);
+    g.gain.exponentialRampToValueAtTime(0.001, seconds);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(0);
+    osc.stop(seconds);
+  } else if (kind === "laser") {
+    const osc = ctx.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(2200, 0);
+    osc.frequency.exponentialRampToValueAtTime(220, seconds);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.5, 0);
+    g.gain.exponentialRampToValueAtTime(0.001, seconds);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(0);
+    osc.stop(seconds);
+  } else {
+    // coin: two rising square blips.
+    const osc = ctx.createOscillator();
+    osc.type = "square";
+    const g = ctx.createGain();
+    osc.frequency.setValueAtTime(988, 0);
+    g.gain.setValueAtTime(0.25, 0);
+    g.gain.setValueAtTime(0.0001, 0.09);
+    osc.frequency.setValueAtTime(1319, 0.09);
+    g.gain.setValueAtTime(0.25, 0.09);
+    g.gain.exponentialRampToValueAtTime(0.0001, seconds);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(0);
+    osc.stop(seconds);
+  }
+
+  const rendered = await ctx.startRendering();
+  return encodeWav(rendered);
+}
+
 // ── Component ────────────────────────────────────────────────────────────────
 
 export function CerebroStudio() {
-  // Server-authoritative tier: guests, revoked accounts and rows without
-  // `proUnlocked` all come back `isPro: false`.
-  const proStatus = useQuery(api.entitlements.proStatus);
-  const isPro = proStatus?.isPro === true;
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
-
   const [clips, setClips] = useState<Clip[]>([
     baseClip({ track: "video", name: "V1 · main", start: 0, duration: 120 }),
   ]);
@@ -303,6 +525,10 @@ export function CerebroStudio() {
   const [listening, setListening] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [exportPresetIdx, setExportPresetIdx] = useState(0);
+  const [pxPerFrame, setPxPerFrame] = useState(9); // timeline zoom
+  const [railTool, setRailTool] = useState<"media" | "text" | "sticker" | "sfx" | "fx">("media");
+  const [copilotOpen, setCopilotOpen] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const meterRef = useRef<HTMLCanvasElement | null>(null);
@@ -403,9 +629,12 @@ export function CerebroStudio() {
         }
         const active = activeAt(clip, f);
         if (active) {
-          const localSec = ((f - clip.start) / FPS) * clip.speed;
+          const local = f - clip.start;
+          const localSec = (local / FPS) * clip.speed;
           if (Math.abs(el.currentTime - localSec) > 0.12) el.currentTime = localSec;
-          el.playbackRate = Math.min(16, Math.max(0.07, clip.speed * Math.pow(2, clip.pitch / 12)));
+          // Speed ramp: the playback rate carries the changing envelope.
+          const eff = rampedSpeed(clip, local);
+          el.playbackRate = Math.min(16, Math.max(0.07, eff * Math.pow(2, clip.pitch / 12)));
           const gain = chainFor(el, clip);
           if (gain) {
             const fadeInV = clip.fadeIn > 0 ? Math.min(1, (f - clip.start) / clip.fadeIn) : 1;
@@ -448,6 +677,20 @@ export function CerebroStudio() {
         for (const clip of list) {
           const kf = interpKeyframes(clip.keyframes, f - clip.start);
           const local = f - clip.start;
+          if (clip.sticker) {
+            // Sticker clip: the emoji renders at display size, centered,
+            // honoring the same opacity/scale ramp as any other clip.
+            if (!clip.text) continue;
+            ctx.save();
+            ctx.globalAlpha = kf.opacity;
+            ctx.translate(w / 2, h * 0.34);
+            ctx.scale(kf.scale, kf.scale);
+            ctx.font = `${Math.round(Math.min(w, h) * 0.22)}px serif`;
+            ctx.textAlign = "center";
+            ctx.fillText(clip.sticker, 0, 0);
+            ctx.restore();
+            continue;
+          }
           const words = clip.text.split(/\s+/).filter(Boolean);
           const visibleWords = clip.vfx.includes("kinetic")
             ? Math.max(1, Math.ceil((local / 24) * words.length))
@@ -479,8 +722,15 @@ export function CerebroStudio() {
         if (clip.locked) continue; // overlay track: skip rendering while locked
         const el = mediaMap.current.get(clip.id);
         const kf = interpKeyframes(clip.keyframes, f - clip.start);
+        const local = f - clip.start;
+        // Transitions: entering a clip can dissolve or flash in over ~10 frames.
+        let entryAlpha = 1;
+        const FADE_FRAMES = 10;
+        if (clip.transition === "fade" && local < FADE_FRAMES) {
+          entryAlpha = Math.max(0, local / FADE_FRAMES);
+        }
         ctx.save();
-        ctx.globalAlpha = kf.opacity;
+        ctx.globalAlpha = kf.opacity * entryAlpha;
         if (el instanceof HTMLVideoElement && el.readyState >= 2) {
           if (clip.chromaOn) {
             let off = offscreenRef.current;
@@ -603,7 +853,23 @@ export function CerebroStudio() {
           } else if (fx === "flayer") drawFlayer(ctx, w, h, t);
           else if (fx === "vhs") drawVHS(ctx, w, h, t);
           else if (fx === "runes") drawRunes(ctx, w, h, t);
+          else if (fx === "scan") drawScanlines(ctx, w, h, t);
+          else if (fx === "udflip") drawUdFlip(ctx, w, h);
         }
+      }
+
+      // Flash transition: a white pop over the first ~6 frames of a clip
+      // whose entry transition is set to "flash".
+      const flashing = clipsRef.current.find(
+        (c) => c.track === "video" && c.transition === "flash" && f >= c.start && f - c.start < 6,
+      );
+      if (flashing) {
+        const localFlash = f - flashing.start;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - localFlash / 6) * 0.85;
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
       }
     },
     [],
@@ -616,6 +882,17 @@ export function CerebroStudio() {
       drawFrame(frame);
     }
   }, [frame, clips, playing, drawFrame, syncMedia]);
+
+  // Export/preview canvas resolution follows the selected export preset.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const preset = EXPORT_PRESETS[exportPresetIdx];
+    if (canvas && (canvas.width !== preset.width || canvas.height !== preset.height)) {
+      canvas.width = preset.width;
+      canvas.height = preset.height;
+      sporesRef.current = null; // reseeds spores for the new canvas size
+    }
+  }, [exportPresetIdx]);
 
   // Playback loop.
   useEffect(() => {
@@ -646,7 +923,11 @@ export function CerebroStudio() {
           setAudioLevel(sum / data.length / 255);
           mctx.fillStyle = "rgba(0,0,0,0.35)";
           mctx.fillRect(0, 0, meter.width, meter.height);
-          mctx.fillStyle = "rgba(0,240,255,0.9)";
+          // Canvas 2D cannot read CSS var(); resolve the active theme color
+          // live so the meter always matches the selected theme exactly.
+          mctx.fillStyle =
+            getComputedStyle(canvasRef.current!).getPropertyValue("--primary").trim() ||
+            "#0ff";
           const bars = 48;
           for (let i = 0; i < bars; i++) {
             const v = data[Math.floor((i / bars) * data.length)] / 255;
@@ -697,6 +978,7 @@ export function CerebroStudio() {
       mediaMap.current.set(clip.id, el);
       setClips((cs) => [...cs, clip]);
       setSelectedId(clip.id);
+      toast.success(`${kind === "video" ? "Video" : "Audio"} clip added`);
     };
     input.click();
   };
@@ -706,6 +988,7 @@ export function CerebroStudio() {
       track: "text",
       name: text.slice(0, 16) || "caption",
       text,
+      sticker: "",
       start: frame,
       duration: 45,
       vfx: kinetic ? ["kinetic"] : [],
@@ -714,13 +997,49 @@ export function CerebroStudio() {
     setSelectedId(clip.id);
   };
 
+  const addStickerClip = (emoji: string) => {
+    const clip = baseClip({
+      track: "text",
+      name: `sticker ${emoji}`,
+      text: emoji,
+      sticker: emoji,
+      start: frame,
+      duration: 60,
+      keyframes: [
+        { frame: 0, opacity: 0, scale: 0.4 },
+        { frame: 8, opacity: 1, scale: 1.15 },
+        { frame: 14, opacity: 1, scale: 1 },
+      ],
+    });
+    setClips((cs) => [...cs, clip]);
+    setSelectedId(clip.id);
+    toast.success(`${emoji} sticker dropped at the playhead`);
+  };
+
+  const addSfxClip = async (kind: SfxId) => {
+    try {
+      const blob = await renderSfx(kind);
+      const url = URL.createObjectURL(blob);
+      const el = new Audio(url);
+      el.loop = false;
+      const clip = baseClip({
+        track: "audio",
+        name: `SFX · ${SFX_OPTIONS.find((s) => s.id === kind)?.label ?? kind}`,
+        src: url,
+        start: frame,
+        duration: Math.max(15, Math.round(0.6 * FPS) * 2),
+      });
+      mediaMap.current.set(clip.id, el);
+      setClips((cs) => [...cs, clip]);
+      setSelectedId(clip.id);
+      toast.success(`${kind} SFX added to the audio track`);
+    } catch {
+      toast.error("Could not render that sound effect");
+    }
+  };
+
   /**
    * Translate the AI Copilot's clip specs into real timeline clips.
-   *
-   * Specs arrive in frames already clamped to the 30s timeline, so this only
-   * maps them onto the studio's `Clip` shape and registers the media elements
-   * the render loop expects. Returns how many were actually added so the panel
-   * can report it accurately.
    */
   const addAiClips = (specs: CerebroAiClipSpec[]): number => {
     if (specs.length === 0) return 0;
@@ -780,11 +1099,13 @@ export function CerebroStudio() {
     const right: Clip = {
       ...selected,
       id: crypto.randomUUID(),
+      name: `${selected.name} · B`,
       start: frame,
       duration: selected.start + selected.duration - frame,
       keyframes: selected.keyframes.map((k) => ({ ...k, frame: k.frame - (frame - selected.start) })),
     };
     setClips((cs) => [...cs.filter((c) => c.id !== selected.id), left, right]);
+    setSelectedId(right.id);
     toast.success("Split at playhead");
   };
 
@@ -795,10 +1116,6 @@ export function CerebroStudio() {
       keyframes: [...selected.keyframes, { frame: local, opacity: 1, scale: 1 }],
     });
   };
-
-  // The Cerebro Studio timeline tools below (duplicate, ripple delete, blade,
-  // audio extraction, source replace, beat markers, motion tracking) were
-  // removed: they had no UI surface and were never reachable.
 
   const deleteSelected = () => {
     if (!selected) return;
@@ -848,7 +1165,7 @@ export function CerebroStudio() {
     }
   };
 
-  // ── AI auto-captions ──────────────────────────────────────────────────────
+  // ── AI auto-captions ──────────────────────────────────────────────────
   const recognizerRef = useRef<SpeechRecognizer | null>(null);
   const toggleCaptions = () => {
     if (listening) {
@@ -872,7 +1189,6 @@ export function CerebroStudio() {
           const text = res[0].transcript.trim();
           if (text) {
             addTextClip(text, true);
-            toast.success(`Caption: "${text.slice(0, 40)}"`);
           }
         }
       }
@@ -931,8 +1247,9 @@ export function CerebroStudio() {
       const blob = await done;
       // Native-aware save: a plain blob anchor is a silent no-op inside the
       // Capacitor APK's WebView, so the export must go through saveExport.
-      await saveExport(blob, "cerebro-export.webm");
-      toast.success(`Exported ${formatBytes(blob.size)} — ready to save`);
+      const preset = EXPORT_PRESETS[exportPresetIdx];
+      await saveExport(blob, `cerebro-export-${preset.label.replace(/\s+/g, "-").toLowerCase()}.webm`);
+      toast.success(`Exported ${formatBytes(blob.size)} at ${preset.label} — ready to save`);
     } catch {
       toast.error("Export failed — try again");
     } finally {
@@ -948,87 +1265,194 @@ export function CerebroStudio() {
     overlay: Layers,
   };
 
-  // ── Pro gate (server-side entitlement only; no local bypass) ────────────
-  if (!isPro) {
-    return (
-      <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-3 px-4 py-16 text-center">
-        <span className="flex size-16 items-center justify-center rounded-full border border-border bg-card">
-          {proStatus === undefined ? (
-            <Loader2 className="size-6 animate-spin text-muted-foreground" />
-          ) : (
-            <Lock className="size-7 text-muted-foreground" />
-          )}
-        </span>
-        <h1 className="text-2xl font-black tracking-tight">
-          Cerebro <span className="text-primary">Studio</span>
-        </h1>
-        <p className="max-w-md text-sm text-muted-foreground">
-          The multi-track editing engine — timeline, keyframes, AI captions,
-          chroma key and the Upside-Down VFX pack — is a Pro-tier module.
-          {proStatus?.isGuest
-            ? " Guest sessions cannot unlock it: create a full account first."
-            : " Access is granted by a referral link or today's daily PIN."}
-        </p>
-        <Button
-          onClick={() => setUpgradeOpen(true)}
-          disabled={proStatus === undefined}
-          className="glow-cyan font-bold"
-        >
-          <KeyRound className="size-4" /> Unlock Cerebro Studio
-        </Button>
-        <UpgradeModal
-          open={upgradeOpen}
-          onOpenChange={setUpgradeOpen}
-          feature="Cerebro / 3D Studio"
-        />
-      </div>
-    );
-  }
+  // Timeline px helpers: everything is computed in pixels so the zoomable
+  // lane scrolls horizontally under a fixed track-header column.
+  const timelinePx = TOTAL_FRAMES * pxPerFrame;
 
   const inspector = selected;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="flex items-center gap-2 text-xl font-black tracking-tight sm:text-2xl">
-            <Sparkles className="size-5 text-primary" /> Cerebro{" "}
-            <span className="text-primary">Studio</span>
+    <div className="flex min-h-[70dvh] flex-col gap-3 px-2 py-4 sm:px-4">
+      {/* ── Top bar: project title + free-tier badge + export cluster ─── */}
+      <header className="glass flex flex-wrap items-center gap-3 rounded-2xl px-3 py-2.5">
+        <span className="flex size-8 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary">
+          <Film className="size-4" />
+        </span>
+        <div className="min-w-0">
+          <h1 className="flex items-baseline gap-2 text-lg font-black tracking-tight">
+            Cerebro <span className="text-primary">Studio</span>
+            <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-widest text-primary">
+              all pro · free
+            </span>
           </h1>
-          <p className="font-mono text-[11px] text-muted-foreground">
-            multi-track engine · {FPS} fps · {TIMELINE_SECONDS}s timeline · frame {frame}
+          <p className="font-mono text-[10px] text-muted-foreground">
+            multi-track engine · {FPS} fps · {TIMELINE_SECONDS}s · frame {frame}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => addMediaClip("video")}>
-            <Film className="size-3.5" /> Video
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => addMediaClip("audio")}>
-            <Music className="size-3.5" /> Audio
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => addTextClip("New caption", true)}>
-            <Type className="size-3.5" /> Caption
-          </Button>
-          <Button size="sm" variant={listening ? "default" : "outline"} onClick={toggleCaptions}>
-            <Wand2 className="size-3.5" /> {listening ? "Listening…" : "AI captions"}
-          </Button>
-          <Button size="sm" variant={recording ? "destructive" : "outline"} onClick={() => void toggleVoiceover()}>
-            <Mic className="size-3.5" /> {recording ? "Stop" : "Voiceover"}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <select
+            value={exportPresetIdx}
+            onChange={(e) => setExportPresetIdx(Number(e.target.value))}
+            aria-label="Export resolution"
+            className="cursor-pointer rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-[11px] outline-none focus:border-primary"
+          >
+            {EXPORT_PRESETS.map((p, i) => (
+              <option key={p.label} value={i}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          <Button size="sm" className="font-bold" onClick={() => void exportMovie()} disabled={exporting}>
+            {exporting ? <Square className="size-3.5 animate-pulse" /> : <Download className="size-3.5" />}
+            {exporting ? "Rendering…" : "Export"}
           </Button>
         </div>
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_260px]">
-        {/* Preview + timeline */}
-        <div className="space-y-3">
+      {/* ── Workspace: media rail · preview · inspector ─────────────────── */}
+      <div className="grid gap-3 lg:grid-cols-[64px_minmax(0,1fr)_280px]">
+        {/* Left media/tool rail (CapCut-style vertical icon strip) */}
+        <nav
+          aria-label="Media tools"
+          className="glass flex flex-row justify-center gap-1 rounded-2xl p-2 lg:flex-col lg:justify-start"
+        >
+          {(
+            [
+              { id: "media", label: "Media", icon: Film },
+              { id: "text", label: "Text", icon: Type },
+              { id: "sticker", label: "Stickers", icon: Drama },
+              { id: "sfx", label: "SFX rack", icon: Music },
+              { id: "fx", label: "Effects", icon: Waves },
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={railTool === t.id}
+              title={t.label}
+              onClick={() => setRailTool(t.id)}
+              className={cn(
+                "flex cursor-pointer flex-col items-center gap-1 rounded-xl border px-2 py-2 transition-colors",
+                railTool === t.id
+                  ? "border-primary/60 bg-primary/10 text-primary"
+                  : "border-transparent text-muted-foreground hover:border-border hover:text-foreground",
+              )}
+            >
+              <t.icon className="size-4" />
+              <span className="text-[9px] font-semibold leading-none">{t.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        {/* Center column: tool panel + preview */}
+        <div className="min-w-0 space-y-3">
+          {/* Tool panel for the selected rail tool */}
+          <div className="glass rounded-2xl p-3">
+            {railTool === "media" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  media
+                </span>
+                <Button size="sm" variant="outline" onClick={() => addMediaClip("video")}>
+                  <Plus className="size-3.5" /> Add video
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => addMediaClip("audio")}>
+                  <Plus className="size-3.5" /> Add audio
+                </Button>
+                <Button
+                  size="sm"
+                  variant={recording ? "destructive" : "outline"}
+                  onClick={() => void toggleVoiceover()}
+                >
+                  <Mic className="size-3.5" /> {recording ? "Stop recording" : "Record voiceover"}
+                </Button>
+              </div>
+            )}
+            {railTool === "text" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  captions
+                </span>
+                <Button size="sm" variant="outline" onClick={() => addTextClip("New caption", true)}>
+                  <Type className="size-3.5" /> Caption
+                </Button>
+                <Button size="sm" variant={listening ? "default" : "outline"} onClick={toggleCaptions}>
+                  <Wand2 className="size-3.5" /> {listening ? "Listening…" : "AI auto-captions"}
+                </Button>
+              </div>
+            )}
+            {railTool === "sticker" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  stickers
+                </span>
+                {STICKER_SET.map((sticker) => (
+                  <button
+                    key={sticker}
+                    type="button"
+                    onClick={() => addStickerClip(sticker)}
+                    className="cursor-pointer rounded-lg border border-border bg-background/60 px-2.5 py-1.5 text-lg transition-colors hover:border-primary/50"
+                    aria-label={`Add ${sticker} sticker`}
+                  >
+                    {sticker}
+                  </button>
+                ))}
+              </div>
+            )}
+            {railTool === "sfx" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  sound effects rack
+                </span>
+                {SFX_OPTIONS.map((s) => (
+                  <Button key={s.id} size="sm" variant="outline" onClick={() => void addSfxClip(s.id)}>
+                    <Music className="size-3.5" /> {s.label}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {railTool === "fx" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  visual effects pack
+                </span>
+                {VFX_OPTIONS.map((v) => {
+                  const on = clips.some((c) => c.track === "overlay" && c.vfx.includes(v.id));
+                  return (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => addOverlayClip(v.id)}
+                      className={cn(
+                        "cursor-pointer rounded-lg border px-2 py-1.5 font-mono text-[10px] transition-colors",
+                        on
+                          ? "border-primary/60 bg-primary/15 text-primary"
+                          : "border-border text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {on ? "✓ " : ""}
+                      {v.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Preview + transport */}
           <div className="glass overflow-hidden rounded-2xl p-3">
-            <canvas
-              ref={canvasRef}
-              width={854}
-              height={480}
-              className="w-full rounded-xl bg-black"
-              aria-label="Cerebro Studio preview"
-            />
+            <div className="relative overflow-hidden rounded-xl bg-black">
+              <canvas
+                ref={canvasRef}
+                className="mx-auto w-full"
+                aria-label="Cerebro Studio preview"
+              />
+              {listening && (
+                <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-background/80 px-2 py-1 font-mono text-[10px] font-bold text-primary">
+                  <span className="size-1.5 animate-pulse rounded-full bg-primary" /> captions listening
+                </span>
+              )}
+            </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button size="sm" onClick={() => setPlaying((p) => !p)}>
                 {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
@@ -1036,6 +1460,12 @@ export function CerebroStudio() {
               </Button>
               <Button size="sm" variant="outline" onClick={() => setFrame(0)}>
                 <Square className="size-3.5" /> Home
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setFrame((f) => Math.max(0, f - FPS))}>
+                ‹ -1s
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setFrame((f) => Math.min(TOTAL_FRAMES - 1, f + FPS))}>
+                +1s ›
               </Button>
               <Button size="sm" variant="outline" onClick={splitSelected} disabled={!selected}>
                 <Scissors className="size-3.5" /> Split
@@ -1052,13 +1482,9 @@ export function CerebroStudio() {
                 max={TOTAL_FRAMES - 1}
                 value={frame}
                 onChange={(e) => setFrame(Number(e.target.value))}
-                className="ml-auto h-1 flex-1 accent-[var(--primary)]"
+                className="ml-auto h-1 min-w-32 flex-1 accent-[var(--primary)]"
                 aria-label="Playhead"
               />
-              <Button size="sm" className="glow-cyan" onClick={() => void exportMovie()} disabled={exporting}>
-                {exporting ? <Square className="size-3.5 animate-pulse" /> : <Download className="size-3.5" />}
-                Export
-              </Button>
             </div>
             <canvas
               ref={meterRef}
@@ -1068,101 +1494,18 @@ export function CerebroStudio() {
               aria-label="Master audio waveform"
             />
             <p className="mt-1 text-right font-mono text-[10px] text-muted-foreground">
-              master level {Math.round(audioLevel * 100)}%
+              master level {Math.round(audioLevel * 100)}% · {clips.length} clips
             </p>
           </div>
-
-          {/* Timeline */}
-          <div className="glass rounded-2xl p-3">
-            <div className="mb-2 flex items-center justify-between font-mono text-[10px] text-muted-foreground">
-              <span>timeline</span>
-              <span>frame {frame} / {TOTAL_FRAMES}</span>
-            </div>
-            <div className="relative space-y-1.5">
-              {totalTracks.map((kind) => {
-                const Icon = trackIcon[kind];
-                const lane = clips.filter((c) => c.track === kind);
-                return (
-                  <div key={kind} className="flex items-center gap-2">
-                    <span className="flex w-14 shrink-0 items-center gap-1 font-mono text-[10px] uppercase text-muted-foreground">
-                      <Icon className="size-3" /> {kind}
-                    </span>
-                    <div className="relative h-9 flex-1 overflow-hidden rounded-lg border border-border bg-black/40">
-                      {lane.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setSelectedId(c.id)}
-                          className={`absolute top-0.5 bottom-0.5 overflow-hidden rounded-md border px-1.5 text-left text-[10px] font-semibold transition-colors ${
-                            selectedId === c.id
-                              ? "border-primary bg-primary/30 text-primary"
-                              : "border-border bg-card/70 text-muted-foreground hover:text-foreground"
-                          }`}
-                          style={{
-                            left: `${(c.start / TOTAL_FRAMES) * 100}%`,
-                            width: `${Math.max(2, (c.duration / TOTAL_FRAMES) * 100)}%`,
-                          }}
-                        >
-                          <span className="block truncate">{c.name}</span>
-                        </button>
-                      ))}
-                      <div
-                        className="pointer-events-none absolute top-0 bottom-0 w-px bg-[var(--neon-2)] shadow-[0_0_8px_rgba(0,240,255,0.9)]"
-                        style={{ left: `${(frame / TOTAL_FRAMES) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <span className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
-                <Plus className="size-3" /> overlay FX:
-              </span>
-              {VFX_OPTIONS.map((v) => {
-                const on = clips.some((c) => c.track === "overlay" && c.vfx.includes(v.id));
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => addOverlayClip(v.id)}
-                    className={`rounded-lg border px-2 py-1 font-mono text-[10px] transition-colors ${
-                      on
-                        ? "border-[var(--neon-2)]/60 bg-[var(--neon-2)]/15 text-[var(--neon-2)]"
-                        : "border-border text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    <Waves className="mr-1 inline size-3" />
-                    {v.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Cerebro AI — the Gemini-powered copilot (script, captions,
-              timeline, asset and chat modes) streamed live */}
-          <CerebroAI
-            clips={clips}
-            selected={
-              inspector
-                ? { id: inspector.id, name: inspector.name, track: inspector.track }
-                : null
-            }
-            totalFrames={TOTAL_FRAMES}
-            fps={FPS}
-            onAddClips={addAiClips}
-            onPatchClip={applyAiPatch}
-          />
         </div>
 
-        {/* Inspector */}
+        {/* Right inspector */}
         <aside className="glass h-fit rounded-2xl p-3.5">
           <p className="mb-3 text-sm font-bold">Clip inspector</p>
           {!inspector ? (
             <p className="text-xs text-muted-foreground">
-              Select a clip on the timeline to edit its speed, mix, matte and
-              keyframes.
+              Select a clip on the timeline to edit its speed, mix, matte, ramp
+              and keyframes.
             </p>
           ) : (
             <div className="space-y-3 text-xs">
@@ -1170,7 +1513,7 @@ export function CerebroStudio() {
 
               <label className="block">
                 <span className="font-mono text-[10px] text-muted-foreground">
-                  speed {inspector.speed.toFixed(1)}x (0.1–10)
+                  base speed {inspector.speed.toFixed(1)}x (0.1–10)
                 </span>
                 <input
                   type="range"
@@ -1184,9 +1527,60 @@ export function CerebroStudio() {
               </label>
 
               <label className="block">
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  trim start (frame)
-                </span>
+                <span className="font-mono text-[10px] text-muted-foreground">speed ramp</span>
+                <div className="mt-1 grid grid-cols-2 gap-1.5">
+                  {RAMP_PRESETS.map((p) => {
+                    const active =
+                      Math.abs(inspector.rampFrom - p.from) < 0.01 &&
+                      Math.abs(inspector.rampTo - p.to) < 0.01;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => patchClip(inspector.id, { rampFrom: p.from, rampTo: p.to })}
+                        className={cn(
+                          "cursor-pointer rounded-lg border px-2 py-1.5 text-left font-mono text-[10px] transition-colors",
+                          active
+                            ? "border-primary/70 bg-primary/10 text-primary"
+                            : "border-border text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </label>
+
+              {inspector.track === "video" && (
+                <label className="block">
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    transition in
+                  </span>
+                  <div className="mt-1 grid grid-cols-3 gap-1.5">
+                    {TRANSITION_OPTIONS.map((tr) => (
+                      <button
+                        key={tr.id}
+                        type="button"
+                        aria-pressed={inspector.transition === tr.id}
+                        onClick={() => patchClip(inspector.id, { transition: tr.id })}
+                        className={cn(
+                          "cursor-pointer rounded-lg border px-1.5 py-1.5 font-mono text-[10px] transition-colors",
+                          inspector.transition === tr.id
+                            ? "border-primary/70 bg-primary/10 text-primary"
+                            : "border-border text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {tr.label}
+                      </button>
+                    ))}
+                  </div>
+                </label>
+              )}
+
+              <label className="block">
+                <span className="font-mono text-[10px] text-muted-foreground">trim start (frame)</span>
                 <input
                   type="number"
                   value={inspector.start}
@@ -1199,9 +1593,7 @@ export function CerebroStudio() {
                 />
               </label>
               <label className="block">
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  trim duration (frames)
-                </span>
+                <span className="font-mono text-[10px] text-muted-foreground">trim duration (frames)</span>
                 <input
                   type="number"
                   value={inspector.duration}
@@ -1269,7 +1661,7 @@ export function CerebroStudio() {
                       />
                     </label>
                   </div>
-                  <label className="flex items-center gap-2">
+                  <label className="flex cursor-pointer items-center gap-2">
                     <input
                       type="checkbox"
                       checked={inspector.denoise}
@@ -1281,7 +1673,7 @@ export function CerebroStudio() {
                     </span>
                   </label>
                   {inspector.track === "audio" && (
-                    <label className="flex items-center gap-2">
+                    <label className="flex cursor-pointer items-center gap-2">
                       <input
                         type="checkbox"
                         checked={inspector.muted}
@@ -1289,7 +1681,7 @@ export function CerebroStudio() {
                         className="accent-[var(--primary)]"
                       />
                       <span className="font-mono text-[10px] text-muted-foreground">
-                        mute track (silent)
+                        mute clip (silent)
                       </span>
                     </label>
                   )}
@@ -1297,22 +1689,50 @@ export function CerebroStudio() {
               )}
 
               {inspector.track === "overlay" && (
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={inspector.locked}
-                    onChange={(e) => patchClip(inspector.id, { locked: e.target.checked })}
-                    className="accent-[var(--primary)]"
-                  />
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    lock overlay (skip rendering)
-                  </span>
-                </label>
+                <div className="space-y-2">
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={inspector.locked}
+                      onChange={(e) => patchClip(inspector.id, { locked: e.target.checked })}
+                      className="accent-[var(--primary)]"
+                    />
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      lock overlay (skip rendering)
+                    </span>
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {VFX_OPTIONS.map((v) => {
+                      const on = inspector.vfx.includes(v.id);
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() =>
+                            patchClip(inspector.id, {
+                              vfx: on
+                                ? inspector.vfx.filter((x) => x !== v.id)
+                                : [...inspector.vfx, v.id],
+                            })
+                          }
+                          className={cn(
+                            "cursor-pointer rounded-md border px-1.5 py-1 font-mono text-[9px] transition-colors",
+                            on
+                              ? "border-primary/60 bg-primary/10 text-primary"
+                              : "border-border text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          {v.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
 
               {inspector.track === "video" && (
                 <div className="space-y-2 rounded-xl border border-border p-2.5">
-                  <label className="flex items-center gap-2">
+                  <label className="flex cursor-pointer items-center gap-2">
                     <input
                       type="checkbox"
                       checked={inspector.chromaOn}
@@ -1325,13 +1745,13 @@ export function CerebroStudio() {
                   </label>
                   {inspector.chromaOn && (
                     <>
-                      <label className="flex items-center justify-between gap-2">
+                      <label className="flex cursor-pointer items-center justify-between gap-2">
                         <span className="font-mono text-[10px] text-muted-foreground">key color</span>
                         <input
                           type="color"
                           value={inspector.chromaColor}
                           onChange={(e) => patchClip(inspector.id, { chromaColor: e.target.value })}
-                          className="h-6 w-10 rounded border border-border bg-transparent"
+                          className="h-6 w-10 cursor-pointer rounded border border-border bg-transparent"
                         />
                       </label>
                       <label className="block">
@@ -1396,7 +1816,7 @@ export function CerebroStudio() {
                     </label>
                   </div>
 
-                  <label className="flex items-center gap-2">
+                  <label className="flex cursor-pointer items-center gap-2">
                     <input
                       type="checkbox"
                       checked={inspector.blurMask}
@@ -1430,34 +1850,38 @@ export function CerebroStudio() {
                     value={inspector.text}
                     onChange={(e) => patchClip(inspector.id, { text: e.target.value })}
                     className="min-h-16 w-full resize-none rounded-lg border border-border bg-input/60 p-2 outline-none focus:border-primary"
-                    placeholder="Caption text"
+                    placeholder={inspector.sticker ? "Emoji / glyph" : "Caption text"}
                   />
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={inspector.vfx.includes("kinetic")}
-                      onChange={(e) =>
-                        patchClip(inspector.id, {
-                          vfx: e.target.checked
-                            ? [...inspector.vfx, "kinetic"]
-                            : inspector.vfx.filter((v) => v !== "kinetic"),
-                        })
-                      }
-                      className="accent-[var(--primary)]"
-                    />
-                    <span className="font-mono text-[10px] text-muted-foreground">kinetic captions</span>
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={inspector.behind}
-                      onChange={(e) => patchClip(inspector.id, { behind: e.target.checked })}
-                      className="accent-[var(--primary)]"
-                    />
-                    <span className="font-mono text-[10px] text-muted-foreground">
-                      text-behind-subject (needs chroma matte on video)
-                    </span>
-                  </label>
+                  {!inspector.sticker && (
+                    <>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={inspector.vfx.includes("kinetic")}
+                          onChange={(e) =>
+                            patchClip(inspector.id, {
+                              vfx: e.target.checked
+                                ? [...inspector.vfx, "kinetic"]
+                                : inspector.vfx.filter((v) => v !== "kinetic"),
+                            })
+                          }
+                          className="accent-[var(--primary)]"
+                        />
+                        <span className="font-mono text-[10px] text-muted-foreground">kinetic captions</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={inspector.behind}
+                          onChange={(e) => patchClip(inspector.id, { behind: e.target.checked })}
+                          className="accent-[var(--primary)]"
+                        />
+                        <span className="font-mono text-[10px] text-muted-foreground">
+                          text-behind-subject (needs chroma matte on video)
+                        </span>
+                      </label>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -1475,7 +1899,7 @@ export function CerebroStudio() {
                           keyframes: inspector.keyframes.filter((x) => x.frame !== k.frame),
                         })
                       }
-                      className="rounded border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground hover:text-destructive"
+                      className="cursor-pointer rounded border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground hover:text-destructive"
                       title="Remove keyframe"
                     >
                       f{k.frame}
@@ -1490,6 +1914,148 @@ export function CerebroStudio() {
           )}
         </aside>
       </div>
+
+      {/* ── Zoomable multi-track timeline with second ruler ─────────────── */}
+      <section className="glass rounded-2xl p-3">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+            timeline
+          </span>
+          <span className="font-mono text-[10px] text-muted-foreground">
+            frame {frame} / {TOTAL_FRAMES}
+          </span>
+          <label className="ml-auto flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
+            zoom
+            <input
+              type="range"
+              min={3}
+              max={24}
+              value={pxPerFrame}
+              onChange={(e) => setPxPerFrame(Number(e.target.value))}
+              className="w-24 accent-[var(--primary)]"
+              aria-label="Timeline zoom"
+            />
+            <span className="tabular-nums">{pxPerFrame}px/fr</span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-[56px_minmax(0,1fr)] gap-x-2">
+          {/* Track header column */}
+          <div className="flex flex-col gap-1.5">
+            {totalTracks.map((kind) => {
+              const Icon = trackIcon[kind];
+              const count = clips.filter((c) => c.track === kind).length;
+              return (
+                <div
+                  key={kind}
+                  className="flex h-16 items-center gap-1.5 rounded-lg border border-border/70 bg-background/50 px-1.5 font-mono text-[9px] uppercase text-muted-foreground"
+                >
+                  <Icon className="size-3.5 shrink-0 text-primary" />
+                  <span className="flex min-w-0 flex-col">
+                    <span>{kind}</span>
+                    <span className="tabular-nums opacity-60">{count}</span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Scrollable lane area (horizontal momentum + vertical flow) */}
+          <div className="overflow-x-auto overflow-y-hidden pb-1" data-testid="cerebro-timeline-scroll">
+            <div className="flex flex-col gap-1.5" style={{ width: Math.max(200, timelinePx) }}>
+              {/* Second ruler */}
+              <div
+                className="relative h-5 shrink-0 rounded-lg border border-border/60 bg-background/40"
+                aria-hidden
+              >
+                {Array.from({ length: TIMELINE_SECONDS + 1 }, (_, s) => (
+                  <span
+                    key={s}
+                    className="absolute top-0.5 font-mono text-[8px] text-muted-foreground/70"
+                    style={{ left: s * FPS * pxPerFrame + 3 }}
+                  >
+                    {s}s
+                  </span>
+                ))}
+              </div>
+
+              {totalTracks.map((kind) => (
+                <div key={kind} className="relative h-16 shrink-0 overflow-hidden rounded-lg border border-border bg-black/40">
+                  {clips
+                    .filter((c) => c.track === kind)
+                    .map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setSelectedId(c.id)}
+                        className={cn(
+                          "absolute top-0.5 bottom-0.5 cursor-pointer overflow-hidden rounded-md border px-1.5 text-left text-[10px] font-semibold transition-colors",
+                          selectedId === c.id
+                            ? "border-primary bg-primary/30 text-primary"
+                            : "border-border bg-card/70 text-muted-foreground hover:text-foreground",
+                        )}
+                        style={{
+                          left: c.start * pxPerFrame,
+                          width: Math.max((c.duration / TOTAL_FRAMES) * timelinePx, Math.max(10, c.duration * pxPerFrame)),
+                        }}
+                        title={`${c.name} · ${c.start}-${c.start + c.duration}`}
+                      >
+                        <span className="block truncate">
+                          {c.sticker && `${c.sticker} `}
+                          {c.name}
+                          {c.rampFrom !== 1 || c.rampTo !== 1 ? " ⏱" : ""}
+                          {c.transition !== "none" ? " ✦" : ""}
+                        </span>
+                      </button>
+                    ))}
+                  {/* Playhead */}
+                  <div
+                    className="pointer-events-none absolute top-0 bottom-0 w-px bg-[var(--neon-2)] shadow-[0_0_8px_rgba(0,240,255,0.9)]"
+                    style={{ left: frame * pxPerFrame }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        <p className="mt-1.5 font-mono text-[9px] text-muted-foreground/70">
+          Drag the zoom slider to scrub across the 30-second bed — lanes scroll
+          sideways under their headers. Click any block to inspect it.
+        </p>
+      </section>
+
+      {/* Cerebro AI — the copilot: script → timeline, asset grading, chat */}
+      <section className="glass rounded-2xl p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-bold">
+            <Sparkles className="size-4 text-primary" /> Cerebro AI copilot
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setCopilotOpen((o) => !o)}
+            aria-pressed={copilotOpen}
+          >
+            {copilotOpen ? "Hide copilot" : "Open copilot"}
+          </Button>
+        </div>
+        {copilotOpen && (
+          <div className="mt-2">
+            <CerebroAI
+              clips={clips}
+              selected={
+                inspector
+                  ? { id: inspector.id, name: inspector.name, track: inspector.track }
+                  : null
+              }
+              totalFrames={TOTAL_FRAMES}
+              fps={FPS}
+              onAddClips={addAiClips}
+              onPatchClip={applyAiPatch}
+            />
+          </div>
+        )}
+      </section>
     </div>
   );
 }

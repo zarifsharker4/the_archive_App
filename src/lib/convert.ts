@@ -91,7 +91,6 @@ export async function pdfToLongImage(
 
   // Uniform width for a clean strip; squeeze the whole strip if its height
   // would breach the canvas raster limit on very tall documents.
-  const widest = Math.max(...canvases.map((c) => c.width));
   const rawHeight = canvases.reduce((a, c) => a + (c.height / c.width), 0) * LONG_IMAGE_WIDTH;
   const squeeze = rawHeight > MAX_LONG_IMAGE_HEIGHT ? MAX_LONG_IMAGE_HEIGHT / rawHeight : 1;
   const outW = Math.max(1, Math.round(LONG_IMAGE_WIDTH * squeeze));

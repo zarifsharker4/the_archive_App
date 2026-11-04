@@ -42,7 +42,7 @@ import {
   Video,
   Wand2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 type Output = { name: string; blob: Blob };
@@ -192,13 +192,17 @@ function OutputCard({
   onSendToFeed?: (file: File) => void;
   previewUrl?: string | null;
 }) {
-  const Icon = kindIconOf(output.blob.type, output.name);
+  // kindIconOf resolves a Lucide component from metadata at render time;
+  // createElement keeps that a value evaluation, not a component definition.
+  const Icon = createElement(kindIconOf(output.blob.type, output.name), {
+    className: "size-6 shrink-0 text-primary",
+  });
   return (
     <div className="glass flex items-center gap-3 rounded-xl p-3">
       {previewUrl ? (
         <img src={previewUrl} alt="" className="h-12 w-20 shrink-0 rounded-md object-cover" />
       ) : (
-        <Icon className="size-6 shrink-0 text-primary" />
+        Icon
       )}
       <div className="min-w-0 flex-1">
         <p className="truncate font-mono text-xs font-semibold">{output.name}</p>
@@ -652,17 +656,17 @@ function AudioToVideoCreator({ onSendToFeed }: { onSendToFeed?: (file: File) => 
   const [pct, setPct] = useState(0);
   const [output, setOutput] = useState<Output | null>(null);
   const cancelRef = useRef({ aborted: false });
-  const [bgUrl, setBgUrl] = useState<string | null>(null);
-
+  // Object URLs are derived values, not state: derive with useMemo and revoke
+  // on change/unmount, so no effect has to setState synchronously.
+  const bgUrl = useMemo(
+    () => (background ? URL.createObjectURL(background) : null),
+    [background],
+  );
   useEffect(() => {
-    if (!background) {
-      setBgUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(background);
-    setBgUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [background]);
+    return () => {
+      if (bgUrl) URL.revokeObjectURL(bgUrl);
+    };
+  }, [bgUrl]);
   const audioUrl = useRef<string | null>(null);
   useEffect(() => {
     if (!audio) {

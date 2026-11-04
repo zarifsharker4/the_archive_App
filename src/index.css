@@ -1481,36 +1481,3 @@ html[data-realm="upside-down"] {
   filter: blur(1px);
 }
 
-/* The draggable floating switch — exists only inside the Upside Down. */
-.realm-switch {
-  background:
-    radial-gradient(120% 160% at 30% 20%, rgb(90 8 22 / 0.95), rgb(34 3 14 / 0.98));
-  border: 1px solid rgb(255 70 100 / 0.55);
-  box-shadow:
-    0 0 18px rgb(190 24 54 / 0.4),
-    inset 0 0 12px rgb(255 100 120 / 0.18);
-}
-
-.realm-switch:active,
-.realm-switch:focus-visible {
-  box-shadow:
-    0 0 26px rgb(190 24 54 / 0.65),
-    inset 0 0 14px rgb(255 100 120 / 0.3);
-}
-
-.realm-switch-knob {
-  background:
-    radial-gradient(circle at 32% 30%, #ffd7de, #ff5879 55%, #a30827 100%);
-  box-shadow: 0 0 10px rgb(255 70 100 / 0.7);
-  filter: saturate(1.1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html[data-realm="upside-down"] #root aside,
-  html[data-realm="upside-down"] #root header,
-  html[data-realm="upside-down"] #root nav,
-  .realm-dim,
-  .realm-switch-knob {
-    animation: none;
-  }
-}

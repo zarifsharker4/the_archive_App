@@ -65,33 +65,54 @@ ok(
 const owner = entitlementOf({ tag: "@Zarif_Sarker" });
 ok("the Master Owner is always Pro", owner.isPro === true && owner.tier === "master");
 
-console.log("\n[2] The studios cannot unlock themselves");
-const vfx = read("src/components/archive/ProVideoEditor.tsx");
+console.log("\n[2] Studio access model (Cerebro Pro suite free; others gated)");
 const cerebro = read("src/components/archive/CerebroStudio.tsx");
 ok(
-  "VFX Studio reads the server entitlement",
-  /api\.entitlements\.proStatus/.test(vfx),
+  "Cerebro Studio is free for every tier — no server entitlement gate",
+  !/api\.entitlements\.proStatus/.test(cerebro),
 );
 ok(
-  "VFX Studio has no local showUnlock bypass",
-  !/showUnlock/.test(vfx) && !/isPro\s*\|\|/.test(vfx),
+  "Cerebro Studio has no upgrade modal and no showUnlock bypass",
+  !/UpgradeModal/.test(cerebro) && !/showUnlock/.test(cerebro),
 );
 ok(
-  "Cerebro / 3D Studio reads the server entitlement",
-  /api\.entitlements\.proStatus/.test(cerebro),
+  "Cerebro Studio advertises the free Pro feature suite",
+  /all pro · free/.test(cerebro),
 );
+const prevfx =
+  read("src/components/archive/ProVideoEditor.tsx") +
+  read("src/main.tsx") +
+  read("src/components/archive/AppShell.tsx") +
+  read("src/components/archive/GridHub.tsx") +
+  read("src/components/archive/GridModules.tsx");
 ok(
-  "Cerebro / 3D Studio has no local showUnlock bypass",
-  !/showUnlock/.test(cerebro) && !/isPro\s*\|\|/.test(cerebro),
+  "the standalone VFX Studio module is permanently deleted",
+  !prevfx.includes("ProVideoEditor") && !/modules\/vfx"/.test(prevfx),
+);
+const voice = read("src/components/archive/VoiceNotebook.tsx");
+ok(
+  "Voice Notebook renders its Pro lock from the server tier",
+  /api\.vault\.vault/.test(voice) && /Voice Notebook is Pro/.test(voice),
+);
+const voiceNotes = read("src/convex/voiceNotes.ts");
+ok(
+  "Voice Notebook data is gated server-side with requirePro",
+  /requirePro\(ctx\)/.test(voiceNotes),
+);
+const harrington = read("src/components/archive/HarringtonAI.tsx");
+ok(
+  "Harrington AI stays Pro-gated in the UI",
+  /entitlement\.isPro/.test(harrington) && !/showUnlock/.test(harrington),
+);
+const aiStudio = read("src/convex/aiStudio.ts");
+ok(
+  "the streaming endpoint refuses Harrington for non-Pro callers",
+  /Harrington AI is a Premium module/.test(aiStudio),
 );
 const modal = read("src/components/archive/UpgradeModal.tsx");
 ok(
   "the upgrade path redeems a real entitlement",
   /api\.referrals\.redeemPremium/.test(modal),
-);
-ok(
-  "both studios open the upgrade modal",
-  /<UpgradeModal/.test(vfx) && /<UpgradeModal/.test(cerebro),
 );
 const referrals = read("src/convex/referrals.ts");
 ok(

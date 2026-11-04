@@ -155,8 +155,8 @@ ok(
 console.log("\n[3] Module UI");
 
 ok(
-  "the module is named Theme & Background Music",
-  /Theme &amp; Background Music/.test(tabs),
+  "the module is named Themes, Music, UI & Scaling Presets",
+  /Themes, Music, UI &amp; Scaling Presets/.test(tabs),
 );
 ok("the Themes tab exists", /<TabsTrigger value="themes"/.test(tabs));
 ok("the Music tab exists", /<TabsTrigger value="music"/.test(tabs));

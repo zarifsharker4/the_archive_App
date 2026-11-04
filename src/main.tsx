@@ -64,6 +64,11 @@ const ReservePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({
 const GhostInboxPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GhostInboxPage })));
 const ArchiveStudioPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ArchiveStudioPage })));
 const CerebroStudio = lazy(() => import("./components/archive/CerebroStudio.tsx").then((m) => ({ default: m.CerebroStudio })));
+const VoiceNotebook = lazy(() =>
+  import("./components/archive/VoiceNotebook.tsx").then((m) => ({
+    default: m.VoiceNotebook,
+  })),
+);
 const RadarDrop = lazy(() => import("./components/archive/RadarDrop.tsx").then((m) => ({ default: m.RadarDrop })));
 const StegoShield = lazy(() => import("./components/archive/StegoShield.tsx").then((m) => ({ default: m.StegoShield })));
 const GhostDropPage = lazy(() => import("./pages/GhostDropPage.tsx"));
@@ -581,7 +586,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="ghost" element={<Navigate to="/dashboard/nina" replace />} />
                 <Route path="ghost-inbox" element={<Navigate to="/dashboard/nina" replace />} />
                 <Route path="cerebro" element={<Navigate to="/dashboard/tools/cerebro" replace />} />
-                <Route path="vfx" element={<Navigate to="/dashboard/modules/vfx" replace />} />
+                <Route path="vfx" element={<Navigate to="/dashboard/tools/cerebro" replace />} />
                 <Route path="audio" element={<Navigate to="/dashboard/modules/audio" replace />} />
                 <Route path="logs" element={<Navigate to="/dashboard/modules/logs" replace />} />
                 <Route path="pin" element={<Navigate to="/dashboard/modules/pin" replace />} />
@@ -592,6 +597,9 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="tools/studio" element={<ToolRoute toolKey="studio"><ArchiveStudioPage /></ToolRoute>} />
                 <Route path="tools/pdf" element={<Navigate to="/dashboard/tools/studio" replace />} />
                 <Route path="tools/cerebro" element={<ToolRoute toolKey="cerebro"><CerebroStudio /></ToolRoute>} />
+                {/* Voice Notebook — Pro-tier transcription in its own module.
+                    The component itself carries the server-backed Pro gate. */}
+                <Route path="tools/voice" element={<ToolRoute toolKey="voice"><VoiceNotebook /></ToolRoute>} />
                 <Route path="tools/harrington" element={<ToolRoute toolKey="harrington"><HarringtonAIPage /></ToolRoute>} />
                 <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />
                 <Route path="tools/shield" element={<ToolRoute toolKey="shield"><StegoShield /></ToolRoute>} />

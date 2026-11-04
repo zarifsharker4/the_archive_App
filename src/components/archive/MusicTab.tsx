@@ -77,7 +77,7 @@ interface MusicTabProps {
 }
 
 /**
- * Music tab of the Theme & Background Music module.
+ * Music tab of the Themes, Music, UI & Scaling Presets module.
  *
  * 25 curated cloud tracks, each with a Download button that moves the full
  * file into this device's persistent vault (IndexedDB). Downloaded tracks are

@@ -1,5 +1,5 @@
 /**
- * Background music player (Theme & Background Music → Music tab).
+ * Background music player (Themes, Music, UI & Scaling Presets → Music tab).
  *
  * One `<audio>` element lives outside React, owned by this singleton, so a
  * track keeps playing while the router swaps every screen in the shell. The

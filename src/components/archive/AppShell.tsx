@@ -12,7 +12,6 @@ import {
   BarChart3,
   Bot,
   CloudOff,
-  Disc,
   Fingerprint,
   Flame,
   Ghost,
@@ -22,6 +21,7 @@ import {
   Lock,
   Menu,
   MessageSquare,
+  Mic,
   Palette,
   PanelLeft,
   Plus,
@@ -47,17 +47,11 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from "@/components/ui/drawer";
-import { useEffect, useSyncExternalStore, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
 import { LoginPinGate } from "./LoginPinGate";
-import { PanicLockButton } from "./PanicLock";
 import { AmbientMuteButton } from "./AudioControls";
-import {
-  GhostDashboard,
-  ghostModeOn,
-  subscribeGhostMode,
-} from "./NotesEngine";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
@@ -79,7 +73,7 @@ const NAV = [
   { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true },
   {
     to: "/dashboard/themes",
-    label: "Theme & Background Music",
+    label: "Themes, Music, UI & Scaling Presets",
     icon: Palette,
     end: true,
   },
@@ -97,7 +91,7 @@ const NAV = [
  */
 const MODULE_NAV = [
   { to: "/dashboard/users", label: "User Directory", icon: Users, ownerOnly: false },
-  { to: "/dashboard/modules/vfx", label: "VFX Studio", icon: Disc, ownerOnly: false },
+  { to: "/dashboard/tools/voice", label: "Voice Notebook", icon: Mic, ownerOnly: false },
   { to: "/dashboard/modules/audio", label: "Audio Command", icon: Radio, ownerOnly: false },
   { to: "/dashboard/modules/logs", label: "System Logs", icon: HardDrive, ownerOnly: false },
   { to: "/dashboard/modules/pin", label: "Security PIN Hub", icon: Lock, ownerOnly: false },
@@ -113,7 +107,7 @@ const MODULE_NAV = [
  * It replaced a ten-chip strip whose labels could not fit a phone's width, so
  * every label was clipped and the row bled past its container. Four targets at
  * a readable size is what a reachable bottom bar actually holds; the remaining
- * destinations (AI Studio, Theme & Background Music, Forums, Community,
+ * destinations (AI Studio, Themes, Music, UI & Scaling Presets, Forums, Community,
  * Reserve, Cerebro, Studio, Radar, Shield, Nina) stay reachable from the
  * desktop rail and the module console, and "Create" is not a route at all —
  * it opens the composer, exactly
@@ -128,11 +122,6 @@ const MODULE_NAV = [
  * below the 44px minimum. */
 const MOBILE_TAB_CLASS =
   "relative flex min-h-12 min-w-0 flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-center text-[10px] leading-tight transition-colors";
-
-/** Section 9.2: the decoy dashboard replaces the real app in Ghost Mode. */
-function useGhostMode(): boolean {
-  return useSyncExternalStore(subscribeGhostMode, ghostModeOn, () => false);
-}
 
 /** Desktop workspace preferences — restored on the next launch. */
 const DESKTOP_RAIL_KEY = "archive.desktop.rail";
@@ -159,7 +148,6 @@ function Shell() {
   const { user } = useAuth();
   const { openComposer } = useComposer();
   const location = useLocation();
-  const ghostMode = useGhostMode();
 
   // Desktop: both rails are collapsible (View menu, Ctrl+B / Ctrl+Shift+B) so
   // the workspace can be widened to a single reading column.
@@ -219,15 +207,9 @@ function Shell() {
     };
   }, []);
 
-  // Ghost Mode renders a convincing dummy dashboard instead of the real app.
-  if (ghostMode) {
-    return (
-      <div className="min-h-dvh bg-background text-foreground">
-        <GhostDashboard />
-      </div>
-    );
-  }
-
+  // Ghost / Decoy Mode has been removed entirely — the Privacy Shield (Panic
+  // Lock 2.0) now covers duress scenarios by replacing the screen with the
+  // fake developer view from Settings, and no decoy dashboard survives.
   return (
     <div className="min-h-dvh bg-background text-foreground">
       {/* ── Desktop: top menu bar + multi-column workspace ──────────────── */}
@@ -241,7 +223,6 @@ function Shell() {
             <>
               <OfflineBadge pending={pending} online={online} />
               <AmbientMuteButton />
-              <PanicLockButton />
             </>
           }
         />
@@ -362,7 +343,9 @@ function Shell() {
                 {user.email ?? "local session"}
               </p>
               <div className="mt-2 border-t border-border pt-2">
-                <PanicLockButton className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-mono text-[10px] uppercase tracking-widest text-muted-foreground transition-colors hover:bg-muted hover:text-destructive" />
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  Privacy Shield lives in Settings
+                </span>
               </div>
             </div>
           )}
@@ -423,9 +406,9 @@ function Shell() {
           <div className="flex shrink-0 items-center gap-0.5">
             <OfflineBadge pending={pending} online={online} />
             <AmbientMuteButton />
-            <PanicLockButton />
             {/* Settings moved up here from the bottom bar, next to the other
-                top-level system triggers (Panic Lock / Nina). */}
+                top-level system triggers. Privacy Shield (Panic Lock) lives in
+                Settings now — no stealth trigger sits in the shell header. */}
             <Button
               variant="ghost"
               size="icon"

@@ -5,7 +5,7 @@
  * priority order:
  *
  *   1. **The official catalogue's default track** (`defaultAmbientTrackUrl()`):
- *      the cloud master uploaded through Theme & Background Music → Music
+ *      the cloud master uploaded through Themes, Music, UI & Scaling Presets → Music
  *      (Convex Storage) when one exists, otherwise the ambient loop bundled in
  *      `public/audio/ambient-drone.mp3`.
  *   2. **Local bundled track** — `ambient-drone.mp3`, shipped inside
@@ -197,7 +197,7 @@ export class AmbientEngine {
   private track = "";
   private started = false;
   /**
-   * Set while the Theme & Background Music player owns the speakers. The
+   * Set while the Themes, Music, UI & Scaling Presets player owns the speakers. The
    * ambient bed must not restart on the next pointerdown mid-track, so this is
    * checked by every start path and is not a persisted mute.
    */

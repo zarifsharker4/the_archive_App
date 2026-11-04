@@ -83,7 +83,7 @@
       "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Theme & Background Music",
+      "name": "Themes, Music, UI & Scaling Presets",
       "short_name": "Music",
       "description": "Themes and the 25-track offline music vault",
       "url": "/dashboard/themes?tab=music",

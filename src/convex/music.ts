@@ -6,7 +6,7 @@ import { isOwnerTag, requireUser } from "./util";
 /**
  * CLOUD BACKGROUND-MUSIC LIBRARY.
  *
- * The Theme & Background Music catalogue (`src/lib/music-vault.ts`) addresses 25
+ * The Themes, Music, UI & Scaling Presets catalogue (`src/lib/music-vault.ts`) addresses 25
  * fixed tracks by a stable id ("kids", "eulogy", …). Until now the audio had to
  * live either in an object bucket configured at build time
  * (`VITE_MUSIC_BUCKET_URL`) or in the packaged `/audio/vault` mount — so on the

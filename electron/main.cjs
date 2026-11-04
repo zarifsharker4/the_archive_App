@@ -25,7 +25,7 @@ const APP_SCHEME = "archive";
 const APP_HOST = "bundle";
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 
-// Theme & Background Music: the packaged renderer starts a vault track from a
+// Themes, Music, UI & Scaling Presets: the packaged renderer starts a vault track from a
 // real click, but Chromium still applies its autoplay policy to the media
 // element after a source swap. This switch only governs the app's own window;
 // it is applied before `app.ready` so it takes effect on the first document.
@@ -149,7 +149,7 @@ function buildMenu(win) {
           click: send("go-community"),
         },
         { type: "separator" },
-        { label: "Theme & Background Music", click: send("go-themes") },
+        { label: "Themes, Music, UI & Scaling Presets", click: send("go-themes") },
         { label: "Profile", click: send("go-profile") },
         {
           label: "Settings",
