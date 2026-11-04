@@ -100,7 +100,7 @@ The AI key resolution order (shared by `/ai/stream` and `chat:send`, configured 
 1. **The caller's own key**, when they have saved one in *API Integrations → My AI keys*. This is an explicit replacement, so a member paying for their own key never spends the owner's credits.
 2. The per-assistant deployment key (`HENDERSON_AI_OPENROUTER_KEY` / `ARCHIVE_AI_OPENROUTER_KEY` / `GEMINI_API_KEY`) — the system-wide default, owned by the Master Owner.
 3. The Master Owner's saved system key in the users table (`masterApiKey.readSystemKey`).
-4. The assistant's **fallback transport** (`PROVIDERS[x].fallback`): Archive AI and Cerebro AI retry the same prompt/persona on the Henderson OpenRouter transport when their own dedicated key is refused, so one revoked key cannot take an assistant offline. The API Integrations panel reports that state as `FALLBACK`.
+4. The assistant's **fallback transport** (`PROVIDERS[x].fallback`): Archive AI retries the same prompt/persona on the Henderson OpenRouter transport when its own dedicated key is refused, so one revoked key cannot take it offline. The API Integrations panel reports that state as `FALLBACK`. Cerebro AI has **no fallback**: it runs on Google Gemini exclusively (the studio surfaces any Gemini key error directly), while Henderson/Harrington AI handle all OpenRouter routing.
 
 A refused credential short-circuits to the next candidate and surfaces a message naming which case failed — 401/403, and Google's `400 "API key not valid"`, are all treated as key rejections rather than model failures. That is what makes the chat panels readable and recoverable from inside the app.
 

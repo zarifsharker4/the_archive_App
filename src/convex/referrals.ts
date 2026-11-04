@@ -681,167 +681,144 @@ export const getDailyPinState = query({
 
 // ── Redemption: Singular Referral Link OR Daily PIN ────────────────────────
 
-/** Redeem a referral token OR daily PIN. */
-export const redeemPremium = mutation({
-  args: { code: v.string() },
-  handler: async (ctx, { code }) => {
-    const { userId, user } = await requireUser(ctx);
+/** Every redemption outcome is a plain value, never a thrown error envelope. */
+export type RedeemResult =
+  | { ok: true; method: "daily_pin" | "referral_link"; needsPinSetup: boolean }
+  | { ok: false; error: string };
 
-    // Guests are throwaway demo sessions and can never unlock a permanent
-    // paid tier. Enforced here — not just in the UI — so a crafted client
-    // cannot promote an anonymous account with a 4-digit PIN.
-    if (isGuestUser(user)) {
-      throw new Error(
-        "Guest sessions cannot unlock Premium. Create a full account with an email address first.",
-      );
-    }
+/** Grant Pro on the caller's row (clearing any stale revocation marker). */
+async function grantPro(
+  ctx: MutationCtx,
+  userId: Doc<"users">["_id"],
+  user: Doc<"users">,
+  method: "daily_pin" | "referral_link",
+): Promise<RedeemResult> {
+  await ctx.db.patch(userId, {
+    proUnlocked: true,
+    premiumRevokedAt: undefined,
+  });
+  return { ok: true, method, needsPinSetup: !user.proPinHash };
+}
 
-    if (user.proUnlocked && !user.premiumRevokedAt) {
-      throw new Error("This account already has Lifetime Premium access");
-    }
-
-    if (user.proUnlocked && user.premiumRevokedAt) {
-      const clean = code.trim();
-
-      if (/^\d{4}$/.test(clean)) {
-        const owner = await findOwnerUser(ctx.db);
-
-        if (!owner || !owner.dailyPinHash) {
-          throw new Error("Daily PIN not configured by owner");
-        }
-
-        const now = Date.now();
-        const DAY_MS = 24 * 60 * 60 * 1000;
-        const expiresAt = (owner.dailyPinLastRotated ?? 0) + DAY_MS;
-
-        if (now > expiresAt) {
-          throw new Error("The daily PIN has expired. Ask the owner for today's PIN.");
-        }
-
-        if (!pinHashMatches(owner.dailyPinHash, clean)) {
-          throw new Error("Incorrect daily PIN. Check the number and try again.");
-        }
-
-        const dailyTokenRow = await ctx.db
-          .query("referrals")
-          .withIndex("by_daily_pin", (q) => q.eq("dailyPin", clean))
-          .first();
-
-        if (dailyTokenRow && !dailyTokenRow.redeemedBy) {
-          await ctx.db.patch(dailyTokenRow._id, {
-            redeemedBy: userId,
-            redeemedTag: user.tag,
-            redeemedAt: now,
-          });
-        }
-
-        await ctx.db.patch(userId, {
-          proUnlocked: true,
-          premiumRevokedAt: undefined,
-        });
-
-        return { method: "daily_pin", needsPinSetup: !user.proPinHash };
-      }
-
-      if (!/^[0-9a-f]{48}$/.test(clean)) {
-        throw new Error("Invalid code format");
-      }
-
-      const row = await ctx.db
-        .query("referrals")
-        .withIndex("by_token", (q) => q.eq("token", tokenHash(clean)))
-        .first();
-
-      if (!row) throw new Error("Unknown referral code");
-      if (row.redeemedAt || row.redeemedBy) {
-        throw new Error("This referral link has already been used and is now dead");
-      }
-
-      await ctx.db.patch(row._id, {
-        redeemedBy: userId,
-        redeemedTag: user.tag,
-        redeemedAt: Date.now(),
-      });
-
-      await ctx.db.patch(userId, {
-        proUnlocked: true,
-        premiumRevokedAt: undefined,
-      });
-
-      return { method: "referral_link", needsPinSetup: !user.proPinHash };
-    }
-
-    const clean = code.trim();
-
-    if (/^\d{4}$/.test(clean)) {
-      const owner = await ctx.db
-        .query("users")
-        .withIndex("by_tag", (q) => q.eq("tag", OWNER_TAG))
-        .first();
-
-      if (!owner || !owner.dailyPinHash) {
-        throw new Error("Daily PIN not configured by owner");
-      }
-
-      const now = Date.now();
-      const DAY_MS = 24 * 60 * 60 * 1000;
-      const expiresAt = (owner.dailyPinLastRotated ?? 0) + DAY_MS;
-
-      if (now > expiresAt) {
-        throw new Error("The daily PIN has expired. Ask the owner for today's PIN.");
-      }
-
-      if (!pinHashMatches(owner.dailyPinHash, clean)) {
-        throw new Error("Incorrect daily PIN. Check the number and try again.");
-      }
-
-      const dailyTokenRow = await ctx.db
-        .query("referrals")
-        .withIndex("by_daily_pin", (q) => q.eq("dailyPin", clean))
-        .first();
-
-      if (dailyTokenRow && !dailyTokenRow.redeemedBy) {
-        await ctx.db.patch(dailyTokenRow._id, {
-          redeemedBy: userId,
-          redeemedTag: user.tag,
-          redeemedAt: now,
-        });
-      }
-
-      await ctx.db.patch(userId, {
-        proUnlocked: true,
-        premiumRevokedAt: undefined,
-      });
-
-      return { method: "daily_pin", needsPinSetup: !user.proPinHash };
-    }
-
-    if (!/^[0-9a-f]{48}$/.test(clean)) {
-      throw new Error("Invalid code format. Use a 4-digit PIN or a referral link token.");
-    }
-
-    const row = await ctx.db
-      .query("referrals")
-      .withIndex("by_token", (q) => q.eq("token", tokenHash(clean)))
-      .first();
-
-    if (!row) throw new Error("Unknown referral code");
-    if (row.redeemedAt || row.redeemedBy) {
-      throw new Error("This referral link has already been used and is now dead");
-    }
-
-    await ctx.db.patch(row._id, {
+/** Validate + consume today's 4-digit daily PIN against the owner row. */
+async function redeemDailyPin(
+  ctx: MutationCtx,
+  userId: Doc<"users">["_id"],
+  user: Doc<"users">,
+  pin: string,
+): Promise<RedeemResult> {
+  const owner = await findOwnerUser(ctx.db);
+  if (!owner || !owner.dailyPinHash) {
+    return { ok: false, error: "Daily PIN not configured by owner" };
+  }
+  const now = Date.now();
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const expiresAt = (owner.dailyPinLastRotated ?? 0) + DAY_MS;
+  if (now > expiresAt) {
+    return {
+      ok: false,
+      error: "The daily PIN has expired. Ask the owner for today's PIN.",
+    };
+  }
+  if (!pinHashMatches(owner.dailyPinHash, pin)) {
+    return {
+      ok: false,
+      error: "Incorrect daily PIN. Check the number and try again.",
+    };
+  }
+  const dailyTokenRow = await ctx.db
+    .query("referrals")
+    .withIndex("by_daily_pin", (q) => q.eq("dailyPin", pin))
+    .first();
+  if (dailyTokenRow && !dailyTokenRow.redeemedBy) {
+    await ctx.db.patch(dailyTokenRow._id, {
       redeemedBy: userId,
       redeemedTag: user.tag,
-      redeemedAt: Date.now(),
+      redeemedAt: now,
     });
+  }
+  return grantPro(ctx, userId, user, "daily_pin");
+}
 
-    await ctx.db.patch(userId, {
-      proUnlocked: true,
-      premiumRevokedAt: undefined,
-    });
+/** Validate + consume a single-use 48-hex referral token. */
+async function redeemReferralToken(
+  ctx: MutationCtx,
+  userId: Doc<"users">["_id"],
+  user: Doc<"users">,
+  token: string,
+): Promise<RedeemResult> {
+  if (!/^[0-9a-f]{48}$/.test(token)) {
+    return {
+      ok: false,
+      error: "Invalid code format. Use a 4-digit PIN or a referral link token.",
+    };
+  }
+  const row = await ctx.db
+    .query("referrals")
+    .withIndex("by_token", (q) => q.eq("token", tokenHash(token)))
+    .first();
+  if (!row) return { ok: false, error: "Unknown referral code" };
+  if (row.redeemedAt || row.redeemedBy) {
+    return {
+      ok: false,
+      error: "This referral link has already been used and is now dead",
+    };
+  }
+  await ctx.db.patch(row._id, {
+    redeemedBy: userId,
+    redeemedTag: user.tag,
+    redeemedAt: Date.now(),
+  });
+  return grantPro(ctx, userId, user, "referral_link");
+}
 
-    return { method: "referral_link", needsPinSetup: !user.proPinHash };
+/**
+ * Redeem a referral token OR the daily broadcast PIN.
+ *
+ * Bulletproof by contract: every validation failure — wrong PIN format, wrong
+ * PIN, expired PIN, dead token, guest session, already-Premium — is *returned*
+ * as a structured \`{ ok: false, error }\` result instead of thrown, so the
+ * handler runtime never reports an "Uncaught Error" envelope and every client
+ * renders the same message as ordinary feedback. Unexpected backend faults are
+ * caught and surfaced through the same shape instead of crashing the handler.
+ */
+export const redeemPremium = mutation({
+  args: { code: v.string() },
+  handler: async (ctx, { code }): Promise<RedeemResult> => {
+    try {
+      const { userId, user } = await requireUser(ctx);
+
+      // Guests are throwaway demo sessions and can never unlock a permanent
+      // paid tier — enforced server-side so a crafted client cannot promote
+      // an anonymous account with a 4-digit PIN.
+      if (isGuestUser(user)) {
+        return {
+          ok: false,
+          error:
+            "Guest sessions cannot unlock Premium. Create a full account with an email address first.",
+        };
+      }
+      if (user.proUnlocked && !user.premiumRevokedAt) {
+        return {
+          ok: false,
+          error: "This account already has Lifetime Premium access",
+        };
+      }
+
+      const clean = code.trim();
+      if (/^\d{4}$/.test(clean)) {
+        return await redeemDailyPin(ctx, userId, user, clean);
+      }
+      return await redeemReferralToken(ctx, userId, user, clean);
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : "Something went wrong on the server while redeeming that code. Try again.",
+      };
+    }
   },
 });
 

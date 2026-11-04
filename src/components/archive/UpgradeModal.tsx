@@ -50,7 +50,11 @@ export function UpgradeModal({
     setBusy(true);
     setError(null);
     try {
-      await redeem({ code: value });
+      const result = await redeem({ code: value });
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
       setCode("");
       toast.success("Premium unlocked — Pro tools are now active");
       onOpenChange(false);

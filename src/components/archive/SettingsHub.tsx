@@ -366,7 +366,13 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
     setBusy(true);
     setNotice(null);
     try {
-      await redeem({ code });
+      const result = await redeem({ code });
+      if (!result.ok) {
+        // Structured backend feedback — rendered as ordinary card copy, not a
+        // crashed handler.
+        setNotice({ kind: "err", text: result.error });
+        return;
+      }
       try {
         localStorage.setItem("archive.mode", "pro");
       } catch {
@@ -576,7 +582,11 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
             setBusy(true);
             try {
               const codeToRedeem = mode === "pin" ? pinCode : code;
-              await redeem({ code: codeToRedeem });
+              const result = await redeem({ code: codeToRedeem });
+              if (!result.ok) {
+                toast.error(result.error);
+                return;
+              }
               toast.success(
                 mode === "pin"
                   ? "Premium unlocked via daily PIN — set your PIN on the next step"

@@ -57,8 +57,13 @@ export function UnlockPage() {
     redeem({ code: token })
       .then((result) => {
         if (cancelled) return;
+        if (!result.ok) {
+          setStatus("error");
+          setMessage(result.error);
+          return;
+        }
         setStatus("done");
-        setMethodTyped(result.method as "referral_link" | "daily_pin");
+        setMethodTyped(result.method);
         rememberProMode();
         toast.success(
           result.method === "daily_pin"
@@ -93,8 +98,13 @@ export function UnlockPage() {
     redeem({ code: pendingPin })
       .then((result) => {
         if (cancelled) return;
+        if (!result.ok) {
+          setStatus("error");
+          setMessage(result.error);
+          return;
+        }
         setStatus("done");
-        setMethodTyped(result.method as "referral_link" | "daily_pin");
+        setMethodTyped(result.method);
         rememberProMode();
         toast.success(
           result.method === "daily_pin"

@@ -39,6 +39,7 @@ const accounts = read("src/lib/accounts.ts");
 const main = read("src/main.tsx");
 const landing = read("src/pages/Landing.tsx");
 const emailOtp = read("src/convex/auth/emailOtp.ts");
+const tagAuth = read("src/convex/auth/tagAuth.ts");
 const manifest = read("public/manifest.webmanifest");
 
 console.log("\n[1] Cross-domain session handoff actually delivers a token");
@@ -182,43 +183,41 @@ ok(
 );
 ok("landing labels the feature \"Nina Project\"", landing.includes("Nina Project"));
 
-console.log('\n[6] Auth email sender identity is "Hawkins Lab The Archive"');
+console.log('\n[6] Auth email sender identity is the built-in transport');
 
 ok(
   "sender name is a hardcoded constant",
   emailOtp.includes(
-    'export const AUTH_EMAIL_SENDER_NAME = "Hawkins Lab The Archive";',
+    'export const AUTH_EMAIL_SENDER_NAME = "Hawkins Lab - The Archive";',
   ),
 );
 ok(
-  "the branded generic send is preferred over the OTP letterhead",
-  // The gateway's `/v1/email/otp` endpoint renders a letterhead of its own,
-  // which is how an unrelated platform project name reached the From header.
-  // The generic send takes our `from` header, so it must be tried first.
-  emailOtp.indexOf("/v1/email/send") !== -1 &&
-    emailOtp.indexOf("/v1/email/send") < emailOtp.indexOf("/v1/email/otp"),
+  "no external email gateway or Resend transport remains",
+  // The external gateway and Resend were removed permanently from the
+  // backend: no external email endpoint or API is read by the auth mailer.
+  !emailOtp.includes("/v1/email/") && !emailOtp.includes("Resend."),
 );
 ok(
-  "the From header is built from that constant",
-  // Composed by `senderHeader()` and used for the actual send, so the display
-  // name can never diverge from the constant.
-  /function senderHeader\(\): string \{\s*\n\s*return `\$\{AUTH_EMAIL_SENDER_NAME\} </.test(
-    emailOtp,
-  ) && emailOtp.includes("from: senderHeader()"),
+  "the built-in transport delivers through one branded entry point",
+  // Both the email-OTP provider and the tag-first sign-in flow emit through
+  // `sendAuthCode`, so the branded sender line has a single source of truth
+  // and the delivery never needs the Node http stack (fetch-free).
+  /export async function sendAuthCode\(/.test(emailOtp) &&
+    tagAuth.includes('import { sendAuthCode } from "./emailOtp"') &&
+    tagAuth.includes("await sendAuthCode(") &&
+    !emailOtp.includes("fetch("),
 );
 ok(
-  "every branding field is sent to the gateway",
-  ["senderName", "brandName", "appName", "subject"].every((field) =>
-    emailOtp.includes(`${field}:`),
-  ),
+  "the built-in delivery renders the branded code line",
+  emailOtp.includes("[AUTH MAIL]") &&
+    emailOtp.includes("sign-in code for") &&
+    emailOtp.includes('${token}'),
 );
 ok(
-  "a strict gateway still gets a valid code (minimal fallback)",
-  // A gateway that rejects the branding fields still receives the documented
-  // minimal shape. Sent with `fetch`, not axios: axios needs Node's http/tls
-  // stack and fails in the default Convex runtime.
-  /\{ to: email, otp: token \}/.test(emailOtp) &&
-    !/\baxios\.post\b/.test(emailOtp),
+  "the transport diagnostic reports the branded identity without secrets",
+  /emailTransportInfo = internalAction/.test(emailOtp) &&
+    emailOtp.includes("senderName: AUTH_EMAIL_SENDER_NAME") &&
+    emailOtp.includes("externalEmailApisConfigured: false"),
 );
 // Strip comments so the doc comment that *names* the avoided identifiers is
 // not mistaken for code that uses them.

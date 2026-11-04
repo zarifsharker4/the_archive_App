@@ -76,9 +76,11 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
       "as the Cerebro Studio copilot and steer back to those topics. " +
       "Never explain at length when a list or a cue line will do.",
     allowMasterFallback: false,
-    // A revoked Google key must not take Cerebro offline: the same request is
-    // retried on the working OpenRouter transport.
-    fallback: "henderson",
+    // Cerebro (the studio's editing brain) rides Google Gemini exclusively —
+    // no fallback transport, no OpenRouter reroute, no Master-Owner saved
+    // key. When every Gemini candidate is refused the studio surfaces the
+    // key error directly: Cerebro's models must never be read elsewhere.
+    fallback: null,
   },
   archive: {
     url: "https://openrouter.ai/api/v1/chat/completions",

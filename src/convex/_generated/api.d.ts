@@ -41,6 +41,7 @@ import type * as messages from "../messages.js";
 import type * as music from "../music.js";
 import type * as notes from "../notes.js";
 import type * as posts from "../posts.js";
+import type * as proRecovery from "../proRecovery.js";
 import type * as profile from "../profile.js";
 import type * as push from "../push.js";
 import type * as pushNode from "../pushNode.js";
@@ -93,6 +94,7 @@ declare const fullApi: ApiFromModules<{
   music: typeof music;
   notes: typeof notes;
   posts: typeof posts;
+  proRecovery: typeof proRecovery;
   profile: typeof profile;
   push: typeof push;
   pushNode: typeof pushNode;
