@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { OWNER_TAG, randomToken, tierOf, tokenHash } from "./referrals";
+import { entitlementOf } from "../lib/entitlements";
 import {
   PIN_HASH_RE,
   isOwnerTag,
@@ -52,7 +53,19 @@ export const vault = query({
       tier: tierOf(user),
       isMaster: master,
       isSecondary: secondary,
-      isPro: tierOf(user) === "pro",
+      // Single-source Pro entitlement: `entitlementOf` treats the master as
+      // always Pro and a co-owner as Pro exactly when premium is active, so
+      // the Voice Notebook (and any other vault.isPro consumer) never shows a
+      // false upgrade wall to an account that genuinely holds Pro — and it
+      // flips reactively the instant Premium is granted or revoked.
+      isPro: entitlementOf({
+        tag: user.tag,
+        isAnonymous: user.isAnonymous,
+        proUnlocked: user.proUnlocked,
+        premiumRevokedAt: user.premiumRevokedAt,
+        isSecondaryOwner: user.isSecondaryOwner,
+        role: user.role,
+      }).isPro,
       hasProPin: !!user.proPinHash,
       hasHellfirePin: !!user.hellfirePinHash,
       hasSecondaryOwnerPin: !!user.secondaryOwnerPinHash,

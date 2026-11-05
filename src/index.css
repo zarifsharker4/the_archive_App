@@ -1481,3 +1481,420 @@ html[data-realm="upside-down"] {
   filter: blur(1px);
 }
 
+
+/* ═══ Upside Down expansion — themes 22–30 ═══════════════════════════ */
+
+/* Theme 22 · VECNA'S CURSE — blood-red lightning over curse black */
+[data-theme="vecnas-curse"] {
+  color-scheme: dark;
+  --neon: #b80f24;
+  --neon-2: #ff4d5e;
+  --background: #070203;
+  --foreground: #ff8a94;
+  --card: #14050a;
+  --card-foreground: #ffb3ba;
+  --popover: #14050a;
+  --popover-foreground: #ffb3ba;
+  --primary: #b80f24;
+  --primary-foreground: #ffe3e6;
+  --secondary: #5c3a44;
+  --secondary-foreground: #ffd7d7;
+  --muted: #23090f;
+  --muted-foreground: #c97a85;
+  --accent: #6e1020;
+  --accent-foreground: #ffe3e6;
+  --destructive: #ff1a3a;
+  --border: #4d1420;
+  --input: #1a060c;
+  --ring: #ff4d5e;
+  --chart-1: #b80f24;
+  --chart-2: #ff4d5e;
+  --chart-3: #7a1030;
+  --chart-4: #ffb3ba;
+  --chart-5: #d76c00;
+  --sidebar: #0d0205;
+  --sidebar-foreground: #ffb3ba;
+  --sidebar-primary: #b80f24;
+  --sidebar-primary-foreground: #ffe3e6;
+  --sidebar-accent: #5c3a44;
+  --sidebar-accent-foreground: #ffd7d7;
+  --sidebar-border: #4d1420;
+  --sidebar-ring: #ff4d5e;
+}
+[data-theme="vecnas-curse"] body {
+  --archive-atmosphere: radial-gradient(
+      65% 45% at 50% 100%,
+      color-mix(in oklab, #b80f24 20%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(50% 35% at 20% 0%, color-mix(in oklab, #ff4d5e 10%, transparent) 0%, transparent 70%);
+}
+
+/* Theme 23 · MIND FLAYER SHADOWS — shadow-violet tendrils over void */
+[data-theme="mind-flayer"] {
+  color-scheme: dark;
+  --neon: #7c3aed;
+  --neon-2: #c4b5fd;
+  --background: #06040c;
+  --foreground: #e2d9ff;
+  --card: #100a1c;
+  --card-foreground: #e2d9ff;
+  --popover: #100a1c;
+  --popover-foreground: #e2d9ff;
+  --primary: #7c3aed;
+  --primary-foreground: #06040c;
+  --secondary: #241536;
+  --secondary-foreground: #c4b5fd;
+  --muted: #170d26;
+  --muted-foreground: #9c8fc4;
+  --accent: #2d1a4d;
+  --accent-foreground: #d8cdff;
+  --destructive: #ff1a3a;
+  --border: #2a1a44;
+  --input: #0f0a1c;
+  --ring: #c4b5fd;
+  --chart-1: #7c3aed;
+  --chart-2: #c4b5fd;
+  --chart-3: #a78bfa;
+  --chart-4: #6d28d9;
+  --chart-5: #4ade80;
+  --sidebar: #0a0612;
+  --sidebar-foreground: #e2d9ff;
+  --sidebar-primary: #7c3aed;
+  --sidebar-primary-foreground: #06040c;
+  --sidebar-accent: #241536;
+  --sidebar-accent-foreground: #c4b5fd;
+  --sidebar-border: #2a1a44;
+  --sidebar-ring: #c4b5fd;
+}
+[data-theme="mind-flayer"] body {
+  --archive-atmosphere: radial-gradient(
+      70% 55% at 50% 108%,
+      color-mix(in oklab, #7c3aed 16%, transparent) 0%,
+      transparent 62%
+    ),
+    radial-gradient(40% 28% at 82% 6%, color-mix(in oklab, #c4b5fd 8%, transparent) 0%, transparent 65%);
+}
+
+/* Theme 24 · HAWKINS LAB '83 — institutional teal, RX glow */
+[data-theme="hawkins-lab-83"] {
+  color-scheme: dark;
+  --neon: #3ba99c;
+  --neon-2: #7fe4d4;
+  --background: #07130f;
+  --foreground: #cfeee7;
+  --card: #0d2019;
+  --card-foreground: #cfeee7;
+  --popover: #0d2019;
+  --popover-foreground: #cfeee7;
+  --primary: #3ba99c;
+  --primary-foreground: #07130f;
+  --secondary: #10312a;
+  --secondary-foreground: #7fe4d4;
+  --muted: #132a23;
+  --muted-foreground: #7ea99f;
+  --accent: #14514a;
+  --accent-foreground: #d9fff5;
+  --destructive: #ff4d4d;
+  --border: #1e463c;
+  --input: #0a1a15;
+  --ring: #7fe4d4;
+  --chart-1: #3ba99c;
+  --chart-2: #7fe4d4;
+  --chart-3: #2f7a6e;
+  --chart-4: #e4b95b;
+  --chart-5: #c05a7a;
+  --sidebar: #0a1915;
+  --sidebar-foreground: #cfeee7;
+  --sidebar-primary: #3ba99c;
+  --sidebar-primary-foreground: #07130f;
+  --sidebar-accent: #10312a;
+  --sidebar-accent-foreground: #7fe4d4;
+  --sidebar-border: #1e463c;
+  --sidebar-ring: #7fe4d4;
+}
+[data-theme="hawkins-lab-83"] body {
+  --archive-atmosphere: radial-gradient(
+      60% 40% at 12% 8%,
+      color-mix(in oklab, #3ba99c 12%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(52% 36% at 88% 96%, color-mix(in oklab, #7fe4d4 8%, transparent) 0%, transparent 65%);
+}
+
+/* Theme 25 · HELLFIRE BATS — demonic purple, campaign candlelight */
+[data-theme="hellfire-bats"] {
+  color-scheme: dark;
+  --neon: #c084fc;
+  --neon-2: #f0abfc;
+  --background: #0a0511;
+  --foreground: #f3e8ff;
+  --card: #150a20;
+  --card-foreground: #f3e8ff;
+  --popover: #150a20;
+  --popover-foreground: #f3e8ff;
+  --primary: #c084fc;
+  --primary-foreground: #0a0511;
+  --secondary: #2b1440;
+  --secondary-foreground: #f0abfc;
+  --muted: #1c0d2c;
+  --muted-foreground: #b695d6;
+  --accent: #4a1259;
+  --accent-foreground: #f5e6ff;
+  --destructive: #ff3b6b;
+  --border: #3b1b52;
+  --input: #120826;
+  --ring: #f0abfc;
+  --chart-1: #c084fc;
+  --chart-2: #f0abfc;
+  --chart-3: #9333ea;
+  --chart-4: #fbbf24;
+  --chart-5: #4ade80;
+  --sidebar: #0e0718;
+  --sidebar-foreground: #f3e8ff;
+  --sidebar-primary: #c084fc;
+  --sidebar-primary-foreground: #0a0511;
+  --sidebar-accent: #2b1440;
+  --sidebar-accent-foreground: #f0abfc;
+  --sidebar-border: #3b1b52;
+  --sidebar-ring: #f0abfc;
+}
+[data-theme="hellfire-bats"] body {
+  --archive-atmosphere: radial-gradient(
+      66% 44% at 50% 100%,
+      color-mix(in oklab, #c084fc 14%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(44% 30% at 14% 10%, color-mix(in oklab, #4a1259 18%, transparent) 0%, transparent 66%);
+}
+
+/* Theme 26 · UPSIDE DOWN FOG — dead navy haze, drifting spores */
+[data-theme="upside-down-fog"] {
+  color-scheme: dark;
+  --neon: #86b7d1;
+  --neon-2: #b9d9ea;
+  --background: #04080d;
+  --foreground: #d4e6f0;
+  --card: #0a1219;
+  --card-foreground: #d4e6f0;
+  --popover: #0a1219;
+  --popover-foreground: #d4e6f0;
+  --primary: #86b7d1;
+  --primary-foreground: #04080d;
+  --secondary: #182a35;
+  --secondary-foreground: #b9d9ea;
+  --muted: #0f1c24;
+  --muted-foreground: #7e99a8;
+  --accent: #24404e;
+  --accent-foreground: #dbeef7;
+  --destructive: #c05a5a;
+  --border: #233a46;
+  --input: #08131a;
+  --ring: #b9d9ea;
+  --chart-1: #86b7d1;
+  --chart-2: #b9d9ea;
+  --chart-3: #5b8ca6;
+  --chart-4: #9fb98a;
+  --chart-5: #b06a8c;
+  --sidebar: #060d12;
+  --sidebar-foreground: #d4e6f0;
+  --sidebar-primary: #86b7d1;
+  --sidebar-primary-foreground: #04080d;
+  --sidebar-accent: #182a35;
+  --sidebar-accent-foreground: #b9d9ea;
+  --sidebar-border: #233a46;
+  --sidebar-ring: #b9d9ea;
+}
+[data-theme="upside-down-fog"] body {
+  --archive-atmosphere: radial-gradient(
+      75% 55% at 50% 110%,
+      color-mix(in oklab, #86b7d1 10%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(60% 40% at 30% 0%, color-mix(in oklab, #182a35 22%, transparent) 0%, transparent 70%);
+}
+
+/* Theme 27 · SKULL ROCK — amber canyon dusk */
+[data-theme="skull-rock"] {
+  color-scheme: dark;
+  --neon: #d8863b;
+  --neon-2: #ffc07a;
+  --background: #0d0806;
+  --foreground: #f5ddc2;
+  --card: #180f0a;
+  --card-foreground: #f5ddc2;
+  --popover: #180f0a;
+  --popover-foreground: #f5ddc2;
+  --primary: #d8863b;
+  --primary-foreground: #0d0806;
+  --secondary: #342010;
+  --secondary-foreground: #ffc07a;
+  --muted: #22150d;
+  --muted-foreground: #b38f6d;
+  --accent: #503013;
+  --accent-foreground: #ffe4c4;
+  --destructive: #e05b3a;
+  --border: #4a2c18;
+  --input: #140c07;
+  --ring: #ffc07a;
+  --chart-1: #d8863b;
+  --chart-2: #ffc07a;
+  --chart-3: #b26a2c;
+  --chart-4: #8fb573;
+  --chart-5: #c76b8a;
+  --sidebar: #100a07;
+  --sidebar-foreground: #f5ddc2;
+  --sidebar-primary: #d8863b;
+  --sidebar-primary-foreground: #0d0806;
+  --sidebar-accent: #342010;
+  --sidebar-accent-foreground: #ffc07a;
+  --sidebar-border: #4a2c18;
+  --sidebar-ring: #ffc07a;
+}
+[data-theme="skull-rock"] body {
+  --archive-atmosphere: radial-gradient(
+      62% 42% at 50% 100%,
+      color-mix(in oklab, #d8863b 15%, transparent) 0%,
+      transparent 62%
+    ),
+    radial-gradient(40% 30% at 84% 10%, color-mix(in oklab, #342010 20%, transparent) 0%, transparent 70%);
+}
+
+/* Theme 28 · DRAGON'S TAVERN — player-table ember, candle gold */
+[data-theme="dragons-tavern"] {
+  color-scheme: dark;
+  --neon: #e0b14e;
+  --neon-2: #ffd98a;
+  --background: #0f0906;
+  --foreground: #f7ecd5;
+  --card: #1c120a;
+  --card-foreground: #f7ecd5;
+  --popover: #1c120a;
+  --popover-foreground: #f7ecd5;
+  --primary: #e0b14e;
+  --primary-foreground: #0f0906;
+  --secondary: #571f17;
+  --secondary-foreground: #ffd98a;
+  --muted: #251608;
+  --muted-foreground: #bda184;
+  --accent: #5f2d1a;
+  --accent-foreground: #ffedcc;
+  --destructive: #d94434;
+  --border: #57391c;
+  --input: #170f08;
+  --ring: #ffd98a;
+  --chart-1: #e0b14e;
+  --chart-2: #ffd98a;
+  --chart-3: #b47731;
+  --chart-4: #9d5c4a;
+  --chart-5: #7d9d6a;
+  --sidebar: #120b06;
+  --sidebar-foreground: #f7ecd5;
+  --sidebar-primary: #e0b14e;
+  --sidebar-primary-foreground: #0f0906;
+  --sidebar-accent: #571f17;
+  --sidebar-accent-foreground: #ffd98a;
+  --sidebar-border: #57391c;
+  --sidebar-ring: #ffd98a;
+}
+[data-theme="dragons-tavern"] body {
+  --archive-atmosphere: radial-gradient(
+      58% 38% at 50% 100%,
+      color-mix(in oklab, #e0b14e 12%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(46% 34% at 16% 6%, color-mix(in oklab, #571f17 20%, transparent) 0%, transparent 68%);
+}
+
+/* Theme 29 · ELEVEN'S NOSEBLEED — psychic strain, pale pink on maroon */
+[data-theme="elevens-bleed"] {
+  color-scheme: dark;
+  --neon: #ff9db4;
+  --neon-2: #ffd0d9;
+  --background: #060404;
+  --foreground: #ffd8e0;
+  --card: #15070b;
+  --card-foreground: #ffd8e0;
+  --popover: #15070b;
+  --popover-foreground: #ffd8e0;
+  --primary: #ff9db4;
+  --primary-foreground: #060404;
+  --secondary: #3a0d16;
+  --secondary-foreground: #ffd0d9;
+  --muted: #261014;
+  --muted-foreground: #d598a5;
+  --accent: #5c1826;
+  --accent-foreground: #ffe2e8;
+  --destructive: #ff2c50;
+  --border: #56222e;
+  --input: #1a0a0f;
+  --ring: #ffd0d9;
+  --chart-1: #ff9db4;
+  --chart-2: #ffd0d9;
+  --chart-3: #c4506e;
+  --chart-4: #8ad2b9;
+  --chart-5: #e6d38a;
+  --sidebar: #0b0507;
+  --sidebar-foreground: #ffd8e0;
+  --sidebar-primary: #ff9db4;
+  --sidebar-primary-foreground: #060404;
+  --sidebar-accent: #3a0d16;
+  --sidebar-accent-foreground: #ffd0d9;
+  --sidebar-border: #56222e;
+  --sidebar-ring: #ffd0d9;
+}
+[data-theme="elevens-bleed"] body {
+  --archive-atmosphere: radial-gradient(
+      55% 40% at 50% 100%,
+      color-mix(in oklab, #ff9db4 12%, transparent) 0%,
+      transparent 62%
+    ),
+    radial-gradient(38% 26% at 78% 8%, color-mix(in oklab, #c4506e 12%, transparent) 0%, transparent 66%);
+}
+
+/* Theme 30 · CHRISTMAS LIGHTS — alphabet wall glow, bulb rainbow */
+[data-theme="christmas-lights"] {
+  color-scheme: dark;
+  --neon: #ffe066;
+  --neon-2: #b1a6f5;
+  --background: #0a0d0e;
+  --foreground: #f5efdf;
+  --card: #121617;
+  --card-foreground: #f5efdf;
+  --popover: #121617;
+  --popover-foreground: #f5efdf;
+  --primary: #ffe066;
+  --primary-foreground: #0a0d0e;
+  --secondary: #b1a6f5;
+  --secondary-foreground: #0a0d0e;
+  --muted: #1a2022;
+  --muted-foreground: #b3ae9e;
+  --accent: #5c7fbf;
+  --accent-foreground: #eef4ff;
+  --destructive: #ff5964;
+  --border: #2c3438;
+  --input: #0f1315;
+  --ring: #ffe066;
+  --chart-1: #ffe066;
+  --chart-2: #b1a6f5;
+  --chart-3: #7fd4af;
+  --chart-4: #ff9db4;
+  --chart-5: #6ec7ff;
+  --sidebar: #0d1113;
+  --sidebar-foreground: #f5efdf;
+  --sidebar-primary: #ffe066;
+  --sidebar-primary-foreground: #0a0d0e;
+  --sidebar-accent: #b1a6f5;
+  --sidebar-accent-foreground: #0a0d0e;
+  --sidebar-border: #2c3438;
+  --sidebar-ring: #ffe066;
+}
+[data-theme="christmas-lights"] body {
+  --archive-atmosphere: radial-gradient(
+      60% 40% at 20% 12%,
+      color-mix(in oklab, #ffe066 10%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(50% 34% at 82% 88%, color-mix(in oklab, #b1a6f5 10%, transparent) 0%, transparent 64%),
+    radial-gradient(30% 22% at 60% 20%, color-mix(in oklab, #7fd4af 8%, transparent) 0%, transparent 70%);
+}

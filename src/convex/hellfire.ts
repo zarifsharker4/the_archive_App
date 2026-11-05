@@ -341,13 +341,6 @@ export const _sweepTarget = internalMutation({
       out.referrals += 1;
     }
 
-    for (const l of await db
-      .query("panicLocks")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect()) {
-      await db.delete(l._id);
-    }
-
     // ── The credential itself ──────────────────────────────────────────
     // The auth rows are removed here so the email/OAuth identity can never be
     // re-linked, then the user row is deleted, which frees the @tag for good.

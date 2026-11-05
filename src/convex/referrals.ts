@@ -213,7 +213,6 @@ async function sweepUserRows(
   await sweep("guestDrops", "ownerId");
   await sweep("referrals", "createdBy");
   await sweep("pushSubscriptions", "userId");
-  await sweep("panicLocks", "userId");
   await sweep("burnNotes", "ownerId");
   await sweep("voiceNotes", "ownerId");
   await sweep("communityFiles", "ownerId");
@@ -681,9 +680,9 @@ export const getDailyPinState = query({
 
 // ── Redemption: Singular Referral Link OR Daily PIN ────────────────────────
 
-/** Every redemption outcome is a plain value, never a thrown error envelope. */
+/** Redemption outcomes are plain values, never thrown error envelopes. */
 export type RedeemResult =
-  | { ok: true; method: "daily_pin" | "referral_link"; needsPinSetup: boolean }
+  | { ok: true; method: "daily_pin" | "referral_link"; needsPinSetup?: boolean }
   | { ok: false; error: string };
 
 /** Grant Pro on the caller's row (clearing any stale revocation marker). */
@@ -697,7 +696,10 @@ async function grantPro(
     proUnlocked: true,
     premiumRevokedAt: undefined,
   });
-  return { ok: true, method, needsPinSetup: !user.proPinHash };
+  // `needsPinSetup` is permanently deprecated: the secondary Pro-PIN barrier
+  // was removed from the Pro model, so nothing ever needs setting after a
+  // redemption — the field stays false purely for old-client compatibility.
+  return { ok: true, method, needsPinSetup: false };
 }
 
 /** Validate + consume today's 4-digit daily PIN against the owner row. */
@@ -721,10 +723,9 @@ async function redeemDailyPin(
     };
   }
   if (!pinHashMatches(owner.dailyPinHash, pin)) {
-    return {
-      ok: false,
-      error: "Incorrect daily PIN. Check the number and try again.",
-    };
+    // Fall through to the bulk-issued daily PIN vault (generateBulkDailyPins):
+    // a minted daily PIN that is still within expiry and has open slots.
+    return redeemBatchDailyPin(ctx, userId, user, pin);
   }
   const dailyTokenRow = await ctx.db
     .query("referrals")
@@ -740,7 +741,15 @@ async function redeemDailyPin(
   return grantPro(ctx, userId, user, "daily_pin");
 }
 
-/** Validate + consume a single-use 48-hex referral token. */
+/**
+ * Validate + consume a referral token.
+ *
+ * Two modes:
+ *   - singular (the classic one-on-one link): dies on first redemption;
+ *   - batch (`generateBulkProCodes`): one shared code that up to `maxUses`
+ *     distinct accounts can redeem — each account only once — until the
+ *     use budget or the optional expiry is exhausted.
+ */
 async function redeemReferralToken(
   ctx: MutationCtx,
   userId: Doc<"users">["_id"],
@@ -758,6 +767,34 @@ async function redeemReferralToken(
     .withIndex("by_token", (q) => q.eq("token", tokenHash(token)))
     .first();
   if (!row) return { ok: false, error: "Unknown referral code" };
+
+  if (row.isBatchCode) {
+    const maxUses = row.maxUses ?? 1;
+    const used = row.useCount ?? 0;
+    if (row.expiresAt && Date.now() > row.expiresAt) {
+      return { ok: false, error: "This batch code has expired" };
+    }
+    if (used >= maxUses) {
+      return {
+        ok: false,
+        error: "This batch code is fully redeemed — every slot has been used",
+      };
+    }
+    if ((row.redeemedByTags ?? []).includes(user.tag ?? "")) {
+      return {
+        ok: false,
+        error: "This account already redeemed this batch code once",
+      };
+    }
+    const willExhaust = used + 1 >= maxUses;
+    await ctx.db.patch(row._id, {
+      useCount: used + 1,
+      redeemedByTags: [...(row.redeemedByTags ?? []), user.tag ?? "unknown"],
+      ...(willExhaust ? { redeemedAt: Date.now() } : {}),
+    });
+    return grantPro(ctx, userId, user, "referral_link");
+  }
+
   if (row.redeemedAt || row.redeemedBy) {
     return {
       ok: false,
@@ -770,6 +807,62 @@ async function redeemReferralToken(
     redeemedAt: Date.now(),
   });
   return grantPro(ctx, userId, user, "referral_link");
+}
+
+/**
+ * Validate + consume one of the bulk-issued daily PINs. Each minted PIN holds
+ * its own validity window and use budget — distinct accounts redeem it once.
+ */
+async function redeemBatchDailyPin(
+  ctx: MutationCtx,
+  userId: Doc<"users">["_id"],
+  user: Doc<"users">,
+  pin: string,
+): Promise<RedeemResult> {
+  const rows = await ctx.db
+    .query("referrals")
+    .withIndex("by_daily_pin", (q) => q.eq("dailyPin", pin))
+    .collect();
+  const candidates = rows.filter((row) => row.isBatchCode === true);
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      error: "Incorrect daily PIN. Check the number and try again.",
+    };
+  }
+  const now = Date.now();
+  const errors: string[] = [];
+  for (const row of candidates) {
+    const maxUses = row.maxUses ?? 1;
+    const used = row.useCount ?? 0;
+    if (row.expiresAt && now > row.expiresAt) {
+      errors.push("expired");
+      continue;
+    }
+    if (used >= maxUses) {
+      errors.push("exhausted");
+      continue;
+    }
+    if ((row.redeemedByTags ?? []).includes(user.tag ?? "")) {
+      return {
+        ok: false,
+        error: "This account already redeemed that daily PIN once",
+      };
+    }
+    const willExhaust = used + 1 >= maxUses;
+    await ctx.db.patch(row._id, {
+      useCount: used + 1,
+      redeemedByTags: [...(row.redeemedByTags ?? []), user.tag ?? "unknown"],
+      ...(willExhaust ? { redeemedAt: now } : {}),
+    });
+    return grantPro(ctx, userId, user, "daily_pin");
+  }
+  return {
+    ok: false,
+    error: errors.includes("exhausted")
+      ? "That daily PIN is fully redeemed — every slot has been used"
+      : "That daily PIN has expired",
+  };
 }
 
 /**
@@ -822,29 +915,126 @@ export const redeemPremium = mutation({
   },
 });
 
-/** Verify the 4-digit Pro PIN to open the Upside Down overlay. */
-export const verifyProPin = mutation({
-  args: { pin: v.string() },
-  handler: async (ctx, { pin }) => {
-    const { user } = await requireUser(ctx);
-    if (!user.proPinHash) return { ok: true, needsPinSetup: true };
-    if (user.premiumRevokedAt) return { ok: false, revoked: true };
-    return { ok: pinHashMatches(user.proPinHash, pin), needsPinSetup: false };
+// ── Bulk issuance: batch codes + mass daily PINs (Master Controls) ────────
+
+/**
+ * Master only: mint `count` batch referral codes in one shot. Each code is a
+ * single token that up to `maxUsesPerCode` distinct accounts (1–50, the cap the
+ * Master Controls UI enforces) can redeem before it dies. Optional expiry in
+ * whole days. Returns the plaintext codes once — they are hashed in the DB.
+ */
+export const generateBulkProCodes = mutation({
+  args: {
+    count: v.number(),
+    maxUsesPerCode: v.number(),
+    expiresDays: v.optional(v.number()),
+  },
+  handler: async (ctx, { count, maxUsesPerCode, expiresDays }) => {
+    const { userId, user } = await requireUser(ctx);
+    if (!isOwner(user)) {
+      throw new Error(`Only the master owner (${OWNER_TAG}) can batch-generate Pro codes`);
+    }
+    const codeCount = Math.max(1, Math.min(100, Math.floor(count)));
+    const usesPerCode = Math.max(1, Math.min(50, Math.floor(maxUsesPerCode)));
+    const now = Date.now();
+    const expiresAt =
+      expiresDays && expiresDays > 0 ? now + expiresDays * 24 * 60 * 60 * 1000 : undefined;
+
+    const issued: { code: string; maxUses: number; expiresAt: number | null }[] = [];
+    for (let i = 0; i < codeCount; i++) {
+      const token = randomToken();
+      await ctx.db.insert("referrals", {
+        token: tokenHash(token),
+        createdBy: userId,
+        createdTag: user.tag ?? OWNER_TAG,
+        createdAt: now,
+        isBatchCode: true,
+        maxUses: usesPerCode,
+        useCount: 0,
+        redeemedByTags: [],
+        ...(expiresAt ? { expiresAt } : {}),
+      });
+      issued.push({
+        code: token,
+        maxUses: usesPerCode,
+        expiresAt: expiresAt ?? null,
+      });
+    }
+    return { codes: issued, totalCapacity: codeCount * usesPerCode };
   },
 });
 
-/** First Pro entry: set the 4-digit PIN (only allowed once, without a PIN). */
-export const setProPin = mutation({
-  args: { pinHash: v.string() },
-  handler: async (ctx, { pinHash }) => {
+/**
+ * Master only: mint `count` fresh 4-digit daily PINs (a mass broadcast). Every
+ * PIN is validated against its own minted row — the classic single rotating
+ * owner PIN keeps working exactly as before, and each bulk PIN carries its own
+ * validity window + optional use budget (default: unlimited for the window).
+ */
+export const generateBulkDailyPins = mutation({
+  args: {
+    count: v.number(),
+    validHours: v.number(),
+    maxUsesPerPin: v.optional(v.number()),
+  },
+  handler: async (ctx, { count, validHours, maxUsesPerPin }) => {
+    const { userId, user } = await requireUser(ctx);
+    if (!isOwner(user)) {
+      throw new Error(`Only the master owner (${OWNER_TAG}) can batch-generate daily PINs`);
+    }
+    const pins = Math.max(1, Math.min(50, Math.floor(count)));
+    const hours = Math.max(1, Math.min(720, Math.floor(validHours)));
+    const now = Date.now();
+    const expiresAt = now + hours * 60 * 60 * 1000;
+
+    // A PIN may legally collide with the owner's own 4-digit rotation, and two
+    // bulk rows may mint the same 4 digits; the by_daily_pin lookup resolves
+    // *all* candidate rows, so collisions degrade gracefully, never wrongly.
+    const issued: { pin: string; expiresAt: number; maxUses: number | null }[] = [];
+    for (let i = 0; i < pins; i++) {
+      const pin = randomDailyPin();
+      const maxUses =
+        maxUsesPerPin !== undefined ? Math.max(1, Math.min(50, Math.floor(maxUsesPerPin))) : undefined;
+      await ctx.db.insert("referrals", {
+        token: tokenHash(pin),
+        createdBy: userId,
+        createdTag: user.tag ?? OWNER_TAG,
+        createdAt: now,
+        isBatchCode: true,
+        isDailyPin: true,
+        dailyPin: pin,
+        maxUses,
+        useCount: 0,
+        redeemedByTags: [],
+        expiresAt,
+      });
+      issued.push({ pin, expiresAt, maxUses: maxUses ?? null });
+    }
+    return { pins: issued, expiresAt };
+  },
+});
+
+/** Master only: recent batch issues with live redemption progress. */
+export const listBatchIssue = query({
+  args: {},
+  handler: async (ctx) => {
     const { user } = await requireUser(ctx);
-    if (user.proPinHash) {
-      throw new Error("Pro PIN already set");
-    }
-    if (!/^[0-9a-f]{8}\$[0-9a-f]{64}$/.test(pinHash)) {
-      throw new Error("Malformed PIN hash");
-    }
-    await ctx.db.patch(user._id, { proPinHash: pinHash });
+    if (!isOwner(user)) return [];
+    const rows = await ctx.db
+      .query("referrals")
+      .withIndex("by_creator", (q) => q.eq("createdBy", user._id))
+      .filter((q) => q.eq(q.field("isBatchCode"), true))
+      .order("desc")
+      .take(60);
+    return rows.map((r) => ({
+      _id: r._id,
+      isDailyPin: r.isDailyPin === true,
+      dailyPin: r.dailyPin ?? null,
+      maxUses: r.maxUses ?? 1,
+      useCount: r.useCount ?? 0,
+      expiresAt: r.expiresAt ?? null,
+      createdAt: r.createdAt,
+      exhausted: (r.useCount ?? 0) >= (r.maxUses ?? 1),
+    }));
   },
 });
 

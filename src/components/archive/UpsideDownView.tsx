@@ -1,17 +1,12 @@
-import { useMutation, useQuery } from "convex/react";
-import { api } from "@/convex/_generated/api";
 import {
   ArrowDownToLine,
   Eraser,
-  Lock,
   LogOut,
   Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { PinPad } from "@/components/archive/PinPad";
 import { formatBytes, timeAgo } from "@/lib/format";
-import { makePinHash } from "@/lib/pin";
 import { compressFile, saveBlob } from "@/lib/zip";
 import {
   deleteUdFile,
@@ -27,35 +22,25 @@ import {
 import { cn } from "@/lib/utils";
 
 /**
- * The Upside Down: PIN-gated ghost account with its own handle, its own
- * IndexedDB database, and zero connection to the standard accounts or vault.
+ * The Upside Down: the Pro private panel — its own handle, its own IndexedDB
+ * database, and zero connection to the standard accounts or vault.
+ *
+ * The legacy secondary "set/verify a 4-digit Pro PIN" barrier was permanently
+ * deprecated with the Pro model redesign: Pro status is granted by the Master
+ * Owner's codes, and Premium now gates Cerebro Studio, Voice Notebook and
+ * Harrington AI directly. There is deliberately no PIN prompt, modal or setup
+ * step between "Use Standard" and "Use Pro" anymore — the panel opens
+ * instantly for a Premium account.
  */
 export function UpsideDownView() {
-  const verifyPin = useMutation(api.referrals.verifyProPin);
-  const setPin = useMutation(api.referrals.setProPin);
-  const me = useQuery(api.referrals.me);
-
   const [open, setOpen] = useState<boolean>(() => isUdUnlocked());
-  const [pinError, setPinError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<UdFile[]>([]);
   const [bytes, setBytes] = useState(0);
-  const fileRef = useRef<HTMLInputElement>(null);
 
-  const profile = getUdProfile();
-  const needsSetup = !!me && !me.hasProPin;
-
-  const refresh = useCallback(async () => {
-    setFiles(await listUdFiles());
-    setBytes(await udStorageBytes());
-  }, []);
-
-  // Load the sealed timeline when the view opens. The state commits happen
-  // inside promise callbacks — never synchronously in the effect body — so
-  // opening the view cannot trigger a cascading render pass.
   useEffect(() => {
     if (!open) return;
     let alive = true;
+    setUdUnlocked(true);
     void listUdFiles().then((list) => {
       if (alive) setFiles(list);
     });
@@ -66,34 +51,6 @@ export function UpsideDownView() {
       alive = false;
     };
   }, [open]);
-
-  const handlePin = useCallback(
-    async (pin: string) => {
-      setBusy(true);
-      setPinError(null);
-      try {
-        if (needsSetup) {
-          await setPin({ pinHash: makePinHash(pin) });
-          setUdUnlocked(true);
-          setOpen(true);
-          toast.success("Pro PIN set — the other side is open");
-        } else {
-          const res = await verifyPin({ pin });
-          if (!res.ok) {
-            setPinError("Wrong PIN. Try again.");
-            return;
-          }
-          setUdUnlocked(true);
-          setOpen(true);
-        }
-      } catch (err) {
-        setPinError(err instanceof Error ? err.message : "Could not verify PIN");
-      } finally {
-        setBusy(false);
-      }
-    },
-    [needsSetup, setPin, verifyPin],
-  );
 
   const lock = () => {
     setUdUnlocked(false);
@@ -111,7 +68,8 @@ export function UpsideDownView() {
         compressedSize: zipped.compressedSize,
         data: zipped.data,
       });
-      await refresh();
+      setFiles(await listUdFiles());
+      setBytes(await udStorageBytes());
       toast.success("Sealed into the Upside Down");
     } catch {
       toast.error("Could not seal that file");
@@ -120,62 +78,63 @@ export function UpsideDownView() {
 
   if (!open) {
     return (
-      <div className="glass scanlines mx-auto w-full max-w-md rounded-2xl p-6 text-center">
-        <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-full border border-border bg-card">
-          <Lock className="size-5 text-primary" />
-        </div>
-        <h3 className="text-lg font-bold tracking-tight">
-          {needsSetup ? "Set your Pro PIN" : "The Upside Down"}
-        </h3>
+      <div className="glass rounded-2xl p-6 text-center">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="mx-auto mb-3 flex size-12 cursor-pointer items-center justify-center rounded-full border border-primary/50 bg-primary/10 text-primary transition-colors hover:bg-primary/20"
+          aria-label="Open the Upside Down"
+        >
+          <LogOut className="size-5 rotate-180" />
+        </button>
+        <h3 className="text-lg font-bold tracking-tight">The Upside Down</h3>
         <p className="mx-auto mt-1.5 max-w-xs text-sm text-muted-foreground">
-          {needsSetup
-            ? "First entry. Choose a 4-digit PIN that guards this account."
-            : "Enter your 4-digit PIN to cross over. Wrong turns are logged elsewhere."}
+          Premium is active — step into your isolated Pro timeline. Files sealed
+          here live in a separate local database.
         </p>
-        <div className="mt-6">
-          <PinPad onSubmit={handlePin} busy={busy} error={pinError} />
-        </div>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-primary/60 bg-primary/10 px-4 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+        >
+          Enter the Upside Down
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="glass scanlines rounded-2xl p-5">
+    <div className="glass rounded-2xl p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-primary">
             the other side
           </p>
           <h3 className="truncate font-mono text-xl font-bold text-gradient-neon">
-            {profile.handle}
+            {getUdProfile().handle}
           </h3>
           <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-            since {timeAgo(profile.createdAt)} · {profile.entryCount} entries ·{" "}
+            since {timeAgo(getUdProfile().createdAt)} · {files.length} entries ·{" "}
             {formatBytes(bytes)} sealed
           </p>
         </div>
         <div className="flex gap-2">
-          <input
-            ref={fileRef}
-            type="file"
-            className="hidden"
-            onChange={(e) => {
-              void onPick(e.target.files?.[0]);
-              e.target.value = "";
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-3 py-1.5 font-mono text-xs text-primary transition-colors hover:bg-primary/20"
-          >
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-3 py-1.5 font-mono text-xs text-primary transition-colors hover:bg-primary/20">
             <Upload className="size-3.5" />
             Seal a file
-          </button>
+            <input
+              type="file"
+              className="hidden"
+              onChange={(e) => {
+                void onPick(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </label>
           <button
             type="button"
             onClick={lock}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             <LogOut className="size-3.5" />
             Seal it
@@ -214,7 +173,7 @@ export function UpsideDownView() {
                     f.name,
                   )
                 }
-                className="rounded-lg border border-border p-2 text-muted-foreground transition-colors hover:text-primary"
+                className="cursor-pointer rounded-lg border border-border p-2 text-muted-foreground transition-colors hover:text-primary"
                 aria-label="Download"
               >
                 <ArrowDownToLine className="size-3.5" />
@@ -223,9 +182,9 @@ export function UpsideDownView() {
                 type="button"
                 onClick={async () => {
                   await deleteUdFile(f.id);
-                  await refresh();
+                  setFiles(await listUdFiles());
                 }}
-                className="rounded-lg border border-border p-2 text-muted-foreground transition-colors hover:text-destructive"
+                className="cursor-pointer rounded-lg border border-border p-2 text-muted-foreground transition-colors hover:text-destructive"
                 aria-label="Delete"
               >
                 <Eraser className="size-3.5" />
@@ -245,7 +204,7 @@ export function UpsideDownView() {
           toast.success("Timeline erased");
         }}
         className={cn(
-          "mt-4 inline-flex items-center gap-1.5 font-mono text-[11px]",
+          "mt-4 inline-flex cursor-pointer items-center gap-1.5 font-mono text-[11px]",
           "text-destructive/80 transition-colors hover:text-destructive",
         )}
       >

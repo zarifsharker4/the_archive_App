@@ -1,32 +1,41 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { BadgeCheck, Copy, Crown, KeyRound, Link2, Palette, Plus, Repeat, Shield, Sparkles, Trash2, UserCog, Users, Lock, Unlock } from "lucide-react";
+import { Crown, Link2, Palette, Plus, Repeat, Shield, Trash2, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
-import { PanicLockSettingsCard } from "@/components/archive/PanicLock";
 import { NotesEngine } from "@/components/archive/NotesEngine";
 import { Vault } from "@/components/archive/Vault";
-import { HellfirePanel } from "@/components/archive/HellfirePanel";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { AudioSettings } from "@/components/archive/AudioSettings";
 import { CoOwnerWipePanel, SelfDeleteCard } from "@/components/archive/AccountPurge";
-import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
-import { TagPinManager } from "@/components/archive/TagPins";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
 import { RoleBadge, SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
-type Mode = "standard" | "pro";
-
+/**
+ * Settings & Controls — the clean, streamlined per-user configuration panel.
+ *
+ * General preferences, UI options and standard adjustments only. Every
+ * administrative surface permanently moved out:
+ *   - Panic Lock was excised outright (Settings → Privacy Shield is gone; the
+ *     feature has zero utility now).
+ *   - Master-owner tools (Hellfire Wipe, Lighthouse beacon, Tag Pins, bulk Pro
+ *     code/PIN issuance, system-wide API keys) live in /dashboard/master —
+ *     Master Controls — reachable from the shell nav (owner only).
+ *
+ * The panel therefore renders identically for every account, including the
+ * Master Owner in standard user mode: no administrative clutter can appear
+ * here no matter who is signed in.
+ */
 export function SettingsHub() {
   const me = useQuery(api.referrals.me);
   const profile = useQuery(api.profile.getMe);
-  const ensureOwnerRole = useMutation(api.referrals.ensureOwnerRole);
+  type Mode = "standard" | "pro";
   const [mode, setMode] = useState<Mode>(() => {
     // Private-mode WebViews can throw on any localStorage access.
     try {
@@ -45,13 +54,6 @@ export function SettingsHub() {
     }
   }, [me?.ownerId, me?.tag]);
 
-  // The owner tag always carries full admin rights.
-  useEffect(() => {
-    if (me?.isOwner && profile && profile.role !== "admin") {
-      void ensureOwnerRole({}).catch(() => undefined);
-    }
-  }, [me?.isOwner, profile, ensureOwnerRole]);
-
   const pick = (next: Mode) => {
     try {
       localStorage.setItem("archive.mode", next);
@@ -69,19 +71,22 @@ export function SettingsHub() {
           <span>{me?.tag ?? "…"}</span>
           <RoleBadge user={me ? { ...me, role: profile?.role } : null} />
         </div>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          personal preferences · {me?.isOwner ? "administrative tools live in Master Controls" : "no admin clutter"}
+        </p>
       </header>
 
       {/* Appearance + background music live in one standalone module. */}
       <Link
         to="/dashboard/themes"
-        className="glass flex items-center gap-3 rounded-2xl p-4 transition-colors hover:border-primary/50"
+        className="glass flex cursor-pointer items-center gap-3 rounded-2xl p-4 transition-colors hover:border-primary/50"
       >
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
           <Palette className="size-5" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">
-            Themes, Music, UI & Scaling Presets
+            Themes, Music, UI &amp; Scaling Presets
           </span>
           <span className="block text-xs text-muted-foreground">
             {THEMES.length} themes, 25 cloud tracks, 4 scaling presets
@@ -89,7 +94,9 @@ export function SettingsHub() {
         </span>
       </Link>
 
-      {/* Dual mode */}
+      {/* Dual mode — a plain toggle. No PIN, no modal, no barrier: switching
+          into Pro either opens the Pro panel directly (Premium active) or
+          shows the redemption card. */}
       <section className="space-y-3">
         <div className="flex items-center gap-2">
           <h2 className="text-base font-semibold">Mode</h2>
@@ -111,11 +118,11 @@ export function SettingsHub() {
             active={mode === "pro"}
             onClick={() => pick("pro")}
             icon={Shield}
-            title="Use Pro"
+            title="Use Premium"
             blurb={
               me?.proUnlocked
-                ? "Pro unlocked. PIN-gated access to the Upside Down."
-                : "Locked. Requires a single-use Pro referral link."
+                ? "Premium unlocks Cerebro Studio, Voice Notebook and Harrington AI."
+                : "Locked. Redeem a referral link, daily PIN or batch code."
             }
             accent="pink"
           />
@@ -132,10 +139,6 @@ export function SettingsHub() {
           lives here regardless of the standard/pro mode toggle. */}
       <DailyPinRedeem isPremium={!!me?.isPremium} />
 
-      {/* Tag-PIN association — bind a numeric PIN to a @tag; typing it into a
-          project's secret keypad reveals the tag (see `convex/tagPins.ts`). */}
-      <TagPinManager />
-
       {/* Section 5 — Saved Keys & Passwords */}
       <Vault />
 
@@ -145,26 +148,11 @@ export function SettingsHub() {
       {/* Section 7 — Pro-exclusive voice notebook */}
       <VoiceNotebook />
 
-      {/* Privacy Shield (Panic Lock 2.0): the fake-code-editor duress disguise.
-          The trigger lives ONLY here now — no stealth icon sits in app chrome. */}
-      <PanicLockSettingsCard />
-
-      {/* Section 9 — burn notes. The legacy decoy dashboard was removed:
-          Privacy Shield (Settings → Privacy Shield) covers duress now. */}
+      {/* Section 9 — burn notes. */}
       <NotesEngine />
 
       {/* Section 2 — ambient background audio + custom track link */}
       <AudioSettings />
-
-      {me?.isOwner && (
-        <>
-          <OwnerPanel />
-          {/* Section 3 — master-owner wipe engine */}
-          <HellfirePanel />
-          {/* Section 2b — master-owner broadcast beacon */}
-          <LighthouseBeacon />
-        </>
-      )}
 
       {/* Section 3 — co-owner quarantine wipe (Master + Secondary Owners) */}
       <CoOwnerWipePanel />
@@ -196,7 +184,7 @@ function ModeCard({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "flex items-start gap-3 rounded-2xl border p-4 text-left transition-all",
+        "flex cursor-pointer items-start gap-3 rounded-2xl border p-4 text-left transition-all",
         active
           ? "border-primary/70 bg-primary/10"
           : "border-border bg-card/50 hover:border-primary/40",
@@ -245,7 +233,7 @@ function AccountSwitcher({
               saveCurrent(currentId, currentTag ?? "anonymous");
               toast.success("Saved for 1-tap switching");
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
           >
             <Plus className="size-3" />
             Add current
@@ -253,7 +241,7 @@ function AccountSwitcher({
           <button
             type="button"
             onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 font-mono text-[11px] font-bold text-primary-foreground transition-opacity hover:opacity-90"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-primary px-3 py-1.5 font-mono text-[11px] font-bold text-primary-foreground transition-opacity hover:opacity-90"
           >
             <Plus className="size-3" />+ Add Account
           </button>
@@ -290,7 +278,7 @@ function AccountSwitcher({
                 disabled={isCurrent}
                 aria-label={`Switch to ${acct.label} ${acct.tag}`}
                 className={cn(
-                  "group relative flex flex-col items-center gap-2 rounded-2xl border p-3 text-center transition-all",
+                  "group relative flex cursor-pointer flex-col items-center gap-2 rounded-2xl border p-3 text-center transition-all",
                   isCurrent
                     ? "border-primary/70 bg-primary/10"
                     : "border-border bg-card/60 hover:border-primary/50 hover:bg-card",
@@ -335,7 +323,7 @@ function AccountSwitcher({
                     }
                   }}
                   aria-label={`Forget ${acct.label} ${acct.tag}`}
-                  className="absolute left-2 top-2 rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
+                  className="absolute left-2 top-2 cursor-pointer rounded-md p-1 text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
                 >
                   <Trash2 className="size-3" />
                 </span>
@@ -350,9 +338,9 @@ function AccountSwitcher({
 
 /**
  * Always-visible Lifetime Premium redemption card. Exposes the 4-digit daily
- * PIN input (and the referral-token input) inside Profile Settings, without
- * depending on the standard/pro mode toggle. Redeeming patches the user in
- * Convex, so `isPremium` flips reactively — no page reload required.
+ * PIN input (and the referral/batch-code token input) inside Profile Settings,
+ * without depending on the standard/pro mode toggle. Redeeming patches the user
+ * in Convex, so `isPremium` flips reactively — no page reload required.
  */
 export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
   const redeem = useMutation(api.referrals.redeemPremium);
@@ -378,7 +366,7 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
       } catch {
         /* private mode — the redemption itself already succeeded */
       }
-      setNotice({ kind: "ok", text: "Lifetime Premium activated." });
+      setNotice({ kind: "ok", text: "Lifetime Premium activated. Cerebro Studio, Voice Notebook and Harrington AI unlock instantly." });
       setPinCode("");
       setTokenCode("");
     } catch (err) {
@@ -403,8 +391,9 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
         )}
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Redeem today's 4-digit daily PIN or a single-use referral link to unlock
-        Lifetime Premium immediately.
+        Redeem today's 4-digit daily PIN or a referral token — formerly issued
+        link-by-link, now also in Master Owner batch codes — to unlock Lifetime
+        Premium instantly.
       </p>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -433,7 +422,7 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
               type="button"
               disabled={busy || pinCode.length !== 4}
               onClick={() => void submit(pinCode)}
-              className="flex-1 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
+              className="flex-1 cursor-pointer rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
             >
               {busy ? "Redeeming…" : "Redeem PIN"}
             </button>
@@ -463,7 +452,7 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
               type="button"
               disabled={busy || tokenCode.length < 16}
               onClick={() => void submit(tokenCode)}
-              className="rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+              className="cursor-pointer rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
             >
               {busy ? "Redeeming…" : "Redeem link"}
             </button>
@@ -487,6 +476,10 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
   );
 }
 
+/**
+ * The Pro panel: one mode, no PIN barrier. A Premium account sees its Upside
+ * Down timeline immediately; everyone else sees the redemption card only.
+ */
 export function ProPanel({ unlocked }: { unlocked: boolean }) {
   const [code, setCode] = useState("");
   const redeem = useMutation(api.referrals.redeemPremium);
@@ -506,12 +499,14 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
   return (
     <section className="glass rounded-2xl p-4 sm:p-5">
       <h2 className="flex items-center gap-2 text-sm font-semibold">
-        <KeyRound className="size-4 text-[var(--neon-2)]" />
-        Pro is locked
+        <Crown className="size-4 text-[var(--neon-2)]" />
+        Lifetime Premium
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Pro access is granted by either a single-use referral link OR today's 4-digit
-        broadcast PIN from the master owner.
+        Premium gates exactly three modules — Cerebro Studio, Voice Notebook and
+        Harrington AI. It is granted by a single-use referral link, today's
+        4-digit broadcast PIN, or a Master batch code. No PIN setup follows a
+        redemption — you never set a second Pro PIN.
       </p>
 
       {/* Redemption mode toggle */}
@@ -519,7 +514,7 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
         <button
           type="button"
           onClick={() => setMode("link")}
-          className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-colors ${
+          className={`cursor-pointer rounded-lg px-3 py-1.5 font-mono text-xs transition-colors ${
             mode === "link"
               ? "border-primary/70 bg-primary/10 text-primary"
               : "border-border bg-card/50 text-muted-foreground hover:border-primary/40"
@@ -530,7 +525,7 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
         <button
           type="button"
           onClick={() => setMode("pin")}
-          className={`rounded-lg px-3 py-1.5 font-mono text-xs transition-colors ${
+          className={`cursor-pointer rounded-lg px-3 py-1.5 font-mono text-xs transition-colors ${
             mode === "pin"
               ? "border-[var(--neon-2)]/70 bg-[var(--neon-2)]/10 text-[var(--neon-2)]"
               : "border-border bg-card/50 text-muted-foreground hover:border-[var(--neon-2)]/40"
@@ -557,7 +552,7 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
         </div>
       )}
 
-      {/* 4-digit daily PIN input — visible on client side (settings + login flow) */}
+      {/* 4-digit daily PIN input — visible on client side */}
       <div className="mt-3 flex flex-col gap-2 sm:flex-row">
         <input
           value={mode === "pin" ? pinCode : code}
@@ -587,11 +582,7 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
                 toast.error(result.error);
                 return;
               }
-              toast.success(
-                mode === "pin"
-                  ? "Premium unlocked via daily PIN — set your PIN on the next step"
-                  : "Premium unlocked via referral link — set your PIN on the next step",
-              );
+              toast.success("Lifetime Premium unlocked — enjoy Pro");
               if (mode === "pin") setPinCode("");
               else setCode("");
             } catch (err) {
@@ -602,7 +593,7 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
               setBusy(false);
             }
           }}
-          className="rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+          className="cursor-pointer rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
         >
           {busy ? "Redeeming…" : mode === "pin" ? "Redeem PIN" : "Redeem link"}
         </button>
@@ -614,6 +605,8 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
           <span className="text-primary">●</span> Referral link: one-on-one sharing, single use
           <br />
           <span className="text-[var(--neon-2)]">●</span> Daily PIN: broadcast to everyone, rotates every 24h
+          <br />
+          <span className="text-amber-400">●</span> Batch code: issued in bulk by the Master Owner, up to 50 redemptions
         </p>
       </div>
 
@@ -622,503 +615,6 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
         works too — the token is filled in for you.
       </p>
     </section>
-  );
-}
-
-function OwnerPanel() {
-  const generate = useMutation(api.referrals.generateReferral);
-  const generateDailyPin = useMutation(api.referrals.generateDailyPin);
-  const dailyPinState = useQuery(api.referrals.getDailyPinState);
-  const createCoOwner = useMutation(api.vault.createSecondaryOwner);
-  const history = useQuery(api.referrals.listReferrals);
-  const [link, setLink] = useState<string | null>(null);
-  const [dailyPin, setDailyPin] = useState<{ pin: string; expiresAt: number } | null>(null);
-  const [pinBusy, setPinBusy] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [coTag, setCoTag] = useState("");
-  const [coPin, setCoPin] = useState("");
-  const [coBusy, setCoBusy] = useState(false);
-
-  // System-Wide API Key management — Master Owner only, by construction:
-  // this panel is rendered behind `me?.isOwner`, and every query/mutation it
-  // calls re-checks the owner tag server-side. Regular members and Co-Owners
-  // never mount this component and never receive a key value.
-  const systemOpenRouterKey = useQuery(api.masterApiKey.getOpenRouterKey);
-  const setSystemOpenRouterKey = useMutation(api.masterApiKey.setOpenRouterKey);
-  const removeSystemOpenRouterKey = useMutation(api.masterApiKey.removeOpenRouterKey);
-  const harringtonKey = useQuery(api.masterApiKey.getHarringtonKey);
-  const setHarringtonKey = useMutation(api.masterApiKey.setHarringtonKey);
-  const removeHarringtonKey = useMutation(api.masterApiKey.removeHarringtonKey);
-  const keyOverview = useQuery(api.masterApiKey.getKeyOverview);
-  const [apiSaving] = useState(false);
-
-  return (
-    <section className="glass rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">
-        <Crown className="size-4 text-[var(--neon-2)]" />
-        Master owner panel
-        <BadgeCheck className="size-3.5 text-[var(--neon-2)]" />
-      </h2>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Visible only to @Zarif_Sarker. Each button mints one single-use Pro referral
-        link; it expires permanently the moment it is redeemed.
-      </p>
-      <Link
-        to="/dashboard/master"
-        className="mt-3 flex items-center justify-between rounded-lg border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-3 py-2 font-mono text-[11px] text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/15"
-      >
-        <span className="flex items-center gap-1.5">
-          <Users className="size-3.5" />
-          Premium members &amp; revoke table
-        </span>
-        <span aria-hidden>→</span>
-      </Link>
-
-      <button
-        type="button"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          try {
-            const res = await generate({});
-            setLink(`${window.location.origin}${res.url}`);
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : "Failed");
-          } finally {
-            setBusy(false);
-          }
-        }}
-        className="mt-3 inline-flex items-center gap-2 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-50"
-      >
-        <Link2 className="size-3.5" />
-        {busy ? "Generating…" : "Generate Pro referral link"}
-      </button>
-
-      {link && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-border bg-background px-3 py-2">
-          <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground">
-            {link}
-          </code>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard.writeText(link);
-              toast.success("Copied");
-            }}
-            aria-label="Copy link"
-            className="rounded-md border border-border p-1.5 text-muted-foreground hover:text-primary"
-          >
-            <Copy className="size-3.5" />
-          </button>
-        </div>
-      )}
-
-      {/* ── 4-Digit Daily PIN (broadcast / mass sharing) ───────────────────
-          Rotates automatically every 24h; the plaintext PIN is only ever
-          returned at generation time. */}
-      <div className="mt-5 border-t border-border pt-4">
-        <p className="flex items-center gap-1.5 text-xs font-semibold">
-          <Shield className="size-3.5 text-[var(--neon-2)]" />
-          4-Digit Daily PIN
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          Broadcast for mass sharing. Rotates automatically every 24 hours —
-          anyone who enters it unlocks Lifetime Premium instantly.
-        </p>
-
-        {/* Today's live PIN, straight from the owner-gated query, so it can be
-            broadcast any time — not only at the instant it was minted. */}
-        {dailyPinState?.currentPin && (
-          <div className="mt-3 flex items-center gap-3 rounded-lg border border-[var(--neon-2)]/40 bg-background px-3 py-2">
-            <code className="font-mono text-2xl font-bold tracking-[0.4em] text-[var(--neon-2)]">
-              {dailyPinState.currentPin}
-            </code>
-            <span className="min-w-0 flex-1 font-mono text-[10px] text-muted-foreground">
-              live · rotates in {dailyPinState.hoursRemaining}h {dailyPinState.minutesRemaining}m
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard.writeText(dailyPinState.currentPin ?? "");
-                toast.success("Copied");
-              }}
-              aria-label="Copy active daily PIN"
-              className="rounded-md border border-border p-1.5 text-muted-foreground hover:text-primary"
-            >
-              <Copy className="size-3.5" />
-            </button>
-          </div>
-        )}
-
-        {dailyPinState && !dailyPinState.currentPin && (
-          <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-            {dailyPinState.isSet ? "previous PIN expired — rotate for a new one" : "no PIN generated yet"}
-          </p>
-        )}
-
-        <button
-          type="button"
-          disabled={pinBusy}
-          onClick={async () => {
-            setPinBusy(true);
-            try {
-              const res = await generateDailyPin({});
-              setDailyPin({ pin: res.pin, expiresAt: res.expiresAt });
-              toast.success("Daily PIN ready to broadcast");
-            } catch (err) {
-              toast.error(err instanceof Error ? err.message : "Failed");
-            } finally {
-              setPinBusy(false);
-            }
-          }}
-          className="mt-2 inline-flex items-center gap-2 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-50"
-        >
-          <Shield className="size-3.5" />
-          {pinBusy ? "Rotating…" : "Generate / rotate daily PIN"}
-        </button>
-
-        {dailyPin && (
-          <div className="mt-3 flex items-center gap-3 rounded-lg border border-[var(--neon-2)]/40 bg-background px-3 py-2">
-            <code className="font-mono text-2xl font-bold tracking-[0.4em] text-[var(--neon-2)]">
-              {dailyPin.pin}
-            </code>
-            <span className="min-w-0 flex-1 font-mono text-[10px] text-muted-foreground">
-              <PinExpiry
-                key={`${dailyPin.pin}-${dailyPin.expiresAt}`}
-                expiresAt={dailyPin.expiresAt}
-              />
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard.writeText(dailyPin.pin);
-                toast.success("Copied");
-              }}
-              aria-label="Copy daily PIN"
-              className="rounded-md border border-border p-1.5 text-muted-foreground hover:text-primary"
-            >
-              <Copy className="size-3.5" />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {history && history.length > 0 && (
-        <div className="mt-4 space-y-1.5">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-            recent links
-          </p>
-          {history.map((h) => (
-            <div
-              key={h._id}
-              className="flex items-center justify-between rounded-lg border border-border/70 bg-card/50 px-3 py-1.5 font-mono text-[11px]"
-            >
-              <span className="text-muted-foreground">
-                {timeAgo(h.createdAt)}
-              </span>
-              {h.redeemed ? (
-                <span className="text-destructive">
-                  burned · {h.redeemedTag ?? "unknown"}
-                </span>
-              ) : (
-                <span className="text-primary">live · unredeemed</span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ── Promote a Co-Owner (Secondary Owner) ──────────────────────────
-          This is the only place the role can be granted. It was missing
-          entirely, so `createSecondaryOwner` had no caller and the role was
-          unreachable without editing the database by hand. */}
-      <div className="mt-5 border-t border-border pt-4">
-        <p className="flex items-center gap-1.5 text-xs font-semibold">
-          <UserCog className="size-3.5 text-emerald-400" />
-          Promote a Co-Owner
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          Grants Secondary Admin powers: minting Pro referral links and
-          quarantining accounts. Requires the Secondary Owner Creation PIN. The
-          Co-Owner gets their own Owner Access PIN to authorize those actions.
-        </p>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          <input
-            value={coTag}
-            onChange={(e) => setCoTag(e.target.value)}
-            placeholder="@target_tag"
-            aria-label="Target account tag"
-            className="rounded-lg border border-border bg-input px-3 py-2 text-sm outline-none focus:border-primary/60"
-          />
-          <input
-            value={coPin}
-            onChange={(e) => setCoPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            inputMode="numeric"
-            maxLength={4}
-            placeholder="Promotion PIN (1395)"
-            aria-label="Co-Owner Promotion PIN"
-            className="rounded-lg border border-border bg-input px-3 py-2 font-mono text-sm outline-none focus:border-primary/60"
-          />
-        </div>
-        <button
-          type="button"
-          data-fx="danger"
-          disabled={coBusy || !coTag.trim() || coPin.length !== 4}
-          onClick={async () => {
-            setCoBusy(true);
-            try {
-              await createCoOwner({
-                tag: coTag.trim(),
-                promotionPin: coPin,
-              });
-              toast.success(`${coTag.trim()} is now a Co-Owner (Access PIN: 1395)`);
-              setCoTag("");
-              setCoPin("");
-            } catch (err) {
-              toast.error(err instanceof Error ? err.message : "Failed");
-            } finally {
-              setCoBusy(false);
-            }
-          }}
-          className="mt-2 inline-flex items-center gap-2 rounded-lg border border-emerald-400/60 bg-emerald-400/10 px-3 py-2 text-xs font-semibold text-emerald-300 transition-colors hover:bg-emerald-400/20 disabled:opacity-50"
-        >
-          <UserCog className="size-3.5" />
-          {coBusy ? "Promoting…" : "Grant Co-Owner"}
-        </button>
-      </div>
-
-      {/* ── System-Wide API Key (Master Owner only) ──────────────────────
-          The Master Owner can configure a global OpenAI/Gemini/Claude API key
-          that all standard users and @Guest sessions use automatically.
-          Keys are stored server-side in Convex — never exposed to regular users. */}
-      <div className="mt-5 border-t border-border pt-4">
-        <p className="flex items-center gap-1.5 text-xs font-semibold">
-          <Lock className="size-3.5 text-primary" />
-          System-Wide API Key
-          <span className="font-mono text-[10px] text-muted-foreground">(Master Owner only)</span>
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          Configure a global API key that all users and guest sessions route through.
-          Currently supports OpenRouter (OpenAI/Gemini/Claude compatible).
-        </p>
-
-        <SystemApiKeyManager
-          currentKey={systemOpenRouterKey}
-          setKey={setSystemOpenRouterKey}
-          removeKey={removeSystemOpenRouterKey}
-          saving={apiSaving}
-        />
-
-        {keyOverview && (
-          <div className="mt-3 space-y-1 rounded-xl border border-border bg-background/60 p-3 font-mono text-[10px] text-muted-foreground">
-            <p className="text-[10px] uppercase tracking-widest">
-              key visibility — master only
-            </p>
-            <p>
-              Cerebro AI (Gemini):{" "}
-              {keyOverview.deployment.gemini ? "deployment key bound" : "no deployment key"}
-            </p>
-            <p>
-              Henderson AI (OpenRouter):{" "}
-              {keyOverview.deployment.henderson ? "deployment key bound" : "falls back to the saved OpenRouter key"}
-            </p>
-            <p>
-              Archive AI (OpenRouter):{" "}
-              {keyOverview.deployment.archive ? "deployment key bound" : "falls back to the saved OpenRouter key"}
-            </p>
-            <p>
-              Harrington AI (Gemini):{" "}
-              {keyOverview.deployment.harrington
-                ? "deployment key bound"
-                : keyOverview.harrington
-                  ? "master key saved"
-                  : "no key configured"}
-            </p>
-            <p className="pt-1 text-[9px] leading-4 normal-case tracking-normal">
-              These keys are never sent to a member or a Co-Owner. Their
-              settings only ever show whether an assistant is ready.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* ── Harrington AI master key (Master Owner only) ──────────────────
-          Harrington runs on its own Google AI Studio credential, so it needs
-          its own field — an OpenRouter key cannot serve it. Pro users inherit
-          this key automatically; a Pro user can still override it in API
-          Integrations → My AI keys. */}
-      <div className="mt-5 border-t border-border pt-4">
-        <p className="flex items-center gap-1.5 text-xs font-semibold">
-          <Sparkles className="size-3.5 text-amber-400" />
-          Harrington AI Master Key
-          <span className="font-mono text-[10px] text-muted-foreground">(Master Owner only)</span>
-        </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          The default key every Pro account&apos;s Harrington AI runs on. Stored
-          server-side; hidden from members and Co-Owners.
-        </p>
-
-        <SystemApiKeyManager
-          currentKey={harringtonKey}
-          setKey={setHarringtonKey}
-          removeKey={removeHarringtonKey}
-          saving={apiSaving}
-          title="Harrington AI key"
-          placeholder="AQ.… or AIza…"
-          hint="(Google AI Studio key)"
-          note="Used by Harrington AI for every Pro account. Members can still paste their own key in API Integrations, which replaces this one for their requests only."
-        />
-      </div>
-    </section>
-  );
-}
-
-/**
- * Hours-left label for a freshly minted daily PIN.
- *
- * `Date.now` is impure, so it lives in a lazy state initializer instead of the
- * render body; the caller remounts this component (via `key`) whenever a new
- * PIN is minted, so the number is always fresh when it matters.
- */
-function PinExpiry({ expiresAt }: { expiresAt: number }) {
-  const [hours] = useState(() =>
-    Math.max(0, Math.floor((expiresAt - Date.now()) / 3_600_000)),
-  );
-  return <>expires in {hours}h</>;
-}
-
-/**
- * System-Wide API Key Manager — visible only to the Master Owner.
- * Provides UI for setting, viewing, and removing the global OpenRouter API key.
- */
-export function SystemApiKeyManager({
-  currentKey,
-  setKey,
-  removeKey,
-  saving,
-  title = "OpenRouter API Key",
-  placeholder = "Paste your OpenRouter API key here...",
-  hint = "(sk-or-... or eyJ...)",
-  note = "This key is used by Henderson AI and Archive AI chatbots. Standard users and @Guest sessions route through this key automatically — no per-user setup required.",
-}: {
-  currentKey: string | null | undefined;
-  setKey: (args: { key: string }) => Promise<{ success: boolean }>;
-  removeKey: (args: Record<string, never>) => Promise<{ success: boolean }>;
-  saving: boolean;
-  /** Field label — one manager per assistant family. */
-  title?: string;
-  placeholder?: string;
-  hint?: string;
-  note?: string;
-}) {
-  const [keyValue, setKeyValue] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  // Sync input when the key loads from Convex — adjusted during render, not
-  // with a synchronous setState inside an effect.
-  const [syncedKey, setSyncedKey] = useState(currentKey ?? null);
-  if (currentKey && currentKey !== syncedKey) {
-    setSyncedKey(currentKey);
-    setKeyValue(currentKey);
-  }
-
-  const handleSave = async () => {
-    if (!keyValue.trim() || busy || saving) return;
-    setBusy(true);
-    try {
-      await setKey({ key: keyValue.trim() });
-      toast.success("System-wide API key saved. All users will now route through it.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save API key.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleRemove = async () => {
-    if (busy || saving) return;
-    setBusy(true);
-    try {
-      await removeKey({});
-      setKeyValue("");
-      toast.success("System-wide API key removed.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to remove API key.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="mt-3 space-y-3">
-      {/* Key status indicator */}
-      <div className="flex items-center gap-2">
-        {currentKey ? (
-          <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 font-mono text-[10px] text-emerald-400">
-            <Unlock className="size-3" />
-            Key configured
-          </span>
-        ) : (
-          <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
-            <Lock className="size-3" />
-            No key set
-          </span>
-        )}
-        <span className="font-mono text-[10px] text-muted-foreground">
-          All chatbots use this key automatically
-        </span>
-      </div>
-
-      {/* Key input (masked) */}
-      <div className="rounded-xl border border-border bg-background p-3">
-        <label className="flex flex-wrap items-center gap-1.5 text-xs font-semibold text-muted-foreground">
-          <KeyRound className="size-3.5 shrink-0" />
-          {title}
-          <span className="ml-1 font-mono text-[10px] text-muted-foreground">
-            {hint}
-          </span>
-        </label>
-        <div className="mt-2 flex gap-2">
-          <input
-            value={keyValue}
-            onChange={(e) => setKeyValue(e.target.value)}
-            placeholder={placeholder}
-            type="password"
-            aria-label={title}
-            className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary"
-          />
-          <button
-            type="button"
-            disabled={busy || saving}
-            onClick={handleSave}
-            className="shrink-0 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
-          >
-            {busy || saving ? "Saving…" : "Save Key"}
-          </button>
-        </div>
-        {keyValue && !currentKey && (
-          <p className="mt-1.5 text-[10px] text-muted-foreground">
-            Key will be stored server-side. Only the Master Owner can view or remove it.
-          </p>
-        )}
-      </div>
-
-      {/* Remove button (only when key is set) */}
-      {currentKey && (
-        <button
-          type="button"
-          disabled={busy || saving}
-          onClick={handleRemove}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-1.5 font-mono text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40"
-        >
-          <Trash2 className="size-3.5" />
-          {busy || saving ? "Removing…" : "Remove System-Wide Key"}
-        </button>
-      )}
-
-      {/* Info note */}
-      <p className="text-[10px] leading-4 text-muted-foreground">{note}</p>
-    </div>
   );
 }
 

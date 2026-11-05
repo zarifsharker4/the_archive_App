@@ -1,7 +1,7 @@
 /**
  * The Archive theme registry.
  *
- * Twenty fully-unlocked themes. Theme selection is a core UX feature: there is
+ * Thirty fully-unlocked themes. Theme selection is a core UX feature: there is
  * no `pro`/`locked` field on this registry by design, and the Themes tab renders
  * every entry with the same markup — Free, Pro and Owner all see the same
  * gallery. (Access control lives in one place, `applyTheme`, which validates
@@ -38,7 +38,17 @@ export type ThemeName =
   | "royal"
   | "volcano"
   | "nordic-light"
-  | "paper";
+  | "paper"
+  // ═══ Upside Down expansion (themes 22–30) ═══
+  | "vecnas-curse"
+  | "mind-flayer"
+  | "hawkins-lab-83"
+  | "hellfire-bats"
+  | "upside-down-fog"
+  | "skull-rock"
+  | "dragons-tavern"
+  | "elevens-bleed"
+  | "christmas-lights";
 
 /** Gallery filter buckets. Not an access tier — purely a way to scan 20 cards. */
 export type ThemeGroup = "light" | "dark" | "terminal";
@@ -243,6 +253,87 @@ export const THEMES: ThemeMeta[] = [
     label: "Starcourt Neon '85",
     tagline: "Pink + gold skyline, 1985 prom night glow",
     swatch: ["#0b0308", "#ff2d63", "#ffd700"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "vecnas-curse",
+    label: "Vecna's Curse",
+    tagline: "Blood-red lightning on curse black, pulsing crimson",
+    swatch: ["#070203", "#b80f24", "#3d0a13"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "mind-flayer",
+    label: "Mind Flayer Shadows",
+    tagline: "Shadow-violet tendrils over endless void",
+    swatch: ["#06040c", "#7c3aed", "#1d1030"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "hawkins-lab-83",
+    label: "Hawkins Lab '83",
+    tagline: "Institutional teal, fluorescent glow, top secret",
+    swatch: ["#07130f", "#3ba99c", "#123f38"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "hellfire-bats",
+    label: "Hellfire Bats",
+    tagline: "Hellfire purple, demonic bat swarm, campaign night",
+    swatch: ["#0a0511", "#c084fc", "#34062b"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "upside-down-fog",
+    label: "Upside Down Fog",
+    tagline: "Dead navy haze, drifting spores, cold decay",
+    swatch: ["#04080d", "#86b7d1", "#12202b"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "skull-rock",
+    label: "Skull Rock",
+    tagline: "Amber canyon dusk, ochre stone, expedition glow",
+    swatch: ["#0d0806", "#d8863b", "#342010"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "dragons-tavern",
+    label: "Dragon's Tavern",
+    tagline: "Player-table ember, candle gold, dark wood",
+    swatch: ["#0f0906", "#e0b14e", "#571f17"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "elevens-bleed",
+    label: "Eleven's Nosebleed",
+    tagline: "Psychic strain, pale pink on maroon-black",
+    swatch: ["#060404", "#ff9db4", "#3a0d16"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "christmas-lights",
+    label: "Christmas Lights",
+    tagline: "Alphabet wall glow, bulb rainbow on wallpaper dark",
+    swatch: ["#0a0d0e", "#ffe066", "#b1a6f5"],
     dark: true,
     mono: false,
     group: "dark",

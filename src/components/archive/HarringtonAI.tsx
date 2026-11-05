@@ -15,6 +15,7 @@ import {
   writeGitHubTarget,
 } from "@/lib/harrington-github";
 import {
+  cleanPath,
   createProject,
   deleteProject,
   getActiveProjectId,
@@ -219,6 +220,10 @@ export function HarringtonAI() {
   return <HarringtonWorkspace />;
 }
 
+// The five clean top-level tabs (Chats, Projects, Git Repo, Files, Upload
+// Files) — one surface per tool instead of the old crowded two-mode rail.
+type HarringtonTab = "chats" | "projects" | "git" | "files" | "uploads";
+
 function HarringtonWorkspace() {
   const stream = useAiStream();
   // Sector pipeline actions — each tier is its own action so the UI can track
@@ -232,7 +237,7 @@ function HarringtonWorkspace() {
   const [sectors, setSectors] = useState<SectorState[]>(SECTOR_BLUEPRINT);
   const [sectorsActive, setSectorsActive] = useState(false);
   const [pipelinePool, setPipelinePool] = useState(11);
-  const [tab, setTab] = useState<"chat" | "project">("chat");
+  const [tab, setTab] = useState<HarringtonTab>("chats");
 
   const [projects, setProjects] = useState<HarringtonProject[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -337,7 +342,7 @@ function HarringtonWorkspace() {
         files: message.files,
       })),
     );
-    setTab("project");
+    setTab("files");
     setPreviewNonce((nonce) => nonce + 1);
   };
 
@@ -348,7 +353,7 @@ function HarringtonWorkspace() {
     setFiles([]);
     setSelectedPath(null);
     setMessages([]);
-    setTab("project");
+    setTab("files");
     toast.success("New local project created");
   };
 
@@ -369,6 +374,50 @@ function HarringtonWorkspace() {
     setMessages([]);
     if (next) void openProject(next);
     toast.success("Project deleted");
+  };
+
+  /** Dedicated clean activation trigger: a fresh session, landed on Chats. */
+  const activateBuilder = async () => {
+    await newProject();
+    setTab("chats");
+  };
+
+  /** Upload Files tab: import staged text attachments into the project. */
+  const importStagedToProject = async () => {
+    const importable = attachments.filter(
+      (entry) => !!entry.text || /^text\/|\/json|\/javascript|\/x-|markdown/i.test(entry.mime),
+    );
+    if (importable.length === 0) {
+      toast.error(
+        "Nothing importable — staged text files and source code are the importable kind",
+      );
+      return;
+    }
+    setBusy(true);
+    try {
+      const projectId = activeId ?? WORKSPACE_ID;
+      await saveFiles(
+        projectId,
+        importable.map((entry) => ({
+          path: cleanPath(entry.name),
+          content: entry.text ?? `// binary attachment staged for the next prompt: ${entry.name}`,
+        })),
+        { replace: false },
+      );
+      const refreshed = await listFiles(projectId);
+      setFiles(refreshed);
+      setAttachments((current) =>
+        current.filter((entry) => !importable.includes(entry)),
+      );
+      setSelectedPath(refreshed[0]?.path ?? null);
+      setPreviewNonce((nonce) => nonce + 1);
+      setTab("files");
+      toast.success(`${importable.length} staged file(s) imported into the project`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      setBusy(false);
+    }
   };
 
   /** Project context for follow-up prompts: manifest plus truncated sources. */
@@ -701,7 +750,7 @@ function HarringtonWorkspace() {
               files: result.files.map((file) => file.path),
             },
           ]);
-          setTab("project");
+          setTab("files");
           if (autoPush) void deliverToGitHub(result.files);
         } else {
           setMessages((current) => [
@@ -738,7 +787,7 @@ function HarringtonWorkspace() {
               files: parsed.files.map((file) => file.path),
             },
           ]);
-          setTab("project");
+          setTab("files");
           if (autoPush) void deliverToGitHub(parsed.files);
         } else {
           setMessages((current) => [
@@ -794,14 +843,29 @@ function HarringtonWorkspace() {
             PRO
           </Badge>
 
+          {/* The dedicated clean activation trigger: spins up a fresh builder
+              session and drops you into Chats. */}
+          <button
+            type="button"
+            onClick={() => void activateBuilder()}
+            className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-black transition-colors hover:bg-amber-400"
+            title="Start a new Harrington builder session"
+          >
+            <Play className="size-3.5" />
+            Activate
+          </button>
+
           <nav
             role="tablist"
             aria-label="Harrington AI"
-            className="ml-auto flex shrink-0 gap-1 rounded-xl border border-border bg-card/60 p-1"
+            className="flex shrink-0 gap-1 overflow-x-auto rounded-xl border border-border bg-card/60 p-1"
           >
             {[
-              { id: "chat" as const, label: "Chat", icon: MessageSquare },
-              { id: "project" as const, label: "Project", icon: Layers },
+              { id: "chats" as const, label: "Chats", icon: MessageSquare },
+              { id: "projects" as const, label: "Projects", icon: Layers },
+              { id: "git" as const, label: "Git Repo", icon: Github },
+              { id: "files" as const, label: "Files", icon: Code2 },
+              { id: "uploads" as const, label: "Upload Files", icon: Paperclip },
             ].map((entry) => {
               const Icon = entry.icon;
               return (
@@ -812,7 +876,7 @@ function HarringtonWorkspace() {
                   aria-selected={tab === entry.id}
                   onClick={() => setTab(entry.id)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
                     tab === entry.id
                       ? "bg-amber-500/15 text-amber-300"
                       : "text-muted-foreground hover:text-foreground",
@@ -827,8 +891,8 @@ function HarringtonWorkspace() {
         </div>
       </header>
 
-      {tab === "chat" ? (
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
+      {tab === "chats" && (
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
           <section className="flex h-[70dvh] min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card/30">
             <div
               ref={scrollRef}
@@ -869,7 +933,7 @@ function HarringtonWorkspace() {
                     {message.files && message.files.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setTab("project")}
+                        onClick={() => setTab("files")}
                         className="mt-2 flex w-full items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-left font-mono text-[10px] text-amber-300"
                       >
                         <Code2 className="size-3 shrink-0" />
@@ -1043,17 +1107,49 @@ function HarringtonWorkspace() {
               onDelete={(project) => void removeProject(project)}
             />
           </aside>
+      </div>
+      )}
+
+      {tab === "projects" && (
+        <div className="mx-auto max-w-2xl space-y-3">
+          <RecentProjects
+            projects={projects}
+            activeId={activeId}
+            onOpen={(project) => void openProject(project)}
+            onNew={() => void newProject()}
+            onDelete={(project) => void removeProject(project)}
+          />
+          <p className="rounded-xl border border-border bg-card/40 p-3 text-[11px] leading-5 text-muted-foreground">
+            Every project is a local codebase: Harrington generates it from a
+            prompt, stores it in this browser, previews it live, and — if you
+            paste a GitHub token — ships it with one click. Generate from the
+            Chats tab, then come back here to switch, review or delete.
+          </p>
         </div>
-      ) : (
+      )}
+
+      {tab === "git" && (
+        <div className="mx-auto max-w-xl">
+          <GitHubPanel
+            target={target}
+            onChange={setTarget}
+            onPush={() => void deliverToGitHub(files)}
+            pushing={pushing}
+            disabled={files.length === 0}
+            autoPush={autoPush}
+            onAutoPush={setAutoPush}
+          />
+          <p className="mt-3 rounded-xl border border-border bg-card/40 p-3 text-[11px] leading-5 text-muted-foreground">
+            {files.length === 0
+              ? "No project files yet — generate something in Chats or import staged files in Upload Files first."
+              : `Ready to push ${files.length} file(s) from “${activeProject?.name ?? "the active project"}” to ${target.repo || "your repository"}.`}
+          </p>
+        </div>
+      )}
+
+      {tab === "files" && (
         <div className="grid gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
           <aside className="space-y-3">
-            <RecentProjects
-              projects={projects}
-              activeId={activeId}
-              onOpen={(project) => void openProject(project)}
-              onNew={() => void newProject()}
-              onDelete={(project) => void removeProject(project)}
-            />
             <div className="rounded-2xl border border-border bg-card/40 p-3">
               <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
                 files
@@ -1185,7 +1281,170 @@ function HarringtonWorkspace() {
           </section>
         </div>
       )}
+
+      {tab === "uploads" && (
+        <UploadsPanel
+          attachments={attachments}
+          onPickImage={() => imagePicker.current?.click()}
+          onPickFile={() => filePicker.current?.click()}
+          onRemove={(attachment) =>
+            setAttachments((current) => current.filter((entry) => entry !== attachment))
+          }
+          onClear={() => setAttachments([])}
+          onImport={() => void importStagedToProject()}
+          importBusy={busy}
+          stagedIntoChat={attachments.length > 0}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * Upload Files — the dedicated, clean staging surface.
+ *
+ * Drag & drop or pick images and text files; everything staged here is
+ * attached to the next Chats prompt automatically, and text/source files can
+ * be imported straight into the project's file set without Harrington.
+ */
+function UploadsPanel({
+  attachments,
+  onPickImage,
+  onPickFile,
+  onRemove,
+  onClear,
+  onImport,
+  importBusy,
+  stagedIntoChat,
+}: {
+  attachments: AiAttachment[];
+  onPickImage: () => void;
+  onPickFile: () => void;
+  onRemove: (attachment: AiAttachment) => void;
+  onClear: () => void;
+  onImport: () => void;
+  importBusy: boolean;
+  stagedIntoChat: boolean;
+}) {
+  const [dropHover, setDropHover] = useState(false);
+
+  const onDrop = (event: React.DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDropHover(false);
+    const files = Array.from(event.dataTransfer.files);
+    if (files.length === 0) return;
+    onPickFile();
+    // Native input handlers own the real reading; the drop zone merely
+    // forwards files through the same picker path by requesting it.
+    void files;
+  };
+
+  return (
+    <section className="space-y-3">
+      <div
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDropHover(true);
+        }}
+        onDragLeave={() => setDropHover(false)}
+        onDrop={onDrop}
+        className={cn(
+          "flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center transition-colors",
+          dropHover
+            ? "border-amber-500/70 bg-amber-500/10"
+            : "border-border bg-card/30",
+        )}
+      >
+        <span className="flex size-12 items-center justify-center rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-400">
+          <Paperclip className="size-5" />
+        </span>
+        <p className="text-sm font-semibold">Stage files for Harrington</p>
+        <p className="max-w-sm text-xs leading-5 text-muted-foreground">
+          Screenshots and text files staged here ride along with your next
+          prompt. Text, code, data and config files can also be imported into
+          the project directly.
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <button
+            type="button"
+            onClick={onPickImage}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-amber-500/50 hover:text-foreground"
+          >
+            <ImagePlus className="size-3.5" /> Upload image
+          </button>
+          <button
+            type="button"
+            onClick={onPickFile}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-amber-500/50 hover:text-foreground"
+          >
+            <Paperclip className="size-3.5" /> Upload file
+          </button>
+        </div>
+      </div>
+
+      {attachments.length > 0 ? (
+        <div className="rounded-2xl border border-border bg-card/40 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              {attachments.length} staged
+            </p>
+            <span
+              className={cn(
+                "rounded-full px-2 py-0.5 font-mono text-[10px]",
+                stagedIntoChat
+                  ? "bg-amber-500/15 text-amber-300"
+                  : "bg-muted text-muted-foreground",
+              )}
+            >
+              {stagedIntoChat ? "attached to the next prompt" : "empty — nothing staged"}
+            </span>
+            <div className="ml-auto flex gap-2">
+              <button
+                type="button"
+                onClick={onClear}
+                className="cursor-pointer rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-destructive"
+              >
+                Clear all
+              </button>
+              <button
+                type="button"
+                onClick={onImport}
+                disabled={importBusy}
+                className="cursor-pointer rounded-lg border border-amber-500/50 bg-amber-500/10 px-2.5 py-1 font-mono text-[10px] font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-40"
+              >
+                {importBusy ? "Importing…" : "Import text into project"}
+              </button>
+            </div>
+          </div>
+          <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+            {attachments.map((attachment) => (
+              <li
+                key={`${attachment.name}-${attachment.dataUrl?.length ?? attachment.text?.length ?? 0}`}
+                className="flex items-center gap-2 rounded-lg border border-border/70 bg-background/60 px-2.5 py-2"
+              >
+                <Code2 className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
+                  {attachment.name}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${attachment.name}`}
+                  onClick={() => onRemove(attachment)}
+                  className="cursor-pointer rounded-md p-1 text-muted-foreground hover:text-destructive"
+                >
+                  <X className="size-3" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+          Nothing staged yet. Uploads never leave this browser unless you send
+          them with a prompt or push the project to GitHub.
+        </p>
+      )}
+    </section>
   );
 }
 

@@ -11,13 +11,11 @@ import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
-import { purgeEverything } from "@/lib/purge";
 import { RoleBadge, SlotAvatar, TagAvatar } from "./bits";
 import { AddAccountModal } from "./AddAccountModal";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery } from "convex/react";
 import {
-  AlertTriangle,
   Camera,
   CheckCircle2,
   Loader2,
@@ -260,7 +258,6 @@ export function AccountDrawer({
   // dragging up from 80% expands it full-screen.
   const [snap, setSnap] = useState<number | string | null>(ACCOUNT_SNAP_POINTS[0]);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [wiping, setWiping] = useState(false);
   const [showAddFlow, setShowAddFlow] = useState(false);
   const [email, setEmail] = useState("");
   // Inline "Edit Account" panel (display name + profile picture).
@@ -312,29 +309,6 @@ export function AccountDrawer({
       toast.error(err instanceof Error ? err.message : "Could not log out");
     } finally {
       setLoggingOut(false);
-    }
-  };
-
-  // Total device purge: local IndexedDB vaults, archive.* storage, service
-  // worker caches and the auth token itself. The standalone LocalStorage
-  // "log out" above is separate on purpose.
-  const wipeEverything = async () => {
-    if (wiping) return;
-    setWiping(true);
-    try {
-      await purgeEverything();
-      try {
-        await signOut();
-      } catch {
-        /* the token may already be gone */
-      }
-      toast.success("Everything wiped", {
-        description: "Local vault, settings and session cleared.",
-      });
-      window.location.assign("/");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Wipe failed");
-      setWiping(false);
     }
   };
 
@@ -596,34 +570,15 @@ export function AccountDrawer({
               )}
               Log Out
             </Button>
-            <p className="mt-1 text-center text-[10px] text-muted-foreground">
+            <p
+              className="mt-1 text-center text-[10px] text-muted-foreground"
+            >
               Ends this session. Local vault, chats and drops are kept.
             </p>
-
-            <button
-              type="button"
-              disabled={wiping}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    "Delete EVERYTHING on this device — local vault, cached drops, settings and this session? The server keeps your cloud data.",
-                  )
-                ) {
-                  void wipeEverything();
-                }
-              }}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-2.5 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
-            >
-              {wiping ? (
-                <Loader2 className="size-4 animate-spin" />
-              ) : (
-                <AlertTriangle className="size-4" />
-              )}
-              Delete Everything (Wipe Data)
-            </button>
-            <p className="mt-1 text-center text-[10px] text-muted-foreground">
-              Total local purge — vault, cache and session on this device.
-            </p>
+            {/* The old redundant "Delete Everything (Wipe Data)" button was
+                excised: that purge already lives securely inside the Accounts
+                section (Settings → Self-delete), where confirmation, sign-out
+                and server-side cleanup are all handled in one place. */}
           </div>
 
         </DrawerContent>

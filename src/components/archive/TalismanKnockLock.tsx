@@ -1,7 +1,11 @@
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { useState, useEffect, useRef } from "react";
 import { ShieldAlert, AlertTriangle } from "lucide-react";
-import { readKnockState, PANIC_COOLDOWN_MS } from "@/lib/panic";
+import { readKnockState } from "@/lib/panic";
+
+/** Knock cooldown: 1.5 minutes, strict (formerly shared with the removed
+ *  Panic Lock, kept local after its excision). */
+const PANIC_COOLDOWN_MS = 90_000;
 import type { KnockState } from "@/lib/panic";
 
 /**

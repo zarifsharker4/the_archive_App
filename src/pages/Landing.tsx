@@ -18,7 +18,7 @@ import {
   User,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
@@ -129,6 +129,9 @@ export default function Landing() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
+  // Splash-screen fourth author credit: visibility + name are commanded from
+  // Master Controls and read publicly here, pre-auth, on the guest splash.
+  const splashCredits = useQuery(api.appSettings.getSplashCredits);
   const { autoTheme, setAutoTheme } = useTheme();
   const [guestBusy, setGuestBusy] = useState(false);
 
@@ -717,6 +720,14 @@ export default function Landing() {
             <span className="mt-1 block text-muted-foreground">
               Advisor 2: Ozayer ibne abedin
             </span>
+            {/* Fourth author credit — dynamically toggleable (visibility +
+                display name) from Master Controls; this public read works from
+                the logged-out splash. */}
+            {splashCredits?.showFourthAuthor && (
+              <span className="mt-1 block text-muted-foreground">
+                Fourth author contributor: {splashCredits.fourthAuthor}
+              </span>
+            )}
           </p>
         </div>
       </footer>

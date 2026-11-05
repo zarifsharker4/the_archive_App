@@ -1,5 +1,5 @@
 /**
- * Verifies the 21-theme registry is consistent across the three places that
+ * Verifies the 30-theme registry is consistent across the three places that
  * must agree, and that no theme is gated.
  *
  *   1. src/lib/themes.ts   - the registry (source of truth)
@@ -69,6 +69,15 @@ const SPEC: [string, string][] = [
   ["nordic-light", "Nordic Light"],
   ["paper", "Paper Ink"],
   ["starcourt-neon-85", "Starcourt Neon '85"],
+  ["vecnas-curse", "Vecna's Curse"],
+  ["mind-flayer", "Mind Flayer Shadows"],
+  ["hawkins-lab-83", "Hawkins Lab '83"],
+  ["hellfire-bats", "Hellfire Bats"],
+  ["upside-down-fog", "Upside Down Fog"],
+  ["skull-rock", "Skull Rock"],
+  ["dragons-tavern", "Dragon's Tavern"],
+  ["elevens-bleed", "Eleven's Nosebleed"],
+  ["christmas-lights", "Christmas Lights"],
 ];
 
 let pass = 0;
@@ -90,7 +99,7 @@ const htmlSrc = readFileSync("index.html", "utf8");
 console.log("\\n[1] Registry");
 const ids = [...registrySrc.matchAll(/^ {4}id: "([a-z0-9-]+)",$/gm)].map((m) => m[1]);
 const labels = [...registrySrc.matchAll(/^ {4}label: "(.+)",$/gm)].map((m) => m[1]);
-ok("registry has exactly 21 entries", ids.length === 21, `got ${ids.length}`);
+ok("registry has exactly 30 entries", ids.length === 30, `got ${ids.length}`);
 ok("no duplicate ids", new Set(ids).size === ids.length);
 ok(
   "ids match the specification exactly, in order",
@@ -131,7 +140,7 @@ const mapIds = [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?\s*:\s*(true|false),?$/
 const mapDark = Object.fromEntries(
   [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?\s*:\s*(true|false),?$/gm)].map((m) => [m[1], m[2] === "true"]),
 );
-ok("pre-paint map has all 21 ids", mapIds.length === 21, `got ${mapIds.length}`);
+ok("pre-paint map has all 30 ids", mapIds.length === 30, `got ${mapIds.length}`);
 ok(
   "pre-paint ids match the registry exactly",
   JSON.stringify([...mapIds].sort()) === JSON.stringify([...ids].sort()),

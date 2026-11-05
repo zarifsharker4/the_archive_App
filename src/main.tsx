@@ -5,7 +5,6 @@ import { ThemeProvider } from "@/lib/theme-provider";
 import { AccountProvider } from "@/lib/account-context";
 import { RealmProvider } from "@/components/realm/RealmProvider";
 import { AddAccountModal } from "@/components/archive/AddAccountModal";
-import { PanicLockGate } from "@/components/archive/PanicLock";
 import { useAuth } from "@/hooks/use-auth";
 import { isOwnerTag } from "@/lib/owner";
 import { WipedGuard } from "@/components/archive/WipedGuard";
@@ -149,6 +148,9 @@ const UserDirectoryPage = lazy(() =>
 // forwards into the app, so a signed-out share survives the auth detour.
 const ShareTargetPage = lazy(() => import("./pages/ShareTargetPage.tsx"));
 const PwaOpenPage = lazy(() => import("./pages/PwaOpenPage.tsx"));
+// Dedicated upside-down 404: any unknown public URL lands on the Vecna's Vines
+// error page instead of a silent redirect.
+const NotFoundPage = lazy(() => import("./pages/NotFound.tsx"));
 
 // PWA: register the offline-capable service worker.
 //
@@ -537,8 +539,6 @@ createRoot(document.getElementById("root")!).render(
           <RouteSyncer />
           <CrossDomainSessionBootstrap />
           <SessionHandoffBanner />
-          {/* Section 4: while locked this covers and disables the whole app. */}
-          <PanicLockGate />
           {/* Section 1d: force-logout + local purge if this account was wiped. */}
           <WipedGuard />
           {/* Guest sessions are session-bound: wipe on unload and on the next
@@ -621,9 +621,10 @@ createRoot(document.getElementById("root")!).render(
                 {/* Unknown dashboard URL → back to The Grid, never a 404. */}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Route>
-              {/* Unknown public URL → home. A signed-in user is sent on to the
-                  dashboard by `AutoHome`, so this never strands anyone. */}
-              <Route path="*" element={<Navigate to="/" replace />} />
+              {/* Unknown public URL → the dedicated upside-down 404 with the
+                  Vecna's Vines mini-game. A signed-in escape hatch (“Back to
+                  The Archive”) lives on the page itself. */}
+              <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Suspense>
         </BrowserRouter>

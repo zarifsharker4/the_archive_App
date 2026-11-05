@@ -16,14 +16,38 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { getFxEngine } from "@/lib/audio-fx";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { HellfirePanel } from "@/components/archive/HellfirePanel";
+import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
+import {
+  BulkProForge,
+  MasterKeySection,
+  SplashCreditCommandCard,
+  StandardUserModeSwitch,
+} from "@/components/archive/MasterControls";
 
 /**
- * Master Owner Dashboard (Section 3).
+ * Master Owner Dashboard (Section 3) — the bundle of Hellfire controls,
+ * quarantine recovery, premium policing and the master toolbelt.
  *
  * The Quarantined Trash bin + Premium Members panel. When a Secondary Owner
  * wipes an account it is *quarantined*, not destroyed. Only the Master
  * (@Zarif_Sarker) can see these lists and take action.
  */
+import { TagPinManager } from "@/components/archive/TagPins";
+
+function TagPinsSection() {
+  return (
+    <section className="glass rounded-2xl p-4 sm:p-5">
+      <h2 className="text-base font-semibold">Tag Pins</h2>
+      <p className="mt-1 mb-3 text-xs text-muted-foreground">
+        Bind numeric PINs to @tags — a project's secret keypad reveals the bound
+        tag. Management lives here now; regular members create entries for their
+        own tags from the tools grid.
+      </p>
+      <TagPinManager />
+    </section>
+  );
+}
 export function MasterDashboard() {
   const quarantined = useQuery(api.hellfire.listQuarantined);
   const restore = useAction(api.hellfire.restoreAccount);
@@ -73,12 +97,28 @@ export function MasterDashboard() {
       <header>
         <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
           <Crown className="size-5 text-primary" />
-          Hellfire Club Dungeon Master
+          Master Controls
         </h1>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          The Ascendant Directive
+          The Ascendant Directive · restricted to @Zarif_Sarker
+        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Every master-privilege surface lives here and only here: the Hellfire
+          wipe engine, Tag Pins, bulk Pro PIN/referral issuance, system-wide API
+          keys and the display commands. Turning to standard user mode leaves
+          this panel behind — Settings then renders exactly like a normal
+          account's settings.
         </p>
       </header>
+
+      {/* ── Master-owner toolbelt (moved out of Settings exclusively) ─────── */}
+      <StandardUserModeSwitch />
+      <BulkProForge />
+      <MasterKeySection />
+      <SplashCreditCommandCard />
+      <HellfirePanel />
+      <LighthouseBeacon />
+      <TagPinsSection />
 
       <section className="glass rounded-2xl p-4 sm:p-5">
         <div className="mb-1 flex items-center gap-2">

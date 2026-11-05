@@ -12,6 +12,7 @@ import type * as aiKeys from "../aiKeys.js";
 import type * as aiProviders from "../aiProviders.js";
 import type * as aiStudio from "../aiStudio.js";
 import type * as aiUserKeys from "../aiUserKeys.js";
+import type * as appSettings from "../appSettings.js";
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as auth_DevEmailOTP from "../auth/DevEmailOTP.js";
@@ -65,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   aiProviders: typeof aiProviders;
   aiStudio: typeof aiStudio;
   aiUserKeys: typeof aiUserKeys;
+  appSettings: typeof appSettings;
   attachments: typeof attachments;
   auth: typeof auth;
   "auth/DevEmailOTP": typeof auth_DevEmailOTP;

@@ -49,7 +49,6 @@ const CONTENT_TABLES = [
   "guestDrops",
   "referrals",
   "pushSubscriptions",
-  "panicLocks",
   "burnNotes",
   "voiceNotes",
   "communityFiles",

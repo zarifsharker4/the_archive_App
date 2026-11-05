@@ -150,9 +150,6 @@ const schema = defineSchema(
           harrington: v.optional(v.string()),
         }),
       ),
-      // Reference to the panic-lock state row (see `panicLocks`)
-      panicLockId: v.optional(v.id("panicLocks")),
-
       // ── Quarantine (Co-Owner wipe / Master restore) ──────────────────
       // A quarantined account is signed out and invisible everywhere in the
       // app, but NOTHING is destroyed: the profile, credentials, artifacts and
@@ -346,6 +343,10 @@ const schema = defineSchema(
 
     // One-time Pro referral tokens. Generated exclusively by the master
     // owner (@Zarif_Sarker); each token dies the moment it is redeemed.
+    //
+    // `isBatchCode` marks a bulk-issued code (`generateBulkProCodes`): a single
+    // token that up to `maxUses` distinct accounts (≤ 50) can redeem before it
+    // expires — `useCount` tracks progress so the owner can audit adoption.
     referrals: defineTable({
       token: v.string(),
       createdBy: v.id("users"),
@@ -354,6 +355,10 @@ const schema = defineSchema(
       redeemedTag: v.optional(v.string()),
       redeemedAt: v.optional(v.number()),
       createdAt: v.number(),
+      isBatchCode: v.optional(v.boolean()),
+      maxUses: v.optional(v.number()),
+      useCount: v.optional(v.number()),
+      redeemedByTags: v.optional(v.array(v.string())),
       // Daily-broadcast PIN variant: the 4-digit PIN string (plaintext, short-lived).
       // Rotation is driven by `users.dailyPinLastRotated` + the rolling 24h window.
       isDailyPin: v.optional(v.boolean()),
@@ -364,6 +369,19 @@ const schema = defineSchema(
       .index("by_token", ["token"])
       .index("by_creator", ["createdBy", "createdAt"])
       .index("by_daily_pin", ["dailyPin"]),
+
+    // ── Global app settings (Master Controls) ───────────────────────────
+    // Key/value rows for deployment-wide display switches the Master Owner
+    // controls, e.g. the splash-screen fourth author credit. One row per key.
+    appSettings: defineTable({
+      key: v.string(),
+      // True = paint the extra contributor credit line on the landing splash.
+      showFourthAuthor: v.boolean(),
+      // Display name of the fourth contributor (editable from Master Controls).
+      fourthAuthor: v.string(),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
 
     // ── Web Push VAPID keys (Section 6) ─────────────────────────────────
     // Generated on first use and stored server-side so the deployment is
@@ -390,20 +408,6 @@ const schema = defineSchema(
     })
       .index("by_user", ["userId"])
       .index("by_endpoint", ["endpoint"]),
-
-    // ── Panic Lock (Section 4) ──────────────────────────────────────────
-    // Server-side mirror of the local lock so a cooldown survives reloads
-    // and so the owner can audit who locked and when.
-    panicLocks: defineTable({
-      userId: v.id("users"),
-      userTag: v.string(),
-      lockedAt: v.number(),
-      // ms epoch the 90s cooldown ends
-      cooldownEndsAt: v.number(),
-      // incremented on every lock; used to reject stale unlock attempts
-      nonce: v.number(),
-      restoredAt: v.optional(v.number()),
-    }).index("by_user", ["userId"]),
 
     // ── Burn Notes (Section 9) ──────────────────────────────────────────
     // Self-destruct on first read and/or after a hard 24h expiry.
