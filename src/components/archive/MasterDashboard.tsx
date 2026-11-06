@@ -19,11 +19,14 @@ import { cn } from "@/lib/utils";
 import { HellfirePanel } from "@/components/archive/HellfirePanel";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import {
-  BulkProForge,
   MasterKeySection,
+  ProAccessPinCard,
+  ProReferralLinkCard,
   SplashCreditCommandCard,
   StandardUserModeSwitch,
 } from "@/components/archive/MasterControls";
+import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
+import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
 
 /**
  * Master Owner Dashboard (Section 3) — the bundle of Hellfire controls,
@@ -103,17 +106,21 @@ export function MasterDashboard() {
           The Ascendant Directive · restricted to @Zarif_Sarker
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Every master-privilege surface lives here and only here: the Hellfire
-          wipe engine, Tag Pins, bulk Pro PIN/referral issuance, system-wide API
-          keys and the display commands. Turning to standard user mode leaves
-          this panel behind — Settings then renders exactly like a normal
-          account's settings.
+          Every master-privilege surface lives here and only here: bulk Pro PINs
+          and single-use referral links, member tags, restrict/ban controls,
+          Co-Owner promotion, the theme customizer/renamer, the Hellfire wipe
+          engine, Tag Pins, system-wide API keys and the display commands.
+          Turning to standard user mode leaves this panel behind — Settings then
+          renders exactly like a normal account&apos;s settings.
         </p>
       </header>
 
       {/* ── Master-owner toolbelt (moved out of Settings exclusively) ─────── */}
       <StandardUserModeSwitch />
-      <BulkProForge />
+      <ProAccessPinCard />
+      <ProReferralLinkCard />
+      <MasterMemberAdmin />
+      <ThemeCustomizer />
       <MasterKeySection />
       <SplashCreditCommandCard />
       <HellfirePanel />

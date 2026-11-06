@@ -4,11 +4,10 @@ import {
   BadgeCheck,
   Check,
   Copy,
-  Eye,
-  EyeOff,
   KeyRound,
-  Layers2,
+  Link2,
   Lock,
+  Plus,
   Sparkles,
   UserMinus,
   Users2,
@@ -24,8 +23,7 @@ import { SystemApiKeyManager } from "./SystemApiKeyManager";
  * deliberately separate from /dashboard/settings.
  *
  * Housed here (and nowhere else):
- *   - the bulk Pro code / mass daily PIN forge (batch codes validating up to
- *     50 distinct users each);
+ *   - the single-use Pro PIN generator and the one-on-one Pro referral link;
  *   - system-wide + Harrington AI key management;
  *   - Tag-PIN association management;
  *   - the one command that toggles or removes the splash-screen fourth author
@@ -35,291 +33,136 @@ import { SystemApiKeyManager } from "./SystemApiKeyManager";
  * account can never see contents (empty results) even if the page mounted.
  */
 
-interface IssuedCode {
-  code: string;
-  maxUses: number;
-  expiresAt: number | null;
-}
-
 /**
- * The bulk forge: batch referral codes and mass daily PINs in one pass.
- * Code lists are shown once with copy-all support; the plaintext codes never
- * round-trip from the database.
+ * Pro PIN — the clean, original workflow.
+ *
+ * One four-digit PIN, one defined validity window (1 day by default), one
+ * person. The moment it is redeemed that account gets Premium instantly and
+ * the PIN dies. There is deliberately no batch counter, no per-user code list
+ * and no mass-issuance form here: that system was removed.
  */
-export function BulkProForge() {
-  const generateCodes = useMutation(api.referrals.generateBulkProCodes);
-  const generatePins = useMutation(api.referrals.generateBulkDailyPins);
-  const issued = useQuery(api.referrals.listBatchIssue);
-
-  const [codeCount, setCodeCount] = useState("5");
-  const [usesPerCode, setUsesPerCode] = useState("50");
-  const [expiresDays, setExpiresDays] = useState("0");
-  const [pinCount, setPinCount] = useState("3");
-  const [validHours, setValidHours] = useState("24");
-  const [pinUses, setPinUses] = useState("50");
-
+export function ProAccessPinCard() {
+  const generate = useMutation(api.referrals.generateProPin);
+  const recent = useQuery(api.referrals.listProPins);
+  const [hours, setHours] = useState(24);
   const [busy, setBusy] = useState(false);
-  const [newCodes, setNewCodes] = useState<IssuedCode[] | null>(null);
-  const [newPins, setNewPins] = useState<string[] | null>(null);
-  const [pinExpiry, setPinExpiry] = useState<number | null>(null);
-  const [reveal, setReveal] = useState(true);
+  const [fresh, setFresh] = useState<{ pin: string; expiresAt: number } | null>(
+    null,
+  );
 
-  const forgeCodes = async () => {
+  const mint = async () => {
     setBusy(true);
     try {
-      const res = await generateCodes({
-        count: Number(codeCount) || 1,
-        maxUsesPerCode: Number(usesPerCode) || 1,
-        expiresDays: Number(expiresDays) > 0 ? Number(expiresDays) : undefined,
-      });
-      setNewCodes(res.codes);
-      toast.success(`${res.codes.length} batch codes issued · ${res.totalCapacity} total redemptions`);
+      const res = await generate({ validHours: hours });
+      setFresh({ pin: res.pin, expiresAt: res.expiresAt });
+      try {
+        await navigator.clipboard.writeText(res.pin);
+        toast.success(`Pro PIN ${res.pin} created and copied`);
+      } catch {
+        toast.success(`Pro PIN ${res.pin} created`);
+      }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Forge failed");
+      toast.error(err instanceof Error ? err.message : "Could not create a PIN");
     } finally {
       setBusy(false);
     }
-  };
-
-  const forgePins = async () => {
-    setBusy(true);
-    try {
-      const res = await generatePins({
-        count: Number(pinCount) || 1,
-        validHours: Number(validHours) >= 1 ? Number(validHours) : 24,
-        maxUsesPerPin: Number(pinUses) > 0 ? Number(pinUses) : undefined,
-      });
-      setNewPins(res.pins.map((p) => p.pin));
-      setPinExpiry(res.expiresAt);
-      toast.success(`${res.pins.length} daily PINs minted — broadcast away`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Forge failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const copyAll = (lines: string[]) => {
-    void navigator.clipboard.writeText(lines.join("\n"));
-    toast.success("All copied to clipboard");
   };
 
   return (
-    <section className="glass rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
+    <section className="glass rounded-2xl border-primary/30 p-4 sm:p-5">
       <h2 className="flex items-center gap-2 text-base font-semibold">
-        <Layers2 className="size-4 text-[var(--neon-2)]" />
-        Bulk Pro Code Forge
-        <span className="rounded-full bg-[var(--neon-2)]/15 px-2 py-0.5 font-mono text-[10px] uppercase text-[var(--neon-2)]">
-          mass issuance
+        <KeyRound className="size-4 text-primary" />
+        Pro PIN
+        <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] uppercase text-primary">
+          instant access
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Issue whole batches in one command. A batch code may validate up to{" "}
-        <strong className="text-foreground">50 distinct accounts</strong>; daily
-        PINs broadcast en masse each carry their own validity window and budget.
-        Plaintext codes are shown only here, at issuance.
+        Generate one four-digit PIN and send it to a single person. Redeeming it
+        grants Premium immediately, and the PIN dies on first use.
       </p>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        {/* Batch codes */}
-        <div className="rounded-xl border border-border bg-background/60 p-3">
-          <p className="font-mono text-[11px] font-semibold text-[var(--neon-2)]">
-            BATCH REFERRAL CODES
-          </p>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            <NumberField
-              id="forge-code-count"
-              label="count"
-              value={codeCount}
-              onChange={setCodeCount}
-              max={100}
-            />
-            <NumberField
-              id="forge-code-uses"
-              label="uses each"
-              value={usesPerCode}
-              onChange={setUsesPerCode}
-              max={50}
-              hint="≤ 50"
-            />
-            <NumberField
-              id="forge-code-expiry"
-              label="days live"
-              value={expiresDays}
-              onChange={setExpiresDays}
-              max={365}
-              hint="0 = never"
-            />
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void forgeCodes()}
-            className="mt-3 w-full cursor-pointer rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs font-semibold text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <span className="font-mono uppercase tracking-widest">valid for</span>
+          <select
+            value={hours}
+            onChange={(event) => setHours(Number(event.target.value))}
+            className="rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground outline-none focus:border-primary"
           >
-            Forge batch codes
-          </button>
-        </div>
-
-        {/* Mass daily PINs */}
-        <div className="rounded-xl border border-border bg-background/60 p-3">
-          <p className="font-mono text-[11px] font-semibold text-primary">
-            MASS DAILY PINS
-          </p>
-          <div className="mt-2 grid grid-cols-3 gap-2">
-            <NumberField
-              id="forge-pin-count"
-              label="pins"
-              value={pinCount}
-              onChange={setPinCount}
-              max={50}
-            />
-            <NumberField
-              id="forge-pin-hours"
-              label="valid hours"
-              value={validHours}
-              onChange={setValidHours}
-              max={720}
-            />
-            <NumberField
-              id="forge-pin-uses"
-              label="uses each"
-              value={pinUses}
-              onChange={setPinUses}
-              max={50}
-              hint="0 = ∞"
-            />
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void forgePins()}
-            className="mt-3 w-full cursor-pointer rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
-          >
-            Mint daily PINs
-          </button>
-        </div>
+            <option value={24}>1 day</option>
+            <option value={72}>3 days</option>
+            <option value={168}>7 days</option>
+            <option value={720}>30 days</option>
+          </select>
+        </label>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void mint()}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+        >
+          <Plus className="size-3.5" />
+          {busy ? "Generating…" : "Generate PIN"}
+        </button>
       </div>
 
-      {/* Fresh codes — displayed with reveal + copy-all */}
-      {newCodes && newCodes.length > 0 && (
-        <div className="mt-4 rounded-xl border border-border bg-background p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-              {newCodes.length} fresh batch codes
-            </p>
+      {fresh && (
+        <div className="mt-3 rounded-xl border border-primary/40 bg-primary/5 p-3">
+          <div className="flex items-center gap-3">
+            <code className="font-mono text-3xl font-bold tracking-[0.35em] text-primary">
+              {fresh.pin}
+            </code>
             <button
               type="button"
-              onClick={() => setReveal((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+              onClick={() => {
+                void navigator.clipboard.writeText(fresh.pin);
+                toast.success("PIN copied");
+              }}
+              aria-label="Copy PIN"
+              className="ml-auto cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:text-primary"
             >
-              {reveal ? <EyeOff className="size-3" /> : <Eye className="size-3" />}
-              {reveal ? "mask" : "reveal"}
-            </button>
-            <button
-              type="button"
-              onClick={() => copyAll(newCodes.map((c) => `${c.code} (×${c.maxUses})`))}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-primary"
-            >
-              <Copy className="size-3" /> copy all
+              <Copy className="size-3.5" />
             </button>
           </div>
-          <div className="mt-2 max-h-40 space-y-1 overflow-auto">
-            {newCodes.map((c) => (
-              <div
-                key={c.code}
-                className="flex items-center gap-2 rounded-lg border border-border/70 px-2 py-1.5 font-mono text-[11px]"
-              >
-                <code className="min-w-0 flex-1 truncate text-foreground">
-                  {reveal ? c.code : `${c.code.slice(0, 6)}${"•".repeat(12)}`}
-                </code>
-                <span className="shrink-0 text-muted-foreground">×{c.maxUses}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(c.code);
-                    toast.success("Copied");
-                  }}
-                  aria-label="Copy code"
-                  className="cursor-pointer rounded-md border border-border p-1 text-muted-foreground hover:text-primary"
-                >
-                  <Copy className="size-3" />
-                </button>
-              </div>
-            ))}
-          </div>
+          <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+            live until {new Date(fresh.expiresAt).toLocaleString()}
+          </p>
         </div>
       )}
 
-      {newPins && newPins.length > 0 && (
-        <div className="mt-3 rounded-xl border border-border bg-background p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-              {newPins.length} fresh daily PINs
-            </p>
-            <button
-              type="button"
-              onClick={() => copyAll(newPins)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-primary"
-            >
-              <Copy className="size-3" /> copy all
-            </button>
-            {pinExpiry && (
-              <span className="font-mono text-[10px] text-muted-foreground">
-                live until {new Date(pinExpiry).toLocaleString()}
-              </span>
-            )}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {newPins.map((pin, i) => (
-              <button
-                key={`${pin}-${i}`}
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard.writeText(pin);
-                  toast.success("Copied");
-                }}
-                className="cursor-pointer rounded-lg border border-primary/40 bg-primary/5 px-3 py-1.5 font-mono text-lg font-bold tracking-[0.3em] text-primary hover:bg-primary/15"
-              >
-                {pin}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Issuance ledger */}
-      {issued && issued.length > 0 && (
+      {recent && recent.length > 0 && (
         <div className="mt-4">
           <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-            issuance ledger
+            recent PINs
           </p>
-          <ul className="mt-1.5 max-h-44 space-y-1 overflow-auto">
-            {issued.slice(0, 12).map((row) => (
+          <ul className="mt-1.5 space-y-1">
+            {recent.slice(0, 5).map((row) => (
               <li
                 key={row._id}
                 className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-1.5 font-mono text-[11px]"
               >
+                <span className="text-foreground">{row.pin ?? "····"}</span>
                 <span
                   className={cn(
-                    "rounded px-1.5 py-0.5 text-[9px] uppercase",
-                    row.isDailyPin
-                      ? "bg-primary/15 text-primary"
-                      : "bg-[var(--neon-2)]/15 text-[var(--neon-2)]",
+                    row.used
+                      ? "text-muted-foreground"
+                      : row.expired
+                        ? "text-destructive"
+                        : "text-emerald-400",
                   )}
                 >
-                  {row.isDailyPin ? "daily pin" : "batch"}
+                  {row.used ? "used" : row.expired ? "expired" : "live"}
                 </span>
-
-                <span className="text-foreground">
-                  {row.useCount}/{row.maxUses} used
-                </span>
-                <span
-                  className={cn(
-                    row.exhausted ? "text-destructive" : "text-emerald-400",
-                  )}
-                >
-                  {row.exhausted ? "exhausted" : "live"}
+                {row.usedBy && (
+                  <span className="truncate text-muted-foreground">
+                    · {row.usedBy}
+                  </span>
+                )}
+                <span className="ml-auto text-muted-foreground">
+                  {row.expiresAt
+                    ? new Date(row.expiresAt).toLocaleDateString()
+                    : "no expiry"}
                 </span>
               </li>
             ))}
@@ -330,37 +173,86 @@ export function BulkProForge() {
   );
 }
 
-/** Small labelled numeric input used by the forge. */
-function NumberField({
-  id,
-  label,
-  value,
-  onChange,
-  max,
-  hint,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  max: number;
-  hint?: string;
-}) {
+/**
+ * Pro referral links — one-on-one single-use tokens.
+ *
+ * One private link per invite: it grants Premium the instant it is opened and
+ * dies immediately after. The mutation hashes the token server-side and hands
+ * back the plaintext exactly once, at mint time, so the link never has to be
+ * read back from the database.
+ */
+export function ProReferralLinkCard() {
+  const generate = useMutation(api.referrals.generateReferral);
+  const [link, setLink] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const mint = async () => {
+    setBusy(true);
+    try {
+      const result = await generate({});
+      const url = `${window.location.origin}${result.url}`;
+      setLink(url);
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Single-use Pro link created and copied");
+      } catch {
+        toast.success("Single-use Pro link created");
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not mint a link");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <label className="block" htmlFor={id}>
-      <span className="mb-0.5 block font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
-        {label} {hint ? `(${hint})` : ""}
-      </span>
-      <input
-        id={id}
-        type="number"
-        min={0}
-        max={max}
-        value={value}
-        onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, "").slice(0, 4))}
-        className="w-full rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs outline-none focus:border-primary"
-      />
-    </label>
+    <section className="glass rounded-2xl border-primary/30 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Link2 className="size-4 text-primary" />
+        Pro Referral Links
+        <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] uppercase text-primary">
+          single use
+        </span>
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Mint one private link per invite. Each link unlocks Lifetime Premium the
+        moment it is redeemed and dies immediately after — it can never be
+        reused or forwarded twice.
+      </p>
+
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void mint()}
+        className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+      >
+        <Link2 className="size-3.5" />
+        {busy ? "Minting…" : "Create Pro referral link"}
+      </button>
+
+      {link && (
+        <div className="mt-3 flex items-center gap-2 rounded-xl border border-border bg-background p-2">
+          <input
+            readOnly
+            value={link}
+            aria-label="Fresh referral link"
+            onFocus={(event) => event.currentTarget.select()}
+            className="min-w-0 flex-1 bg-transparent px-1 font-mono text-[11px] outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(link);
+              toast.success("Copied");
+            }}
+            aria-label="Copy referral link"
+            className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:text-primary"
+          >
+            <Copy className="size-3" />
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 

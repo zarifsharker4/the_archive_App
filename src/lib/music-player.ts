@@ -15,6 +15,15 @@
  * Media Session metadata + action handlers make it a real background player on
  * Android/iOS lock screens, and the ambient drone is suspended for the duration
  * so two engines never fight over the speakers.
+ *
+ * Loudness is routed through the Web Audio API once a track starts:
+ *
+ *   <audio> → MediaElementSource → GainNode → limiter → destination
+ *
+ * That GainNode is what makes the 10× (1000%) boost real — it is applied to the
+ * samples, not to a label. The limiter after it keeps a 10× signal from turning
+ * into hard digital clipping. Without Web Audio the element volume still works,
+ * but the ceiling stays at 100% (boost is refused rather than faked).
  */
 
 import { getAmbientEngine } from "@/lib/audio";
@@ -31,12 +40,12 @@ import {
 } from "@/lib/music-vault";
 
 const VOLUME_KEY = "archive.music.volume";
+const BOOST_KEY = "archive.music.boost";
 const LOOP_KEY = "archive.music.loop";
 const AUTO_NEXT_KEY = "archive.music.auto-next";
-const BOOST_KEY = "archive.music.boost";
 
-/** Multiplier applied by the 10× Web Audio boost. */
-export const BOOST_GAIN = 10;
+/** Hard ceiling of the extended range: 10× unity gain. */
+export const MUSIC_MAX_GAIN = 10;
 
 export type MusicStatus = "idle" | "loading" | "playing" | "paused" | "error";
 
@@ -51,7 +60,10 @@ export type MusicLoopMode = "off" | "all" | "one";
 export interface MusicPlayerState {
   trackId: string | null;
   status: MusicStatus;
+  /** 0…1 normally; 0…MUSIC_MAX_GAIN while `boost` is on. */
   volume: number;
+  /** True when the extended (up to 1000%) gain range is active. */
+  boost: boolean;
   duration: number;
   error: string | null;
   /** True when the active source is a locally saved file. */
@@ -59,18 +71,24 @@ export interface MusicPlayerState {
   loopMode: MusicLoopMode;
   /** Auto-play the next track when the current one ends (independent toggle). */
   autoNext: boolean;
-  /** 10× Web Audio gain (limiter-protected) is engaged. */
-  boost: boolean;
 }
 
 function readVolume(): number {
   try {
     const raw = Number(localStorage.getItem(VOLUME_KEY));
-    if (Number.isFinite(raw) && raw >= 0 && raw <= 1) return raw;
+    if (Number.isFinite(raw) && raw >= 0 && raw <= MUSIC_MAX_GAIN) return raw;
   } catch {
     /* private mode */
   }
   return 0.8;
+}
+
+function readBoost(): boolean {
+  try {
+    return localStorage.getItem(BOOST_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 function writeVolume(volume: number): void {
@@ -104,23 +122,6 @@ function readAutoNext(): boolean {
   return true;
 }
 
-function readBoost(): boolean {
-  try {
-    return localStorage.getItem(BOOST_KEY) === "1";
-  } catch {
-    /* private mode */
-  }
-  return false;
-}
-
-function writeBoost(enabled: boolean): void {
-  try {
-    localStorage.setItem(BOOST_KEY, enabled ? "1" : "0");
-  } catch {
-    /* private mode */
-  }
-}
-
 class MusicPlayer {
   private element: HTMLAudioElement | null = null;
   private objectUrl: string | null = null;
@@ -134,22 +135,30 @@ class MusicPlayer {
   private priming = false;
   /** Invalidates a priming `play()` that settles after a real track starts. */
   private primeToken = 0;
-  /** Web Audio graph: element → 10× gain → limiter → speakers. */
-  private ctx: AudioContext | null = null;
-  private sourceNode: MediaElementAudioSourceNode | null = null;
-  private boostGain: GainNode | null = null;
 
-  private state: MusicPlayerState = {
-    trackId: null,
-    status: "idle",
-    volume: readVolume(),
-    duration: 0,
-    error: null,
-    offline: false,
-    loopMode: readLoopMode(),
-    autoNext: readAutoNext(),
-    boost: readBoost(),
-  };
+  /** Web Audio graph: element → source → gain → limiter → speakers. */
+  private ctx: AudioContext | null = null;
+  private gain: GainNode | null = null;
+  /** Set once this browser refuses the graph, so boost is refused, not faked. */
+  private graphFailed = false;
+
+  private state: MusicPlayerState = (() => {
+    // The stored volume may be a boosted value, so the ceiling comes from the
+    // persisted mode rather than from a fixed 0…1 clamp.
+    const boost = readBoost();
+    const stored = readVolume();
+    return {
+      trackId: null,
+      status: "idle",
+      volume: Math.min(boost ? MUSIC_MAX_GAIN : 1, stored),
+      boost,
+      duration: 0,
+      error: null,
+      offline: false,
+      loopMode: readLoopMode(),
+      autoNext: readAutoNext(),
+    };
+  })();
 
   private listeners = new Set<() => void>();
   private progressListeners = new Set<() => void>();
@@ -168,12 +177,12 @@ class MusicPlayer {
     trackId: null,
     status: "idle",
     volume: 0.8,
+    boost: false,
     duration: 0,
     error: null,
     offline: false,
     loopMode: "off",
     autoNext: true,
-    boost: false,
   });
 
   subscribeProgress = (listener: () => void): (() => void) => {
@@ -205,7 +214,15 @@ class MusicPlayer {
     if (this.element) return this.element;
     const el = document.createElement("audio");
     el.preload = "auto";
-    el.volume = this.state.volume;
+    el.volume = Math.min(1, this.state.volume);
+    // CRITICAL for the boost graph: the cloud masters live on the Convex
+    // storage origin, so they are cross-origin media. Without `crossOrigin`,
+    // `createMediaElementSource` receives an opaque (tainted) stream and
+    // renders **silence at every volume**. Convex storage answers with
+    // `access-control-allow-origin`, so an anonymous CORS load is clean and
+    // the GainNode gets real samples to scale.
+    el.crossOrigin = "anonymous";
+    el.muted = false;
     // iOS: keep the element inline-capable, and never let WebKit hand it to
     // the fullscreen media player when the screen locks.
     el.setAttribute("playsinline", "true");
@@ -230,6 +247,9 @@ class MusicPlayer {
     });
     el.addEventListener("play", () => {
       if (this.priming) return;
+      // A context suspended by the platform (tab hidden, iOS lock) is revived
+      // on every real play, or boosted sessions would come back silent.
+      this.resumeGraph();
       this.setState({ status: "playing", error: null });
       this.syncPlaybackState("playing");
     });
@@ -252,6 +272,150 @@ class MusicPlayer {
     document.body.appendChild(el);
     this.element = el;
     return el;
+  }
+
+  /**
+   * Build the gain graph exactly once per element.
+   *
+   * `createMediaElementSource` may only be called once for a media element, so
+   * this is guarded by `this.ctx` and never rebuilt. Failure is remembered: a
+   * browser without Web Audio simply keeps the element's 100% ceiling.
+   */
+  private ensureGraph(el: HTMLAudioElement): void {
+    if (this.ctx || this.graphFailed) return;
+    const Ctor: typeof AudioContext | undefined =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!Ctor) {
+      this.graphFailed = true;
+      return;
+    }
+    try {
+      const ctx = new Ctor();
+      const source = ctx.createMediaElementSource(el);
+      const gain = ctx.createGain();
+      // A real brick-wall limiter, not decoration: 10× on an already-mastered
+      // track would otherwise square off into painful digital clipping.
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -1.5;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.25;
+      source.connect(gain);
+      gain.connect(limiter);
+      limiter.connect(ctx.destination);
+      this.ctx = ctx;
+      this.gain = gain;
+      this.applyGain();
+    } catch {
+      // Media element already bound to another context, or no Web Audio at
+      // all. Keep playing through the element at its native ceiling.
+      this.graphFailed = true;
+      this.ctx = null;
+      this.gain = null;
+    }
+  }
+
+  /** A context created before a gesture starts suspended; retry on interaction. */
+  private resumeGraph(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "suspended") return;
+    void ctx.resume().catch(() => {
+      /* the next gesture retries */
+    });
+  }
+
+  /**
+   * Push `state.volume` into the audio path.
+   *
+   * With the graph present the GainNode is the single source of loudness and the
+   * element stays at unity, so 1000% is literally a gain of 10. Without it the
+   * element is clamped to 1 — standard volume still works, boosts do not.
+   */
+  private applyGain(): void {
+    const ceiling = this.state.boost ? MUSIC_MAX_GAIN : 1;
+    const target = Math.min(ceiling, Math.max(0, this.state.volume));
+    const el = this.element;
+    if (this.gain) {
+      if (el) {
+        el.volume = 1;
+        el.muted = false;
+      }
+      // A short ramp instead of a jump: dragging the slider (or the pen
+      // doubling its range) glides instead of clicking.
+      const now = this.ctx?.currentTime ?? 0;
+      try {
+        this.gain.gain.setTargetAtTime(target, now, 0.015);
+      } catch {
+        this.gain.gain.value = target;
+      }
+      return;
+    }
+    if (el) {
+      el.muted = false;
+      el.volume = Math.min(1, target);
+    }
+  }
+
+  /**
+   * Drop the Web Audio graph and hand playback back to a **fresh** element.
+   *
+   * Routing a media element through `createMediaElementSource` is a one-way
+   * door: that element can never play through its own output again, even after
+   * the context closes. So switching the 10× range off rebuilds the element,
+   * restores the current source and position, and resumes the previous state —
+   * native playback, native volume ceiling, no lingering silent graph.
+   */
+  private restoreNativeOutput(): void {
+    const old = this.element;
+    const ctx = this.ctx;
+    const src = old ? old.currentSrc || old.getAttribute("src") || "" : "";
+    const position = old?.currentTime ?? 0;
+    const wasPlaying = this.state.status === "playing";
+
+    this.ctx = null;
+    this.gain = null;
+
+    if (old) {
+      try {
+        old.pause();
+      } catch {
+        /* already stopped */
+      }
+      try {
+        old.removeAttribute("src");
+        old.load();
+      } catch {
+        /* torn down */
+      }
+      old.remove();
+    }
+    this.element = null;
+    if (ctx) void ctx.close().catch(() => undefined);
+
+    const fresh = this.ensureElement();
+    this.applyGain();
+    if (!src) return;
+
+    fresh.src = src;
+    const resume = () => {
+      try {
+        if (Number.isFinite(position) && position > 0) {
+          fresh.currentTime = position;
+        }
+      } catch {
+        /* not seekable yet */
+      }
+      this.applyGain();
+      if (wasPlaying) {
+        void fresh.play().catch(() => {
+          this.setState({ status: "paused" });
+        });
+      }
+    };
+    fresh.addEventListener("loadedmetadata", resume, { once: true });
   }
 
   /**
@@ -292,96 +456,6 @@ class MusicPlayer {
     } catch {
       /* the real play() call reports the failure with a useful message */
     }
-  }
-
-  /**
-   * Build the Web Audio graph: `<audio>` → 10× GainNode → brick-wall limiter →
-   * speakers.
-   *
-   * Created lazily and only when the 10× boost is switched on. A
-   * MediaElementSource permanently re-routes the element through Web Audio, so
-   * building it for everyone would silence a cross-origin stream that does not
-   * send CORS headers. Returns false when the platform has no AudioContext,
-   * leaving ordinary element playback untouched.
-   */
-  private ensureAudioGraph(el: HTMLAudioElement): boolean {
-    if (this.sourceNode && this.boostGain) return true;
-    if (typeof window === "undefined") return false;
-    const Ctor: typeof AudioContext | undefined =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!Ctor) return false;
-
-    try {
-      if (!this.ctx) this.ctx = new Ctor();
-      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
-
-      const gain = this.ctx.createGain();
-      gain.gain.value = this.state.boost ? BOOST_GAIN : 1;
-
-      // Brick-wall limiter: 0 dBFS ceiling, hard knee, 20:1, 2 ms attack.
-      // Without it a 10× boost clips into digital distortion instead of getting
-      // louder.
-      const limiter = this.ctx.createDynamicsCompressor();
-      limiter.threshold.value = -1;
-      limiter.knee.value = 0;
-      limiter.ratio.value = 20;
-      limiter.attack.value = 0.002;
-      limiter.release.value = 0.18;
-
-      gain.connect(limiter);
-      limiter.connect(this.ctx.destination);
-
-      // One MediaElementSource per element is a hard browser rule.
-      if (!this.sourceNode) {
-        this.sourceNode = this.ctx.createMediaElementSource(el);
-      }
-      this.sourceNode.disconnect();
-      this.sourceNode.connect(gain);
-
-      this.boostGain = gain;
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  /** Push the boost multiplier into the graph and keep the element at unity. */
-  private applyBoostGain(enabled: boolean): void {
-    const el = this.element;
-    if (this.boostGain) this.boostGain.gain.value = enabled ? BOOST_GAIN : 1;
-    if (enabled && el) el.volume = 1;
-  }
-
-  /**
-   * Engage or release the 10× Web Audio boost.
-   *
-   * Releasing it is deliberately not a no-op: the element volume is clamped
-   * back to 100% so a track that was boosted at 30% does not fall to a
-   * near-silent 30% the moment the boost is switched off.
-   */
-  setBoost(enabled: boolean): void {
-    if (enabled) {
-      const el = this.ensureElement();
-      if (!this.ensureAudioGraph(el)) {
-        this.setState({
-          error: "This device cannot apply the Web Audio boost",
-        });
-        return;
-      }
-      this.applyBoostGain(true);
-    } else {
-      this.applyBoostGain(false);
-    }
-    // Mandatory auto-clamp: 100% of the element range, in both directions.
-    this.setVolume(1);
-    writeBoost(enabled);
-    this.setState({ boost: enabled });
-  }
-
-  toggleBoost(): void {
-    this.setBoost(!this.state.boost);
   }
 
   private releaseObjectUrl(): void {
@@ -518,12 +592,12 @@ class MusicPlayer {
     this.primeToken += 1;
     this.priming = false;
     el.src = url;
-    el.volume = this.state.volume;
-    // A saved boost must survive a navigation or an offline-source swap: the
-    // graph is rebuilt against the new source before playback starts.
-    if (this.state.boost) {
-      if (this.ensureAudioGraph(el)) this.applyBoostGain(true);
-    }
+    // The Web Audio graph is built lazily, only for a boosted session: plain
+    // playback keeps the bare element path (and its platform background-audio
+    // behaviour) exactly as before.
+    if (this.state.boost) this.ensureGraph(el);
+    this.applyGain();
+    this.resumeGraph();
     this.setState({ offline });
     this.updateMediaSession(track);
 
@@ -562,12 +636,9 @@ class MusicPlayer {
     this.releaseObjectUrl();
     if (url.startsWith("blob:")) this.objectUrl = url;
     el.src = url;
-    el.volume = this.state.volume;
-    // A saved boost must survive a navigation or an offline-source swap: the
-    // graph is rebuilt against the new source before playback starts.
-    if (this.state.boost) {
-      if (this.ensureAudioGraph(el)) this.applyBoostGain(true);
-    }
+    if (this.state.boost) this.ensureGraph(el);
+    this.applyGain();
+    this.resumeGraph();
     this.setState({ offline: true, duration: track.durationSec });
     this.updateMediaSession(track);
     try {
@@ -649,6 +720,7 @@ class MusicPlayer {
       return;
     }
     if (this.state.status === "paused") {
+      this.resumeGraph();
       void el.play().catch(() => this.fail("Playback could not resume"));
       return;
     }
@@ -675,10 +747,50 @@ class MusicPlayer {
   }
 
   setVolume(volume: number): void {
-    const next = Math.min(1, Math.max(0, volume));
-    if (this.element) this.element.volume = next;
+    const ceiling = this.state.boost ? MUSIC_MAX_GAIN : 1;
+    const next = Math.min(
+      ceiling,
+      Math.max(0, Number.isFinite(volume) ? volume : 0),
+    );
     writeVolume(next);
     this.setState({ volume: next });
+    this.applyGain();
+    this.resumeGraph();
+  }
+
+  /**
+   * Turn the 10× gain range on or off.
+   *
+   * Switching it off clamps the live value to 100% in the same tick — before
+   * React re-renders and before it is persisted — so an extended value can never
+   * survive into standard mode or overflow the slider's range.
+   *
+   * Returns false when the browser has no usable Web Audio graph, which is the
+   * only case where a boost would be a label with no effect behind it.
+   */
+  setBoost(boost: boolean): boolean {
+    if (boost) {
+      if (this.graphFailed) return false;
+      const el = this.ensureElement();
+      this.ensureGraph(el);
+      if (!this.gain) return false;
+      this.resumeGraph();
+    }
+
+    const ceiling = boost ? MUSIC_MAX_GAIN : 1;
+    const next = Math.min(ceiling, Math.max(0, this.state.volume));
+    writeVolume(next);
+    try {
+      localStorage.setItem(BOOST_KEY, boost ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+    this.setState({ boost, volume: next });
+    this.applyGain();
+    // Off: clamp (above) *and* give the element its own output back, so a
+    // standard session is never held hostage by a graph that could go silent.
+    if (!boost) this.restoreNativeOutput();
+    return true;
   }
 
   /** Set the repeat mode and persist it for the next launch. */

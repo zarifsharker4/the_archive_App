@@ -63,8 +63,9 @@ ok(
 
 console.log("\n[2] Co-Owner backend has live callers");
 ok(
-  "createSecondaryOwner is called from the UI",
-  /createSecondaryOwner/.test(read("src/components/archive/SettingsHub.tsx")),
+  "Co-Owner promotion has a live caller (Master Controls)",
+  /setCoOwner/.test(read("src/components/archive/MasterMemberAdmin.tsx")) &&
+    /export const setCoOwner/.test(read("src/convex/masterAdmin.ts")),
 );
 ok(
   "secondaryMintPro is called from the Vault UI",

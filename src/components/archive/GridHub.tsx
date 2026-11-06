@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   BarChart3,
   Briefcase,
+  ChevronRight,
   Crown,
   Disc,
   Droplets,
@@ -131,6 +132,34 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
           Every module. One console. Pick any tile to open it.
         </p>
       </header>
+
+      {/* Master Controls — the single, prominent owner entry point. It sits
+          above the module grid (never buried among the tiles) and is rendered
+          for the Master Owner account only; the route and every command behind
+          it re-check the owner tag server-side. */}
+      {isMaster && (
+        <Link
+          to="/dashboard/master"
+          className="group mb-4 flex items-center gap-3 rounded-2xl border border-[var(--neon-2)]/50 bg-[var(--neon-2)]/10 p-3 transition-colors hover:bg-[var(--neon-2)]/15 sm:p-4"
+        >
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--neon-2)]/50 bg-[var(--neon-2)]/15 text-[var(--neon-2)] sm:size-11">
+            <Crown className="size-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-black tracking-tight sm:text-base">
+              Master Controls
+            </span>
+            <span className="block truncate text-[11px] leading-snug text-muted-foreground">
+              Pro PINs · referral links · tags &amp; bans · Co-Owners · theme
+              renamer
+            </span>
+          </span>
+          <span className="hidden shrink-0 rounded-full border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-[var(--neon-2)] sm:inline">
+            Master only
+          </span>
+          <ChevronRight className="size-4 shrink-0 text-[var(--neon-2)]" />
+        </Link>
+      )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {tiles.map((tile) => {

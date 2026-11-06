@@ -13,6 +13,7 @@ import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
 import { RoleBadge, SlotAvatar, TagAvatar } from "./bits";
 import { AddAccountModal } from "./AddAccountModal";
+import { SelfDeleteCard } from "./AccountPurge";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -575,10 +576,14 @@ export function AccountDrawer({
             >
               Ends this session. Local vault, chats and drops are kept.
             </p>
-            {/* The old redundant "Delete Everything (Wipe Data)" button was
-                excised: that purge already lives securely inside the Accounts
-                section (Settings → Self-delete), where confirmation, sign-out
-                and server-side cleanup are all handled in one place. */}
+            {/* Delete My Account — the absolute purge, and now its only home.
+                It was removed from the standard Settings panel (redundant
+                there); the dedicated Accounts section owns it, because the
+                card demands the account's @tag typed back, then deletes
+                server-side, purges this device and signs out in one flow. */}
+            <div className="mt-4">
+              <SelfDeleteCard tag={user?.tag} />
+            </div>
           </div>
 
         </DrawerContent>

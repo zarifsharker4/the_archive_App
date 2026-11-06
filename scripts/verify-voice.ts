@@ -136,6 +136,7 @@ console.log("\n[4] Deployment surfaces");
 
 const grid = read("src/components/archive/GridHub.tsx");
 const themes = read("src/components/archive/ThemesTab.tsx");
+const player = read("src/lib/music-player.ts");
 
 ok(
   "the Grid exposes a Master Controls tile pointing at /dashboard/master",
@@ -159,12 +160,15 @@ ok(
   order.every((at, index) => index === 0 || (at > order[index - 1] && at >= 0)),
 );
 ok(
-  "the Music step stays mounted across step changes",
-  /step !== "music" && "hidden"/.test(themes),
+  "playback survives leaving the Music section",
+  // The <audio> element lives in the player singleton, not in the page, so
+  // navigating away can never stop the track.
+  /document\.createElement\("audio"\)/.test(player) &&
+    /document\.body\.appendChild/.test(player),
 );
 ok(
-  "the step is deep-linkable through ?step= and keeps ?tab=music",
-  /params\.get\("step"\)/.test(themes) && /params\.get\("tab"\)/.test(themes),
+  "the Music section is deep-linkable through ?section= and keeps ?tab=music",
+  /params\.get\("section"\)/.test(themes) && /params\.get\("tab"\)/.test(themes),
 );
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

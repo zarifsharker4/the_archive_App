@@ -224,6 +224,19 @@ export function HarringtonAI() {
 // Files) — one surface per tool instead of the old crowded two-mode rail.
 type HarringtonTab = "chats" | "projects" | "git" | "files" | "uploads";
 
+/** The five tabs in display order. Rendered 3 on the top row, 2 below. */
+const HARRINGTON_TABS: {
+  id: HarringtonTab;
+  label: string;
+  icon: typeof MessageSquare;
+}[] = [
+  { id: "chats", label: "Chats", icon: MessageSquare },
+  { id: "projects", label: "Projects", icon: Layers },
+  { id: "git", label: "Git Repo", icon: Github },
+  { id: "files", label: "Files", icon: Code2 },
+  { id: "uploads", label: "Upload Files", icon: Paperclip },
+];
+
 function HarringtonWorkspace() {
   const stream = useAiStream();
   // Sector pipeline actions — each tier is its own action so the UI can track
@@ -815,6 +828,28 @@ function HarringtonWorkspace() {
     }
   };
 
+  const renderTab = (entry: (typeof HARRINGTON_TABS)[number]) => {
+    const Icon = entry.icon;
+    return (
+      <button
+        key={entry.id}
+        type="button"
+        role="tab"
+        aria-selected={tab === entry.id}
+        onClick={() => setTab(entry.id)}
+        className={cn(
+          "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-colors",
+          tab === entry.id
+            ? "bg-amber-500/15 text-amber-300"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        <Icon className="size-3.5 shrink-0" />
+        <span className="truncate">{entry.label}</span>
+      </button>
+    );
+  };
+
   const previewDocument = useMemo(() => buildPreviewDocument(files), [files]);
   const selectedFile =
     files.find((file) => file.path === selectedPath) ?? files[0] ?? null;
@@ -858,35 +893,15 @@ function HarringtonWorkspace() {
           <nav
             role="tablist"
             aria-label="Harrington AI"
-            className="flex shrink-0 gap-1 overflow-x-auto rounded-xl border border-border bg-card/60 p-1"
+            className="w-full rounded-xl border border-border bg-card/60 p-1"
           >
-            {[
-              { id: "chats" as const, label: "Chats", icon: MessageSquare },
-              { id: "projects" as const, label: "Projects", icon: Layers },
-              { id: "git" as const, label: "Git Repo", icon: Github },
-              { id: "files" as const, label: "Files", icon: Code2 },
-              { id: "uploads" as const, label: "Upload Files", icon: Paperclip },
-            ].map((entry) => {
-              const Icon = entry.icon;
-              return (
-                <button
-                  key={entry.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === entry.id}
-                  onClick={() => setTab(entry.id)}
-                  className={cn(
-                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                    tab === entry.id
-                      ? "bg-amber-500/15 text-amber-300"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <Icon className="size-3.5" />
-                  {entry.label}
-                </button>
-              );
-            })}
+            {/* Five tabs laid out 3 on top and 2 below — never one cramped row. */}
+            <div className="grid grid-cols-3 gap-1">
+              {HARRINGTON_TABS.slice(0, 3).map(renderTab)}
+            </div>
+            <div className="mt-1 grid grid-cols-2 gap-1">
+              {HARRINGTON_TABS.slice(3).map(renderTab)}
+            </div>
           </nav>
         </div>
       </header>
@@ -1472,7 +1487,7 @@ function SectorGrid({
             : "no deployment keys configured"}
         </span>
       </div>
-      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-3 gap-1.5">
         {sectors.map((sector) => {
           const Icon = sector.icon;
           return (

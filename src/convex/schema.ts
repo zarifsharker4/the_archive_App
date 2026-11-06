@@ -628,6 +628,24 @@ const schema = defineSchema(
       updatedBy: v.optional(v.id("users")),
     }).index("by_track", ["trackId"]),
 
+    // Master-Owner theme renames (see `themeOverrides.ts`).
+    //
+    // The 30-theme registry is compiled into the bundle, so a rename is stored
+    // here as a delta: the display label + tagline for one catalogue id. The
+    // gallery merges the override over the shipped metadata, which makes a
+    // rename instant everywhere with no code change and no rebuild. Palette and
+    // CSS tokens are never touched by a rename.
+    themeOverrides: defineTable({
+      /** Catalogue id from `src/lib/themes.ts`. */
+      themeId: v.string(),
+      /** Display name shown on the gallery card and in the picker. */
+      label: v.string(),
+      /** Companion tagline under the name. */
+      tagline: v.string(),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_theme", ["themeId"]),
+
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as
     // the number of distinct subjects hitting a limited endpoint.

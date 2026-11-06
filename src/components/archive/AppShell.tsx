@@ -221,6 +221,10 @@ function Shell() {
           onToggleChat={toggleChat}
           actions={
             <>
+              {/* The background-music bubble is parked in the header itself,
+                  so it is permanently visible on every screen without
+                  covering the page. */}
+              <MusicDock />
               <OfflineBadge pending={pending} online={online} />
               <AmbientMuteButton />
             </>
@@ -403,6 +407,11 @@ function Shell() {
               </span>
             </Link>
           </div>
+          {/* Music bubble: centred in the sticky header so it never sits over
+              page content and never disappears when navigating. */}
+          <div className="flex min-w-0 flex-1 justify-center px-1">
+            <MusicDock />
+          </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <OfflineBadge pending={pending} online={online} />
             <AmbientMuteButton />
@@ -529,10 +538,10 @@ function Shell() {
         <AccountDrawer open={accountOpen} onOpenChange={setAccountOpen} />
       </div>
 
-      {/* Background music remote: lives outside the routed <Outlet />, so it
-          stays mounted and keeps playing across every screen. The Music tab
-          already shows the full transport, so the dock hides there. */}
-      <MusicDock hidden={location.pathname.startsWith("/dashboard/themes")} />
+      {/* Background music is mounted inside both headers above (desktop
+          menubar + mobile sticky header) rather than floating over the routed
+          content, so the control survives every navigation and is always at
+          the top of the screen. */}
     </div>
   );
 }

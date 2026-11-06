@@ -7,6 +7,7 @@ import {
   Loader2,
   Music4,
   Pause,
+  Pen,
   Pencil,
   Play,
   Plus,
@@ -44,7 +45,7 @@ import { useMusicPlayer, useMusicProgress } from "@/hooks/use-music-player";
 import { isOwnerTag } from "@/lib/owner";
 import { useMutation } from "convex/react";
 import { getFxEngine } from "@/lib/audio-fx";
-import { getMusicPlayer } from "@/lib/music-player";
+import { getMusicPlayer, MUSIC_MAX_GAIN } from "@/lib/music-player";
 import {
   downloadTrack,
   listDownloads,
@@ -1088,7 +1089,7 @@ function progressLabel(progress: DownloadProgress): string {
 /** Full player panel for the Music tab (the dock covers the rest of the app). */
 function NowPlayingPanel() {
   const player = getMusicPlayer();
-  const { trackId, status, duration, volume, offline, loopMode, autoNext, boost } =
+  const { trackId, status, duration, volume, boost, offline, loopMode, autoNext } =
     useMusicPlayer();
   const position = useMusicProgress();
   const track = trackId ? findTrack(trackId) : null;
@@ -1190,41 +1191,66 @@ function NowPlayingPanel() {
           )}
         </button>
         <Slider
-          aria-label="Volume"
+          aria-label={boost ? "Volume (10× boost range)" : "Volume"}
           min={0}
-          max={1}
+          // The extended range is the same slider, not a second control: the
+          // pen doubles its travel to 1000% and the GainNode follows it.
+          max={boost ? MUSIC_MAX_GAIN : 1}
           step={0.01}
           value={[volume]}
           onValueChange={(next) => player.setVolume(next[0] ?? 0)}
           className="max-w-40 flex-1"
         />
-        {/* Pen toggle: the real 10× Web Audio gain, limiter-protected. Toggling
-            it off clamps the element back to 100%. */}
         <button
           type="button"
-          onClick={() => player.toggleBoost()}
+          onClick={() => {
+            if (boost) {
+              // setBoost clamps the value synchronously before this renders.
+              player.setBoost(false);
+              if (volume > 1) {
+                toast("Boost off — volume clamped to 100%");
+              }
+              return;
+            }
+            if (!player.setBoost(true)) {
+              toast.error("This browser cannot boost audio (no Web Audio)");
+            }
+          }}
           aria-pressed={boost}
           aria-label={
-            boost ? "Disable 10× audio boost" : "Enable 10× audio boost"
+            boost
+              ? "Disable 10× boost and clamp volume to 100%"
+              : "Enable 10× boost (volume up to 1000%)"
           }
           title={
             boost
-              ? "10× boost on — limiter protected. Tap to disable (clamps to 100%)"
-              : "10× Web Audio boost — GainNode + brick-wall limiter"
+              ? "10× boost on — tap to clamp back to 100%"
+              : "Standard range — tap for up to 1000%"
           }
           className={cn(
-            "inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold transition-colors",
+            "grid size-6 shrink-0 cursor-pointer place-items-center rounded-md border transition-colors",
             boost
-              ? "border-primary/60 bg-primary/15 text-primary"
+              ? "border-amber-500/60 bg-amber-500/10 text-amber-400"
               : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground",
           )}
         >
-          <Pencil className="size-3.5" />
-          10×
+          <Pen className="size-3.5" aria-hidden />
         </button>
-        <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+        <span
+          title={
+            boost
+              ? "Extended gain · limiter engaged above 100%"
+              : "Standard gain · capped at 100%"
+          }
+          className={cn(
+            "ml-auto shrink-0 font-mono text-[10px]",
+            boost && volume > 1
+              ? "text-amber-400"
+              : "text-muted-foreground",
+          )}
+        >
           {Math.round(volume * 100)}%
-          {boost ? " · 10×" : ""}
+          {boost && volume > 1 && <span className="ml-0.5">10×</span>}
         </span>
       </div>
 

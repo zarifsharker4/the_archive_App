@@ -167,6 +167,9 @@ export function VoiceNotebook() {
   const [busy, setBusy] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const listeningRef = useRef(false);
+  /** Newest session id; older recognizers may never touch shared state. */
+  const sessionSeqRef = useRef(0);
   const supported = getRecognitionCtor() !== null;
 
   // Free accounts see a locked panel, not a broken recorder.
@@ -185,18 +188,30 @@ export function VoiceNotebook() {
     };
   }, []);
 
-  const start = () => {
+  /** True while the user still wants to be dictating (across auto-restarts). */
+  const wantedRef = useRef(false);
+
+  /** Build and start one recognizer. Never called twice in parallel. */
+  const beginSession = () => {
+    if (listeningRef.current) return;
     const Ctor = getRecognitionCtor();
     if (!Ctor) return;
+    listeningRef.current = true;
     // iOS/Safari surface one recognition session per gesture; a recognizer
     // left over from a previous session must be discarded first or start()
     // throws InvalidStateError on the click.
+    // Retire the previous session first: its abort fires `onend`, and without
+    // this the stale handler would clear the new recognizer's reference and
+    // schedule a second restart — the duplicate-transcript loop.
+    sessionSeqRef.current += 1;
     try {
       recognitionRef.current?.abort();
     } catch {
       /* nothing was running */
     }
+
     const rec = new Ctor();
+    const sessionId = ++sessionSeqRef.current;
     rec.lang = lang;
     rec.continuous = true;
     rec.interimResults = true;
@@ -210,6 +225,7 @@ export function VoiceNotebook() {
     const committed = new Map<number, string>();
 
     rec.onresult = (event) => {
+      if (sessionId !== sessionSeqRef.current) return;
       let interimText = "";
       const fresh: string[] = [];
       // Walk the WHOLE result list, not from `event.resultIndex`: the index is
@@ -236,37 +252,73 @@ export function VoiceNotebook() {
       setInterim(interimText);
     };
     rec.onerror = (event) => {
+      if (sessionId !== sessionSeqRef.current) return;
       // Abort fires `onend` after an error; unless we drop the reference here,
       // a second start() inside the same session re-routes events into a dead
       // recognizer.
       recognitionRef.current = null;
+      listeningRef.current = false;
+      // A fatal error must not be retried in a loop; "no-speech" must be.
+      if (event.error !== "no-speech") wantedRef.current = false;
       toast.error(
         event.error === "not-allowed"
           ? "Microphone permission was denied — enable it in site settings"
-          : `Speech recognition error: ${event.error}`,
+          : event.error === "no-speech"
+            ? "Nothing was heard — the microphone is still on, keep speaking"
+            : `Speech recognition error: ${event.error}`,
       );
-      if (mountedRef.current) setListening(false);
+      if (mountedRef.current) {
+        setListening(false);
+        setInterim("");
+      }
     };
     rec.onend = () => {
+      if (sessionId !== sessionSeqRef.current) return;
       recognitionRef.current = null;
-      if (mountedRef.current) setListening(false);
+      listeningRef.current = false;
+      if (mountedRef.current) {
+        setListening(false);
+        setInterim("");
+      }
+      // Chrome ends a "continuous" session every ~60s of silence. Restarting
+      // keeps one dictation pass going instead of silently stopping; a fresh
+      // session continues numbering after the segments already collected, so
+      // nothing is re-emitted twice.
+      if (wantedRef.current && mountedRef.current) {
+        window.setTimeout(() => {
+          if (wantedRef.current && mountedRef.current && !listeningRef.current) {
+            beginSession();
+          }
+        }, 250);
+      }
     };
 
     recognitionRef.current = rec;
     try {
       rec.start();
+      listeningRef.current = true;
       setListening(true);
-      setStartedAt(Date.now());
       setInterim("");
     } catch {
       // Every start() failure path must clear the ref too — otherwise a
       // fresh recorder never replaces the one that failed to start.
       recognitionRef.current = null;
+      listeningRef.current = false;
       toast.error("Could not start the microphone");
     }
   };
 
+  const start = () => {
+    wantedRef.current = true;
+    // Stamp the take once, per user gesture — an auto-restart continues the
+    // same take instead of resetting the elapsed time.
+    setStartedAt(Date.now());
+    beginSession();
+  };
+
   const stop = () => {
+    wantedRef.current = false;
+    listeningRef.current = false;
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -467,7 +519,7 @@ export function VoiceNotebook() {
                 setFinal("");
                 setInterim("");
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
             >
               <MicOff className="size-3.5" /> Clear
             </button>

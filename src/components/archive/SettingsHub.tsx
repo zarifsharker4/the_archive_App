@@ -1,6 +1,19 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { Crown, Link2, Palette, Plus, Repeat, Shield, Trash2, Users } from "lucide-react";
+import {
+  ChevronRight,
+  Crown,
+  Link2,
+  Monitor,
+  Music4,
+  Palette,
+  Plus,
+  Repeat,
+  Shield,
+  Trash2,
+  Type,
+  Users,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -10,7 +23,7 @@ import { Vault } from "@/components/archive/Vault";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { AudioSettings } from "@/components/archive/AudioSettings";
-import { CoOwnerWipePanel, SelfDeleteCard } from "@/components/archive/AccountPurge";
+import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
@@ -32,6 +45,39 @@ import { cn } from "@/lib/utils";
  * Master Owner in standard user mode: no administrative clutter can appear
  * here no matter who is signed in.
  */
+/**
+ * The four Settings-hub entries, in the mandated top-to-bottom order.
+ *
+ * Every target is an anchored section of the themes/music/UI/scaling module,
+ * so a tap lands directly on the section instead of the top of a long page.
+ */
+const SETTINGS_HUB = [
+  {
+    to: "/dashboard/themes?section=themes",
+    icon: Palette,
+    title: "Themes",
+    blurb: `${THEMES.length} palettes, applied instantly`,
+  },
+  {
+    to: "/dashboard/themes?section=music",
+    icon: Music4,
+    title: "Music",
+    blurb: "cloud audio vault + background playback",
+  },
+  {
+    to: "/dashboard/themes?section=ui",
+    icon: Monitor,
+    title: "UI",
+    blurb: "Right Side Up or the Upside Down",
+  },
+  {
+    to: "/dashboard/themes?section=scaling",
+    icon: Type,
+    title: "Scaling Presets",
+    blurb: "four global font-size presets",
+  },
+] as const;
+
 export function SettingsHub() {
   const me = useQuery(api.referrals.me);
   const profile = useQuery(api.profile.getMe);
@@ -76,23 +122,35 @@ export function SettingsHub() {
         </p>
       </header>
 
-      {/* Appearance + background music live in one standalone module. */}
-      <Link
-        to="/dashboard/themes"
-        className="glass flex cursor-pointer items-center gap-3 rounded-2xl p-4 transition-colors hover:border-primary/50"
-      >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
-          <Palette className="size-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">
-            Themes, Music, UI &amp; Scaling Presets
-          </span>
-          <span className="block text-xs text-muted-foreground">
-            {THEMES.length} themes, 25 cloud tracks, 4 scaling presets
-          </span>
-        </span>
-      </Link>
+      {/* ── Settings hub — exactly four vertically stacked sections, in this
+          order: Themes → Music → UI → Scaling Presets. Each button jumps to
+          the matching section of the themes/music/UI/scaling module. ─────── */}
+      <section className="space-y-2" aria-label="Settings hub">
+        <h2 className="px-1 font-mono text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
+          settings hub
+        </h2>
+        {SETTINGS_HUB.map((item, index) => {
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.title}
+              to={item.to}
+              className="glass flex cursor-pointer items-center gap-3 rounded-2xl p-3.5 transition-colors hover:border-primary/50"
+            >
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
+                <Icon className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold">{item.title}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {index + 1} · {item.blurb}
+                </span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            </Link>
+          );
+        })}
+      </section>
 
       {/* Master-owner tools live on their own route; this is the only door to
           them from Settings, and it renders for the owner only. */}
@@ -141,7 +199,7 @@ export function SettingsHub() {
             blurb={
               me?.proUnlocked
                 ? "Premium unlocks Cerebro Studio, Voice Notebook and Harrington AI."
-                : "Locked. Redeem a referral link, daily PIN or batch code."
+                : "Locked. Redeem a referral link or a Pro PIN."
             }
             accent="pink"
           />
@@ -175,9 +233,6 @@ export function SettingsHub() {
 
       {/* Section 3 — co-owner quarantine wipe (Master + Secondary Owners) */}
       <CoOwnerWipePanel />
-
-      {/* Section 1 — user self-delete, the absolute purge path */}
-      <SelfDeleteCard tag={me?.tag} />
     </div>
   );
 }
@@ -357,7 +412,7 @@ function AccountSwitcher({
 
 /**
  * Always-visible Lifetime Premium redemption card. Exposes the 4-digit daily
- * PIN input (and the referral/batch-code token input) inside Profile Settings,
+ * PIN input (and the referral-token input) inside Profile Settings,
  * without depending on the standard/pro mode toggle. Redeeming patches the user
  * in Convex, so `isPremium` flips reactively — no page reload required.
  */
@@ -410,9 +465,8 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
         )}
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Redeem today's 4-digit daily PIN or a referral token — formerly issued
-        link-by-link, now also in Master Owner batch codes — to unlock Lifetime
-        Premium instantly.
+        Redeem a 4-digit Pro PIN or a referral token from the Master Owner to
+        unlock Lifetime Premium instantly.
       </p>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -523,9 +577,9 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
         Premium gates exactly three modules — Cerebro Studio, Voice Notebook and
-        Harrington AI. It is granted by a single-use referral link, today's
-        4-digit broadcast PIN, or a Master batch code. No PIN setup follows a
-        redemption — you never set a second Pro PIN.
+        Harrington AI. It is granted by a single-use referral link or by the
+        Master Owner's 4-digit Pro PIN. No PIN setup follows a redemption — you
+        never set a second Pro PIN.
       </p>
 
       {/* Redemption mode toggle */}
@@ -625,7 +679,7 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
           <br />
           <span className="text-[var(--neon-2)]">●</span> Daily PIN: broadcast to everyone, rotates every 24h
           <br />
-          <span className="text-amber-400">●</span> Batch code: issued in bulk by the Master Owner, up to 50 redemptions
+          <span className="text-amber-400">●</span> Pro PIN: generated by the Master Owner, one person, one use
         </p>
       </div>
 

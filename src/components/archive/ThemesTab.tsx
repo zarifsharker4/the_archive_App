@@ -1,28 +1,17 @@
+import { Check, ChevronRight, Ghost, Lock, Music4, Palette, RotateCcw, Sun, Type } from "lucide-react";
 import {
-  Check,
-  Ghost,
-  Lock,
-  Music4,
-  Palette,
-  RotateCcw,
-  Sun,
-  Type,
-  Zap,
-} from "lucide-react";
-import {
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { motion } from "framer-motion";
 import { useTheme } from "@/lib/theme-provider";
-import { THEMES, type ThemeGroup, type ThemeName } from "@/lib/themes";
+import { type ThemeGroup, type ThemeName } from "@/lib/themes";
+import { useThemeGallery } from "@/hooks/use-theme-overrides";
 import { getFxEngine } from "@/lib/audio-fx";
-import { getAmbientEngine } from "@/lib/audio";
-import { useAudioFx } from "@/hooks/use-audio-fx";
-import { useAmbientAudio } from "@/hooks/use-ambient";
 import {
   isUpsideDown,
   setUpsideDown,
@@ -41,228 +30,212 @@ const FILTERS: { id: ThemeGroup | "all"; label: string }[] = [
 ];
 
 /**
- * The four configuration steps, in the order they render top to bottom:
- * Themes → Music → UI → Scaling Presets.
- */
-const STEPS = [
-  {
-    id: "themes",
-    label: "Themes",
-    hint: `${THEMES.length} palettes`,
-    icon: Palette,
-  },
-  {
-    id: "music",
-    label: "Music",
-    hint: `${MUSIC_TRACKS.length} cloud tracks`,
-    icon: Music4,
-  },
-  { id: "ui", label: "UI", hint: "Projection · effects", icon: Ghost },
-  { id: "scaling", label: "Scaling Presets", hint: "Type size", icon: Type },
-] as const;
-
-type StepId = (typeof STEPS)[number]["id"];
-
-/**
- * Themes, Music, UI & Scaling Presets (Specification Sections 1 & 2).
+ * Themes, Music, UI & Scaling Presets.
  *
- * A four-step vertical settings layout — the rail is a real numbered column
- * (Themes → Music → UI → Scaling Presets) and each step's panel renders below
- * it in the same order. The active step is mirrored in `?step=`, and the older
- * `?tab=music` deep link (PWA shortcut, desktop menubar) still lands on Music.
+ * Four dedicated sections, each addressable on its own:
  *
- * Every theme is free and unlocked for every tier. Selecting a theme or a type
- * preset injects the change instantly: no reload, no save button.
+ *   1. Themes            — the gallery with live swatches
+ *   2. Music             — the cloud audio vault with background playback
+ *   3. UI                — the dual-UI projection selector
+ *   4. Scaling Presets   — the global font-size controller
+ *
+ * `?section=themes|music|ui|scaling` (the Settings hub's four buttons) renders
+ * exactly one section, standalone, with a way straight back to Settings — no
+ * nesting, no combined menu. Opening the page without that parameter keeps the
+ * full stack so the module stays browsable in one scroll, and `?tab=music`
+ * (PWA shortcut / desktop menubar) still lands on Music.
+ *
+ * Every theme is free and unlocked for every tier; the only thing Master
+ * Controls can change about a theme is its display name (see
+ * `convex/themeOverrides.ts`).
  */
+const SECTION_IDS = ["themes", "music", "ui", "scaling"] as const;
+type SectionId = (typeof SECTION_IDS)[number];
+
+function readSection(raw: string | null): SectionId | null {
+  return (SECTION_IDS as readonly string[]).includes(raw ?? "")
+    ? (raw as SectionId)
+    : null;
+}
+
+interface SectionDef {
+  id: SectionId;
+  index: string;
+  icon: typeof Palette;
+  title: string;
+  blurb: string;
+  node: ReactNode;
+}
+
 export function ThemesTab() {
-  const [params, setParams] = useSearchParams();
-  const rawStep = params.get("step");
-  const rawTab = params.get("tab");
-  const trackParam = params.get("track");
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const themes = useThemeGallery();
 
-  const step: StepId =
-    rawStep === "themes" ||
-    rawStep === "music" ||
-    rawStep === "ui" ||
-    rawStep === "scaling"
-      ? rawStep
-      : rawTab === "music" || trackParam
-        ? "music"
-        : "themes";
+  // One standalone section, or the full stack when nothing is addressed.
+  const active =
+    readSection(params.get("section")) ??
+    (params.get("tab") === "music" ? "music" : null);
 
-  const stepNumber = STEPS.findIndex((entry) => entry.id === step) + 1;
+  const sections: SectionDef[] = [
+    {
+      id: "themes",
+      index: "1",
+      icon: Palette,
+      title: "Themes",
+      blurb:
+        "Thirty palettes, applied the instant you pick one. Master-renamed themes show their custom names here.",
+      node: <ThemeGallery />,
+    },
+    {
+      id: "music",
+      index: "2",
+      icon: Music4,
+      title: "Music",
+      blurb:
+        "The cloud audio vault. Playback continues in the header bubble while you move through the app.",
+      node: <MusicTab initialTrackId={params.get("track")} />,
+    },
+    {
+      id: "ui",
+      index: "3",
+      icon: Ghost,
+      title: "UI",
+      blurb:
+        "Choose the interface projection — the standard Right Side Up, or the experimental Upside Down.",
+      node: <InterfaceProjection />,
+    },
+    {
+      id: "scaling",
+      index: "4",
+      icon: Type,
+      title: "Scaling Presets",
+      blurb: "Rescale every header, badge, button, input and card app-wide.",
+      node: <TypographyController />,
+    },
+  ];
 
-  const selectStep = (value: StepId) => {
-    if (value === step) return;
-    const next = new URLSearchParams(params);
-    next.set("step", value);
-    if (value === "music") next.set("tab", "music");
-    else {
-      next.delete("tab");
-      next.delete("track");
-    }
-    setParams(next, { replace: true });
-    getFxEngine().play("switch");
-  };
+  const current = active ? sections.find((s) => s.id === active) : undefined;
+
+  // Stacked mode only: `#section-…` deep links scroll to their section.
+  const anchor = current ? "" : location.hash.replace(/^#/, "");
+  useEffect(() => {
+    if (!anchor) return;
+    const target = document.getElementById(anchor);
+    if (!target) return;
+    const timer = window.setTimeout(
+      () => target.scrollIntoView({ behavior: "smooth", block: "start" }),
+      60,
+    );
+    return () => window.clearTimeout(timer);
+  }, [anchor]);
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5 px-3 pb-10 pt-4">
       <header>
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-          <Palette className="size-5 text-primary" />
-          Themes, Music, UI &amp; Scaling Presets
-        </h1>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {THEMES.length} themes · applied instantly · {MUSIC_TRACKS.length}{" "}
-          cloud tracks · download once, play offline anywhere
-        </p>
-        <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.25em] text-muted-foreground">
-          Step {stepNumber} of {STEPS.length}
-        </p>
+        {current ? (
+          <>
+            <Link
+              to="/dashboard/settings"
+              className="mb-2 inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground transition-colors hover:text-primary"
+            >
+              ← Settings
+            </Link>
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+              <current.icon className="size-5 text-primary" />
+              {current.title}
+            </h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {current.blurb}
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
+              <Palette className="size-5 text-primary" />
+              Themes, Music, UI &amp; Scaling Presets
+            </h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {themes.length} themes · applied instantly · {MUSIC_TRACKS.length}{" "}
+              cloud tracks · download once, play offline anywhere
+            </p>
+          </>
+        )}
       </header>
 
-      <div className="grid gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        {/* ── Vertical step rail ─────────────────────────────────────────── */}
-        <nav
-          aria-label="Settings steps"
-          className="lg:sticky lg:top-4 lg:self-start"
+      {current ? (
+        <section
+          id={`section-${current.id}`}
+          aria-label={current.title}
+          className="space-y-4"
         >
-          <ol className="flex flex-col gap-1.5">
-            {STEPS.map((entry, index) => {
-              const active = entry.id === step;
-              const Icon = entry.icon;
-              return (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    onClick={() => selectStep(entry.id)}
-                    aria-current={active ? "step" : undefined}
-                    className={cn(
-                      "flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors",
-                      active
-                        ? "border-primary/70 bg-primary/10"
-                        : "border-border bg-card/40 hover:border-primary/40",
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        "grid size-7 shrink-0 place-items-center rounded-lg border font-mono text-[11px] font-bold",
-                        active
-                          ? "border-primary/50 bg-primary text-primary-foreground"
-                          : "border-border text-muted-foreground",
-                      )}
-                    >
-                      {index + 1}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold leading-tight">
-                        {entry.label}
-                      </span>
-                      <span className="block font-mono text-[10px] text-muted-foreground">
-                        {entry.hint}
-                      </span>
-                    </span>
-                    <Icon
-                      aria-hidden
-                      className={cn(
-                        "size-4 shrink-0",
-                        active ? "text-primary" : "text-muted-foreground/60",
-                      )}
-                    />
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-
-        <div className="min-w-0 space-y-5">
-          {/* ── 1 · Themes ─────────────────────────────────────────────── */}
-          <section
-            aria-label="Step 1: Themes"
-            className={cn("space-y-5", step !== "themes" && "hidden")}
-          >
-            <StepHeading
-              step={1}
-              title="Themes"
-              blurb={`${THEMES.length} palettes, every one free. Selecting a card repaints the whole app instantly — no reload, no save button.`}
-            />
-            <ThemePicker />
-          </section>
-
-          {/* ── 2 · Music ──────────────────────────────────────────────── */}
-          {/* Never unmounted: switching steps must not abort a download or
-              stop the background player. */}
-          <section
-            aria-label="Step 2: Music"
-            className={cn("space-y-5", step !== "music" && "hidden")}
-          >
-            <StepHeading
-              step={2}
-              title="Music"
-              blurb="The cloud audio vault. Download a track once and it plays offline anywhere in the app, with the 10× limiter-protected boost."
-            />
-            <MusicTab initialTrackId={trackParam} />
-          </section>
-
-          {/* ── 3 · UI ─────────────────────────────────────────────────── */}
-          <section
-            aria-label="Step 3: UI"
-            className={cn("space-y-5", step !== "ui" && "hidden")}
-          >
-            <StepHeading
-              step={3}
-              title="UI"
-              blurb="Switch the interface projection and the two independent audio layers: interaction sound effects and the ambient background bed."
-            />
-            <UiPanel />
-          </section>
-
-          {/* ── 4 · Scaling Presets ────────────────────────────────────── */}
-          <section
-            aria-label="Step 4: Scaling Presets"
-            className={cn("space-y-5", step !== "scaling" && "hidden")}
-          >
-            <StepHeading
-              step={4}
-              title="Scaling Presets"
-              blurb="Four global type scales. Every header, badge, button, input and card rescales immediately, with line height loosening so nothing truncates."
-            />
-            <ScalingPresets />
-          </section>
+          {current.node}
+        </section>
+      ) : (
+        <div className="space-y-6">
+          {sections.map((section) => (
+            <section
+              key={section.id}
+              id={`section-${section.id}`}
+              aria-label={section.title}
+              className="scroll-mt-20 space-y-4"
+            >
+              <SectionHeading
+                index={section.index}
+                icon={section.icon}
+                title={section.title}
+                blurb={section.blurb}
+              />
+              {section.node}
+            </section>
+          ))}
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
-function StepHeading({
-  step,
+/** Numbered section header used by all four stacked sections. */
+function SectionHeading({
+  index,
+  icon: Icon,
   title,
   blurb,
 }: {
-  step: number;
+  index: string;
+  icon: typeof Palette;
   title: string;
   blurb: string;
 }) {
   return (
-    <div className="glass rounded-2xl p-4 sm:p-5">
-      <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-primary">
-        Step {step} of 4
-      </p>
-      <h2 className="mt-1 text-lg font-bold tracking-tight">{title}</h2>
-      <p className="mt-1 text-xs text-muted-foreground">{blurb}</p>
+    <div className="flex items-start gap-3">
+      <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary/10 font-mono text-xs font-bold text-primary">
+        {index}
+      </span>
+      <div className="min-w-0">
+        <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
+          <Icon className="size-4 text-primary" aria-hidden />
+          {title}
+        </h2>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+          {blurb}
+        </p>
+      </div>
+      <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground/40" aria-hidden />
     </div>
   );
 }
 
 /**
- * Dual-UI System selector (step 3 · UI).
+ * Dual-UI System selector.
  *
  * Offers the two interface projections: the default "Right Side Up" UI and the
  * experimental "Upside Down" alternative. Choosing a projection switches
- * instantly, with no reload. A fresh entry always lands Right Side Up — the
- * choice never outlives the session.
+ * instantly, with no reload: in the Upside Down, the standard background music
+ * yields to an eerie ambient bed, drifting spores and a crimson-vignette dim
+ * cover the screen, and the screen stays completely clean while the mode is
+ * active. This selector is the only way back out. A fresh entry always lands Right Side Up —
+ * the choice never outlives the session.
  */
 function InterfaceProjection() {
   const upsideDown = useSyncExternalStore(
@@ -295,8 +268,8 @@ function InterfaceProjection() {
         Two projections of the same app. The Upside Down replaces the background
         music with eerie ambience — radio static, whispers, vinyl crackle — dims
         the screen under crimson shadows, drifts spores that flee your touch,
-        and leaves the screen completely clean while it is active. It never
-        carries over to the next session.
+        and leaves the screen completely clean while it is active. It never carries
+        over to the next session.
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -352,7 +325,7 @@ function ProjectionCard({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "flex items-start gap-3 rounded-2xl border p-4 text-left transition-all",
+        "flex cursor-pointer items-start gap-3 rounded-2xl border p-4 text-left transition-all",
         active
           ? "border-primary/70 bg-primary/10"
           : "border-border bg-card/50 hover:border-primary/40",
@@ -381,132 +354,23 @@ function ProjectionCard({
   );
 }
 
-/** Step 3: the two real audio layers, switched independently. */
-function UiPanel() {
-  const { enabled: fxOn } = useAudioFx();
-  const { muted } = useAmbientAudio();
-
-  const toggleFx = () => {
-    const fx = getFxEngine();
-    if (fxOn) {
-      fx.setEnabled(false);
-      return;
-    }
-    // Enable first, so the confirmation blip is actually audible.
-    fx.setEnabled(true);
-    fx.play("click");
-  };
-
-  const toggleMusic = () => {
-    const ambient = getAmbientEngine();
-    ambient.unlock();
-    ambient.toggleMute();
-    getFxEngine().play("switch");
-  };
-
-  return (
-    <>
-      <InterfaceProjection />
-
-      <section
-        aria-label="Interface audio"
-        className="glass rounded-2xl p-4 sm:p-5"
-      >
-        <div className="mb-1 flex items-center gap-2">
-          <Zap className="size-4 text-primary" />
-          <h2 className="text-base font-semibold">Interface audio</h2>
-        </div>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Two independent layers: synthesized press feedback and the ambient
-          background bed. Muting one never silences the other.
-        </p>
-
-        <div className="grid gap-2 sm:grid-cols-2">
-          <UiSwitch
-            on={fxOn}
-            label="Sound effects"
-            hint="Clicks + haptics"
-            icon={<Zap className="size-3.5" />}
-            onClick={toggleFx}
-          />
-          <UiSwitch
-            on={!muted}
-            label="Background music"
-            hint={muted ? "Muted" : "Playing"}
-            icon={<Music4 className="size-3.5" />}
-            onClick={toggleMusic}
-          />
-        </div>
-      </section>
-    </>
-  );
-}
-
-function UiSwitch({
-  on,
-  label,
-  hint,
-  icon,
-  onClick,
-}: {
-  on: boolean;
-  label: string;
-  hint: string;
-  icon: ReactNode;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      onClick={onClick}
-      className={cn(
-        "flex w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs transition-colors",
-        on ? "border-primary/50 bg-primary/10" : "border-border bg-card/50",
-      )}
-    >
-      <span className={on ? "text-primary" : "text-muted-foreground"}>
-        {icon}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">{label}</span>
-        <span className="block font-mono text-[10px] text-muted-foreground">
-          {hint}
-        </span>
-      </span>
-      <span
-        aria-hidden
-        className={cn(
-          "relative h-5 w-9 shrink-0 rounded-full transition-colors",
-          on ? "bg-primary/70" : "bg-muted",
-        )}
-      >
-        <span
-          className={cn(
-            "absolute top-0.5 size-4 rounded-full bg-background transition-all",
-            on ? "left-[1.125rem]" : "left-0.5",
-          )}
-        />
-      </span>
-    </button>
-  );
-}
-
-/** Step 1: the theme gallery, with its category filters and reset. */
-function ThemePicker() {
+/**
+ * The theme gallery. Labels and taglines come from `useThemeGallery()`, so a
+ * Master rename is reflected here (and in the picker) without a rebuild.
+ */
+function ThemeGallery() {
   const { theme: current, setTheme, resetTheme, defaultTheme } = useTheme();
+  const themes = useThemeGallery();
   const [filter, setFilter] = useState<ThemeGroup | "all">("all");
 
   const visible = useMemo(
     () =>
-      filter === "all" ? THEMES : THEMES.filter((t) => t.group === filter),
-    [filter],
+      filter === "all" ? themes : themes.filter((t) => t.group === filter),
+    [filter, themes],
   );
 
   return (
-    <>
+    <div className="space-y-4">
       {/* ── Filter + reset ────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-2">
         <div
@@ -522,7 +386,7 @@ function ThemePicker() {
               aria-selected={filter === f.id}
               onClick={() => setFilter(f.id)}
               className={cn(
-                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                "cursor-pointer rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
                 filter === f.id
                   ? "border-primary/70 bg-primary/15 text-foreground"
                   : "border-border text-muted-foreground hover:border-primary/40",
@@ -531,8 +395,8 @@ function ThemePicker() {
               {f.label}
               <span className="ml-1.5 opacity-60">
                 {f.id === "all"
-                  ? THEMES.length
-                  : THEMES.filter((t) => t.group === f.id).length}
+                  ? themes.length
+                  : themes.filter((t) => t.group === f.id).length}
               </span>
             </button>
           ))}
@@ -542,7 +406,7 @@ function ThemePicker() {
           <button
             type="button"
             onClick={resetTheme}
-            className="ml-auto flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
           >
             <RotateCcw className="size-3.5" />
             Reset to The OG
@@ -553,7 +417,7 @@ function ThemePicker() {
       {/* ── Theme gallery ──────────────────────────────────────────────── */}
       <section
         aria-label="Theme selection"
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
       >
         {visible.map((theme) => {
           const active = theme.id === current;
@@ -569,7 +433,7 @@ function ThemePicker() {
               }}
               aria-pressed={active}
               className={cn(
-                "group overflow-hidden rounded-2xl border text-left transition-all",
+                "group cursor-pointer overflow-hidden rounded-2xl border text-left transition-all",
                 active
                   ? "border-primary/70 shadow-[0_0_0_1px_var(--primary)]"
                   : "border-border hover:border-primary/40",
@@ -639,14 +503,14 @@ function ThemePicker() {
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Lock className="size-3.5" />
         No theme is gated behind Pro or Owner — Free, Pro and Owner accounts get
-        the same {THEMES.length} themes.
+        the same {themes.length} themes.
       </p>
-    </>
+    </div>
   );
 }
 
-/** Step 4: the four global type scales. */
-function ScalingPresets() {
+/** Global font-size presets (section 4 of the module). */
+function TypographyController() {
   const {
     typePresets: TYPE_PRESETS,
     typePreset: preset,
@@ -654,77 +518,72 @@ function ScalingPresets() {
   } = useTheme();
 
   return (
-    <>
-      <section
-        aria-label="Font size and scaling"
-        className="glass rounded-2xl p-4 sm:p-5"
+    <section aria-label="Font size and scaling" className="glass rounded-2xl p-4 sm:p-5">
+      <div className="mb-1 flex items-center gap-2">
+        <Type className="size-4 text-primary" />
+        <h2 className="text-base font-semibold">Font Size &amp; Scaling</h2>
+      </div>
+      <p className="mb-3 text-xs text-muted-foreground">
+        Rescales every header, badge, button, input and card in the app. Line
+        height loosens as text grows so nothing truncates.
+      </p>
+
+      <div
+        role="radiogroup"
+        aria-label="Font size preset"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
       >
-        <div className="mb-1 flex items-center gap-2">
-          <Type className="size-4 text-primary" />
-          <h2 className="text-base font-semibold">Font Size &amp; Scaling</h2>
-        </div>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Rescales every header, badge, button, input and card in the app. Line
-          height loosens as text grows so nothing truncates.
-        </p>
-
-        <div
-          role="radiogroup"
-          aria-label="Font size preset"
-          className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-        >
-          {TYPE_PRESETS.map((t) => {
-            const active = t.id === preset;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => pickType(t.id)}
-                className={cn(
-                  "rounded-xl border p-3 text-center transition-all",
-                  active
-                    ? "border-primary/70 bg-primary/10"
-                    : "border-border bg-card/50 hover:border-primary/40",
-                )}
+        {TYPE_PRESETS.map((t) => {
+          const active = t.id === preset;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => pickType(t.id)}
+              className={cn(
+                "cursor-pointer rounded-xl border p-3 text-center transition-all",
+                active
+                  ? "border-primary/70 bg-primary/10"
+                  : "border-border bg-card/50 hover:border-primary/40",
+              )}
+            >
+              {/* Rendered at the preset's true size so the choice is honest */}
+              <span
+                className="block font-semibold leading-tight"
+                style={{
+                  fontSize: `${t.rootPx * 0.72}px`,
+                  fontWeight: t.weight,
+                }}
               >
-                {/* Rendered at the preset's true size so the choice is honest */}
-                <span
-                  className="block font-semibold leading-tight"
-                  style={{
-                    fontSize: `${t.rootPx * 0.72}px`,
-                    fontWeight: t.weight,
-                  }}
-                >
-                  {t.label}
-                </span>
-                <span className="mt-1 block text-[11px] text-muted-foreground">
-                  {t.hint}
-                </span>
-                <span className="mt-1 block font-mono text-[10px] text-muted-foreground/80">
-                  {t.rootPx}px / {t.lineHeight}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                {t.label}
+              </span>
+              <span className="mt-1 block text-[11px] text-muted-foreground">
+                {t.hint}
+              </span>
+              <span className="mt-1 block font-mono text-[10px] text-muted-foreground/80">
+                {t.rootPx}px / {t.lineHeight}
+              </span>
+            </button>
+          );
+        })}
+      </div>
 
-        {/* Live specimen at the active size */}
-        <div className="mt-4 rounded-xl border border-border bg-background/60 p-3">
-          <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
-            Preview
-          </p>
-          <p className="mt-1 text-base font-bold">
-            Global Grid · 42 live drops
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Compress, drop, tag and own your files. This paragraph renders at
-            the currently selected scale so you can judge readability before
-            leaving this step.
-          </p>
-        </div>
-      </section>
-    </>
+      {/* Live specimen at the active size */}
+      <div className="mt-4 rounded-xl border border-border bg-background/60 p-3">
+        <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
+          Preview
+        </p>
+        <p className="mt-1 text-base font-bold">
+          Global Grid · 42 live drops
+        </p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Compress, drop, tag and own your files. This paragraph renders at
+          the currently selected scale so you can judge readability before
+          leaving this tab.
+        </p>
+      </div>
+    </section>
   );
 }
