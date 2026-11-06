@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import {
   BarChart3,
   Briefcase,
+  Crown,
   Disc,
   Droplets,
   Fingerprint,
@@ -66,6 +67,10 @@ const TILES: Tile[] = [
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users },
   { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Settings },
+  // Dedicated administrative tile. /dashboard/settings is per-user only; every
+  // master-privilege surface (Hellfire, Lighthouse, Tag Pins, bulk Pro codes,
+  // system API keys) lives behind this route and is owner-gated server-side.
+  { label: "Master Controls", tag: "master", to: "/dashboard/master", accent: "pink", icon: Crown, subtitle: "Master Owner Only" },
   { label: "Themes, Music, UI & Scaling Presets", tag: "themes", to: "/dashboard/themes", accent: "pink", icon: Palette },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar },
@@ -111,7 +116,9 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
   // security boundary itself.
   const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email);
   const tiles = TILES.filter(
-    (tile) => isMaster || (tile.tag !== "trash" && tile.tag !== "stats"),
+    (tile) =>
+      isMaster ||
+      (tile.tag !== "trash" && tile.tag !== "stats" && tile.tag !== "master"),
   );
 
   return (

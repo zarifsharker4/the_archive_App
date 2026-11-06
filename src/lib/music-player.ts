@@ -33,6 +33,10 @@ import {
 const VOLUME_KEY = "archive.music.volume";
 const LOOP_KEY = "archive.music.loop";
 const AUTO_NEXT_KEY = "archive.music.auto-next";
+const BOOST_KEY = "archive.music.boost";
+
+/** Multiplier applied by the 10× Web Audio boost. */
+export const BOOST_GAIN = 10;
 
 export type MusicStatus = "idle" | "loading" | "playing" | "paused" | "error";
 
@@ -55,6 +59,8 @@ export interface MusicPlayerState {
   loopMode: MusicLoopMode;
   /** Auto-play the next track when the current one ends (independent toggle). */
   autoNext: boolean;
+  /** 10× Web Audio gain (limiter-protected) is engaged. */
+  boost: boolean;
 }
 
 function readVolume(): number {
@@ -98,6 +104,23 @@ function readAutoNext(): boolean {
   return true;
 }
 
+function readBoost(): boolean {
+  try {
+    return localStorage.getItem(BOOST_KEY) === "1";
+  } catch {
+    /* private mode */
+  }
+  return false;
+}
+
+function writeBoost(enabled: boolean): void {
+  try {
+    localStorage.setItem(BOOST_KEY, enabled ? "1" : "0");
+  } catch {
+    /* private mode */
+  }
+}
+
 class MusicPlayer {
   private element: HTMLAudioElement | null = null;
   private objectUrl: string | null = null;
@@ -111,6 +134,10 @@ class MusicPlayer {
   private priming = false;
   /** Invalidates a priming `play()` that settles after a real track starts. */
   private primeToken = 0;
+  /** Web Audio graph: element → 10× gain → limiter → speakers. */
+  private ctx: AudioContext | null = null;
+  private sourceNode: MediaElementAudioSourceNode | null = null;
+  private boostGain: GainNode | null = null;
 
   private state: MusicPlayerState = {
     trackId: null,
@@ -121,6 +148,7 @@ class MusicPlayer {
     offline: false,
     loopMode: readLoopMode(),
     autoNext: readAutoNext(),
+    boost: readBoost(),
   };
 
   private listeners = new Set<() => void>();
@@ -145,6 +173,7 @@ class MusicPlayer {
     offline: false,
     loopMode: "off",
     autoNext: true,
+    boost: false,
   });
 
   subscribeProgress = (listener: () => void): (() => void) => {
@@ -263,6 +292,96 @@ class MusicPlayer {
     } catch {
       /* the real play() call reports the failure with a useful message */
     }
+  }
+
+  /**
+   * Build the Web Audio graph: `<audio>` → 10× GainNode → brick-wall limiter →
+   * speakers.
+   *
+   * Created lazily and only when the 10× boost is switched on. A
+   * MediaElementSource permanently re-routes the element through Web Audio, so
+   * building it for everyone would silence a cross-origin stream that does not
+   * send CORS headers. Returns false when the platform has no AudioContext,
+   * leaving ordinary element playback untouched.
+   */
+  private ensureAudioGraph(el: HTMLAudioElement): boolean {
+    if (this.sourceNode && this.boostGain) return true;
+    if (typeof window === "undefined") return false;
+    const Ctor: typeof AudioContext | undefined =
+      window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!Ctor) return false;
+
+    try {
+      if (!this.ctx) this.ctx = new Ctor();
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
+
+      const gain = this.ctx.createGain();
+      gain.gain.value = this.state.boost ? BOOST_GAIN : 1;
+
+      // Brick-wall limiter: 0 dBFS ceiling, hard knee, 20:1, 2 ms attack.
+      // Without it a 10× boost clips into digital distortion instead of getting
+      // louder.
+      const limiter = this.ctx.createDynamicsCompressor();
+      limiter.threshold.value = -1;
+      limiter.knee.value = 0;
+      limiter.ratio.value = 20;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.18;
+
+      gain.connect(limiter);
+      limiter.connect(this.ctx.destination);
+
+      // One MediaElementSource per element is a hard browser rule.
+      if (!this.sourceNode) {
+        this.sourceNode = this.ctx.createMediaElementSource(el);
+      }
+      this.sourceNode.disconnect();
+      this.sourceNode.connect(gain);
+
+      this.boostGain = gain;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Push the boost multiplier into the graph and keep the element at unity. */
+  private applyBoostGain(enabled: boolean): void {
+    const el = this.element;
+    if (this.boostGain) this.boostGain.gain.value = enabled ? BOOST_GAIN : 1;
+    if (enabled && el) el.volume = 1;
+  }
+
+  /**
+   * Engage or release the 10× Web Audio boost.
+   *
+   * Releasing it is deliberately not a no-op: the element volume is clamped
+   * back to 100% so a track that was boosted at 30% does not fall to a
+   * near-silent 30% the moment the boost is switched off.
+   */
+  setBoost(enabled: boolean): void {
+    if (enabled) {
+      const el = this.ensureElement();
+      if (!this.ensureAudioGraph(el)) {
+        this.setState({
+          error: "This device cannot apply the Web Audio boost",
+        });
+        return;
+      }
+      this.applyBoostGain(true);
+    } else {
+      this.applyBoostGain(false);
+    }
+    // Mandatory auto-clamp: 100% of the element range, in both directions.
+    this.setVolume(1);
+    writeBoost(enabled);
+    this.setState({ boost: enabled });
+  }
+
+  toggleBoost(): void {
+    this.setBoost(!this.state.boost);
   }
 
   private releaseObjectUrl(): void {
@@ -400,6 +519,11 @@ class MusicPlayer {
     this.priming = false;
     el.src = url;
     el.volume = this.state.volume;
+    // A saved boost must survive a navigation or an offline-source swap: the
+    // graph is rebuilt against the new source before playback starts.
+    if (this.state.boost) {
+      if (this.ensureAudioGraph(el)) this.applyBoostGain(true);
+    }
     this.setState({ offline });
     this.updateMediaSession(track);
 
@@ -439,6 +563,11 @@ class MusicPlayer {
     if (url.startsWith("blob:")) this.objectUrl = url;
     el.src = url;
     el.volume = this.state.volume;
+    // A saved boost must survive a navigation or an offline-source swap: the
+    // graph is rebuilt against the new source before playback starts.
+    if (this.state.boost) {
+      if (this.ensureAudioGraph(el)) this.applyBoostGain(true);
+    }
     this.setState({ offline: true, duration: track.durationSec });
     this.updateMediaSession(track);
     try {

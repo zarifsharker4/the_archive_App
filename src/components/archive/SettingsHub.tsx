@@ -94,6 +94,25 @@ export function SettingsHub() {
         </span>
       </Link>
 
+      {/* Master-owner tools live on their own route; this is the only door to
+          them from Settings, and it renders for the owner only. */}
+      {me?.isOwner && (
+        <Link
+          to="/dashboard/master"
+          className="glass flex cursor-pointer items-center gap-3 rounded-2xl p-4 transition-colors hover:border-[var(--neon-2)]/50"
+        >
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
+            <Shield className="size-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">Master Controls</span>
+            <span className="block text-xs text-muted-foreground">
+              Hellfire wipe · Tag Pins · bulk Pro codes · system API keys
+            </span>
+          </span>
+        </Link>
+      )}
+
       {/* Dual mode — a plain toggle. No PIN, no modal, no barrier: switching
           into Pro either opens the Pro panel directly (Premium active) or
           shows the redemption card. */}

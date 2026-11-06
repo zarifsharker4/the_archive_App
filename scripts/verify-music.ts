@@ -158,20 +158,66 @@ ok(
   "the module is named Themes, Music, UI & Scaling Presets",
   /Themes, Music, UI &amp; Scaling Presets/.test(tabs),
 );
-ok("the Themes tab exists", /<TabsTrigger value="themes"/.test(tabs));
-ok("the Music tab exists", /<TabsTrigger value="music"/.test(tabs));
+// The module is a four-step vertical settings layout in this exact order.
+for (const step of ["themes", "music", "ui", "scaling"]) {
+  ok(`the ${step} step is declared`, tabs.includes(`id: "${step}"`));
+}
+const stepOrder = ['id: "themes"', 'id: "music"', 'id: "ui"', 'id: "scaling"'].map(
+  (needle) => tabs.indexOf(needle),
+);
+ok(
+  "the four steps render in Themes → Music → UI → Scaling order",
+  stepOrder.every((at, i) => at >= 0 && (i === 0 || at > stepOrder[i - 1])),
+);
+ok(
+  "the Music step stays mounted so downloads are not aborted",
+  /step !== "music" && "hidden"/.test(tabs),
+);
+ok(
+  "?step= and the legacy ?tab=music deep links both work",
+  /params\.get\("step"\)/.test(tabs) && /params\.get\("tab"\)/.test(tabs),
+);
 ok(
   "each track card renders a Download control",
   /Download<\/button>|Download\s*$/m.test(musicTab) &&
     /handleDownload/.test(musicTab),
 );
 ok(
-  "the tab deep-links through ?tab=music",
-  /params\.get\("tab"\) === "music"/.test(tabs),
+  "the legacy ?tab=music link still lands on the Music step",
+  /rawTab === "music"/.test(tabs),
 );
 ok(
   "the background dock is mounted outside the routed content",
   /MusicDock/.test(read("src/components/archive/AppShell.tsx")),
+);
+
+console.log("\n[3b] 10× Web Audio boost");
+
+ok("the player builds a real GainNode", /createGain\(\)/.test(player));
+ok("the boost multiplies by ten", /BOOST_GAIN = 10/.test(player));
+ok(
+  "a brick-wall limiter follows the gain",
+  /createDynamicsCompressor\(\)/.test(player) &&
+    /threshold\.value = -1/.test(player) &&
+    /ratio\.value = 20/.test(player),
+);
+ok(
+  "the graph is element → gain → limiter → destination",
+  /gain\.connect\(limiter\)/.test(player) &&
+    /limiter\.connect\(this\.ctx\.destination\)/.test(player),
+);
+ok(
+  "toggling the boost off clamps the element to 100%",
+  /setBoost\(enabled: boolean\)/.test(player) &&
+    /this\.setVolume\(1\)/.test(player),
+);
+ok(
+  "the saved boost is re-applied when a source is swapped",
+  /if \(this\.state\.boost\)/.test(player),
+);
+ok(
+  "the Pen toggle is mounted beside the volume slider",
+  /toggleBoost\(\)/.test(musicTab) && /<Pencil/.test(musicTab),
 );
 
 console.log("\n[4] Native shells");

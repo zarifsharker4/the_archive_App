@@ -1088,7 +1088,7 @@ function progressLabel(progress: DownloadProgress): string {
 /** Full player panel for the Music tab (the dock covers the rest of the app). */
 function NowPlayingPanel() {
   const player = getMusicPlayer();
-  const { trackId, status, duration, volume, offline, loopMode, autoNext } =
+  const { trackId, status, duration, volume, offline, loopMode, autoNext, boost } =
     useMusicPlayer();
   const position = useMusicProgress();
   const track = trackId ? findTrack(trackId) : null;
@@ -1198,8 +1198,33 @@ function NowPlayingPanel() {
           onValueChange={(next) => player.setVolume(next[0] ?? 0)}
           className="max-w-40 flex-1"
         />
+        {/* Pen toggle: the real 10× Web Audio gain, limiter-protected. Toggling
+            it off clamps the element back to 100%. */}
+        <button
+          type="button"
+          onClick={() => player.toggleBoost()}
+          aria-pressed={boost}
+          aria-label={
+            boost ? "Disable 10× audio boost" : "Enable 10× audio boost"
+          }
+          title={
+            boost
+              ? "10× boost on — limiter protected. Tap to disable (clamps to 100%)"
+              : "10× Web Audio boost — GainNode + brick-wall limiter"
+          }
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-semibold transition-colors",
+            boost
+              ? "border-primary/60 bg-primary/15 text-primary"
+              : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground",
+          )}
+        >
+          <Pencil className="size-3.5" />
+          10×
+        </button>
         <span className="ml-auto font-mono text-[10px] text-muted-foreground">
           {Math.round(volume * 100)}%
+          {boost ? " · 10×" : ""}
         </span>
       </div>
 

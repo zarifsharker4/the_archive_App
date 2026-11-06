@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { downloadBlob, textToPdf } from "@/lib/pdf";
 import { timeAgo } from "@/lib/format";
+import { appendTranscript, visibleInterim } from "@/lib/transcript";
 
 /**
  * Voice Notebook (Specification Section 7).
@@ -201,22 +202,36 @@ export function VoiceNotebook() {
     rec.interimResults = true;
     rec.maxAlternatives = 1;
 
+    // Every final result this recognition session has already committed, keyed
+    // by its position in `event.results` and remembered with its text. Chrome
+    // resets `resultIndex` to 0 on some continuous-mode events and then replays
+    // the whole list; without this map each replay re-appended every earlier
+    // sentence, which is what produced the 5–6× duplication.
+    const committed = new Map<number, string>();
+
     rec.onresult = (event) => {
       let interimText = "";
-      let appended = "";
-      for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const fresh: string[] = [];
+      // Walk the WHOLE result list, not from `event.resultIndex`: the index is
+      // not trustworthy, and a replayed final is caught by `committed` instead.
+      for (let i = 0; i < event.results.length; i += 1) {
         const result = event.results[i];
-        const transcript = result[0].transcript;
-        if (result.isFinal) appended += transcript;
-        else interimText += transcript;
-      }
-      if (appended) {
-        // Each final Web Speech segment is one spoken sentence: append it
-        // through the formatter so punctuation and capitals land correctly.
-        const segment = appended.trim();
-        if (segment) {
-          setFinal((prev) => formatTranscript(`${prev} ${segment}`, lang));
+        const spoken = result[0]?.transcript ?? "";
+        if (result.isFinal) {
+          if (committed.get(i) === spoken) continue;
+          committed.set(i, spoken);
+          const segment = spoken.trim();
+          if (segment) fresh.push(segment);
+        } else if (i >= event.resultIndex) {
+          interimText += spoken;
         }
+      }
+      // Each final Web Speech segment is one spoken sentence: format it on its
+      // own (punctuation + capitals), then merge it through the duplicate guard
+      // so a replayed or overlapping segment never reaches the transcript.
+      for (const segment of fresh) {
+        const formatted = formatTranscript(segment, lang);
+        setFinal((prev) => appendTranscript(prev, formatted));
       }
       setInterim(interimText);
     };
@@ -262,6 +277,7 @@ export function VoiceNotebook() {
   };
 
   const transcript = final.trim();
+  const interimVisible = visibleInterim(transcript, interim);
 
   const persist = async () => {
     if (!transcript) return;
@@ -411,10 +427,12 @@ export function VoiceNotebook() {
 
         {/* Live transcript */}
         <div className="mt-3 min-h-[7rem] rounded-xl border border-border bg-background/70 p-3">
-          {transcript || interim ? (
+          {transcript || interimVisible ? (
             <p className="whitespace-pre-wrap text-sm leading-relaxed">
               {transcript}
-              <span className="text-muted-foreground">{interim}</span>
+              <span className="text-muted-foreground">
+                {interimVisible ? ` ${interimVisible}` : ""}
+              </span>
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">
