@@ -148,6 +148,8 @@ const schema = defineSchema(
           archive: v.optional(v.string()),
           gemini: v.optional(v.string()),
           harrington: v.optional(v.string()),
+          // Cerebro Studio's copilot is OpenRouter-only (bring your own key).
+          cerebro: v.optional(v.string()),
         }),
       ),
       // ── Quarantine (Co-Owner wipe / Master restore) ──────────────────
@@ -178,6 +180,45 @@ const schema = defineSchema(
       .index("by_loginPinLookup", ["loginPinLookup"])
       // Guest presence sweep: anonymous rows, least-recently-seen first.
       .index("by_anonymous_lastSeen", ["isAnonymous", "lastSeenAt"]),
+
+    // Emailed sign-in codes (the `email-otp` provider).
+    //
+    // The code itself is never stored: only `salt$sha256(salt+code)`, exactly
+    // like every PIN in the app. One row per issued code gives us the pieces a
+    // log-only transport could never provide — a real 15-minute expiry, a
+    // per-code attempt budget, and a queryable send history so requests can be
+    // rate-limited per address.
+    authEmailCodes: defineTable({
+      email: v.string(),
+      codeHash: v.string(),
+      createdAt: v.number(),
+      expiresAt: v.number(),
+      attempts: v.number(),
+      consumed: v.boolean(),
+    })
+      .index("by_email", ["email"])
+      .index("by_email_createdAt", ["email", "createdAt"])
+      .index("by_createdAt", ["createdAt"]),
+
+    // Community templates for Cerebro Studio.
+    //
+    // A template is the *structure* of an edit — tracks, timings, trims,
+    // grades, matte and effect choices — never the media itself (a member's
+    // footage stays on their device). The payload is serialised JSON so the
+    // shape can evolve without a migration; the server validates its size and
+    // top-level shape on write.
+    cerebroTemplates: defineTable({
+      name: v.string(),
+      description: v.string(),
+      authorId: v.id("users"),
+      authorTag: v.string(),
+      payload: v.string(),
+      clipCount: v.number(),
+      uses: v.number(),
+      createdAt: v.number(),
+    })
+      .index("by_createdAt", ["createdAt"])
+      .index("by_author", ["authorId", "createdAt"]),
 
     // Lighthouse beacon broadcast log.
     lighthouse: defineTable({

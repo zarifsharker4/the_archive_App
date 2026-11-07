@@ -21,7 +21,12 @@
  * instead of leaving the panel dead with "no key configured".
  */
 
-export type Provider = "gemini" | "archive" | "henderson" | "harrington";
+export type Provider =
+  | "cerebro"
+  | "gemini"
+  | "archive"
+  | "henderson"
+  | "harrington";
 
 export interface ProviderConfig {
   /** OpenAI-compatible chat-completions endpoint. */
@@ -47,6 +52,32 @@ export interface ProviderConfig {
 }
 
 export const PROVIDERS: Record<Provider, ProviderConfig> = {
+  cerebro: {
+    // Cerebro Studio's copilot is OpenRouter-only. There is no Google endpoint
+    // and no Google credential anywhere in this path: a member pastes their own
+    // OpenRouter key in API Integrations → My AI keys and every Cerebro request
+    // is billed to that key instead of the deployment's.
+    url: "https://openrouter.ai/api/v1/chat/completions",
+    envKeys: ["CEREBRO_OPENROUTER_KEY", "OPENROUTER_API_KEY"],
+    models: [
+      ...(process.env.CEREBRO_MODEL ? [process.env.CEREBRO_MODEL] : []),
+      "openai/gpt-4o-mini",
+      "anthropic/claude-3.5-sonnet",
+      "meta-llama/llama-3.3-70b-instruct",
+    ],
+    persona:
+      "You are Cerebro AI, the editing brain inside Cerebro Studio, a " +
+      "CapCut-class multi-track video editor. Answer with concrete, " +
+      "production-ready output — shot lists, timings in seconds, caption text, " +
+      "effect choices. Guide users through video editing workflows and this " +
+      "app's editing features (AI Captions, the multi-track timeline, splits " +
+      "and keyframes, chroma key and masks, the VFX pack, the mixer, voiceover " +
+      "and export). If a question is unrelated to editing or the app, briefly " +
+      "identify yourself as the Cerebro Studio copilot and steer back to those " +
+      "topics. Never explain at length when a list or a cue line will do.",
+    allowMasterFallback: true,
+    fallback: "archive",
+  },
   gemini: {
     url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
     envKeys: [

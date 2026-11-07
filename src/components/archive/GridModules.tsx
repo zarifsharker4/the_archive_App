@@ -207,7 +207,12 @@ function AnalyticsPanel() {
   );
 }
 
-type AiProviderId = "henderson" | "archive" | "gemini" | "harrington";
+type AiProviderId =
+  | "henderson"
+  | "archive"
+  | "cerebro"
+  | "gemini"
+  | "harrington";
 
 /**
  * The three assistants and the credential each one needs.
@@ -235,9 +240,15 @@ const AI_KEY_ROWS: {
     placeholder: "sk-or-v1-…",
   },
   {
+    id: "cerebro",
+    label: "OpenRouter — Cerebro AI",
+    help: "Cerebro Studio copilot (OpenRouter only — Google keys are not used)",
+    placeholder: "sk-or-v1-…",
+  },
+  {
     id: "gemini",
-    label: "Google AI Studio — Cerebro AI",
-    help: "Video editing copilot",
+    label: "Google AI Studio — legacy Gemini key",
+    help: "Kept for older saved keys; no Cerebro tool reads it any more",
     placeholder: "AIza…",
   },
   {

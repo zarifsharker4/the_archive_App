@@ -11,7 +11,12 @@ import { CONVEX_HTTP_URL } from "./convex-url";
  * request is authorised with the caller's Convex identity token.
  */
 
-export type AiProvider = "gemini" | "archive" | "henderson" | "harrington";
+export type AiProvider =
+  | "cerebro"
+  | "gemini"
+  | "archive"
+  | "henderson"
+  | "harrington";
 
 /**
  * One attachment sent alongside a prompt.

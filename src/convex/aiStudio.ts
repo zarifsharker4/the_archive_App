@@ -72,6 +72,7 @@ const AI_STREAM_LIMIT = 20;
 const AI_STREAM_WINDOW_MS = 60_000;
 
 const isProvider = (value: unknown): value is Provider =>
+  value === "cerebro" ||
   value === "gemini" ||
   value === "archive" ||
   value === "henderson" ||
@@ -298,9 +299,9 @@ export const streamAi = httpAction(async (ctx, request) => {
       JSON.stringify({
         error:
           "No AI key is configured for this assistant yet. The Master Owner " +
-          "can set GEMINI_API_KEY / HENDERSON_AI_OPENROUTER_KEY / " +
-          "ARCHIVE_AI_OPENROUTER_KEY on the deployment, or you can paste your " +
-          "own key in API Integrations → My AI keys.",
+          "can set CEREBRO_OPENROUTER_KEY / OPENROUTER_API_KEY on the " +
+          "deployment, or you can paste your own OpenRouter key in API " +
+          "Integrations → My AI keys.",
       }),
       { status: 503, headers: jsonHeaders(origin) },
     );
@@ -495,6 +496,7 @@ export const keyStatus = query({
         .some((fallback) => hasProviderKey(fallback));
 
     return {
+      cerebro: ready("cerebro"),
       gemini: ready("gemini"),
       archive: ready("archive"),
       henderson: ready("henderson"),

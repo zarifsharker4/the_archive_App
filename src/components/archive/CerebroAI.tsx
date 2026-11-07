@@ -7,6 +7,7 @@ import { useQuery } from "convex/react";
 import {
   Captions,
   Clapperboard,
+  Languages,
   Loader2,
   ListOrdered,
   Send,
@@ -19,10 +20,11 @@ import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 /**
- * CEREBRO AI — the Gemini-powered copilot wired into Cerebro Studio.
+ * CEREBRO AI — the OpenRouter-powered copilot wired into Cerebro Studio.
  *
- * One dedicated assistant on one engine (Gemini): the old generic
- * "Gemini / Archive / Henderson" provider pane is gone.
+ * One dedicated assistant on one engine (OpenRouter, bring-your-own-key): the
+ * old generic "Gemini / Archive / Henderson" provider pane is gone, and no
+ * Google AI Studio credential is read anywhere in this path.
  *
  * Five modes, all served by the streaming endpoint in `src/convex/aiStudio.ts`:
  *
@@ -88,7 +90,7 @@ interface CerebroAiProps {
   onPatchClip: (id: string, patch: CerebroAiPatchSpec) => void;
 }
 
-type Mode = "script" | "captions" | "timeline" | "asset" | "chat";
+type Mode = "script" | "captions" | "timeline" | "asset" | "translate" | "chat";
 
 const MODES: {
   id: Mode;
@@ -127,6 +129,13 @@ const MODES: {
     placeholder: "This shot is flat and green-screen backed — make it cinematic.",
   },
   {
+    id: "translate",
+    label: "Translate captions",
+    hint: "Translates the selected caption clip — review, then Apply.",
+    icon: Languages,
+    placeholder: "Translate this caption into Spanish, keeping it under 12 words…",
+  },
+  {
     id: "chat",
     label: "Ask Cerebro",
     hint: "Free-form editing questions, answered as it streams.",
@@ -136,14 +145,14 @@ const MODES: {
 ];
 
 /**
- * Cerebro AI is Gemini-backed, full stop.
+ * Cerebro AI is OpenRouter-backed, full stop.
  *
  * The studio used to expose a generic "Gemini · Archive · Henderson" provider
- * pane — a leftover from the AI hub, not a studio tool. It is removed: the
- * copilot is one dedicated assistant (Cerebro AI) on one engine (Gemini), so
- * there is nothing left to pick.
+ * pane and then a Gemini-only copilot. Both are gone: the copilot is one
+ * dedicated assistant on one transport (OpenRouter), and a member's own
+ * OpenRouter key replaces the deployment key for their requests.
  */
-const CEREBRO_PROVIDER: AiProvider = "gemini";
+const CEREBRO_PROVIDER: AiProvider = "cerebro";
 
 const VFX_IDS = ["spores", "flayer", "vhs", "runes"] as const;
 
@@ -161,6 +170,8 @@ function systemFor(mode: Mode, ctx: string): string {
       return `${base} The current timeline is: ${ctx}. Reply with ONLY minified JSON: {"edits":[{"name":string,"speed":number,"brightness":number,"contrast":number,"saturation":number,"denoise":boolean,"vfx":string[],"muted":boolean}],"summary":string}. "name" must exactly match a clip name above. Omit any field you are not changing. speed is 0.1-10, brightness -1 to 1, contrast 0.5-2, saturation 0-2. Allowed vfx ids: ${VFX_IDS.join(", ")}.`;
     case "asset":
       return `${base} The selected clip is: ${ctx}. Reply with ONLY minified JSON: {"patch":{"brightness":number,"contrast":number,"saturation":number,"chromaOn":boolean,"chromaColor":"#rrggbb","chromaTolerance":number,"denoise":boolean,"vfx":string[],"blurMask":boolean},"summary":string}. Include only fields worth changing. brightness -1 to 1, contrast 0.5-2, saturation 0-2, chromaTolerance 0-255. Allowed vfx ids: ${VFX_IDS.join(", ")}.`;
+    case "translate":
+      return `${base} Translate the user's caption text into the target language they name (or English when they do not name one). Preserve tone, keep it under 14 words, and reply with ONLY the translated line — no quotes, no notes, no language label.`;
     case "chat":
     default:
       return `${base} You are the studio's guide as well as its editor: answer as a working editor — specific, short and actionable — and steer users through Cerebro Studio's tools and The Archive's editing features (AI Captions, the multi-track timeline, splits and keyframes, the chroma matte, the VFX pack, the mixer, voiceover recording and WebM export). If a question is about a feature, say which tool does it and how to drive it. If it is unrelated to video editing or this app, briefly say you are Cerebro AI, the Cerebro Studio copilot, and point the user back to editing workflows and app features.`;
@@ -326,6 +337,23 @@ export function CerebroAI({
         return;
       }
 
+      if (mode === "translate") {
+        if (!selected) {
+          toast.error("Select a text clip to translate.");
+          return;
+        }
+        const translated = full.trim().replace(/^["“]|["”]$/g, "");
+        if (!translated) {
+          toast.error("The model returned an empty translation.");
+          return;
+        }
+        setPendingEdits([
+          { id: selected.id, name: selected.name, patch: { text: translated } },
+        ]);
+        setPendingSummary("Translation ready — review it, then Apply.");
+        return;
+      }
+
       if (mode === "asset") {
         if (!selected) {
           toast.error("Select a clip first, then run asset processing.");
@@ -370,7 +398,7 @@ export function CerebroAI({
           <Sparkles className="size-4 text-primary" /> Cerebro AI
         </span>
         <span className="font-mono text-[10px] text-muted-foreground">
-          Gemini-powered · video editing copilot
+          OpenRouter-powered · video editing copilot
         </span>
       </div>
 
@@ -442,7 +470,7 @@ export function CerebroAI({
         )}
         {keyStatus && !keyBound && (
           <Badge variant="destructive" className="font-mono text-[10px]">
-            Gemini key missing
+            OpenRouter key missing
           </Badge>
         )}
         <span className="ml-auto font-mono text-[10px] text-muted-foreground">

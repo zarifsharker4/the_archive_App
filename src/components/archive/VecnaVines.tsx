@@ -33,6 +33,18 @@ type Phase = "idle" | "growing" | "falling" | "walking" | "panning" | "dead";
 const easeInOut = (t: number) =>
   t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
+/**
+ * The tier shown in the HUD. It names what the player is feeling, not an
+ * internal number: the first fifteen landings stay "calm", then the curve
+ * steps up through three readable bands.
+ */
+function difficulty(score: number): { label: string; tone: string } {
+  if (score < 8) return { label: "calm", tone: "text-rose-200/60" };
+  if (score < 16) return { label: "steady", tone: "text-rose-200/70" };
+  if (score < 28) return { label: "tense", tone: "text-amber-300/80" };
+  return { label: "nightmare", tone: "text-rose-400" };
+}
+
 export function VecnaVines() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [restartKey, setRestartKey] = useState(0);
@@ -89,7 +101,7 @@ export function VecnaVines() {
     let walkFrom = 0;
     let walkTo = 0;
     let panT = 0;
-    const panDur = 0.42;
+    let panDur = 0.42;
     let panFrom = 0;
     let panTo = 0;
     let deadY = 0;
@@ -106,14 +118,37 @@ export function VecnaVines() {
       speed: 0.006 + Math.random() * 0.018,
     }));
 
+    /**
+     * Difficulty curve.
+     *
+     * Casual is a promise, not a suggestion: every round before the 15th
+     * landing uses the same narrow, forgiving bands — a 10–20% unit gap and an
+     * 8–16% unit platform. From 15 onward the game starts tightening, but only
+     * gradually and with a hard floor, so a long run is a reward rather than an
+     * instant wall. `progress` eases 0 → 1 across the next forty landings.
+     */
     const spawnNext = () => {
       const u = unit();
-      // Casual difficulty: narrow random band, always comfortably reachable.
-      gap = u * (0.1 + Math.random() * 0.1);
-      const nextW = Math.max(46, u * (0.08 + Math.random() * 0.08));
+      const progress = Math.max(0, Math.min(1, (scoreLocal - 15) / 40));
+      const gapMin = 0.1 + progress * 0.05;
+      const gapMax = 0.2 + progress * 0.11;
+      const widthMin = 0.08 - progress * 0.03;
+      const widthMax = 0.16 - progress * 0.06;
+
+      gap = u * (gapMin + Math.random() * Math.max(0.02, gapMax - gapMin));
+      const nextW = Math.max(
+        46 - progress * 12,
+        u * (widthMin + Math.random() * Math.max(0.02, widthMax - widthMin)),
+      );
       next = { x: current.x + current.w + gap, w: nextW };
       maxLen = Math.min(gap + next.w + u * 0.12, ground() - 8);
-      growRate = Math.max(150, Math.min(290, ground() * 0.9));
+      // Slightly brisker growth and camera after the casual tier: the challenge
+      // comes from timing, not from hiding the target off-screen.
+      growRate = Math.max(
+        150,
+        Math.min(310, ground() * (0.9 + progress * 0.12)),
+      );
+      panDur = 0.42 - progress * 0.14;
     };
 
     const layout = () => {
@@ -613,8 +648,19 @@ export function VecnaVines() {
       />
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-        <span className="rounded-lg border border-rose-500/30 bg-black/50 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.28em] text-rose-200/70">
-          vecna vines
+        <span className="flex items-center gap-2">
+          <span className="rounded-lg border border-rose-500/30 bg-black/50 px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.28em] text-rose-200/70">
+            vecna vines
+          </span>
+          <span
+            className={
+              "rounded-lg border border-rose-500/25 bg-black/50 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.16em] " +
+              difficulty(score).tone
+            }
+            aria-label={`Difficulty ${difficulty(score).label}`}
+          >
+            {difficulty(score).label}
+          </span>
         </span>
         <span className="flex items-center gap-2 rounded-lg border border-rose-500/30 bg-black/50 px-2.5 py-1 font-mono text-[11px] text-rose-100">
           score {score}
@@ -676,7 +722,7 @@ export function VecnaVines() {
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px] text-muted-foreground">
         <span>hold anywhere or Space · release to drop the vine</span>
-        <span>land on the platform · too short or too long falls</span>
+        <span>land on the platform · calm until 15, then it tightens</span>
       </div>
     </div>
   );

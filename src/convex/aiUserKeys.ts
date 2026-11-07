@@ -29,6 +29,7 @@ import { requireUser } from "./util";
  */
 
 export const PROVIDER_IDS = [
+  "cerebro",
   "henderson",
   "archive",
   "gemini",
@@ -36,6 +37,7 @@ export const PROVIDER_IDS = [
 ] as const;
 
 const providerValidator = v.union(
+  v.literal("cerebro"),
   v.literal("henderson"),
   v.literal("archive"),
   v.literal("gemini"),
@@ -111,11 +113,15 @@ export const saveKey = mutation({
       );
     }
     if (
-      (provider === "henderson" || provider === "archive") &&
+      (provider === "henderson" ||
+        provider === "archive" ||
+        provider === "cerebro") &&
       (clean.startsWith("AIza") || clean.startsWith("AQ."))
     ) {
       throw new Error(
-        "That is a Google key. Henderson AI and Archive AI need an OpenRouter key.",
+        provider === "cerebro"
+          ? "Cerebro Studio is OpenRouter-only now. Paste an OpenRouter key (sk-or-v1-…); Google AI Studio keys are no longer used."
+          : "That is a Google key. Henderson AI and Archive AI need an OpenRouter key.",
       );
     }
 
@@ -182,6 +188,7 @@ export const keyReport = query({
     };
 
     return {
+      cerebro: stateFor("cerebro"),
       henderson: stateFor("henderson"),
       archive: stateFor("archive"),
       gemini: stateFor("gemini"),
@@ -192,7 +199,8 @@ export const keyReport = query({
 
 /** Human label for a fallback transport (never contains a key). */
 export function fallbackLabel(provider: Provider): string {
-  if (provider === "gemini") return "Cerebro AI";
+  if (provider === "cerebro") return "Cerebro AI";
+  if (provider === "gemini") return "Cerebro AI (legacy Gemini)";
   if (provider === "archive") return "Archive AI";
   if (provider === "harrington") return "Harrington AI";
   return "Henderson AI";

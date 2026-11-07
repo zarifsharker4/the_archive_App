@@ -71,10 +71,13 @@ Required for auth:
 - `CONVEX_SITE_URL` = the deployment's site URL, e.g. `https://dashing-duck-771.convex.site`
 
 Required for AI assistants:
-- `GEMINI_API_KEY` — Google Gemini key for the Gemini-backed path
-- One of the following for each assistant, depending on how you want keys scoped:
-  - `OPENROUTER_API_KEY` as a shared fallback for Archive AI and Henderson AI
-  - or per-assistant keys: `ARCHIVE_AI_OPENROUTER_KEY`, `HENDERSON_AI_OPENROUTER_KEY`
+- `OPENROUTER_API_KEY` — the shared key for Archive AI, Henderson AI **and Cerebro AI**
+  (Cerebro Studio's copilot and image generation are OpenRouter-only and never
+  read a Google credential)
+- Optional per-assistant overrides: `ARCHIVE_AI_OPENROUTER_KEY`,
+  `HENDERSON_AI_OPENROUTER_KEY`, `CEREBRO_OPENROUTER_KEY`
+- `GEMINI_API_KEY` — only for the legacy Gemini provider and the Harrington
+  multimodal path; Cerebro never uses it
 
 Required for the Harrington AI 5-sector multi-agent pipeline (11-key pool):
 
@@ -92,15 +95,23 @@ present is the pool it uses, and it refuses cleanly with setup instructions
 when none are configured. Sector seats degrade from 5+2+2 to a smaller fan-out
 the same way.
 
-Sign-in email delivery (built-in development transport):
+Sign-in email delivery (`email-otp`):
 
-All external email APIs (Resend, the gateway fallback) were removed permanently from the backend. Sign-in codes are delivered by the built-in provider (`src/convex/auth/DevEmailOTP.ts`), which writes the 6-digit code to the deployment's Convex logs under the fixed sender name `Hawkins Lab - The Archive`. No email API key is ever required, and the app's dark emblem (`public/the-archive-badge.svg`) is the canonical branding asset for any future transport.
+The provider in `src/convex/auth/DevEmailOTP.ts` issues a real 6-digit code and
+mails it through `sendAuthCode` (`src/convex/auth/emailOtp.ts`) with the sender
+identity hardcoded as **`The Archive`**. Delivery needs one transport on the
+Convex deployment: `RESEND_API_KEY` (+ `EMAIL_FROM` on a verified domain), or
+`VLY_INTEGRATION_KEY` as the automatic fallback. Codes are stored hashed in
+`authEmailCodes`, expire after 15 minutes, allow 5 attempts, and are limited to
+one send per 60 seconds and 5 per hour per address. Without a transport the
+sign-in screen shows an actionable configuration message and no code is left
+usable.
 
 The AI key resolution order (shared by `/ai/stream` and `chat:send`, configured once in `src/convex/aiProviders.ts`) is:
 1. **The caller's own key**, when they have saved one in *API Integrations → My AI keys*. This is an explicit replacement, so a member paying for their own key never spends the owner's credits.
 2. The per-assistant deployment key (`HENDERSON_AI_OPENROUTER_KEY` / `ARCHIVE_AI_OPENROUTER_KEY` / `GEMINI_API_KEY`) — the system-wide default, owned by the Master Owner.
 3. The Master Owner's saved system key in the users table (`masterApiKey.readSystemKey`).
-4. The assistant's **fallback transport** (`PROVIDERS[x].fallback`): Archive AI retries the same prompt/persona on the Henderson OpenRouter transport when its own dedicated key is refused, so one revoked key cannot take it offline. The API Integrations panel reports that state as `FALLBACK`. Cerebro AI has **no fallback**: it runs on Google Gemini exclusively (the studio surfaces any Gemini key error directly), while Henderson/Harrington AI handle all OpenRouter routing.
+4. The assistant's **fallback transport** (`PROVIDERS[x].fallback`): Archive AI retries the same prompt/persona on the Henderson OpenRouter transport when its own dedicated key is refused, so one revoked key cannot take it offline. The API Integrations panel reports that state as `FALLBACK`. Cerebro AI is OpenRouter-only (`sk-or-v1-…`); a member's own key saved under **Cerebro AI** replaces the deployment key for their requests. Image generation and the storyboard pipeline run through OpenRouter's Images API in `src/convex/cerebroImages.ts`, which never returns the key to the browser.
 
 A refused credential short-circuits to the next candidate and surfaces a message naming which case failed — 401/403, and Google's `400 "API key not valid"`, are all treated as key rejections rather than model failures. That is what makes the chat panels readable and recoverable from inside the app.
 

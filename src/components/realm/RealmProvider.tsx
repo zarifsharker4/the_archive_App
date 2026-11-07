@@ -86,7 +86,8 @@ export function RealmProvider({ children }: { children: React.ReactNode }) {
         bed.suspendForMusic();
         ambience.start();
       } else {
-        ambience.stop();
+        // The switch means silence now — no 1.4s tail.
+        ambience.stop(true);
       }
     } else {
       ambience.stop();

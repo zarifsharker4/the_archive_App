@@ -20,7 +20,7 @@
  * is created inside that gesture.
  */
 
-import { isUpsideDown } from "@/lib/realm";
+import { isRealmAmbienceEnabled, isUpsideDown } from "@/lib/realm";
 
 class RealmAmbienceEngine {
   private ctx: AudioContext | null = null;
@@ -42,9 +42,12 @@ class RealmAmbienceEngine {
   start(): void {
     if (this.running) return;
     // Hard invariant, enforced at the engine and not only by its caller: the
-    // eerie bed can never play outside the Upside Down. This is what keeps the
-    // global leak from coming back through a future code path.
+    // eerie bed can never play outside the Upside Down, and never when the
+    // device preference (`archive.realm.ambience`) is off. Checking both here
+    // means no future caller can leak the bed across pages or ignore the
+    // switch — the guard is the contract, not a convention.
     if (!isUpsideDown()) return;
+    if (!isRealmAmbienceEnabled()) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});
@@ -66,12 +69,19 @@ class RealmAmbienceEngine {
     this.scheduleCrackle(ctx, master);
   }
 
-  /** Fade the bed out and tear the graph down. No-op while already off. */
-  stop(): void {
+  /**
+   * Fade the bed out and tear the graph down. No-op while already off.
+   *
+   * `immediate` silences the bed in a few milliseconds instead of the musical
+   * 1.4-second fade — used when the user flips the ambience switch off, where
+   * "off" has to mean silent now, not silent in a moment.
+   */
+  stop(immediate = false): void {
     if (!this.running) return;
     this.running = false;
     this.teardownToken += 1;
     const token = this.teardownToken;
+    const fadeSeconds = immediate ? 0.03 : 1.4;
     if (this.whisperTimer !== null) {
       clearTimeout(this.whisperTimer);
       this.whisperTimer = null;
@@ -86,7 +96,7 @@ class RealmAmbienceEngine {
     if (ctx && master) {
       master.gain.cancelScheduledValues(ctx.currentTime);
       master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
-      master.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 1.4);
+      master.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + fadeSeconds);
     }
 
     // Let the fade finish, then release the graph — unless the user flipped
@@ -94,7 +104,7 @@ class RealmAmbienceEngine {
     setTimeout(() => {
       if (token !== this.teardownToken || this.running) return;
       this.teardown();
-    }, 1600);
+    }, Math.ceil(fadeSeconds * 1000) + (immediate ? 10 : 200));
   }
 
   private teardown(): void {

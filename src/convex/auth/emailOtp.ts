@@ -193,6 +193,8 @@ async function sendViaResend(
         "Content-Type": "application/json",
       },
       body: JSON.stringify(payload),
+      // A provider that never answers must not hold the sign-in request open.
+      signal: AbortSignal.timeout(10_000),
     });
   } catch (error) {
     throw new Error(
@@ -295,6 +297,7 @@ async function postJson(
       method: "POST",
       headers,
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10_000),
     });
   } catch (error) {
     throw new Error(
@@ -305,7 +308,7 @@ async function postJson(
   }
 }
 
-/** Read the provider's error body without ever echoing request headers. */
+/** Read the provider's error body for the logs, never echo it to the user. */
 async function providerError(response: Response): Promise<Error> {
   let detail = "";
   try {
@@ -331,15 +334,23 @@ async function providerError(response: Response): Promise<Error> {
     /* a body that cannot be read adds no detail */
   }
 
+  // The provider body can contain request ids, HTML, or even fragments of the
+  // payload. It belongs in the deployment log, not in a sign-in panel.
+  console.error(
+    `[auth-email] provider rejected the send (HTTP ${response.status})${detail}`,
+  );
+
   const hint =
     response.status === 401 || response.status === 403
-      ? " (check RESEND_API_KEY, and that the EMAIL_FROM domain is verified in Resend)"
+      ? " The email provider rejected the API key — check RESEND_API_KEY."
       : response.status === 422
-        ? " (the sender address was rejected — verify the EMAIL_FROM domain in Resend)"
-        : "";
+        ? " The sender address was rejected — verify the EMAIL_FROM domain in Resend."
+        : response.status === 429
+          ? " The email provider is rate limiting — try again shortly."
+          : "";
 
   return new Error(
-    `Could not send the verification code (HTTP ${response.status})${detail}${hint}`,
+    `Could not send the verification code (HTTP ${response.status}).${hint}`,
   );
 }
 

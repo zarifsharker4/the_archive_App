@@ -230,6 +230,29 @@ When styling, ensure buttons and clickable items have pointer-click on them (don
 
 Always follow a set theme style and ensure it is tuned to the user's liking.
 
+## Cerebro Studio & Cerebro AI
+
+`/dashboard/tools/cerebro` is the Archive's CapCut-class editor. It ships a
+frame-accurate multi-track timeline (video · audio · text · overlay) with split,
+trim, speed ramps, keyframes, reverse, freeze-frame, optical-flow style slow-mo,
+transform/PiP/crop/rotation, split-screen, blend modes, chroma key with edge
+feather and spill suppression, masks (circle, rectangle, vignette, star, heart,
+linear, mirror, brush polygon), transitions, a 16-look filter rack, LUTs and
+S-curve grading, text styling and templates, stickers, vector overlays, a
+procedural SFX and music rack, voiceover recording, vocal isolation, mixer
+effects, and WebM export up to 4K/60.
+
+Cerebro AI is **OpenRouter-only**: save your own key under
+*API Integrations → My Cerebro AI*, set `CEREBRO_OPENROUTER_KEY` (or
+`OPENROUTER_API_KEY`) on the Convex deployment for the shared default, and the
+copilot, caption translation, image generation, storyboard-to-video shots and
+outpainting all bill that provider — no Google AI Studio key is read anywhere
+in this path.
+
+The **Template hub** publishes and applies community edit recipes (tracks,
+timings, grades, matte and effects). Media is never uploaded: object URLs belong
+to the author's device, so apply a template to your own footage.
+
 ## Toasts
 
 You should always use toasts to display results to the user, such as confirmations, results, errors, etc.

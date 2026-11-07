@@ -1,14 +1,23 @@
 import { CerebroAI, type CerebroAiClipSpec, type CerebroAiPatchSpec } from "./CerebroAI";
+import { CerebroMarketplace } from "./CerebroMarketplace";
 import { Button } from "@/components/ui/button";
+import { api } from "@/convex/_generated/api";
+import { useAction } from "convex/react";
 import { formatBytes } from "@/lib/format";
 import { saveExport } from "@/lib/native-save";
 import {
+  AudioLines,
+  Clapperboard,
+  Columns2,
   Download,
   Drama,
   Film,
+  Image as ImageIcon,
   KeyRound,
   Layers,
+  Maximize,
   Mic,
+  Move,
   Music,
   Pause,
   Play,
@@ -16,6 +25,7 @@ import {
   Scissors,
   Sparkles,
   Square,
+  Store,
   Trash2,
   Type,
   Wand2,
@@ -73,13 +83,62 @@ const LUT_PRESETS: { id: LutId; label: string }[] = [
 ];
 
 /** Geometric mask presets; "brush" is the freeform polygon editor. */
-type MaskShapeId = "none" | "circle" | "rect" | "vignette" | "brush";
+type MaskShapeId =
+  | "none"
+  | "circle"
+  | "rect"
+  | "vignette"
+  | "brush"
+  | "star"
+  | "heart"
+  | "linear"
+  | "mirror";
 const MASK_SHAPES: { id: MaskShapeId; label: string }[] = [
   { id: "none", label: "No mask" },
   { id: "circle", label: "Circle" },
   { id: "rect", label: "Rectangle" },
   { id: "vignette", label: "Vignette" },
   { id: "brush", label: "Brush polygon" },
+  { id: "star", label: "Star" },
+  { id: "heart", label: "Heart" },
+  { id: "linear", label: "Linear split" },
+  { id: "mirror", label: "Mirror" },
+];
+
+/** Layer compositing modes (video track). */
+type BlendId = "normal" | "screen" | "multiply" | "overlay" | "lighten";
+const BLEND_MODES: { id: BlendId; label: string }[] = [
+  { id: "normal", label: "Normal" },
+  { id: "screen", label: "Screen" },
+  { id: "multiply", label: "Multiply" },
+  { id: "overlay", label: "Overlay" },
+  { id: "lighten", label: "Lighten" },
+];
+
+/** Text render styles. */
+type TextEffectId = "neon" | "solid" | "outline" | "shadow";
+const TEXT_EFFECTS: { id: TextEffectId; label: string }[] = [
+  { id: "neon", label: "Neon" },
+  { id: "solid", label: "Solid" },
+  { id: "outline", label: "Outline" },
+  { id: "shadow", label: "Drop shadow" },
+];
+const FONT_STACKS = [
+  { id: "'Courier New', monospace", label: "Archive Mono" },
+  { id: "Impact, 'Arial Black', sans-serif", label: "Impact Block" },
+  { id: "Georgia, 'Times New Roman', serif", label: "Hawkins Serif" },
+  { id: "'Trebuchet MS', sans-serif", label: "Retro Sans" },
+  { id: "'Brush Script MT', cursive", label: "Handwritten" },
+] as const;
+
+/** Audio-processing chains for the mixer. */
+type AudioFxId = "none" | "telephone" | "muffled" | "echo" | "wide";
+const AUDIO_FX: { id: AudioFxId; label: string }[] = [
+  { id: "none", label: "Clean" },
+  { id: "telephone", label: "Telephone" },
+  { id: "muffled", label: "Muffled" },
+  { id: "echo", label: "Echo chamber" },
+  { id: "wide", label: "Wide stereo" },
 ];
 
 /** Voice changer presets — folded into the audio chain's pitch/color. */
@@ -117,7 +176,14 @@ interface Clip {
   text: string;
   sticker: string; // emoji glyph when this text clip is a sticker
   behind: boolean; // text-behind-subject composite
-  transition: "none" | "fade" | "flash"; // transition into this clip
+  transition:
+    | "none"
+    | "fade"
+    | "flash"
+    | "slide"
+    | "wipe"
+    | "zoom"
+    | "glitch"; // transition into this clip
   rampFrom: number; // speed ramp multiplier at clip start
   rampTo: number; // speed ramp multiplier at clip end
   keyframes: Keyframe[];
@@ -141,6 +207,32 @@ interface Clip {
   voiceFx: VoiceFxId;
   blurMask: boolean; // pixelate/censor a region
   blurMaskRect: string; // "x,y,w,h" in %
+  // ── CapCut-class transform / compositing ─────────────────────────────
+  x: number; // horizontal offset, % of frame
+  y: number; // vertical offset, % of frame
+  zoom: number; // base scale multiplier, independent of keyframes
+  rotation: number; // degrees
+  cropTop: number;
+  cropRight: number;
+  cropBottom: number;
+  cropLeft: number; // % cropped off each edge
+  blend: BlendId;
+  split: "none" | "left" | "right"; // split-screen occupancy
+  // ── Chroma key quality ──────────────────────────────────────────────
+  chromaSoftness: number; // 0–80 px of edge feather
+  chromaShadow: number; // 0–1 spill suppression
+  // ── Text styling ────────────────────────────────────────────────────
+  textColor: string;
+  textSize: number; // px at 1080p, scaled to the canvas
+  textFont: string;
+  textEffect: TextEffectId;
+  textAlign: "left" | "center" | "right";
+  // ── Audio processing ────────────────────────────────────────────────
+  audioFx: AudioFxId;
+  /** Lens vignette, 0–1 (0 = none). */
+  vignette: number;
+  /** Vector overlay drawn on the overlay track. */
+  shape: "none" | "frame" | "circle" | "arrow" | "bar";
 }
 
 const VFX_OPTIONS = [
@@ -155,12 +247,18 @@ const VFX_OPTIONS = [
   { id: "glitch", label: "Data Glitch" },
   { id: "softblur", label: "Dream Blur" },
   { id: "warp", label: "Heat Warp Distortion" },
+  { id: "lightleak", label: "Light Leak" },
+  { id: "seismic", label: "Seismic Shake" },
 ] as const;
 
 const TRANSITION_OPTIONS = [
   { id: "none", label: "cut" },
   { id: "fade", label: "cross-dissolve" },
   { id: "flash", label: "flash" },
+  { id: "slide", label: "slide-in" },
+  { id: "wipe", label: "wipe" },
+  { id: "zoom", label: "zoom punch" },
+  { id: "glitch", label: "glitch cut" },
 ] as const;
 
 const RAMP_PRESETS = [
@@ -181,6 +279,68 @@ const EXPORT_PRESETS = [
 const EXPORT_FPS = [24, 25, 30, 60] as const;
 
 const STICKER_SET = ["👻", "🔥", "⚡", "❤️", "😂", "🎉", "🌙", "⭐", "💀", "🎙️"];
+
+/**
+ * The cinematic filter rack.
+ *
+ * CapCut ships a wall of one-tap looks; these are the same idea expressed as
+ * deterministic grade maths the canvas can run at export time. Each preset is
+ * a named combination of the inspector's own controls, so once applied it stays
+ * fully editable and is saved with the project.
+ */
+interface FilterPreset {
+  id: string;
+  label: string;
+  brightness: number;
+  contrast: number;
+  saturation: number;
+  hue: number;
+  lut: LutId;
+  curve?: boolean;
+}
+const FILTER_PACK: FilterPreset[] = [
+  { id: "none", label: "Native", brightness: 0, contrast: 1, saturation: 1, hue: 0, lut: "none" },
+  { id: "golden", label: "Golden Hour", brightness: 0.04, contrast: 1.08, saturation: 1.15, hue: -6, lut: "warm" },
+  { id: "arctic", label: "Arctic", brightness: 0.02, contrast: 1.05, saturation: 0.95, hue: 8, lut: "cool" },
+  { id: "noir", label: "Noir", brightness: -0.02, contrast: 1.22, saturation: 0.1, hue: 0, lut: "noir", curve: true },
+  { id: "teal", label: "Teal & Orange", brightness: 0.02, contrast: 1.14, saturation: 1.12, hue: 0, lut: "cinema-teal" },
+  { id: "bleach", label: "Bleach Bypass", brightness: 0.05, contrast: 1.28, saturation: 0.72, hue: 0, lut: "bleach", curve: true },
+  { id: "hawkins", label: "Hawkins 1985", brightness: -0.04, contrast: 1.1, saturation: 1.18, hue: -10, lut: "warm" },
+  { id: "upsidedown", label: "Upside Down", brightness: -0.1, contrast: 1.3, saturation: 1.3, hue: 160, lut: "cinema-teal", curve: true },
+  { id: "dream", label: "Dream Haze", brightness: 0.1, contrast: 0.92, saturation: 1.05, hue: 4, lut: "warm" },
+  { id: "vhs", label: "VHS Fade", brightness: 0.03, contrast: 0.95, saturation: 0.85, hue: -4, lut: "warm" },
+  { id: "neon", label: "Neon Night", brightness: -0.06, contrast: 1.2, saturation: 1.5, hue: 210, lut: "cool" },
+  { id: "sepia", label: "Archive Sepia", brightness: 0.02, contrast: 1.05, saturation: 0.55, hue: -18, lut: "warm" },
+  { id: "crimson", label: "Crimson Realm", brightness: -0.08, contrast: 1.24, saturation: 1.35, hue: -40, lut: "cinema-teal" },
+  { id: "clean", label: "Studio Clean", brightness: 0.03, contrast: 1.02, saturation: 1.03, hue: 0, lut: "none" },
+  { id: "fade", label: "Matte Fade", brightness: 0.12, contrast: 0.85, saturation: 0.9, hue: 0, lut: "warm" },
+  { id: "mono", label: "Silver Mono", brightness: 0, contrast: 1.16, saturation: 0, hue: 0, lut: "noir" },
+];
+
+/** One-tap animated text treatments (CapCut-style text templates). */
+const TEXT_PRESETS = [
+  { id: "title", label: "Title slam", text: "THE ARCHIVE", size: 96, color: "#ffffff", effect: "neon" as TextEffectId, font: "Impact, 'Arial Black', sans-serif" },
+  { id: "lower", label: "Lower third", text: "Hawkins, Indiana · 1986", size: 40, color: "#00f0ff", effect: "solid" as TextEffectId, font: "'Courier New', monospace" },
+  { id: "caption", label: "Kinetic caption", text: "something is coming", size: 48, color: "#ffffff", effect: "outline" as TextEffectId, font: "'Trebuchet MS', sans-serif" },
+  { id: "warning", label: "Warning", text: "DO NOT OPEN THE GATE", size: 56, color: "#ff3355", effect: "shadow" as TextEffectId, font: "Impact, 'Arial Black', sans-serif" },
+  { id: "handwritten", label: "Handwritten", text: "we were here", size: 54, color: "#ffe9a8", effect: "shadow" as TextEffectId, font: "'Brush Script MT', cursive" },
+] as const;
+
+/**
+ * The built-in royalty-free music rack.
+ *
+ * Every loop is synthesized at insert time with an OfflineAudioContext — no
+ * samples, no licences, no network — then encoded to WAV and dropped on the
+ * audio track as a real, mixable clip. The loops are deliberately short and
+ * loopable; the clip's own loop flag carries them across the timeline.
+ */
+const MUSIC_LIBRARY = [
+  { id: "hawkins", label: "Hawkins Synthwave", bpm: 104, seconds: 8 },
+  { id: "realm", label: "Upside Down Drone", bpm: 60, seconds: 8 },
+  { id: "arcade", label: "Arcade 1985", bpm: 132, seconds: 8 },
+  { id: "tension", label: "Lab Tension", bpm: 88, seconds: 8 },
+] as const;
+type MusicLoopId = (typeof MUSIC_LIBRARY)[number]["id"];
 
 function baseClip(partial: Partial<Clip> & { track: TrackKind; name: string }): Clip {
   return {
@@ -220,6 +380,26 @@ function baseClip(partial: Partial<Clip> & { track: TrackKind; name: string }): 
     voiceFx: "none",
     blurMask: false,
     blurMaskRect: "5,5,18,14",
+    x: 0,
+    y: 0,
+    zoom: 1,
+    rotation: 0,
+    cropTop: 0,
+    cropRight: 0,
+    cropBottom: 0,
+    cropLeft: 0,
+    blend: "normal",
+    split: "none",
+    chromaSoftness: 18,
+    chromaShadow: 0.4,
+    textColor: "#00f0ff",
+    textSize: 42,
+    textFont: "'Courier New', monospace",
+    textEffect: "neon",
+    textAlign: "center",
+    audioFx: "none",
+    vignette: 0,
+    shape: "none",
     ...partial,
   };
 }
@@ -454,6 +634,87 @@ function drawRunes(ctx: CanvasRenderingContext2D, w: number, h: number, t: numbe
   ctx.restore();
 }
 
+/** Warm anamorphic light leak sweeping across the frame (screen blend). */
+function drawLightLeak(ctx: CanvasRenderingContext2D, w: number, h: number, t: number) {
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  const sweep = ((t * 0.00006) % 1.4) - 0.2;
+  const cx = w * sweep;
+  const g = ctx.createRadialGradient(cx, h * 0.32, 8, cx, h * 0.32, w * 0.55);
+  g.addColorStop(0, "rgba(255,170,80,0.32)");
+  g.addColorStop(0.45, "rgba(255,60,110,0.16)");
+  g.addColorStop(1, "rgba(255,0,60,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
+/** Seismic shake: displaced horizontal strips plus dust specks. */
+function drawSeismic(ctx: CanvasRenderingContext2D, w: number, h: number, t: number) {
+  ctx.save();
+  const amp = 4 + 7 * Math.abs(Math.sin(t * 0.02));
+  const strips = 14;
+  const sh = h / strips;
+  for (let i = 0; i < strips; i += 1) {
+    const dx = Math.sin(t * 0.03 + i * 0.9) * amp;
+    try {
+      ctx.drawImage(ctx.canvas, 0, i * sh, w, sh, dx, i * sh, w, sh);
+    } catch {
+      /* out-of-range strip */
+    }
+  }
+  ctx.fillStyle = "rgba(240,230,210,0.28)";
+  for (let i = 0; i < 40; i += 1) {
+    const x = (Math.sin(t * 0.01 + i * 12.9) * 0.5 + 0.5) * w;
+    const y = (Math.sin(t * 0.017 + i * 7.3) * 0.5 + 0.5) * h;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  ctx.restore();
+}
+
+/** Vector graphic overlays: frame, circle, arrow, lower-third bar. */
+function drawShapeOverlay(
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  w: number,
+  h: number,
+  t: number,
+) {
+  const pulse = 0.65 + 0.35 * Math.abs(Math.sin(t * 0.003));
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  ctx.strokeStyle = clip.textColor;
+  ctx.fillStyle = clip.textColor;
+  ctx.lineWidth = Math.max(3, Math.min(w, h) * 0.006);
+  ctx.shadowColor = clip.textColor;
+  ctx.shadowBlur = 14;
+  if (clip.shape === "frame") {
+    ctx.strokeRect(w * 0.06, h * 0.08, w * 0.88, h * 0.84);
+  } else if (clip.shape === "circle") {
+    ctx.beginPath();
+    ctx.ellipse(w / 2, h / 2, Math.min(w, h) * 0.3, Math.min(w, h) * 0.3, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (clip.shape === "arrow") {
+    const y = h * 0.78;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.12, y);
+    ctx.lineTo(w * 0.82, y);
+    ctx.lineTo(w * 0.74, y - h * 0.05);
+    ctx.moveTo(w * 0.82, y);
+    ctx.lineTo(w * 0.74, y + h * 0.05);
+    ctx.stroke();
+  } else if (clip.shape === "bar") {
+    ctx.fillRect(w * 0.06, h * 0.72, w * 0.42, h * 0.09);
+    ctx.globalAlpha = pulse * 0.85;
+    ctx.fillStyle = "#02040a";
+    ctx.font = "bold 32px 'Courier New', monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("THE ARCHIVE", w * 0.08, h * 0.766);
+  }
+  ctx.restore();
+}
+
 // ── Speech recognition (AI captions) ─────────────────────────────────────────
 
 interface SpeechAlt {
@@ -633,6 +894,170 @@ async function renderSfx(kind: SfxId): Promise<Blob> {
   return encodeWav(rendered);
 }
 
+/**
+ * Render one loop from the built-in music rack.
+ *
+ * Everything here is synthesis: a filtered saw bass, a detuned pad, an
+ * arpeggio and a synthesized kick/hat. No sample files, no licences, no
+ * network — the result is a WAV blob that becomes a normal audio clip and is
+ * therefore fully mixable, duckable and exportable.
+ */
+async function renderMusicLoop(kind: MusicLoopId): Promise<Blob> {
+  const sampleRate = 44100;
+  const def = MUSIC_LIBRARY.find((m) => m.id === kind) ?? MUSIC_LIBRARY[0];
+  const seconds = def.seconds;
+  const OfflineCtx =
+    window.OfflineAudioContext ??
+    (window as unknown as { webkitOfflineAudioContext: typeof OfflineAudioContext })
+      .webkitOfflineAudioContext;
+  const ctx = new OfflineCtx(2, Math.ceil(sampleRate * seconds), sampleRate);
+
+  const master = ctx.createGain();
+  master.gain.value = 0.55;
+  master.connect(ctx.destination);
+
+  const noiseBuf = ctx.createBuffer(1, Math.ceil(sampleRate * 0.4), sampleRate);
+  const nd = noiseBuf.getChannelData(0);
+  for (let i = 0; i < nd.length; i += 1) nd[i] = Math.random() * 2 - 1;
+
+  const tone = (
+    freq: number,
+    start: number,
+    dur: number,
+    type: OscillatorType,
+    vol: number,
+    detune = 0,
+  ) => {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = freq;
+    osc.detune.value = detune;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), start + Math.min(0.08, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(start);
+    osc.stop(start + dur + 0.05);
+  };
+
+  const kick = (start: number) => {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(130, start);
+    osc.frequency.exponentialRampToValueAtTime(42, start + 0.18);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.9, start);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.25);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(start);
+    osc.stop(start + 0.3);
+  };
+
+  const hat = (start: number) => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 7500;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.16, start);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + 0.05);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(master);
+    src.start(start);
+    src.stop(start + 0.08);
+  };
+
+  const beat = 60 / def.bpm;
+  const beatCount = Math.floor(seconds / beat);
+  const am = [220, 261.63, 329.63, 392, 329.63, 261.63];
+
+  if (kind === "realm") {
+    // Slow, breathy drone — the Upside Down under the picture.
+    for (let i = 0; i < 2; i += 1) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = i === 0 ? 55 : 82.41;
+      osc.detune.value = i === 0 ? -6 : 7;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, 0);
+      g.gain.linearRampToValueAtTime(0.28, 1.6);
+      g.gain.linearRampToValueAtTime(0.0001, seconds);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(0);
+      osc.stop(seconds);
+    }
+    for (let i = 0; i < 4; i += 1) {
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      const band = ctx.createBiquadFilter();
+      band.type = "bandpass";
+      band.frequency.value = 480 + i * 220;
+      band.Q.value = 4;
+      const g = ctx.createGain();
+      const at = 1 + i * 1.8;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.05, at + 0.8);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + 1.6);
+      src.connect(band);
+      band.connect(g);
+      g.connect(master);
+      src.start(at);
+      src.stop(at + 1.7);
+    }
+    return encodeWav(await ctx.startRendering());
+  }
+
+  if (kind === "tension") {
+    for (let b = 0; b < beatCount; b += 1) {
+      const t = b * beat;
+      tone(55, t, beat * 0.85, "sawtooth", 0.16);
+      if (b % 4 === 0) kick(t);
+      if (b % 2 === 1) hat(t);
+      tone(b % 8 < 4 ? 659.25 : 622.25, t + beat * 0.5, beat * 0.4, "sine", 0.05);
+    }
+    tone(110, 0, seconds, "triangle", 0.05);
+    return encodeWav(await ctx.startRendering());
+  }
+
+  // Synthwave / arcade: pad + arpeggio + drums.
+  const padRoots = kind === "arcade" ? [220, 174.61] : [110, 130.81];
+  for (let bar = 0; bar < Math.ceil(seconds / (beat * 4)); bar += 1) {
+    const root = padRoots[bar % padRoots.length];
+    for (const interval of [1, 1.5, 2]) {
+      const osc = ctx.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.value = root * interval;
+      osc.detune.value = interval === 1.5 ? 5 : -4;
+      const g = ctx.createGain();
+      const at = bar * beat * 4;
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.linearRampToValueAtTime(0.07, at + 0.25);
+      g.gain.linearRampToValueAtTime(0.0001, at + beat * 4);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(at);
+      osc.stop(at + beat * 4);
+    }
+  }
+
+  for (let b = 0; b < beatCount; b += 1) {
+    const t = b * beat;
+    if (kind === "arcade" || b % 2 === 0) kick(t);
+    if (b % 2 === 1) hat(t);
+    const note = am[b % am.length];
+    tone(kind === "arcade" ? note * 2 : note, t + beat * 0.25, beat * 0.32, kind === "arcade" ? "square" : "triangle", 0.08);
+    tone(kind === "arcade" ? note * 2 : note, t + beat * 0.75, beat * 0.22, "triangle", 0.05);
+  }
+
+  return encodeWav(await ctx.startRendering());
+}
+
 // ── Component ────────────────────────────────────────────────────────────────
 
 export function CerebroStudio() {
@@ -655,15 +1080,30 @@ export function CerebroStudio() {
   >("media");
   const [aiBusy, setAiBusy] = useState<string | null>(null);
   const [copilotOpen, setCopilotOpen] = useState(false);
+  const [marketOpen, setMarketOpen] = useState(false);
+  // OpenRouter image generation (the AI suite's generative transport).
+  const [aiImagePrompt, setAiImagePrompt] = useState("");
+  const [aiAspect, setAiAspect] = useState("16:9");
+  const [aiModel, setAiModel] = useState("google/gemini-2.5-flash-image");
+  const [aiImageBusy, setAiImageBusy] = useState<"image" | "storyboard" | null>(null);
+  const [aiImageUrl, setAiImageUrl] = useState<string | null>(null);
+  const generateImage = useAction(api.cerebroImages.generate);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const meterRef = useRef<HTMLCanvasElement | null>(null);
-  const mediaMap = useRef<Map<string, HTMLVideoElement | HTMLAudioElement>>(new Map());
+  const mediaMap = useRef<
+    Map<string, HTMLVideoElement | HTMLAudioElement | HTMLImageElement>
+  >(new Map());
   const audioCtxRef = useRef<AudioContext | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const destStreamRef = useRef<MediaStreamAudioDestinationNode | null>(null);
-  const sourceNodes = useRef<WeakMap<HTMLMediaElement, GainNode>>(new WeakMap());
+  const sourceNodes = useRef<
+    WeakMap<
+      HTMLMediaElement,
+      { src: MediaElementAudioSourceNode; gain: GainNode; fx: AudioFxId }
+    >
+  >(new WeakMap());
   const sporesRef = useRef<Spore[] | null>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -711,11 +1151,31 @@ export function CerebroStudio() {
       const master = masterGainRef.current;
       if (!ctx || !master) return null;
       const existing = sourceNodes.current.get(el);
-      if (existing) return existing;
+      if (existing && existing.fx === clip.audioFx) return existing.gain;
+
+      // A MediaElementSource may only be created once per element, so the
+      // source node is reused and only the downstream chain is rebuilt when the
+      // mixer's processing preset changes.
+      let src: MediaElementAudioSourceNode;
+      if (existing) {
+        src = existing.src;
+        try {
+          existing.gain.disconnect();
+        } catch {
+          /* already detached */
+        }
+      } else {
+        try {
+          src = ctx.createMediaElementSource(el);
+        } catch {
+          return null;
+        }
+      }
+
       try {
-        const src = ctx.createMediaElementSource(el);
         const gain = ctx.createGain();
         let head: AudioNode = src;
+
         if (clip.denoise) {
           const hp = ctx.createBiquadFilter();
           hp.type = "highpass";
@@ -726,14 +1186,60 @@ export function CerebroStudio() {
           const comp = ctx.createDynamicsCompressor();
           comp.threshold.value = -34;
           comp.ratio.value = 5;
-          src.connect(hp);
+          head.connect(hp);
           hp.connect(lp);
           lp.connect(comp);
           head = comp;
         }
+
+        // Mixer processing presets.
+        if (clip.audioFx === "telephone") {
+          const hp = ctx.createBiquadFilter();
+          hp.type = "highpass";
+          hp.frequency.value = 480;
+          const lp = ctx.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.value = 2800;
+          const peak = ctx.createBiquadFilter();
+          peak.type = "peaking";
+          peak.frequency.value = 1600;
+          peak.gain.value = 7;
+          head.connect(hp);
+          hp.connect(lp);
+          lp.connect(peak);
+          head = peak;
+        } else if (clip.audioFx === "muffled") {
+          const lp = ctx.createBiquadFilter();
+          lp.type = "lowpass";
+          lp.frequency.value = 900;
+          head.connect(lp);
+          head = lp;
+        } else if (clip.audioFx === "echo") {
+          const delay = ctx.createDelay(1);
+          delay.delayTime.value = 0.28;
+          const feedback = ctx.createGain();
+          feedback.gain.value = 0.34;
+          const wet = ctx.createGain();
+          wet.gain.value = 0.4;
+          head.connect(delay);
+          delay.connect(feedback);
+          feedback.connect(delay);
+          delay.connect(wet);
+          wet.connect(gain);
+        } else if (clip.audioFx === "wide") {
+          // Haas widening: a short delayed copy under the dry signal.
+          const delay = ctx.createDelay(0.1);
+          delay.delayTime.value = 0.014;
+          const wet = ctx.createGain();
+          wet.gain.value = 0.32;
+          head.connect(delay);
+          delay.connect(wet);
+          wet.connect(gain);
+        }
+
         head.connect(gain);
         gain.connect(master);
-        sourceNodes.current.set(el, gain);
+        sourceNodes.current.set(el, { src, gain, fx: clip.audioFx });
         return gain;
       } catch {
         return null;
@@ -748,6 +1254,10 @@ export function CerebroStudio() {
         if (clip.track !== "video" && clip.track !== "audio") continue;
         const el = mediaMap.current.get(clip.id);
         if (!el) continue;
+        // Still images have no transport: only media elements are synced.
+        if (!(el instanceof HTMLVideoElement) && !(el instanceof HTMLAudioElement)) {
+          continue;
+        }
         // Audio track muted: skip audio output entirely.
         if (clip.track === "audio" && clip.muted) {
           if (!el.paused) el.pause();
@@ -829,7 +1339,7 @@ export function CerebroStudio() {
             if (!clip.text) continue;
             ctx.save();
             ctx.globalAlpha = kf.opacity;
-            ctx.translate(w / 2, h * 0.34);
+            ctx.translate(w / 2 + (clip.x / 100) * w, h * 0.34 + (clip.y / 100) * h);
             ctx.scale(kf.scale, kf.scale);
             ctx.font = `${Math.round(Math.min(w, h) * 0.22)}px serif`;
             ctx.textAlign = "center";
@@ -845,16 +1355,35 @@ export function CerebroStudio() {
           if (!line) continue;
           ctx.save();
           ctx.globalAlpha = kf.opacity;
-          ctx.translate(w / 2, h * 0.82);
+          // Text styling is fully editable: family, size, colour, treatment,
+          // alignment and position all travel with the clip.
+          const size = Math.max(
+            10,
+            clip.textSize * Math.max(0.35, w / 1920),
+          );
+          const tx = w / 2 + (clip.x / 100) * w;
+          const ty = h * 0.82 + (clip.y / 100) * h;
+          ctx.translate(tx, ty);
           ctx.scale(kf.scale, kf.scale);
-          ctx.font = "bold 42px 'Courier New', monospace";
-          ctx.textAlign = "center";
-          ctx.shadowColor = "rgba(0,240,255,0.95)";
-          ctx.shadowBlur = 18;
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = "rgba(255,255,255,0.9)";
-          ctx.fillStyle = "rgba(0,240,255,0.95)";
-          ctx.strokeText(line, 0, 0);
+          ctx.font = `bold ${size}px ${clip.textFont}`;
+          ctx.textAlign = clip.textAlign;
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = clip.textColor;
+          if (clip.textEffect === "neon") {
+            ctx.shadowColor = clip.textColor;
+            ctx.shadowBlur = Math.max(8, size * 0.45);
+            ctx.lineWidth = Math.max(1, size * 0.04);
+            ctx.strokeStyle = "rgba(255,255,255,0.9)";
+            ctx.strokeText(line, 0, 0);
+          } else if (clip.textEffect === "outline") {
+            ctx.lineWidth = Math.max(2, size * 0.08);
+            ctx.strokeStyle = "#000";
+            ctx.strokeText(line, 0, 0);
+          } else if (clip.textEffect === "shadow") {
+            ctx.shadowColor = "rgba(0,0,0,0.9)";
+            ctx.shadowBlur = size * 0.3;
+            ctx.shadowOffsetY = size * 0.08;
+          }
           ctx.fillText(line, 0, 0);
           ctx.restore();
         }
@@ -869,14 +1398,49 @@ export function CerebroStudio() {
         const el = mediaMap.current.get(clip.id);
         const kf = interpKeyframes(clip.keyframes, f - clip.start);
         const local = f - clip.start;
-        // Transitions: entering a clip can dissolve or flash in over ~10 frames.
-        let entryAlpha = 1;
+        // Transitions into a clip: cut / cross-dissolve / flash / slide /
+        // wipe / zoom punch / glitch. All are frame-driven, so an export
+        // matches the preview exactly.
         const FADE_FRAMES = 10;
-        if (clip.transition === "fade" && local < FADE_FRAMES) {
-          entryAlpha = Math.max(0, local / FADE_FRAMES);
+        const entry = Math.min(1, Math.max(0, local / FADE_FRAMES));
+        let entryAlpha = 1;
+        let entryDx = 0;
+        let entryZoom = 1;
+        let wipe = 1;
+        let glitchJitter = 0;
+        if (local < FADE_FRAMES) {
+          if (clip.transition === "fade") entryAlpha = entry;
+          else if (clip.transition === "slide") entryDx = (1 - entry) * w;
+          else if (clip.transition === "wipe") wipe = Math.max(0.02, entry);
+          else if (clip.transition === "zoom") entryZoom = 1 + 0.4 * (1 - entry);
+          else if (clip.transition === "glitch") {
+            entryAlpha = 0.35 + 0.65 * entry;
+            glitchJitter = (1 - entry) * 46;
+          }
         }
         ctx.save();
         ctx.globalAlpha = kf.opacity * entryAlpha;
+        ctx.globalCompositeOperation =
+          clip.blend === "screen"
+            ? "screen"
+            : clip.blend === "multiply"
+              ? "multiply"
+              : clip.blend === "overlay"
+                ? "overlay"
+                : clip.blend === "lighten"
+                  ? "lighten"
+                  : "source-over";
+        if (wipe < 1) {
+          ctx.beginPath();
+          ctx.rect(0, 0, w * wipe, h);
+          ctx.clip();
+        }
+        // Split-screen occupancy: a clip can own the left or right half.
+        if (clip.split !== "none") {
+          ctx.beginPath();
+          ctx.rect(clip.split === "left" ? 0 : w / 2, 0, w / 2, h);
+          ctx.clip();
+        }
         // Geometric masks: circle / rect / vignette / freeform brush polygon.
         if (clip.maskShape !== "none") {
           ctx.beginPath();
@@ -894,6 +1458,38 @@ export function CerebroStudio() {
           } else if (clip.maskShape === "vignette") {
             ctx.rect(0, 0, w, h);
             ctx.arc(w / 2, h / 2, Math.min(w, h) * 0.46, 0, Math.PI * 2, true);
+          } else if (clip.maskShape === "star") {
+            const cx = w / 2;
+            const cy = h / 2;
+            const outer = Math.min(w, h) * 0.44;
+            const inner = outer * 0.46;
+            for (let i = 0; i < 10; i += 1) {
+              const radius = i % 2 === 0 ? outer : inner;
+              const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+              const px = cx + Math.cos(angle) * radius;
+              const py = cy + Math.sin(angle) * radius;
+              if (i === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+          } else if (clip.maskShape === "heart") {
+            const cx = w / 2;
+            const cy = h * 0.52;
+            const s = Math.min(w, h) * 0.42;
+            ctx.moveTo(cx, cy + s * 0.55);
+            ctx.bezierCurveTo(cx - s * 1.1, cy - s * 0.15, cx - s * 0.45, cy - s * 0.95, cx, cy - s * 0.35);
+            ctx.bezierCurveTo(cx + s * 0.45, cy - s * 0.95, cx + s * 1.1, cy - s * 0.15, cx, cy + s * 0.55);
+            ctx.closePath();
+          } else if (clip.maskShape === "linear") {
+            // Diagonal linear split: keeps the upper-left two thirds.
+            ctx.moveTo(0, 0);
+            ctx.lineTo(w, 0);
+            ctx.lineTo(w, h * 0.62);
+            ctx.lineTo(0, h * 0.82);
+            ctx.closePath();
+          } else if (clip.maskShape === "mirror") {
+            // No hard clip — the mirrored copy is drawn below.
+            ctx.rect(0, 0, w, h);
           } else {
             // Brush polygon: "x, y;x, y; …" in % coordinates.
             const pts = clip.maskPoints
@@ -910,19 +1506,72 @@ export function CerebroStudio() {
           }
           ctx.clip();
         }
-        if (el instanceof HTMLVideoElement && el.readyState >= 2) {
+        const isVideo = el instanceof HTMLVideoElement;
+        const isImage = el instanceof HTMLImageElement;
+        const srcW = isVideo
+          ? el.videoWidth
+          : isImage
+            ? el.naturalWidth
+            : 0;
+        const srcH = isVideo
+          ? el.videoHeight
+          : isImage
+            ? el.naturalHeight
+            : 0;
+        const ready = isVideo
+          ? el.readyState >= 2
+          : isImage
+            ? el.complete
+            : false;
+
+        if (ready && srcW > 0 && srcH > 0) {
+          const drawSource = (source: CanvasImageSource) => {
+            const scale = kf.scale * clip.zoom * entryZoom;
+            const half = clip.split !== "none";
+            const dw = (half ? w / 2 : w) * scale;
+            const dh = h * scale;
+            const baseX = half
+              ? clip.split === "left"
+                ? w * 0.25
+                : w * 0.75
+              : w / 2;
+            const cx =
+              baseX +
+              (clip.x / 100) * w +
+              entryDx +
+              glitchJitter * Math.sin(local * 2.3);
+            const cy = h / 2 + (clip.y / 100) * h;
+            // Crop: inset the source rectangle without moving the layer.
+            const sx = (srcW * clip.cropLeft) / 100;
+            const sy = (srcH * clip.cropTop) / 100;
+            const sw = Math.max(
+              1,
+              srcW * (1 - (clip.cropLeft + clip.cropRight) / 100),
+            );
+            const sh = Math.max(
+              1,
+              srcH * (1 - (clip.cropTop + clip.cropBottom) / 100),
+            );
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate((clip.rotation * Math.PI) / 180);
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(source, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+            ctx.restore();
+          };
+
           if (clip.chromaOn) {
             let off = offscreenRef.current;
             if (!off) {
               off = document.createElement("canvas");
               offscreenRef.current = off;
             }
-            const scale = Math.min(1, 480 / Math.max(1, el.videoWidth));
-            off.width = Math.max(2, Math.floor(el.videoWidth * scale));
-            off.height = Math.max(2, Math.floor(el.videoHeight * scale));
+            const sample = Math.min(1, 720 / Math.max(1, srcW));
+            off.width = Math.max(2, Math.floor(srcW * sample));
+            off.height = Math.max(2, Math.floor(srcH * sample));
             const octx = off.getContext("2d", { willReadFrequently: true });
             if (octx) {
-              octx.drawImage(el, 0, 0, off.width, off.height);
+              octx.drawImage(el as CanvasImageSource, 0, 0, off.width, off.height);
               const img = octx.getImageData(0, 0, off.width, off.height);
               const px = img.data;
               const key = clip.chromaColor;
@@ -930,19 +1579,54 @@ export function CerebroStudio() {
               const kg = parseInt(key.slice(3, 5), 16);
               const kb = parseInt(key.slice(5, 7), 16);
               const tol = clip.chromaTolerance;
+              const soft = Math.max(1, clip.chromaSoftness);
+              const spill = Math.max(0, Math.min(1, clip.chromaShadow));
+              const dominant =
+                kr >= kg && kr >= kb ? 0 : kg >= kb ? 1 : 2;
+              const o1 = (dominant + 1) % 3;
+              const o2 = (dominant + 2) % 3;
               for (let i = 0; i < px.length; i += 4) {
                 const d =
                   Math.abs(px[i] - kr) * 0.3 +
                   Math.abs(px[i + 1] - kg) * 0.59 +
                   Math.abs(px[i + 2] - kb) * 0.11;
-                if (d < tol) px[i + 3] = 0;
+                if (d < tol) {
+                  px[i + 3] = 0;
+                  continue;
+                }
+                // Feathered edge: alpha ramps out across `softness`.
+                if (d < tol + soft) {
+                  const keep = (d - tol) / soft;
+                  px[i + 3] = Math.round(px[i + 3] * keep);
+                }
+                // Spill suppression: pull the key's dominant channel down
+                // toward the other two on pixels that survive the matte.
+                if (spill > 0) {
+                  const floor = (px[i + o1] + px[i + o2]) / 2;
+                  const cap = floor + (1 - spill) * 255;
+                  if (px[i + dominant] > cap) {
+                    px[i + dominant] = Math.round(cap);
+                  }
+                }
               }
               octx.putImageData(img, 0, 0);
-              ctx.imageSmoothingEnabled = true;
-              ctx.drawImage(off, ((w - kf.scale * w) / 2), ((h - kf.scale * h) / 2), w * kf.scale, h * kf.scale);
+              drawSource(off as CanvasImageSource);
             }
           } else {
-            ctx.drawImage(el, ((w - kf.scale * w) / 2), ((h - kf.scale * h) / 2), w * kf.scale, h * kf.scale);
+            drawSource(el as CanvasImageSource);
+          }
+
+          // Mirror mask: the same frame flipped across the vertical axis.
+          if (clip.maskShape === "mirror") {
+            ctx.save();
+            ctx.translate(w, 0);
+            ctx.scale(-1, 1);
+            drawSource(
+              (clip.chromaOn && offscreenRef.current
+                ? offscreenRef.current
+                : el) as CanvasImageSource,
+            );
+            ctx.restore();
           }
         }
         // Color grading: brightness, contrast, saturation, HSL hue wheel,
@@ -1041,6 +1725,17 @@ export function CerebroStudio() {
           }
           ctx.putImageData(imageData, 0, 0);
         }
+        // Lens vignette: a soft radial falloff over the graded layer.
+        if (clip.vignette > 0) {
+          const g = ctx.createRadialGradient(
+            w / 2, h / 2, Math.min(w, h) * 0.28,
+            w / 2, h / 2, Math.max(w, h) * 0.72,
+          );
+          g.addColorStop(0, "rgba(0,0,0,0)");
+          g.addColorStop(1, `rgba(0,0,0,${Math.min(0.95, clip.vignette)})`);
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, w, h);
+        }
         // Blur/censor mask: pixelate top-left region.
         if (clip.blurMask) {
           const parts = clip.blurMaskRect.split(",").map(Number);
@@ -1088,6 +1783,7 @@ export function CerebroStudio() {
       drawTexts(frontText);
 
       for (const clip of overlayClips) {
+        if (clip.shape !== "none") drawShapeOverlay(ctx, clip, w, h, t);
         for (const fx of clip.vfx) {
           if (fx === "spores") {
             if (!sporesRef.current) {
@@ -1109,6 +1805,8 @@ export function CerebroStudio() {
           else if (fx === "glitch") drawGlitch(ctx, w, h, t);
           else if (fx === "softblur") drawSoftBlur(ctx, w, h);
           else if (fx === "warp") drawHeatWarp(ctx, w, h, t);
+          else if (fx === "lightleak") drawLightLeak(ctx, w, h, t);
+          else if (fx === "seismic") drawSeismic(ctx, w, h, t);
         }
       }
 
@@ -1197,34 +1895,53 @@ export function CerebroStudio() {
   }, [playing, drawFrame, syncMedia, ensureAudioGraph]);
 
   useEffect(() => {
+    const media = mediaMap.current;
     return () => {
-      mediaMap.current.forEach((el) => el.pause());
+      media.forEach((el) => {
+        if (el instanceof HTMLVideoElement || el instanceof HTMLAudioElement) {
+          el.pause();
+        }
+      });
       void audioCtxRef.current?.close();
     };
   }, []);
 
   // ── Clip creation ──────────────────────────────────────────────────────
-  const addMediaClip = (kind: "video" | "audio") => {
+  const addMediaClip = (kind: "video" | "audio" | "image") => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = kind === "video" ? "video/*" : "audio/*";
+    input.accept =
+      kind === "video" ? "video/*" : kind === "audio" ? "audio/*" : "image/*";
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) return;
       const url = URL.createObjectURL(file);
+      const name = file.name.slice(0, 24);
+      const clip = baseClip({
+        track: kind === "image" ? "video" : kind,
+        name,
+        src: url,
+        start: frame,
+        duration: 120,
+      });
+
+      if (kind === "image") {
+        const img = new Image();
+        img.src = url;
+        mediaMap.current.set(clip.id, img);
+        // A still needs a readable length, not a media duration.
+        setClips((cs) => [...cs, clip]);
+        setSelectedId(clip.id);
+        toast.success("Image layer added — use transform controls to place it");
+        return;
+      }
+
       const el: HTMLVideoElement | HTMLAudioElement =
         kind === "video" ? document.createElement("video") : new Audio();
       el.src = url;
       el.preload = "auto";
       el.muted = false;
       el.loop = true;
-      const clip = baseClip({
-        track: kind,
-        name: file.name.slice(0, 24),
-        src: url,
-        start: frame,
-        duration: 120,
-      });
       el.onloadedmetadata = () => {
         const secs = Number.isFinite(el.duration) ? Math.min(30, el.duration) : 10;
         patchClip(clip.id, { duration: Math.max(15, Math.round(secs * FPS)) });
@@ -1292,6 +2009,480 @@ export function CerebroStudio() {
     }
   };
 
+  /** Add a still as a video-track layer (transform/crop/keyframes apply). */
+  const addImageClip = useCallback(
+    (url: string, name: string, startFrame = frame, duration = 120): string => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.src = url;
+      const clip = baseClip({
+        track: "video",
+        name,
+        src: url,
+        start: startFrame,
+        duration,
+      });
+      mediaMap.current.set(clip.id, img);
+      setClips((cs) => [...cs, clip]);
+      setSelectedId(clip.id);
+      return clip.id;
+    },
+    [frame],
+  );
+
+  /** Make a generated image safe for canvas export (CORS → blob URL). */
+  const toCanvasSafeUrl = async (url: string): Promise<string> => {
+    try {
+      const res = await fetch(url, { mode: "cors" });
+      if (!res.ok) return url;
+      const blob = await res.blob();
+      return URL.createObjectURL(blob);
+    } catch {
+      return url;
+    }
+  };
+
+  const generateStill = async (prompt: string, name: string, startFrame: number) => {
+    const result = await generateImage({
+      prompt,
+      aspect: aiAspect,
+      model: aiModel,
+    });
+    const safeUrl = await toCanvasSafeUrl(result.url);
+    setAiImageUrl(safeUrl);
+    addImageClip(safeUrl, name, startFrame, 120);
+    return result;
+  };
+
+  const generateAiImage = async () => {
+    const prompt = aiImagePrompt.trim();
+    if (prompt.length < 4 || aiImageBusy) return;
+    setAiImageBusy("image");
+    try {
+      await generateStill(prompt, `AI · ${prompt.slice(0, 18)}`, frame);
+      toast.success("OpenRouter image generated and dropped on the timeline");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Image generation failed.",
+      );
+    } finally {
+      setAiImageBusy(null);
+    }
+  };
+
+  /** Storyboard: 3 generated shots with keyframed push-ins. */
+  const generateStoryboard = async () => {
+    const prompt = aiImagePrompt.trim();
+    if (prompt.length < 4 || aiImageBusy) return;
+    setAiImageBusy("storyboard");
+    const shots = ["wide establishing shot", "close-up, dramatic light", "atmospheric detail"];
+    try {
+      let cursor = frame;
+      for (let i = 0; i < shots.length; i += 1) {
+        const shot = await generateImage({
+          prompt: `${prompt} — ${shots[i]}`,
+          aspect: aiAspect,
+          model: aiModel,
+        });
+        const url = await toCanvasSafeUrl(shot.url);
+        const id = addImageClip(url, `AI shot ${i + 1}`, cursor, 90);
+        patchClip(id, {
+          keyframes: [
+            { frame: 0, opacity: 1, scale: 1 },
+            { frame: 90, opacity: 1, scale: 1.14 },
+          ],
+        });
+        if (i === 0) setAiImageUrl(url);
+        cursor = Math.min(TOTAL_FRAMES - 90, cursor + 90);
+      }
+      toast.success("Storyboard built: 3 AI shots with camera moves");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Storyboard generation failed.");
+    } finally {
+      setAiImageBusy(null);
+    }
+  };
+
+  /**
+   * Outpaint (edge extension) for a still.
+   *
+   * Blows the frame out to a wider canvas and reconstructs the new borders from
+   * mirrored, blurred edge slices, then re-composites the original in the
+   * centre. A real, deterministic plate extension that works offline — no
+   * pretend generative pass.
+   */
+  const outpaintImage = async () => {
+    const candidates = clips.filter((c) => c.track === "video");
+    let source: { clip: Clip; el: HTMLImageElement } | null = null;
+    for (const clip of candidates) {
+      const el = mediaMap.current.get(clip.id);
+      if (el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0) {
+        source = { clip, el };
+        break;
+      }
+    }
+    if (!source) {
+      toast.error("Select or add an image clip first — outpaint works on stills");
+      return;
+    }
+    const { clip, el } = source;
+    const ow = Math.round(el.naturalWidth * 1.6);
+    const oh = Math.round(el.naturalHeight * 1.15);
+    const canvas = document.createElement("canvas");
+    canvas.width = ow;
+    canvas.height = oh;
+    const c = canvas.getContext("2d");
+    if (!c) return;
+    c.fillStyle = "#02040a";
+    c.fillRect(0, 0, ow, oh);
+    const padX = (ow - el.naturalWidth) / 2;
+    const padY = (oh - el.naturalHeight) / 2;
+    c.save();
+    try {
+      c.filter = "blur(24px)";
+    } catch {
+      /* filter unsupported */
+    }
+    // Stretch the outer pixels into the new margins.
+    c.drawImage(el, 0, 0, 6, el.naturalHeight, 0, 0, padX + 2, oh);
+    c.drawImage(el, el.naturalWidth - 6, 0, 6, el.naturalHeight, ow - padX - 2, 0, padX + 2, oh);
+    c.drawImage(el, 0, 0, el.naturalWidth, 6, 0, 0, ow, padY + 2);
+    c.drawImage(el, 0, el.naturalHeight - 6, el.naturalWidth, 6, 0, oh - padY - 2, ow, padY + 2);
+    c.restore();
+    c.drawImage(el, padX, padY);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((value) => resolve(value), "image/png"),
+    );
+    if (!blob) {
+      toast.error("Could not outpaint that image");
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    addImageClip(url, `${clip.name} · outpaint`, clip.start, clip.duration);
+    toast.success(`Outpainted to ${ow}×${oh} — borders extended`);
+  };
+
+  /** Insert a loop from the built-in royalty-free music rack. */
+  const addMusicClip = async (kind: MusicLoopId) => {
+    try {
+      const blob = await renderMusicLoop(kind);
+      const url = URL.createObjectURL(blob);
+      const el = new Audio(url);
+      el.loop = true;
+      const entry = MUSIC_LIBRARY.find((m) => m.id === kind);
+      const clip = baseClip({
+        track: "audio",
+        name: `♫ ${entry?.label ?? kind}`,
+        src: url,
+        start: frame,
+        duration: Math.round((entry?.seconds ?? 8) * FPS),
+        volume: 0.7,
+        fadeIn: 12,
+        fadeOut: 24,
+      });
+      mediaMap.current.set(clip.id, el);
+      setClips((cs) => [...cs, clip]);
+      setSelectedId(clip.id);
+      toast.success(`${entry?.label ?? kind} added — extend the clip to loop it`);
+    } catch {
+      toast.error("Could not render that music loop");
+    }
+  };
+
+  /**
+   * Vocal isolation / music separation.
+   *
+   * Center-channel cancellation: lead vocals are usually mixed to the centre,
+   * so the L−R difference keeps the instrumental bed and removes most of the
+   * voice. A real separation pass that produces a NEW clip — the original is
+   * never modified.
+   */
+  const isolateInstrumental = async () => {
+    const clip =
+      selected && selected.track === "audio" && selected.src
+        ? selected
+        : clips.find((c) => c.track === "audio" && c.src) ?? null;
+    if (!clip?.src) {
+      toast.error("Select an audio clip with real audio first");
+      return;
+    }
+    setAiBusy("separate");
+    try {
+      const res = await fetch(clip.src);
+      const buf = await res.arrayBuffer();
+      const ctx = new AudioContext();
+      const audio = await ctx.decodeAudioData(buf);
+      if (audio.numberOfChannels < 2) {
+        void ctx.close();
+        toast.error("Vocal isolation needs a stereo clip — this one is mono");
+        return;
+      }
+      const out = ctx.createBuffer(2, audio.length, audio.sampleRate);
+      const left = audio.getChannelData(0);
+      const right = audio.getChannelData(1);
+      const outL = out.getChannelData(0);
+      const outR = out.getChannelData(1);
+      for (let i = 0; i < audio.length; i += 1) {
+        const side = (left[i] - right[i]) * 0.85;
+        outL[i] = side;
+        outR[i] = side;
+      }
+      void ctx.close();
+      const url = URL.createObjectURL(encodeWav(out));
+      const el = new Audio(url);
+      const next = baseClip({
+        track: "audio",
+        name: `${clip.name} · instrumental`,
+        src: url,
+        start: clip.start,
+        duration: clip.duration,
+        volume: clip.volume,
+      });
+      mediaMap.current.set(next.id, el);
+      setClips((cs) => [...cs, next]);
+      setSelectedId(next.id);
+      toast.success("Instrumental extracted — vocals removed to a new clip");
+    } catch {
+      toast.error("Could not separate that clip. Try a different audio file.");
+    } finally {
+      setAiBusy(null);
+    }
+  };
+
+  /** Apply a one-tap cinematic look to the selected clip (or every video). */
+  const applyFilterPack = (preset: FilterPreset) => {
+    const targets =
+      selected && selected.track === "video"
+        ? [selected]
+        : clips.filter((c) => c.track === "video");
+    if (targets.length === 0) {
+      toast.error("Add a video or image clip first");
+      return;
+    }
+    for (const clip of targets) {
+      patchClip(clip.id, {
+        brightness: preset.brightness,
+        contrast: preset.contrast,
+        saturation: preset.saturation,
+        hue: preset.hue,
+        lut: preset.lut,
+        curve: preset.curve ?? false,
+      });
+    }
+    toast.success(
+      `${preset.label} applied to ${targets.length} clip${targets.length === 1 ? "" : "s"}`,
+    );
+  };
+
+  /** Drop an animated text template at the playhead. */
+  const addTextTemplate = (preset: (typeof TEXT_PRESETS)[number]) => {
+    const clip = baseClip({
+      track: "text",
+      name: preset.label,
+      text: preset.text,
+      start: frame,
+      duration: 75,
+      textSize: preset.size,
+      textColor: preset.color,
+      textEffect: preset.effect,
+      textFont: preset.font,
+      keyframes: [
+        { frame: 0, opacity: 0, scale: 0.6 },
+        { frame: 10, opacity: 1, scale: 1.08 },
+        { frame: 18, opacity: 1, scale: 1 },
+      ],
+    });
+    setClips((cs) => [...cs, clip]);
+    setSelectedId(clip.id);
+  };
+
+  /**
+   * Serialise the timeline for the template marketplace.
+   *
+   * Media is deliberately omitted: `src` holds a device-local object URL that
+   * would be meaningless on another machine. Everything that defines the look
+   * and rhythm of the edit travels.
+   */
+  const serializeTimeline = (): string =>
+    JSON.stringify({
+      version: 1,
+      fps: FPS,
+      seconds: TIMELINE_SECONDS,
+      clips: clips.map((c) => ({
+        track: c.track,
+        name: c.name,
+        start: c.start,
+        duration: c.duration,
+        speed: c.speed,
+        volume: c.volume,
+        fadeIn: c.fadeIn,
+        fadeOut: c.fadeOut,
+        denoise: c.denoise,
+        pitch: c.pitch,
+        chromaOn: c.chromaOn,
+        chromaColor: c.chromaColor,
+        chromaTolerance: c.chromaTolerance,
+        chromaSoftness: c.chromaSoftness,
+        chromaShadow: c.chromaShadow,
+        vfx: c.vfx,
+        text: c.text,
+        sticker: c.sticker,
+        behind: c.behind,
+        transition: c.transition,
+        rampFrom: c.rampFrom,
+        rampTo: c.rampTo,
+        keyframes: c.keyframes,
+        brightness: c.brightness,
+        contrast: c.contrast,
+        saturation: c.saturation,
+        hue: c.hue,
+        lut: c.lut,
+        curve: c.curve,
+        reverse: c.reverse,
+        freeze: c.freeze,
+        opticalFlow: c.opticalFlow,
+        maskShape: c.maskShape,
+        maskPoints: c.maskPoints,
+        voiceFx: c.voiceFx,
+        blurMask: c.blurMask,
+        blurMaskRect: c.blurMaskRect,
+        x: c.x,
+        y: c.y,
+        zoom: c.zoom,
+        rotation: c.rotation,
+        cropTop: c.cropTop,
+        cropRight: c.cropRight,
+        cropBottom: c.cropBottom,
+        cropLeft: c.cropLeft,
+        blend: c.blend,
+        split: c.split,
+        textColor: c.textColor,
+        textSize: c.textSize,
+        textFont: c.textFont,
+        textEffect: c.textEffect,
+        textAlign: c.textAlign,
+        audioFx: c.audioFx,
+        vignette: c.vignette,
+        shape: c.shape,
+      })),
+    });
+
+  /** Replace the timeline with a marketplace template, safely re-clamped. */
+  const applyTemplate = (payload: string) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(payload);
+    } catch {
+      toast.error("That template is not valid JSON.");
+      return;
+    }
+    const raw = (parsed as { clips?: unknown }).clips;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      toast.error("That template has no clips.");
+      return;
+    }
+    const tracks: TrackKind[] = ["video", "audio", "text", "overlay"];
+    const reinflated: Clip[] = [];
+    for (const entry of raw.slice(0, 120)) {
+      const c = entry as Partial<Clip> & Record<string, unknown>;
+      if (!c || typeof c !== "object") continue;
+      const track = tracks.includes(c.track as TrackKind) ? (c.track as TrackKind) : "video";
+      const num = (value: unknown, fallback: number, min: number, max: number) =>
+        typeof value === "number" && Number.isFinite(value)
+          ? Math.min(max, Math.max(min, value))
+          : fallback;
+      const clip = baseClip({
+        track,
+        name: typeof c.name === "string" ? c.name.slice(0, 40) : "template clip",
+        start: Math.round(num(c.start, 0, 0, TOTAL_FRAMES - 1)),
+        duration: Math.round(num(c.duration, 60, 1, TOTAL_FRAMES)),
+        speed: num(c.speed, 1, 0.1, 10),
+        volume: num(c.volume, 1, 0, 1),
+        fadeIn: Math.round(num(c.fadeIn, 0, 0, 90)),
+        fadeOut: Math.round(num(c.fadeOut, 0, 0, 90)),
+        denoise: c.denoise === true,
+        pitch: num(c.pitch, 0, -12, 12),
+        chromaOn: c.chromaOn === true,
+        chromaColor: typeof c.chromaColor === "string" ? c.chromaColor : "#00ff00",
+        chromaTolerance: num(c.chromaTolerance, 90, 10, 220),
+        chromaSoftness: num(c.chromaSoftness, 18, 1, 80),
+        chromaShadow: num(c.chromaShadow, 0.4, 0, 1),
+        vfx: Array.isArray(c.vfx) ? (c.vfx.filter((v) => typeof v === "string") as string[]) : [],
+        text: typeof c.text === "string" ? c.text.slice(0, 220) : "",
+        sticker: typeof c.sticker === "string" ? c.sticker : "",
+        behind: c.behind === true,
+        transition: (["none", "fade", "flash", "slide", "wipe", "zoom", "glitch"] as const).includes(
+          c.transition as never,
+        )
+          ? (c.transition as Clip["transition"])
+          : "none",
+        rampFrom: num(c.rampFrom, 1, 0.1, 10),
+        rampTo: num(c.rampTo, 1, 0.1, 10),
+        keyframes: Array.isArray(c.keyframes) ? (c.keyframes as Keyframe[]).slice(0, 12) : [],
+        brightness: num(c.brightness, 0, -1, 1),
+        contrast: num(c.contrast, 1, 0.5, 2),
+        saturation: num(c.saturation, 1, 0, 2),
+        hue: num(c.hue, 0, -180, 180),
+        lut: (["none", "warm", "cool", "noir", "cinema-teal", "bleach"] as const).includes(
+          c.lut as never,
+        )
+          ? (c.lut as LutId)
+          : "none",
+        curve: c.curve === true,
+        reverse: c.reverse === true,
+        freeze: c.freeze === true,
+        opticalFlow: c.opticalFlow === true,
+        maskShape: (MASK_SHAPES.map((m) => m.id) as string[]).includes(c.maskShape as string)
+          ? (c.maskShape as MaskShapeId)
+          : "none",
+        maskPoints: typeof c.maskPoints === "string" ? c.maskPoints : "30,20;70,20;70,70;30,70",
+        voiceFx: (VOICE_FX.map((v) => v.id) as string[]).includes(c.voiceFx as string)
+          ? (c.voiceFx as VoiceFxId)
+          : "none",
+        blurMask: c.blurMask === true,
+        blurMaskRect: typeof c.blurMaskRect === "string" ? c.blurMaskRect : "5,5,18,14",
+        x: num(c.x, 0, -100, 100),
+        y: num(c.y, 0, -100, 100),
+        zoom: num(c.zoom, 1, 0.2, 3),
+        rotation: num(c.rotation, 0, -180, 180),
+        cropTop: num(c.cropTop, 0, 0, 45),
+        cropRight: num(c.cropRight, 0, 0, 45),
+        cropBottom: num(c.cropBottom, 0, 0, 45),
+        cropLeft: num(c.cropLeft, 0, 0, 45),
+        blend: (BLEND_MODES.map((b) => b.id) as string[]).includes(c.blend as string)
+          ? (c.blend as BlendId)
+          : "normal",
+        split: c.split === "left" || c.split === "right" ? c.split : "none",
+        textColor: typeof c.textColor === "string" ? c.textColor : "#00f0ff",
+        textSize: num(c.textSize, 42, 10, 200),
+        textFont: typeof c.textFont === "string" ? c.textFont : "'Courier New', monospace",
+        textEffect: (TEXT_EFFECTS.map((t) => t.id) as string[]).includes(c.textEffect as string)
+          ? (c.textEffect as TextEffectId)
+          : "neon",
+        textAlign:
+          c.textAlign === "left" || c.textAlign === "right" ? c.textAlign : "center",
+        audioFx: (AUDIO_FX.map((a) => a.id) as string[]).includes(c.audioFx as string)
+          ? (c.audioFx as AudioFxId)
+          : "none",
+        vignette: num(c.vignette, 0, 0, 1),
+        shape: (["none", "frame", "circle", "arrow", "bar"] as const).includes(
+          c.shape as never,
+        )
+          ? (c.shape as Clip["shape"])
+          : "none",
+      });
+      reinflated.push(clip);
+    }
+    if (reinflated.length === 0) {
+      toast.error("That template had no usable clips.");
+      return;
+    }
+    setClips(reinflated);
+    setSelectedId(null);
+    setFrame(0);
+    toast.info("Template applied — add your media to the video lane");
+  };
+
   /**
    * Translate the AI Copilot's clip specs into real timeline clips.
    */
@@ -1317,6 +2508,28 @@ export function CerebroStudio() {
   /** Apply Copilot edits to existing clips (already ranged by the panel). */
   const applyAiPatch = (id: string, patch: CerebroAiPatchSpec) => {
     patchClip(id, patch as Partial<Clip>);
+  };
+
+  /** Add (or refresh) a vector overlay clip on the overlay track. */
+  const addShapeOverlay = (shape: "frame" | "circle" | "arrow" | "bar") => {
+    const existing = clips.find(
+      (c) => c.track === "overlay" && c.shape === shape,
+    );
+    if (existing) {
+      setClips((cs) => cs.filter((c) => c.id !== existing.id));
+      if (selectedId === existing.id) setSelectedId(null);
+      return;
+    }
+    const clip = baseClip({
+      track: "overlay",
+      name: `shape · ${shape}`,
+      start: 0,
+      duration: TOTAL_FRAMES,
+      shape,
+      textColor: "#00f0ff",
+    });
+    setClips((cs) => [...cs, clip]);
+    setSelectedId(clip.id);
   };
 
   const addOverlayClip = (fx: string) => {
@@ -1375,7 +2588,9 @@ export function CerebroStudio() {
     if (!selected) return;
     const el = mediaMap.current.get(selected.id);
     if (el) {
-      el.pause();
+      if (el instanceof HTMLVideoElement || el instanceof HTMLAudioElement) {
+        el.pause();
+      }
       mediaMap.current.delete(selected.id);
     }
     setClips((cs) => cs.filter((c) => c.id !== selected.id));
@@ -1909,6 +3124,9 @@ export function CerebroStudio() {
                 <Button size="sm" variant="outline" onClick={() => addMediaClip("audio")}>
                   <Plus className="size-3.5" /> Add audio
                 </Button>
+                <Button size="sm" variant="outline" onClick={() => addMediaClip("image")}>
+                  <ImageIcon className="size-3.5" /> Add image
+                </Button>
                 <Button
                   size="sm"
                   variant={recording ? "destructive" : "outline"}
@@ -1929,6 +3147,19 @@ export function CerebroStudio() {
                 <Button size="sm" variant={listening ? "default" : "outline"} onClick={toggleCaptions}>
                   <Wand2 className="size-3.5" /> {listening ? "Listening…" : "AI auto-captions"}
                 </Button>
+                <span className="w-full font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  text templates
+                </span>
+                {TEXT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => addTextTemplate(preset)}
+                    className="cursor-pointer rounded-lg border border-border bg-background/60 px-2 py-1.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
               </div>
             )}
             {railTool === "sticker" && (
@@ -1947,6 +3178,28 @@ export function CerebroStudio() {
                     {sticker}
                   </button>
                 ))}
+                <span className="w-full font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  vector overlays
+                </span>
+                {(["frame", "circle", "arrow", "bar"] as const).map((shape) => {
+                  const on = clips.some((c) => c.track === "overlay" && c.shape === shape);
+                  return (
+                    <button
+                      key={shape}
+                      type="button"
+                      onClick={() => addShapeOverlay(shape)}
+                      aria-pressed={on}
+                      className={
+                        "cursor-pointer rounded-lg border px-2 py-1.5 font-mono text-[10px] transition-colors " +
+                        (on
+                          ? "border-primary/60 bg-primary/15 text-primary"
+                          : "border-border text-muted-foreground hover:text-foreground")
+                      }
+                    >
+                      {shape}
+                    </button>
+                  );
+                })}
               </div>
             )}
             {railTool === "sfx" && (
@@ -1959,6 +3212,28 @@ export function CerebroStudio() {
                     <Music className="size-3.5" /> {s.label}
                   </Button>
                 ))}
+                <span className="w-full font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  royalty-free music rack
+                </span>
+                {MUSIC_LIBRARY.map((loop) => (
+                  <Button
+                    key={loop.id}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void addMusicClip(loop.id)}
+                  >
+                    <AudioLines className="size-3.5" /> {loop.label}
+                  </Button>
+                ))}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void isolateInstrumental()}
+                  disabled={aiBusy === "separate"}
+                >
+                  <Scissors className="size-3.5" />
+                  {aiBusy === "separate" ? "Separating…" : "Vocal isolation"}
+                </Button>
               </div>
             )}
             {railTool === "fx" && (
@@ -1985,6 +3260,19 @@ export function CerebroStudio() {
                     </button>
                   );
                 })}
+                <span className="w-full font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                  cinematic filters · one tap
+                </span>
+                {FILTER_PACK.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyFilterPack(preset)}
+                    className="cursor-pointer rounded-lg border border-border bg-background/50 px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
               </div>
             )}
             {railTool === "ai" && (
@@ -2032,6 +3320,75 @@ export function CerebroStudio() {
                   >
                     <Drama className="size-3.5" /> AI stylize / video generator
                   </Button>
+                </div>
+
+                {/* OpenRouter generative images + storyboard */}
+                <div className="rounded-xl border border-border bg-background/50 p-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                      openrouter · image &amp; storyboard
+                    </p>
+                    <select
+                      value={aiAspect}
+                      onChange={(e) => setAiAspect(e.target.value)}
+                      aria-label="Image aspect ratio"
+                      className="cursor-pointer rounded-lg border border-border bg-background px-2 py-1 font-mono text-[10px] outline-none focus:border-primary"
+                    >
+                      {["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"].map((a) => (
+                        <option key={a} value={a}>{a}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={aiModel}
+                      onChange={(e) => setAiModel(e.target.value)}
+                      aria-label="Image model"
+                      className="min-w-0 max-w-[14rem] cursor-pointer rounded-lg border border-border bg-background px-2 py-1 font-mono text-[10px] outline-none focus:border-primary"
+                    >
+                      <option value="google/gemini-2.5-flash-image">gemini 2.5 flash image</option>
+                      <option value="google/gemini-3.1-flash-image">gemini 3.1 flash image</option>
+                      <option value="openai/gpt-image-1">gpt-image-1</option>
+                    </select>
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <input
+                      value={aiImagePrompt}
+                      onChange={(e) => setAiImagePrompt(e.target.value)}
+                      placeholder="Describe a shot: foggy Hawkins street at dawn, neon red…"
+                      aria-label="Image prompt"
+                      className="min-w-[12rem] flex-1 rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-[11px] outline-none focus:border-primary"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void generateAiImage()}
+                      disabled={!aiImagePrompt.trim() || Boolean(aiImageBusy)}
+                    >
+                      <ImageIcon className="size-3.5" />
+                      {aiImageBusy === "image" ? "Rendering…" : "Generate image"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void generateStoryboard()}
+                      disabled={!aiImagePrompt.trim() || Boolean(aiImageBusy)}
+                    >
+                      <Clapperboard className="size-3.5" />
+                      {aiImageBusy === "storyboard" ? "Building…" : "Storyboard → video"}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void outpaintImage()}>
+                      <Maximize className="size-3.5" /> Outpaint edges
+                    </Button>
+                  </div>
+                  {aiImageUrl && (
+                    <img
+                      src={aiImageUrl}
+                      alt="Last generated Cerebro image"
+                      className="mt-2 h-28 w-full rounded-lg border border-border object-cover"
+                    />
+                  )}
+                  <p className="mt-1 font-mono text-[9px] text-muted-foreground">
+                    OpenRouter only · generated stills land on the video track with motion
+                  </p>
                 </div>
 
                 {/* TTS + voice cloning */}
@@ -2380,6 +3737,19 @@ export function CerebroStudio() {
                       />
                     </label>
                   </div>
+                  <label className="block">
+                    <span className="font-mono text-[10px] text-muted-foreground">mixer processing</span>
+                    <select
+                      value={inspector.audioFx}
+                      onChange={(e) => patchClip(inspector.id, { audioFx: e.target.value as AudioFxId })}
+                      aria-label="Mixer processing"
+                      className="mt-1 w-full cursor-pointer rounded-lg border border-border bg-background px-2 py-1 font-mono text-[11px] outline-none focus:border-primary"
+                    >
+                      {AUDIO_FX.map((fx) => (
+                        <option key={fx.id} value={fx.id}>{fx.label}</option>
+                      ))}
+                    </select>
+                  </label>
                   <label className="flex cursor-pointer items-center gap-2">
                     <input
                       type="checkbox"
@@ -2451,6 +3821,111 @@ export function CerebroStudio() {
 
               {inspector.track === "video" && (
                 <div className="space-y-2 rounded-xl border border-border p-2.5">
+                  <p className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                    <Move className="size-3" /> transform · PiP · split
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="font-mono text-[10px] text-muted-foreground">x {inspector.x}%</span>
+                      <input
+                        type="range" min={-100} max={100} step={1}
+                        value={inspector.x}
+                        onChange={(e) => patchClip(inspector.id, { x: Number(e.target.value) })}
+                        className="w-full accent-[var(--primary)]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-mono text-[10px] text-muted-foreground">y {inspector.y}%</span>
+                      <input
+                        type="range" min={-100} max={100} step={1}
+                        value={inspector.y}
+                        onChange={(e) => patchClip(inspector.id, { y: Number(e.target.value) })}
+                        className="w-full accent-[var(--primary)]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-mono text-[10px] text-muted-foreground">scale {inspector.zoom.toFixed(2)}×</span>
+                      <input
+                        type="range" min={0.2} max={3} step={0.01}
+                        value={inspector.zoom}
+                        onChange={(e) => patchClip(inspector.id, { zoom: Number(e.target.value) })}
+                        className="w-full accent-[var(--primary)]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="font-mono text-[10px] text-muted-foreground">rotate {inspector.rotation}°</span>
+                      <input
+                        type="range" min={-180} max={180} step={1}
+                        value={inspector.rotation}
+                        onChange={(e) => patchClip(inspector.id, { rotation: Number(e.target.value) })}
+                        className="w-full accent-[var(--primary)]"
+                      />
+                    </label>
+                  </div>
+                  <details className="rounded-lg border border-border/70 p-2">
+                    <summary className="cursor-pointer font-mono text-[10px] text-muted-foreground">
+                      crop &amp; compositing
+                    </summary>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      {([
+                        ["cropTop", "top"],
+                        ["cropRight", "right"],
+                        ["cropBottom", "bottom"],
+                        ["cropLeft", "left"],
+                      ] as const).map(([field, label]) => (
+                        <label key={field} className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            crop {label} {inspector[field]}%
+                          </span>
+                          <input
+                            type="range" min={0} max={45} step={1}
+                            value={inspector[field]}
+                            onChange={(e) => patchClip(inspector.id, { [field]: Number(e.target.value) })}
+                            className="w-full accent-[var(--primary)]"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="font-mono text-[10px] text-muted-foreground">blend mode</span>
+                        <select
+                          value={inspector.blend}
+                          onChange={(e) => patchClip(inspector.id, { blend: e.target.value as BlendId })}
+                          aria-label="Blend mode"
+                          className="w-full cursor-pointer rounded-lg border border-border bg-background px-2 py-1 font-mono text-[11px] outline-none focus:border-primary"
+                        >
+                          {BLEND_MODES.map((mode) => (
+                            <option key={mode.id} value={mode.id}>{mode.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="font-mono text-[10px] text-muted-foreground">split screen</span>
+                        <div className="mt-1 flex gap-1">
+                          {(["none", "left", "right"] as const).map((side) => (
+                            <button
+                              key={side}
+                              type="button"
+                              aria-pressed={inspector.split === side}
+                              onClick={() => patchClip(inspector.id, { split: side })}
+                              className={
+                                "flex-1 cursor-pointer rounded-md border px-1 py-1 font-mono text-[9px] transition-colors " +
+                                (inspector.split === side
+                                  ? "border-primary/70 bg-primary/10 text-primary"
+                                  : "border-border text-muted-foreground hover:text-foreground")
+                              }
+                            >
+                              {side}
+                            </button>
+                          ))}
+                        </div>
+                      </label>
+                    </div>
+                    <p className="mt-2 flex items-center gap-1 font-mono text-[9px] text-muted-foreground/70">
+                      <Columns2 className="size-2.5" /> two video clips + split left/right = true split screen
+                    </p>
+                  </details>
                   <label className="flex cursor-pointer items-center gap-2">
                     <input
                       type="checkbox"
@@ -2486,6 +3961,33 @@ export function CerebroStudio() {
                           className="w-full accent-[var(--primary)]"
                         />
                       </label>
+                        <label className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            edge softness {inspector.chromaSoftness}px
+                          </span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={80}
+                            value={inspector.chromaSoftness}
+                            onChange={(e) => patchClip(inspector.id, { chromaSoftness: Number(e.target.value) })}
+                            className="w-full accent-[var(--primary)]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            spill suppression {Math.round(inspector.chromaShadow * 100)}%
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={inspector.chromaShadow}
+                            onChange={(e) => patchClip(inspector.id, { chromaShadow: Number(e.target.value) })}
+                            className="w-full accent-[var(--primary)]"
+                          />
+                        </label>
                     </>
                   )}
 
@@ -2578,6 +4080,18 @@ export function CerebroStudio() {
                     <span className="font-mono text-[10px] text-muted-foreground">
                       pro S-curve (film contrast)
                     </span>
+                  </label>
+
+                  <label className="block">
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      lens vignette {Math.round(inspector.vignette * 100)}%
+                    </span>
+                    <input
+                      type="range" min={0} max={1} step={0.01}
+                      value={inspector.vignette}
+                      onChange={(e) => patchClip(inspector.id, { vignette: Number(e.target.value) })}
+                      className="w-full accent-[var(--primary)]"
+                    />
                   </label>
 
                   {/* ── CapCut-class playback tools ─────────────────────────── */}
@@ -2698,6 +4212,78 @@ export function CerebroStudio() {
                   />
                   {!inspector.sticker && (
                     <>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">text colour</span>
+                          <input
+                            type="color"
+                            value={inspector.textColor}
+                            onChange={(e) => patchClip(inspector.id, { textColor: e.target.value })}
+                            className="h-7 w-full cursor-pointer rounded border border-border bg-transparent"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            size {inspector.textSize}px
+                          </span>
+                          <input
+                            type="range" min={10} max={140} step={1}
+                            value={inspector.textSize}
+                            onChange={(e) => patchClip(inspector.id, { textSize: Number(e.target.value) })}
+                            className="w-full accent-[var(--primary)]"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">font</span>
+                          <select
+                            value={inspector.textFont}
+                            onChange={(e) => patchClip(inspector.id, { textFont: e.target.value })}
+                            aria-label="Text font"
+                            className="w-full cursor-pointer rounded-lg border border-border bg-background px-2 py-1 font-mono text-[10px] outline-none focus:border-primary"
+                          >
+                            {FONT_STACKS.map((font) => (
+                              <option key={font.id} value={font.id}>{font.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">style</span>
+                          <select
+                            value={inspector.textEffect}
+                            onChange={(e) => patchClip(inspector.id, { textEffect: e.target.value as TextEffectId })}
+                            aria-label="Text effect"
+                            className="w-full cursor-pointer rounded-lg border border-border bg-background px-2 py-1 font-mono text-[10px] outline-none focus:border-primary"
+                          >
+                            {TEXT_EFFECTS.map((fx) => (
+                              <option key={fx.id} value={fx.id}>{fx.label}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                      <label className="flex cursor-pointer items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-muted-foreground">alignment</span>
+                        <span className="flex gap-1">
+                          {(["left", "center", "right"] as const).map((align) => (
+                            <button
+                              key={align}
+                              type="button"
+                              aria-pressed={inspector.textAlign === align}
+                              onClick={() => patchClip(inspector.id, { textAlign: align })}
+                              className={
+                                "cursor-pointer rounded-md border px-2 py-1 font-mono text-[9px] transition-colors " +
+                                (inspector.textAlign === align
+                                  ? "border-primary/70 bg-primary/10 text-primary"
+                                  : "border-border text-muted-foreground hover:text-foreground")
+                              }
+                            >
+                              {align}
+                            </button>
+                          ))}
+                        </span>
+                      </label>
+                      <p className="font-mono text-[9px] text-muted-foreground/70">
+                        position: use x / y in the transform panel (works for text too)
+                      </p>
                       <label className="flex cursor-pointer items-center gap-2">
                         <input
                           type="checkbox"
@@ -2866,6 +4452,29 @@ export function CerebroStudio() {
           Drag the zoom slider to scrub across the 30-second bed — lanes scroll
           sideways under their headers. Click any block to inspect it.
         </p>
+      </section>
+
+      {/* Community template marketplace */}
+      <section className="glass rounded-2xl p-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-bold">
+            <Store className="size-4 text-primary" /> Template hub
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setMarketOpen((o) => !o)}
+            aria-pressed={marketOpen}
+          >
+            {marketOpen ? "Hide hub" : "Open hub"}
+          </Button>
+        </div>
+        {marketOpen && (
+          <CerebroMarketplace
+            getPayload={serializeTimeline}
+            onApply={applyTemplate}
+          />
+        )}
       </section>
 
       {/* Cerebro AI — the copilot: script → timeline, asset grading, chat */}

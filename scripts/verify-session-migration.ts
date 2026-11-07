@@ -209,7 +209,7 @@ ok(
   /export async function sendAuthCode\(/.test(emailOtp) &&
     tagAuth.includes('import { sendAuthCode } from "./emailOtp"') &&
     tagAuth.includes("await sendAuthCode(") &&
-    devOtp.includes("await sendAuthCode(identifier, token)"),
+    /await sendAuthCode\(\s*email,\s*issued\.code\)/.test(devOtp),
 );
 ok(
   "the verification mail renders the branded identity and the code",
