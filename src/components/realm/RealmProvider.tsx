@@ -3,7 +3,9 @@ import { useEffect, useSyncExternalStore } from "react";
 import { getAmbientEngine } from "@/lib/audio";
 import { getRealmAmbience } from "@/lib/realm-ambience";
 import {
+  isRealmAmbienceEnabled,
   isUpsideDown,
+  subscribeRealmAmbience,
   subscribeUpsideDown,
 } from "@/lib/realm";
 import { SporeField } from "./SporeField";
@@ -11,8 +13,10 @@ import { SporeField } from "./SporeField";
 // The floating draggable Upside-Down switch has been removed (Dual-UI cleanup):
 // while the Upside Down is active the screen stays completely clean — no toggle
 // hover anywhere on the interface. The only exit is the interface projection
-// selector in Settings → Themes, Music, UI & Scaling Presets, which is always
-// reachable because the atmosphere layers are pointer-events-none.
+// selector in Settings → UI (Settings → Themes, Music, UI & Scaling Presets),
+// which is always reachable because the atmosphere layers are
+// pointer-events-none. The dedicated ambience on/off switch lives beside those
+// projection controls, not on the overlay.
 
 /**
  * Mounts the Dual-UI System: children render unchanged — the default "Right
@@ -23,7 +27,9 @@ import { SporeField } from "./SporeField";
  *
  *   • the standard background-music bed is suspended the same way the Music
  *     Vault player suspends it (`suspendForMusic`), so nothing standard plays;
- *   • the eerie Upside Down ambience starts entirely;
+ *   • the eerie Upside Down ambience starts entirely — unless the user turned
+ *     that dedicated bed off in Settings → UI, in which case the visuals stay
+ *     and their own audio keeps playing untouched;
  *   • on leaving, the ambience stops and the standard bed resumes exactly as
  *     the user left it (`resumeAfterMusic`).
  *
@@ -54,20 +60,32 @@ export function RealmProvider({ children }: { children: React.ReactNode }) {
     };
   }, [active]);
 
+  // The dedicated ambience bed can be switched off independently of the
+  // visuals (Settings → UI → Upside Down ambience). Read through the same
+  // external store so flipping it takes effect in the same tick.
+  const ambienceOn = useSyncExternalStore(
+    subscribeRealmAmbience,
+    isRealmAmbienceEnabled,
+    () => true,
+  );
+
   // The audio session swap. Activation always originates from a user gesture
   // (the settings card in the projection selector), so the AudioContext is created
   // inside that gesture and autoplay policy never blocks it.
   useEffect(() => {
     const ambience = getRealmAmbience();
     const bed = getAmbientEngine();
-    if (active) {
+    if (active && ambienceOn) {
       bed.suspendForMusic();
       ambience.start();
     } else {
+      // Leaving the Upside Down, or muting its bed: the eerie track is torn
+      // down and the standard bed is handed back so the user's own music is
+      // never interrupted by the visuals.
       ambience.stop();
       bed.resumeAfterMusic();
     }
-  }, [active]);
+  }, [active, ambienceOn]);
 
   // Late standard-bed restarts (a vault track closing, a mute toggle) must not
   // resurrect normal background music inside the Upside Down. The snapshot
@@ -79,8 +97,10 @@ export function RealmProvider({ children }: { children: React.ReactNode }) {
   );
   const bedRunning = bedSnapshot[1] === "1";
   useEffect(() => {
-    if (active && bedRunning) getAmbientEngine().suspendForMusic();
-  }, [active, bedRunning]);
+    if (active && ambienceOn && bedRunning) {
+      getAmbientEngine().suspendForMusic();
+    }
+  }, [active, ambienceOn, bedRunning]);
 
   return (
     <>

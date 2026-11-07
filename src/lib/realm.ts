@@ -19,8 +19,19 @@
 const PROJECTION_KEY = "archive.realm.projection";
 const PROJECTION_EVENT = "archive:realm-projection";
 
+/**
+ * Whether the Upside Down's built-in ambience bed may play. Default on, but a
+ * device-level preference (localStorage, not session) because it is a sound
+ * choice: users who dislike the radio-static bed mute it once and keep the
+ * visuals while their own music keeps playing undisturbed.
+ */
+const AMBIENCE_KEY = "archive.realm.ambience";
+const AMBIENCE_EVENT = "archive:realm-ambience";
+
 /** Session-scoped mirror, so private-mode WebViews still toggle. */
 let upsideDownMemory = false;
+/** Device-scoped mirror for the ambience preference. */
+let ambienceMemory = true;
 
 export function isUpsideDown(): boolean {
   try {
@@ -55,4 +66,39 @@ export function setUpsideDown(on: boolean): void {
 export function subscribeUpsideDown(listener: () => void): () => void {
   window.addEventListener(PROJECTION_EVENT, listener);
   return () => window.removeEventListener(PROJECTION_EVENT, listener);
+}
+
+/** True unless the user switched the Upside Down's ambience off. */
+export function isRealmAmbienceEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(AMBIENCE_KEY);
+    if (raw !== null) ambienceMemory = raw !== "off";
+  } catch {
+    /* storage unavailable — fall back to memory */
+  }
+  return ambienceMemory;
+}
+
+/**
+ * Turn the dedicated Upside Down background bed on or off. Off means the eerie
+ * radio-static track is silenced completely (and the standard music bed is
+ * allowed to keep playing), while the visuals stay exactly as they are.
+ */
+export function setRealmAmbienceEnabled(on: boolean): void {
+  ambienceMemory = on;
+  try {
+    localStorage.setItem(AMBIENCE_KEY, on ? "on" : "off");
+  } catch {
+    /* private mode */
+  }
+  try {
+    window.dispatchEvent(new Event(AMBIENCE_EVENT));
+  } catch {
+    /* a listener crashed: the flag is already flipped */
+  }
+}
+
+export function subscribeRealmAmbience(listener: () => void): () => void {
+  window.addEventListener(AMBIENCE_EVENT, listener);
+  return () => window.removeEventListener(AMBIENCE_EVENT, listener);
 }

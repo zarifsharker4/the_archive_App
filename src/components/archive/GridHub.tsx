@@ -18,7 +18,6 @@ import {
   MessagesSquare,
   MessageSquare,
   Mic,
-  Palette,
   Pentagon,
   Radar,
   Radio,
@@ -29,7 +28,12 @@ import {
 } from "lucide-react";
 
 /**
- * The Grid — twenty-two modules, one console.
+ * The Grid — every module, one console.
+ *
+ * This hub is for product modules only. Themes, Music, UI and Scaling Presets
+ * are intentionally NOT a tile here: each one has its own dedicated button in
+ * Settings, and keeping a combined tile made The Grid cluttered and duplicated
+ * that navigation.
  *
  * Every tile points at a route that actually exists: page routes render full
  * pages, and the tool modules resolve through the single
@@ -72,7 +76,6 @@ const TILES: Tile[] = [
   // master-privilege surface (Hellfire, Lighthouse, Tag Pins, bulk Pro codes,
   // system API keys) lives behind this route and is owner-gated server-side.
   { label: "Master Controls", tag: "master", to: "/dashboard/master", accent: "pink", icon: Crown, subtitle: "Master Owner Only" },
-  { label: "Themes, Music, UI & Scaling Presets", tag: "themes", to: "/dashboard/themes", accent: "pink", icon: Palette },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },

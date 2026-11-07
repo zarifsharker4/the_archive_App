@@ -39,6 +39,7 @@ const accounts = read("src/lib/accounts.ts");
 const main = read("src/main.tsx");
 const landing = read("src/pages/Landing.tsx");
 const emailOtp = read("src/convex/auth/emailOtp.ts");
+const devOtp = read("src/convex/auth/DevEmailOTP.ts");
 const tagAuth = read("src/convex/auth/tagAuth.ts");
 const manifest = read("public/manifest.webmanifest");
 
@@ -183,41 +184,44 @@ ok(
 );
 ok("landing labels the feature \"Nina Project\"", landing.includes("Nina Project"));
 
-console.log('\n[6] Auth email sender identity is the built-in transport');
+console.log('\n[6] Auth email sender identity and real delivery');
 
 ok(
   "sender name is a hardcoded constant",
-  emailOtp.includes(
-    'export const AUTH_EMAIL_SENDER_NAME = "Hawkins Lab - The Archive";',
-  ),
+  emailOtp.includes('export const AUTH_EMAIL_SENDER_NAME = "The Archive";'),
 );
 ok(
-  "no external email gateway or Resend transport remains",
-  // The external gateway and Resend were removed permanently from the
-  // backend: no external email endpoint or API is read by the auth mailer.
-  !emailOtp.includes("/v1/email/") && !emailOtp.includes("Resend."),
+  "real delivery is wired through Resend with a gateway fallback",
+  emailOtp.includes("RESEND_API_KEY") &&
+    emailOtp.includes("https://api.resend.com/emails") &&
+    emailOtp.includes("VLY_INTEGRATION_KEY") &&
+    emailOtp.includes("/v1/email/"),
 );
 ok(
-  "the built-in transport delivers through one branded entry point",
-  // Both the email-OTP provider and the tag-first sign-in flow emit through
-  // `sendAuthCode`, so the branded sender line has a single source of truth
-  // and the delivery never needs the Node http stack (fetch-free).
+  "an unconfigured transport fails loudly instead of only logging",
+  /Sign-in email is not configured/.test(emailOtp) &&
+    !emailOtp.includes("[DEV EMAIL OTP]"),
+);
+ok(
+  "both auth flows deliver through one branded entry point",
+  // The email-OTP provider and the tag-first sign-in flow emit through
+  // `sendAuthCode`, so the branded sender has a single source of truth.
   /export async function sendAuthCode\(/.test(emailOtp) &&
     tagAuth.includes('import { sendAuthCode } from "./emailOtp"') &&
     tagAuth.includes("await sendAuthCode(") &&
-    !emailOtp.includes("fetch("),
+    devOtp.includes("await sendAuthCode(identifier, token)"),
 );
 ok(
-  "the built-in delivery renders the branded code line",
-  emailOtp.includes("[AUTH MAIL]") &&
-    emailOtp.includes("sign-in code for") &&
-    emailOtp.includes('${token}'),
+  "the verification mail renders the branded identity and the code",
+  emailOtp.includes("senderHeader()") &&
+    emailOtp.includes("${AUTH_EMAIL_SENDER_NAME}") &&
+    emailOtp.includes("${token}"),
 );
 ok(
   "the transport diagnostic reports the branded identity without secrets",
   /emailTransportInfo = internalAction/.test(emailOtp) &&
     emailOtp.includes("senderName: AUTH_EMAIL_SENDER_NAME") &&
-    emailOtp.includes("externalEmailApisConfigured: false"),
+    emailOtp.includes("resendApiKeyConfigured"),
 );
 // Strip comments so the doc comment that *names* the avoided identifiers is
 // not mistaken for code that uses them.

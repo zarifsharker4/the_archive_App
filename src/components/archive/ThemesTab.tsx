@@ -1,4 +1,16 @@
-import { Check, ChevronRight, Ghost, Lock, Music4, Palette, RotateCcw, Sun, Type } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  Ghost,
+  Lock,
+  Music4,
+  Palette,
+  RotateCcw,
+  Sun,
+  Type,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import {
   useEffect,
   useMemo,
@@ -13,8 +25,11 @@ import { type ThemeGroup, type ThemeName } from "@/lib/themes";
 import { useThemeGallery } from "@/hooks/use-theme-overrides";
 import { getFxEngine } from "@/lib/audio-fx";
 import {
+  isRealmAmbienceEnabled,
   isUpsideDown,
+  setRealmAmbienceEnabled,
   setUpsideDown,
+  subscribeRealmAmbience,
   subscribeUpsideDown,
 } from "@/lib/realm";
 import { MUSIC_TRACKS } from "@/lib/music-vault";
@@ -231,17 +246,26 @@ function SectionHeading({
  *
  * Offers the two interface projections: the default "Right Side Up" UI and the
  * experimental "Upside Down" alternative. Choosing a projection switches
- * instantly, with no reload: in the Upside Down, the standard background music
- * yields to an eerie ambient bed, drifting spores and a crimson-vignette dim
- * cover the screen, and the screen stays completely clean while the mode is
- * active. This selector is the only way back out. A fresh entry always lands Right Side Up —
- * the choice never outlives the session.
+ * instantly, with no reload: in the Upside Down, drifting spores and a
+ * crimson-vignette dim cover the screen, and the screen stays completely clean
+ * while the mode is active. This selector is the only way back out. A fresh
+ * entry always lands Right Side Up — the choice never outlives the session.
+ *
+ * The eerie background bed (radio static, whispers, vinyl crackle) has its own
+ * switch directly below the two projection cards. It is offable independently
+ * of the visuals, so the user can keep their own music playing while the
+ * Upside Down styling stays on.
  */
 function InterfaceProjection() {
   const upsideDown = useSyncExternalStore(
     subscribeUpsideDown,
     isUpsideDown,
     () => false,
+  );
+  const ambienceOn = useSyncExternalStore(
+    subscribeRealmAmbience,
+    isRealmAmbienceEnabled,
+    () => true,
   );
 
   const pick = (next: boolean) => {
@@ -255,6 +279,17 @@ function InterfaceProjection() {
     );
   };
 
+  const toggleAmbience = () => {
+    const next = !ambienceOn;
+    setRealmAmbienceEnabled(next);
+    getFxEngine().play("switch");
+    toast.success(
+      next
+        ? "Upside Down ambience on — the eerie bed plays with the visuals."
+        : "Upside Down ambience off — your own audio keeps playing.",
+    );
+  };
+
   return (
     <section
       aria-label="Interface projection"
@@ -265,10 +300,10 @@ function InterfaceProjection() {
         <h2 className="text-base font-semibold">Dual-UI System</h2>
       </div>
       <p className="mb-3 text-xs text-muted-foreground">
-        Two projections of the same app. The Upside Down replaces the background
-        music with eerie ambience — radio static, whispers, vinyl crackle — dims
-        the screen under crimson shadows, drifts spores that flee your touch,
-        and leaves the screen completely clean while it is active. It never carries
+        Two projections of the same app. The Upside Down adds drifting spores, a
+        crimson vignette and an optional eerie ambience bed (radio static,
+        whispers, vinyl crackle) that can be switched off below. The screen stays
+        completely clean while it is active, and the projection never carries
         over to the next session.
       </p>
 
@@ -289,6 +324,49 @@ function InterfaceProjection() {
           blurb="Experimental: eerie ambience, spores, crimson vignette, glitchy shifts."
           accent="crimson"
         />
+      </div>
+
+      {/* Dedicated, independent audio switch. Turning it off silences the
+          default radio-static bed completely and hands the speakers back to
+          the user's own music — the visuals never change. */}
+      <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-border bg-background/60 p-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
+            {ambienceOn ? (
+              <Volume2 className="size-3.5 text-[var(--neon-2)]" aria-hidden />
+            ) : (
+              <VolumeX className="size-3.5 text-muted-foreground" aria-hidden />
+            )}
+            Upside Down ambience
+          </p>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+            {ambienceOn
+              ? "The eerie default bed plays while this UI is active. Switch it off to play your own music instead."
+              : "Off — the eerie bed is silenced and your own audio keeps playing under the visuals."}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={ambienceOn}
+          aria-label="Upside Down background ambience"
+          onClick={toggleAmbience}
+          className={cn(
+            "relative h-6 w-11 shrink-0 cursor-pointer rounded-full border transition-colors",
+            ambienceOn
+              ? "border-[var(--neon-2)]/60 bg-[var(--neon-2)]/25"
+              : "border-border bg-muted/40",
+          )}
+        >
+          <span
+            className={cn(
+              "absolute top-0.5 size-4 rounded-full transition-all",
+              ambienceOn
+                ? "left-[calc(100%-1.1rem)] bg-[var(--neon-2)]"
+                : "left-0.5 bg-muted-foreground/70",
+            )}
+          />
+        </button>
       </div>
 
       <motion.p

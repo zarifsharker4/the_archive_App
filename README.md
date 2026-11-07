@@ -31,7 +31,7 @@ Currently, these variables include auth-specific keys: JWKS, JWT_PRIVATE_KEY, an
 
 ### Auth email sender (branding is permanently fixed)
 
-Auth mail is always sent as **`The Archive App`**. That display name is a hard
+Auth mail is always sent as **`The Archive`**. That display name is a hard
 constant in `src/convex/auth/emailOtp.ts` — it is never read from an environment
 variable, a project slug or a gateway default, so no mail client can render a
 random identifier instead. Only the transport and the envelope *address* are
@@ -66,7 +66,10 @@ You must follow these conventions when using authentication.
 
 All convex authentication functions are already set up. The auth currently uses email OTP and anonymous users, but can support more.
 
-The email OTP configuration is defined in `src/convex/auth/emailOtp.ts`. DO NOT MODIFY THIS FILE.
+The email OTP provider is `src/convex/auth/DevEmailOTP.ts` and every code is delivered through
+`sendAuthCode` in `src/convex/auth/emailOtp.ts` (Resend first, integrations gateway as fallback).
+Neither transport is a log-only stub: an unconfigured deployment fails the sign-in loudly instead
+of pretending a mail was sent.
 
 Also, DO NOT MODIFY THESE AUTH FILES: `src/convex/auth.config.ts` and `src/convex/auth.ts`.
 

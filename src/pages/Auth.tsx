@@ -217,6 +217,22 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         );
       } else if (/rate limit|too many|temporarily/i.test(message)) {
         setError("Too many attempts right now. Please wait a moment and try again.");
+      } else if (
+        // Surfaced verbatim: a deployment or sender-address problem has an
+        // actionable fix (see Settings → Secrets on the Convex dashboard), and
+        // hiding it behind "try again" made a broken transport look like a
+        // flaky network.
+        /email .*not configured|RESEND_API_KEY|verification code|email provider|email gateway/i.test(
+          message,
+        )
+      ) {
+        // Strip the Convex request prefix and the server stack: the first
+        // sentence is the actionable part (which key to add), and the rest is
+        // noise in a user-facing panel.
+        const cleaned = message.includes("Uncaught Error:")
+          ? message.slice(message.indexOf("Uncaught Error:") + "Uncaught Error:".length)
+          : message;
+        setError(cleaned.split(/\s+at\s+/)[0].trim());
       } else {
         setError("Could not send the code. Try again.");
       }
