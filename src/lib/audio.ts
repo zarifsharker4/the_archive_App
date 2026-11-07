@@ -308,14 +308,13 @@ export class AmbientEngine {
     this.notify();
   }
 
-  /** Give the ambient bed back after the vault player is closed. */
+  /**
+   * Release the suppression flag after the vault player or the Upside Down
+   * closes. It deliberately does NOT restart audio: the ambient bed is opt-in
+   * and must never resume by itself on a normal page.
+   */
   resumeAfterMusic() {
     this.suppressed = false;
-    try {
-      if (this.unlocked && !this.muted && !this.started) this.start();
-    } catch {
-      /* autoplay policy — the next gesture retries */
-    }
     this.notify();
   }
 
@@ -346,7 +345,6 @@ export class AmbientEngine {
   private unlocked = false;
 
   unlock() {
-    if (this.unlocked) return;
     this.unlocked = true;
     try {
       if (!this.started && !this.muted && !this.suppressed) this.start();

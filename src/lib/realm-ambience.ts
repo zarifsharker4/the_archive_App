@@ -20,6 +20,8 @@
  * is created inside that gesture.
  */
 
+import { isUpsideDown } from "@/lib/realm";
+
 class RealmAmbienceEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -39,6 +41,10 @@ class RealmAmbienceEngine {
   /** Start the eerie bed. No-op while already running. */
   start(): void {
     if (this.running) return;
+    // Hard invariant, enforced at the engine and not only by its caller: the
+    // eerie bed can never play outside the Upside Down. This is what keeps the
+    // global leak from coming back through a future code path.
+    if (!isUpsideDown()) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
     if (ctx.state === "suspended") void ctx.resume().catch(() => {});

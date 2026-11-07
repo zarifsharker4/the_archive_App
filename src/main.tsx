@@ -166,6 +166,18 @@ const isNativeShell =
   window.archiveDesktop?.kind === "electron";
 
 if (!isNativeShell && "serviceWorker" in navigator) {
+  // A deploy that swaps the worker must also swap the running page: without
+  // this, an already-open tab keeps executing the previous JS bundle (and its
+  // audio wiring) until the user navigates or reloads by hand. The reload only
+  // fires for an update over an existing controller, never on first install.
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloadingForUpdate = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloadingForUpdate) return;
+    reloadingForUpdate = true;
+    window.location.reload();
+  });
+
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("/sw.js", { scope: "/", updateViaCache: "none" })

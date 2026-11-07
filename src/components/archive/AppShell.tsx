@@ -193,17 +193,16 @@ function Shell() {
   // freshly uploaded track is what plays — not an unrelated default.
   useCloudMusicLibrary();
 
-  // Audio: start the ambient engine on the first real gesture (browsers block
-  // audio before one) and wire the global interactive-FX listener. Both are
-  // no-ops when muted/disabled, and both clean up on unmount.
+  // Audio: the ambient bed is strictly opt-in — it never starts from a stray
+  // pointerdown on a normal page. Only an explicit audio control (the mute
+  // button, the music settings) unlocks it, and the Upside Down owns its own
+  // bed (see RealmProvider). The interactive-FX listener stays global.
   useEffect(() => {
-    const engine = getAmbientEngine();
-    engine.bindAutoUnlock();
     const unbindFx = getFxEngine().bindGlobal();
     return () => {
       unbindFx();
       getFxEngine().destroy();
-      engine.destroy();
+      getAmbientEngine().destroy();
     };
   }, []);
 

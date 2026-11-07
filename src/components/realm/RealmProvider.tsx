@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { getAmbientEngine } from "@/lib/audio";
 import { getRealmAmbience } from "@/lib/realm-ambience";
 import {
@@ -30,8 +30,8 @@ import { SporeField } from "./SporeField";
  *   • the eerie Upside Down ambience starts entirely — unless the user turned
  *     that dedicated bed off in Settings → UI, in which case the visuals stay
  *     and their own audio keeps playing untouched;
- *   • on leaving, the ambience stops and the standard bed resumes exactly as
- *     the user left it (`resumeAfterMusic`).
+ *   • on leaving, the ambience stops and nothing else starts: the standard
+ *     bed is left silent unless the user explicitly turns it on.
  *
  * The old draggable floating switch was removed deliberately: it cluttered the
  * projection. Independent of how this file is imported, leaving the Upside Down
@@ -72,19 +72,29 @@ export function RealmProvider({ children }: { children: React.ReactNode }) {
   // The audio session swap. Activation always originates from a user gesture
   // (the settings card in the projection selector), so the AudioContext is created
   // inside that gesture and autoplay policy never blocks it.
+  //
+  // The eerie bed is strictly realm-scoped. Outside the Upside Down it is torn
+  // down and the standard background bed is NOT restarted — that resume was the
+  // global leak: it un-suppressed the bed on every mount, so the next tap
+  // anywhere started the drone on every page of the app.
+  const wasActive = useRef(false);
   useEffect(() => {
     const ambience = getRealmAmbience();
     const bed = getAmbientEngine();
-    if (active && ambienceOn) {
-      bed.suspendForMusic();
-      ambience.start();
+    if (active) {
+      if (ambienceOn) {
+        bed.suspendForMusic();
+        ambience.start();
+      } else {
+        ambience.stop();
+      }
     } else {
-      // Leaving the Upside Down, or muting its bed: the eerie track is torn
-      // down and the standard bed is handed back so the user's own music is
-      // never interrupted by the visuals.
       ambience.stop();
-      bed.resumeAfterMusic();
+      // Only a real transition out of the realm touches the standard bed; a
+      // plain mount on a normal page must leave audio exactly as it was.
+      if (wasActive.current) bed.suspendForMusic();
     }
+    wasActive.current = active;
   }, [active, ambienceOn]);
 
   // Late standard-bed restarts (a vault track closing, a mute toggle) must not
