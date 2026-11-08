@@ -46,7 +46,7 @@ export const notifyFollowersOfDrop = internalAction({
     let failed = 0;
 
     await Promise.all(
-      subs.map(async (sub) => {
+      subs.map(async (sub: { endpoint: string; p256dh: string; auth: string }) => {
         try {
           await webpush.sendNotification(
             { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },

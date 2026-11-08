@@ -221,7 +221,15 @@ ok(
   "the verification mail renders the branded identity and the code",
   emailOtp.includes("${AUTH_EMAIL_SENDER_NAME}") &&
     emailOtp.includes("${token}") &&
-    emailOtp.includes("Your verification code"),
+    emailOtp.includes("Your verification code") &&
+    emailOtp.includes("Security notice") &&
+    emailOtp.includes("Never share this code with anyone"),
+);
+ok(
+  "codes are fresh 6-digit values from a cryptographic source",
+  read("src/convex/authEmailOtp.ts").includes("crypto.getRandomValues") &&
+    read("src/convex/authEmailOtp.ts").includes("padStart(6, \"0\")") &&
+    read("src/convex/auth/DevEmailOTP.ts").includes("/^\\d{6}$/"),
 );
 ok(
   "the transport diagnostic reports the branded identity without secrets",

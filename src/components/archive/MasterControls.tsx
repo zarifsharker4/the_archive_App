@@ -1,6 +1,7 @@
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import {
+  AlertTriangle,
   BadgeCheck,
   Check,
   Copy,
@@ -9,6 +10,7 @@ import {
   Lock,
   Plus,
   Sparkles,
+  Trash2,
   UserMinus,
   Users2,
 } from "lucide-react";
@@ -418,6 +420,123 @@ export function FooterCreditsCard() {
         <Check className="size-3.5" />
         {busy ? "Saving…" : "Save credits"}
       </button>
+    </section>
+  );
+}
+
+/**
+ * Absolute deployment reset — master only.
+ *
+ * This is the one control that destroys accounts. It preserves the Master
+ * Owner and their records, removes every other profile, credential, session,
+ * verification code and owned artifact, then leaves the deployment clean for
+ * fresh registrations. The server requires the exact phrase as well as the
+ * live master session, so the button cannot be triggered by accident or by a
+ * member who somehow reaches the route.
+ */
+const RESET_PHRASE = "PURGE ALL EXCEPT MASTER";
+
+interface DeploymentResetReport {
+  ok: true;
+  usersDeleted: number;
+  rowsDeleted: number;
+  relationRowsDeleted: number;
+  authRowsDeleted: number;
+  masterTag: string | null;
+  remainingUsers: number;
+  remainingCodes: number;
+}
+
+export function DeploymentResetCard() {
+  const preview = useQuery(api.masterPurge.purgePreview);
+  const purge = useAction(api.masterPurge.purgeAllExceptMaster);
+  const [phrase, setPhrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState<DeploymentResetReport | null>(null);
+
+  const run = async () => {
+    if (busy || phrase.trim() !== RESET_PHRASE) return;
+    setBusy(true);
+    try {
+      const result = await purge({ confirmation: phrase.trim() });
+      setReport(result as DeploymentResetReport);
+      setPhrase("");
+      toast.success(`Reset complete — ${result.usersDeleted} account(s) removed`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not complete the reset",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-rose-900/50 bg-rose-950/20 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold text-rose-200">
+        <AlertTriangle className="size-4 text-rose-400" />
+        Deployment Reset
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Permanently delete every account except the Master Owner, including all
+        profiles, sessions, verification codes and owned drops, messages and
+        notes. Global settings, music and the master account are kept. This
+        cannot be undone.
+      </p>
+
+      <div className="mt-3 rounded-lg border border-rose-900/40 bg-black/20 p-3 font-mono text-[11px] text-rose-200">
+        <p>
+          master: {preview?.masterTag ?? "@Zarif_Sarker"} ·{" "}
+          {preview?.masterEmail ?? "loading…"}
+        </p>
+        <p className="mt-1">
+          accounts to remove:{" "}
+          {preview ? preview.removableUsers : "loading…"} of{" "}
+          {preview ? preview.totalUsers : "…"}
+        </p>
+      </div>
+
+      <label className="mt-3 block">
+        <span className="font-mono text-[10px] uppercase tracking-widest text-rose-300">
+          Type {RESET_PHRASE} to confirm
+        </span>
+        <input
+          value={phrase}
+          onChange={(event) => setPhrase(event.target.value)}
+          placeholder={RESET_PHRASE}
+          aria-label="Reset confirmation phrase"
+          className="mt-1 w-full rounded-lg border border-rose-900/50 bg-background px-3 py-2 font-mono text-sm text-rose-100 outline-none focus:border-rose-500"
+        />
+      </label>
+
+      <button
+        type="button"
+        disabled={
+          busy ||
+          phrase.trim() !== RESET_PHRASE ||
+          !preview ||
+          preview.removableUsers === 0
+        }
+        onClick={() => void run()}
+        className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-rose-500/60 bg-rose-500/10 px-3 py-2 font-mono text-xs font-semibold text-rose-200 transition-colors hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <Trash2 className="size-3.5" />
+        {busy ? "Purging…" : "Purge all except master"}
+      </button>
+
+      {report ? (
+        <div className="mt-3 rounded-lg border border-emerald-900/40 bg-emerald-950/20 p-3 text-xs text-emerald-200">
+          <p className="font-semibold">Reset complete</p>
+          <p className="mt-1 font-mono">
+            accounts removed: {report.usersDeleted} · rows removed:{" "}
+            {report.rowsDeleted} · users remaining: {report.remainingUsers} ·
+            codes remaining: {report.remainingCodes}
+          </p>
+          <p className="mt-1 font-mono">
+            master preserved: {report.masterTag ?? "@Zarif_Sarker"}
+          </p>
+        </div>
+      ) : null}
     </section>
   );
 }

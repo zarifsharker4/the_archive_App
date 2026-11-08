@@ -47,8 +47,16 @@ function normalizeEmail(raw: string): string {
 }
 
 function sixDigitCode(): string {
-  const bytes = crypto.getRandomValues(new Uint32Array(1));
-  return String(bytes[0] % 1_000_000).padStart(6, "0");
+  // Rejection sampling removes the tiny modulo bias a plain `% 1_000_000`
+  // would introduce, so all one million codes are equally likely.
+  const ceiling = Math.floor(0xffff_ffff / 1_000_000) * 1_000_000;
+  const buffer = new Uint32Array(1);
+  let value = 0;
+  do {
+    crypto.getRandomValues(buffer);
+    value = buffer[0];
+  } while (value >= ceiling);
+  return String(value % 1_000_000).padStart(6, "0");
 }
 
 function randomSalt(): string {

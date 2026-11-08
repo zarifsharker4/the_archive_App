@@ -59,7 +59,15 @@ function codeEmailText(token: string): string {
   return [
     `Your ${AUTH_EMAIL_SENDER_NAME} verification code is ${token}`,
     "",
-    "The code expires in 15 minutes. If you did not request it, you can ignore this email.",
+    "This code expires in 15 minutes and works once. Every sign-in request",
+    "creates a brand-new code; older codes stop working.",
+    "",
+    "Security notice:",
+    "  - Never share this code with anyone, including someone who says they",
+    "    are from Hawkins Lab.",
+    "  - Hawkins Lab will never ask you for this code by phone, chat or email.",
+    "  - If you did not request it, ignore this email. No one can sign in",
+    "    without the code.",
     "",
     `— ${AUTH_EMAIL_SENDER_NAME}`,
   ].join("\n");
@@ -81,9 +89,20 @@ function codeEmailHtml(token: string, badge: string): string {
       <div style="display:inline-block;padding:14px 22px;border:1px solid #1f2733;border-radius:12px;background:#0b0f17;font-size:30px;letter-spacing:.32em;font-weight:bold;color:#00f0ff">
         ${token}
       </div>
-      <p style="margin:24px 0 0;font-size:12px;line-height:20px;color:#6b7480">
-        If you did not request this code you can safely ignore this email.
-      </p>
+      <div style="margin:24px 0 0;padding:14px 16px;border:1px solid #3a1f24;border-left:3px solid #ff3b5c;border-radius:10px;background:#12090d">
+        <p style="margin:0 0 8px;font-size:12px;font-weight:bold;letter-spacing:.08em;text-transform:uppercase;color:#ff8fa1">
+          Security notice
+        </p>
+        <p style="margin:0 0 6px;font-size:12px;line-height:19px;color:#b9a3a8">
+          This code expires in 15 minutes and works once. Every sign-in request creates a brand-new code; older codes stop working.
+        </p>
+        <p style="margin:0 0 6px;font-size:12px;line-height:19px;color:#b9a3a8">
+          Never share this code with anyone, including someone who says they are from Hawkins Lab. Hawkins Lab will never ask you for it by phone, chat or email.
+        </p>
+        <p style="margin:0;font-size:12px;line-height:19px;color:#b9a3a8">
+          If you did not request it, ignore this email. No one can sign in without the code.
+        </p>
+      </div>
       <p style="margin:16px 0 0;font-size:12px;color:#6b7480">— ${AUTH_EMAIL_SENDER_NAME}</p>
     </div>
   </body>

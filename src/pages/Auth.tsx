@@ -447,9 +447,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   }}
                   className="space-y-4"
                 >
-                  <p className="text-sm text-muted-foreground">
-                    Enter the email for the account you want to open.
-                  </p>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">Sign In</p>
+                    <p className="text-sm text-muted-foreground">
+                      Enter the email for the account you want to open. Every
+                      sign-in sends a fresh 6-digit code.
+                    </p>
+                  </div>
                   <Input
                     type="email"
                     value={email}
@@ -471,21 +475,26 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ) : (
                       <ArrowRight className="h-4 w-4" />
                     )}
-                    {isMasterEmail ? "Continue" : "Send sign-in code"}
+                    Sign In
                   </Button>
-                  <p className="text-xs text-muted-foreground">
-                    Don't have an account yet?{" "}
-                    <button
-                      type="button"
-                      className="text-primary underline"
-                      onClick={() => {
-                        setStep("newEmail");
-                        setNewEmail("");
-                        setNewTag("");
-                      }}
-                    >
-                      create one
-                    </button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    disabled={submitting}
+                    onClick={() => {
+                      setStep("newEmail");
+                      setNewEmail("");
+                      setNewTag("");
+                      setOtp("");
+                      setError(null);
+                    }}
+                  >
+                    Create Account
+                  </Button>
+                  <p className="text-center text-xs text-muted-foreground">
+                    New here? Create an account with your email and pick a tag
+                    after verifying the code.
                   </p>
                 </form>
               )}
@@ -580,7 +589,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      "Verify"
+                      "Sign In"
                     )}
                   </Button>
                   <button
@@ -780,9 +789,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   }}
                   className="space-y-4"
                 >
-                  <p className="text-sm text-muted-foreground">
-                    Add an email so you can receive your sign-in code.
-                  </p>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">Create Account</p>
+                    <p className="text-sm text-muted-foreground">
+                      Add your email. We send a fresh 6-digit code to verify it,
+                      then you pick a public tag.
+                    </p>
+                  </div>
                   <Input
                     type="email"
                     value={newEmail}
@@ -806,7 +819,21 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ) : (
                       <ArrowRight className="h-4 w-4" />
                     )}
-                    Send verification code
+                    Create Account
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    disabled={submitting}
+                    onClick={() => {
+                      setStep("signinEmail");
+                      setNewEmail("");
+                      setOtp("");
+                      setError(null);
+                    }}
+                  >
+                    Back to Sign In
                   </Button>
                 </form>
               )}
@@ -840,7 +867,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      "Verify"
+                      "Verify code"
                     )}
                   </Button>
                   <button

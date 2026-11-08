@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { HellfirePanel } from "@/components/archive/HellfirePanel";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import {
+  DeploymentResetCard,
   FooterCreditsCard,
   MasterKeySection,
   ProAccessPinCard,
@@ -123,6 +124,7 @@ export function MasterDashboard() {
       <ThemeCustomizer />
       <MasterKeySection />
       <FooterCreditsCard />
+      <DeploymentResetCard />
       <HellfirePanel />
       <LighthouseBeacon />
       <TagPinsSection />
