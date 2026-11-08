@@ -424,6 +424,19 @@ const schema = defineSchema(
       updatedBy: v.optional(v.string()),
     }).index("by_key", ["key"]),
 
+    // ── Footer credits (Master Controls) ────────────────────────────────
+    // The four author names printed at the bottom of the landing page. One
+    // row, keyed `footer.credits`; only the Master Owner can write it.
+    footerCredits: defineTable({
+      key: v.string(),
+      masterAuthor: v.string(),
+      coAuthor1: v.string(),
+      coAuthor2: v.string(),
+      coAuthor3: v.string(),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
     // ── Web Push VAPID keys (Section 6) ─────────────────────────────────
     // Generated on first use and stored server-side so the deployment is
     // self-contained (no external secret to provision). Exactly one row.

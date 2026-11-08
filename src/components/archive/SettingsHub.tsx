@@ -198,7 +198,7 @@ export function SettingsHub() {
             title="Use Premium"
             blurb={
               me?.proUnlocked
-                ? "Premium unlocks Cerebro Studio, Voice Notebook and Harrington AI."
+                ? "Premium unlocks the full Pro toolset, including Harrington AI."
                 : "Locked. Redeem a referral link or a Pro PIN."
             }
             accent="pink"
@@ -440,7 +440,7 @@ export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
       } catch {
         /* private mode — the redemption itself already succeeded */
       }
-      setNotice({ kind: "ok", text: "Lifetime Premium activated. Cerebro Studio, Voice Notebook and Harrington AI unlock instantly." });
+      setNotice({ kind: "ok", text: "Lifetime Premium activated. The full Pro toolset unlocks instantly." });
       setPinCode("");
       setTokenCode("");
     } catch (err) {
@@ -576,8 +576,8 @@ export function ProPanel({ unlocked }: { unlocked: boolean }) {
         Lifetime Premium
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Premium gates exactly three modules — Cerebro Studio, Voice Notebook and
-        Harrington AI. It is granted by a single-use referral link or by the
+        Premium gates the full Pro toolset, including Harrington AI. It is
+        granted by a single-use referral link or by the
         Master Owner's 4-digit Pro PIN. No PIN setup follows a redemption — you
         never set a second Pro PIN.
       </p>

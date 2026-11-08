@@ -14,6 +14,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { useComposer } from "@/components/archive/composer-context";
 import { useDesktopMenu } from "@/hooks/use-platform";
+import { isModuleHidden } from "@/lib/module-visibility";
 import { getAppInfo, type AppInfo } from "@/lib/native-app";
 import { applyZoom } from "@/lib/native-bridge";
 import { CircleHelp, Grid3X3, PanelRight } from "lucide-react";
@@ -122,7 +123,6 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: [MOD, "1"], label: "The Grid" },
   { keys: [MOD, "2"], label: "Direct messages" },
   { keys: [MOD, "3"], label: "Reserve" },
-  { keys: [MOD, "4"], label: "Community" },
   { keys: [MOD, ","], label: "Settings" },
   { keys: [MOD, "+"], label: "Zoom in" },
   { keys: [MOD, "−"], label: "Zoom out" },
@@ -357,10 +357,12 @@ export function DesktopMenubar({
               Reserve
               <MenubarShortcut>{modLabel("Mod+3")}</MenubarShortcut>
             </MenubarItem>
-            <MenubarItem onSelect={() => navigate("/dashboard/community")}>
-              Community
-              <MenubarShortcut>{modLabel("Mod+4")}</MenubarShortcut>
-            </MenubarItem>
+            {!isModuleHidden("community") && (
+              <MenubarItem onSelect={() => navigate("/dashboard/community")}>
+                Community
+                <MenubarShortcut>{modLabel("Mod+4")}</MenubarShortcut>
+              </MenubarItem>
+            )}
             <MenubarSeparator />
             <MenubarItem onSelect={() => navigate("/dashboard/themes")}>
               Themes, Music, UI & Scaling Presets

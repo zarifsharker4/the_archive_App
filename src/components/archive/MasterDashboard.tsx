@@ -19,10 +19,10 @@ import { cn } from "@/lib/utils";
 import { HellfirePanel } from "@/components/archive/HellfirePanel";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import {
+  FooterCreditsCard,
   MasterKeySection,
   ProAccessPinCard,
   ProReferralLinkCard,
-  SplashCreditCommandCard,
   StandardUserModeSwitch,
 } from "@/components/archive/MasterControls";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
@@ -122,7 +122,7 @@ export function MasterDashboard() {
       <MasterMemberAdmin />
       <ThemeCustomizer />
       <MasterKeySection />
-      <SplashCreditCommandCard />
+      <FooterCreditsCard />
       <HellfirePanel />
       <LighthouseBeacon />
       <TagPinsSection />

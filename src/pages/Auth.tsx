@@ -116,22 +116,23 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
   const showError = (err: unknown, fallback: string) => {
     const message = err instanceof Error ? err.message : String(err ?? "");
-    setError(
-      message
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(
-          (line) =>
-            line.length > 0 &&
-            !/^\[Request ID/i.test(line) &&
-            !/^Server Error/i.test(line) &&
-            !/^Called by client$/i.test(line) &&
-            !line.startsWith("at "),
-        )
-        .join(" ")
-        .replace(/^(ConvexError|Error):\s*/i, "")
-        .trim() || fallback,
-    );
+    const cleaned = message
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(
+        (line) =>
+          line.length > 0 &&
+          !/^\[CONVEX/i.test(line) &&
+          !/^\[Request ID/i.test(line) &&
+          !/^(Server Error|Called by client)$/i.test(line) &&
+          !/^at\s/.test(line),
+      )
+      .join(" ")
+      .replace(/^(Uncaught\s+)?(ConvexError|Error):\s*/i, "")
+      .trim();
+    // A Convex stack can be dozens of lines; the panel only has room for one
+    // actionable sentence, and internal frames must never reach the UI.
+    setError(cleaned.slice(0, 280) || fallback);
   };
 
   const finish = async ({ master = false }: { master?: boolean } = {}) => {
@@ -217,24 +218,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         );
       } else if (/rate limit|too many|temporarily/i.test(message)) {
         setError("Too many attempts right now. Please wait a moment and try again.");
-      } else if (
-        // Surfaced verbatim: a deployment or sender-address problem has an
-        // actionable fix (see Settings → Secrets on the Convex dashboard), and
-        // hiding it behind "try again" made a broken transport look like a
-        // flaky network.
-        /email .*not configured|RESEND_API_KEY|verification code|email provider|email gateway/i.test(
-          message,
-        )
-      ) {
-        // Strip the Convex request prefix and the server stack: the first
-        // sentence is the actionable part (which key to add), and the rest is
-        // noise in a user-facing panel.
-        const cleaned = message.includes("Uncaught Error:")
-          ? message.slice(message.indexOf("Uncaught Error:") + "Uncaught Error:".length)
-          : message;
-        setError(cleaned.split(/\s+at\s+/)[0].trim());
       } else {
-        setError("Could not send the code. Try again.");
+        // Delivery problems are reported to the deployment log by the Freebuff
+        // mail transport. A raw Convex stack never belongs in the sign-in
+        // panel, so the visitor gets one calm sentence.
+        setError("Could not send the code. Try again in a moment.");
       }
     } finally {
       setSubmitting(false);

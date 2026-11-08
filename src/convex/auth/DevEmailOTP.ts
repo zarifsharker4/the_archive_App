@@ -3,6 +3,7 @@ import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { sendAuthCode } from "./emailOtp";
+import { cleanAuthError } from "./cleanError";
 
 /**
  * The app's email-OTP provider.
@@ -46,12 +47,11 @@ export const devEmailOtp = ConvexCredentials({
           email,
         });
       } catch (error) {
-        // Rate limits and validation arrive as ConvexError already; rethrow
-        // their message without the internal wrapping.
-        throw new Error(
-          error instanceof Error
-            ? error.message
-            : "Could not issue a verification code. Try again.",
+        // Rate limits and validation arrive as ConvexError already; keep their
+        // sentence and drop any wrapper or stack frame.
+        throw cleanAuthError(
+          error,
+          "Could not issue a verification code. Try again.",
         );
       }
 
@@ -64,14 +64,13 @@ export const devEmailOtp = ConvexCredentials({
         await ctx.runMutation(internal.authEmailOtp.discardUnsentCode, {
           email,
         });
-        const message =
-          error instanceof Error ? error.message : "The verification email could not be sent.";
-        if (/not configured|RESEND_API_KEY|VLY_INTEGRATION_KEY|EMAIL_FROM/i.test(message)) {
-          throw new Error(
-            "Sign-in email is not configured on this deployment yet. Add RESEND_API_KEY " +
-              "(plus EMAIL_FROM on a verified domain) to the Convex environment, then try again.",
-          );
-        }
+        // The transport already logged the provider detail server-side. The
+        // client gets one neutral sentence — never a key name, request id or
+        // stack trace.
+        console.error(
+          "[auth-email] verification mail failed:",
+          error instanceof Error ? error.message : String(error),
+        );
         throw new Error(
           "We could not deliver the verification email right now. Please try again in a moment.",
         );
@@ -91,10 +90,9 @@ export const devEmailOtp = ConvexCredentials({
         code: rawCode,
       });
     } catch (error) {
-      throw new Error(
-        error instanceof Error
-          ? error.message
-          : "That code did not work. Check it and try again.",
+      throw cleanAuthError(
+        error,
+        "That code did not work. Check it and try again.",
       );
     }
 

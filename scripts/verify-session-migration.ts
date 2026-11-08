@@ -187,19 +187,25 @@ ok("landing labels the feature \"Nina Project\"", landing.includes("Nina Project
 console.log('\n[6] Auth email sender identity and real delivery');
 
 ok(
-  "sender name is a hardcoded constant",
-  emailOtp.includes('export const AUTH_EMAIL_SENDER_NAME = "The Archive";'),
+  "sender name is the hardcoded Hawkins Lab identity",
+  emailOtp.includes(
+    'export const AUTH_EMAIL_SENDER_NAME = "Hawkins Lab — The Archive";',
+  ),
 );
 ok(
-  "real delivery is wired through Resend with a gateway fallback",
-  emailOtp.includes("RESEND_API_KEY") &&
-    emailOtp.includes("https://api.resend.com/emails") &&
-    emailOtp.includes("VLY_INTEGRATION_KEY") &&
-    emailOtp.includes("/v1/email/"),
+  "delivery runs only through Freebuff's native transport",
+  emailOtp.includes("VLY_INTEGRATION_KEY") &&
+    emailOtp.includes("integrations.vly.ai") &&
+    emailOtp.includes("/v1/email/") &&
+    !/RESEND_API_KEY/.test(emailOtp) &&
+    !/api\.resend\.com/.test(emailOtp) &&
+    !/onboarding@resend\.dev/.test(emailOtp),
 );
 ok(
-  "an unconfigured transport fails loudly instead of only logging",
-  /Sign-in email is not configured/.test(emailOtp) &&
+  "a missing transport returns one clean sentence, never a stack",
+  emailOtp.includes("const DELIVERY_FAILED =") &&
+    emailOtp.includes("throw new Error(DELIVERY_FAILED)") &&
+    !/Sign-in email is not configured/.test(emailOtp) &&
     !emailOtp.includes("[DEV EMAIL OTP]"),
 );
 ok(
@@ -213,15 +219,22 @@ ok(
 );
 ok(
   "the verification mail renders the branded identity and the code",
-  emailOtp.includes("senderHeader()") &&
-    emailOtp.includes("${AUTH_EMAIL_SENDER_NAME}") &&
-    emailOtp.includes("${token}"),
+  emailOtp.includes("${AUTH_EMAIL_SENDER_NAME}") &&
+    emailOtp.includes("${token}") &&
+    emailOtp.includes("Your verification code"),
 );
 ok(
   "the transport diagnostic reports the branded identity without secrets",
   /emailTransportInfo = internalAction/.test(emailOtp) &&
     emailOtp.includes("senderName: AUTH_EMAIL_SENDER_NAME") &&
-    emailOtp.includes("resendApiKeyConfigured"),
+    emailOtp.includes("freebuffTransportConfigured") &&
+    !emailOtp.includes("resendApiKeyConfigured"),
+);
+ok(
+  "auth errors are sanitized before they reach the sign-in panel",
+  devOtp.includes('import { cleanAuthError } from "./cleanError"') &&
+    tagAuth.includes('import { cleanAuthError } from "./cleanError"') &&
+    read("src/pages/Auth.tsx").includes("[CONVEX"),
 );
 // Strip comments so the doc comment that *names* the avoided identifiers is
 // not mistaken for code that uses them.

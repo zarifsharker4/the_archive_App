@@ -77,12 +77,6 @@
       "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Community Forum",
-      "short_name": "Community",
-      "url": "/dashboard/community",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
       "name": "Themes, Music, UI & Scaling Presets",
       "short_name": "Music",
       "description": "Themes and the 25-track offline music vault",

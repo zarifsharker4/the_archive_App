@@ -1,231 +1,108 @@
-import { Ghost, Home, Volume2, VolumeX } from "lucide-react";
-import { Link, useNavigate } from "react-router";
+import { ArrowLeft, Ghost } from "lucide-react";
 import { motion } from "framer-motion";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { VecnaVines } from "@/components/archive/VecnaVines";
+import { useNavigate } from "react-router";
+import { useAuth } from "@/hooks/use-auth";
 
 /**
- * The Upside Down 404 — every broken or unhandled public route lands here.
+ * The minimalist 404 — the Upside Down, without the mini-game.
  *
- * Dark Upside-Down treatment: drifting spores, an optional ambient drone
- * (starts on the first interaction — browsers refuse unsolicited audio), and
- * the **Vecna's Vines** mini-game: hold to grow a biological bridge, release to
- * drop it across the gap, and walk Vecna from platform to platform.
+ * Every unknown public route lands here. The page is deliberately quiet: a
+ * crimson vignette, a faint scanline, the error number, and one wide horizontal
+ * button back into the product.
+ *
+ * The button's destination follows the session:
+ *   • signed in  → the dashboard / account area
+ *   • signed out → the entry landing where a visitor can sign in, create an
+ *                  account or continue as a guest
  */
-
-/** Ambient Upside-Down drone: a detuned dark pair + filtered noise bed. */
-class UpsideDownDrone {
-  private ctx: AudioContext | null = null;
-  private master: GainNode | null = null;
-  private stopFns: (() => void)[] = [];
-
-  start() {
-    if (this.ctx) {
-      void this.ctx.resume();
-      return;
-    }
-    try {
-      const Ctor =
-        window.AudioContext ??
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctor) return;
-      const ctx = new Ctor();
-      this.ctx = ctx;
-      const master = ctx.createGain();
-      master.gain.value = 0;
-      master.connect(ctx.destination);
-      this.master = master;
-      master.gain.linearRampToValueAtTime(0.14, ctx.currentTime + 2.2);
-
-      // Detuned low pair — the slowed heartbeat of the other side.
-      const oscA = ctx.createOscillator();
-      oscA.type = "sawtooth";
-      oscA.frequency.value = 46;
-      const oscB = ctx.createOscillator();
-      oscB.type = "sawtooth";
-      oscB.frequency.value = 46.7;
-      const lowpass = ctx.createBiquadFilter();
-      lowpass.type = "lowpass";
-      lowpass.frequency.value = 240;
-      lowpass.Q.value = 0.7;
-      oscA.connect(lowpass);
-      oscB.connect(lowpass);
-      lowpass.connect(master);
-      oscA.start();
-      oscB.start();
-
-      // Airy noise bed.
-      const bufferSize = ctx.sampleRate * 2;
-      const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.5;
-      const noise = ctx.createBufferSource();
-      noise.buffer = noiseBuffer;
-      noise.loop = true;
-      const noiseFilter = ctx.createBiquadFilter();
-      noiseFilter.type = "bandpass";
-      noiseFilter.frequency.value = 320;
-      noiseFilter.Q.value = 1.4;
-      const noiseGain = ctx.createGain();
-      noiseGain.gain.value = 0.05;
-      noise.connect(noiseFilter);
-      noiseFilter.connect(noiseGain);
-      noiseGain.connect(master);
-      noise.start();
-
-      // Slow LFO wobble on the drone (the "breathing" atmosphere).
-      const lfo = ctx.createOscillator();
-      lfo.frequency.value = 0.08;
-      const lfoGain = ctx.createGain();
-      lfoGain.gain.value = 60;
-      lfo.connect(lfoGain);
-      lfoGain.connect(lowpass.frequency);
-      lfo.start();
-
-      this.stopFns = [
-        () => {
-          oscA.stop();
-          oscB.stop();
-          noise.stop();
-          lfo.stop();
-        },
-      ];
-    } catch {
-      /* audio best-effort: silence beats a crash on the error page */
-    }
-  }
-
-  setMuted(muted: boolean) {
-    if (!this.ctx || !this.master) return;
-    this.master.gain.cancelScheduledValues(this.ctx.currentTime);
-    this.master.gain.linearRampToValueAtTime(
-      muted ? 0 : 0.14,
-      this.ctx.currentTime + 0.4,
-    );
-  }
-
-  dispose() {
-    try {
-      this.stopFns.forEach((fn) => fn());
-      void this.ctx?.close();
-    } catch {
-      /* already gone */
-    }
-    this.stopFns = [];
-    this.ctx = null;
-    this.master = null;
-  }
-}
-
 export default function NotFound() {
   const navigate = useNavigate();
-  const droneRef = useRef<UpsideDownDrone | null>(null);
-  const [audioOn, setAudioOn] = useState(false);
+  const { isAuthenticated } = useAuth();
 
-  const startAudio = useCallback(() => {
-    if (!droneRef.current) droneRef.current = new UpsideDownDrone();
-    droneRef.current.start();
-    setAudioOn(true);
-  }, []);
-
-  const toggleAudio = () => {
-    if (!droneRef.current) {
-      startAudio();
-      return;
-    }
-    setAudioOn((on) => {
-      droneRef.current?.setMuted(on);
-      return !on;
-    });
+  const backToTheArchive = () => {
+    navigate(isAuthenticated ? "/dashboard" : "/");
   };
-
-  useEffect(() => {
-    const drone = droneRef.current;
-    return () => drone?.dispose();
-  }, []);
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden bg-background text-foreground">
-      {/* Crimson vignette — the Upside Down press */}
+      {/* Crimson vignette — the Upside Down pressure from the edges. */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 z-0"
         style={{
           background:
-            "radial-gradient(120% 90% at 50% 10%, transparent 40%, rgba(120,0,20,0.35) 100%)",
+            "radial-gradient(115% 85% at 50% 8%, transparent 38%, rgba(120,0,20,0.42) 100%)",
+        }}
+      />
+      {/* Faint CRT scanline, kept almost subliminal. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 z-0 opacity-[0.06]"
+        style={{
+          backgroundImage:
+            "repeating-linear-gradient(0deg, rgba(255,255,255,0.5) 0px, rgba(255,255,255,0.5) 1px, transparent 1px, transparent 4px)",
         }}
       />
 
-      <header className="relative z-10 flex items-center justify-between px-5 py-5">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl border border-primary/50 bg-primary/10 text-primary">
-            <Ghost className="size-5" />
-          </span>
-          <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-primary">
-              the other side
-            </p>
-            <p className="text-sm font-bold tracking-tight">The Archive — Error 404</p>
-          </div>
+      <header className="relative z-10 flex items-center gap-3 px-5 py-6 sm:px-8">
+        <span className="flex size-10 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
+          <Ghost className="size-5" aria-hidden />
+        </span>
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.32em] text-primary/80">
+            the other side
+          </p>
+          <p className="text-sm font-bold tracking-tight">
+            Hawkins Lab — The Archive
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={toggleAudio}
-          className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 font-mono text-xs text-muted-foreground transition-colors hover:text-primary"
-          aria-label={audioOn ? "Mute the ambient drone" : "Start the ambient drone"}
-        >
-          {audioOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
-          {audioOn ? "atmosphere on" : "enter the atmosphere"}
-        </button>
       </header>
 
-      <main className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col items-center gap-5 px-4 pb-10">
+      <main className="relative z-10 mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center gap-8 px-5 pb-20 text-center sm:px-8">
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="text-center"
+          transition={{ duration: 0.45, ease: "easeOut" }}
         >
-          <h1 className="text-7xl font-black tracking-tight text-gradient-neon sm:text-8xl">
+          <p className="font-mono text-[10px] uppercase tracking-[0.5em] text-primary/70">
+            signal lost
+          </p>
+          <h1 className="mt-2 text-[6.5rem] font-black leading-none tracking-tighter text-gradient-neon sm:text-[9rem]">
             404
           </h1>
-          <p className="mt-1 font-mono text-xs uppercase tracking-[0.35em] text-destructive">
-            you crossed over into a broken route
+          <p className="mt-2 font-mono text-[11px] uppercase tracking-[0.3em] text-destructive">
+            this route never existed
           </p>
-          <p className="mx-auto mt-3 max-w-lg text-sm leading-6 text-muted-foreground">
-            That URL never existed — or Vecna tore it down. Hold to grow a vine
-            from the platform's edge, release to drop it across the gap, and walk
-            him onto the next platform. Miss, and the abyss takes him.
+          <p className="mx-auto mt-4 max-w-md text-sm leading-6 text-muted-foreground">
+            The page you asked for is not on this side. Your drops, messages and
+            session are exactly where you left them.
           </p>
         </motion.div>
 
-        <motion.div
-          initial={{ opacity: 0, scale: 0.98 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.15, duration: 0.5 }}
-          className="w-full"
+        <motion.button
+          type="button"
+          onClick={backToTheArchive}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.12, duration: 0.4, ease: "easeOut" }}
+          whileHover={{ y: -2 }}
+          whileTap={{ scale: 0.985 }}
+          aria-label="Back to The Archive"
+          className="group relative flex h-14 w-full max-w-md cursor-pointer items-center justify-center gap-3 overflow-hidden rounded-xl border border-rose-500/60 bg-gradient-to-b from-[#2a0309] to-[#0a0103] px-6 font-mono text-sm font-bold uppercase tracking-[0.22em] text-rose-50 shadow-[0_0_0_1px_rgba(255,40,80,0.15),0_18px_50px_-12px_rgba(220,20,60,0.65)] transition-colors hover:border-rose-400 hover:from-[#3a0410] hover:to-[#120106] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70"
         >
-          <VecnaVines />
-        </motion.div>
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-rose-300/70 to-transparent"
+          />
+          <ArrowLeft
+            className="size-4 shrink-0 text-rose-300 transition-transform group-hover:-translate-x-1"
+            aria-hidden
+          />
+          Back to The Archive
+        </motion.button>
 
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 rounded-xl border border-primary/60 bg-primary/10 px-4 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/20"
-          >
-            <Home className="size-4" /> Back to The Archive
-          </Link>
-          <button
-            type="button"
-            onClick={() => navigate("/dashboard")}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-muted-foreground transition-colors hover:text-foreground"
-          >
-            Open The Grid
-          </button>
-        </div>
-
-        <p className="text-center font-mono text-[10px] text-muted-foreground/70">
-          All Rights Reserved — Main owner and creator: Zarif Sarker
+        <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-muted-foreground/60">
+          Hawkins Lab — The Archive
         </p>
       </main>
     </div>

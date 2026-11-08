@@ -143,11 +143,9 @@ function buildMenu(win) {
           accelerator: "CmdOrCtrl+3",
           click: send("go-reserve"),
         },
-        {
-          label: "Community",
-          accelerator: "CmdOrCtrl+4",
-          click: send("go-community"),
-        },
+        // Community is hidden from every navigation surface while it is listed
+        // in src/lib/module-visibility.ts. The `go-community` handler remains
+        // wired in DesktopMenubar, so restoring the module also restores it here.
         { type: "separator" },
         { label: "Themes, Music, UI & Scaling Presets", click: send("go-themes") },
         { label: "Profile", click: send("go-profile") },

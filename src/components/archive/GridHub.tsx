@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
 import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
+import { isModuleHidden } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 import {
   BarChart3,
@@ -48,6 +49,8 @@ interface Tile {
   icon: typeof Droplets;
   /** Rendered as a small badge — administrative tiles mark themselves. */
   subtitle?: string;
+  /** Checked against the hidden-module registry (src/lib/module-visibility). */
+  moduleKey?: string;
 }
 
 const TILES: Tile[] = [
@@ -60,24 +63,24 @@ const TILES: Tile[] = [
   // Cerebro Studio absorbed the old VFX Studio module: the full CapCut-class
   // editing suite now runs from one console, and every Pro feature on it is
   // unlocked for free.
-  { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "pink", icon: Disc, subtitle: "All Pro · Free" },
-  { label: "Voice Notebook", tag: "voice", to: "/dashboard/tools/voice", accent: "amber", icon: Mic, subtitle: "Premium" },
+  { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "pink", icon: Disc, subtitle: "All Pro · Free", moduleKey: "cerebro" },
+  { label: "Voice Notebook", tag: "voice", to: "/dashboard/tools/voice", accent: "amber", icon: Mic, subtitle: "Premium", moduleKey: "voice" },
   { label: "Vault Drop", tag: "vault", to: "/dashboard/reserve", accent: "emerald", icon: Briefcase },
-  { label: "Audio Command", tag: "audio", to: "/dashboard/modules/audio", accent: "pink", icon: Radio },
+  { label: "Audio Command", tag: "audio", to: "/dashboard/modules/audio", accent: "pink", icon: Radio, moduleKey: "audio" },
   { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
   { label: "Security PIN Hub", tag: "pin", to: "/dashboard/modules/pin", accent: "emerald", icon: Lock },
-  { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users },
+  { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
   { label: "API Integrations", tag: "api", to: "/dashboard/modules/api", accent: "cyan", icon: KeyRound },
   { label: "Nina Project", tag: "nina", to: "/dashboard/nina", accent: "cyan", icon: Ghost },
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
-  { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users },
+  { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
   { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Settings },
   // Dedicated administrative tile. /dashboard/settings is per-user only; every
   // master-privilege surface (Hellfire, Lighthouse, Tag Pins, bulk Pro codes,
   // system API keys) lives behind this route and is owner-gated server-side.
   { label: "Master Controls", tag: "master", to: "/dashboard/master", accent: "pink", icon: Crown, subtitle: "Master Owner Only" },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
-  { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar },
+  { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },
   // The two administrative tiles are pinned to the very bottom of The Grid and
   // rendered for the Master Owner only — never for members or Co-Owners.
@@ -121,8 +124,9 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
   const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email);
   const tiles = TILES.filter(
     (tile) =>
-      isMaster ||
-      (tile.tag !== "trash" && tile.tag !== "stats" && tile.tag !== "master"),
+      !isModuleHidden(tile.moduleKey) &&
+      (isMaster ||
+        (tile.tag !== "trash" && tile.tag !== "stats" && tile.tag !== "master")),
   );
 
   return (

@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useOfflineQueueRuntime } from "@/hooks/use-offline-queue";
 import { isOwnerTag } from "@/lib/owner";
+import { isModuleHidden } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 import { useQuery } from "convex/react";
 import {
@@ -59,26 +60,32 @@ import { AccountDrawer } from "./AccountDrawer";
 import { MusicDock } from "./MusicDock";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
-const NAV = [
-  { to: "/dashboard", label: "The Grid", icon: Grid3X3, end: true },
-  { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true },
-  { to: "/dashboard/ai", label: "AI Studio", icon: Bot, end: true },
-  { to: "/dashboard/nina", label: "Nina Project", icon: Ghost, end: true },
-  { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true },
-  { to: "/dashboard/community", label: "Community", icon: Users, end: true },
-  { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true },
-  { to: "/dashboard/tools/cerebro", label: "Cerebro", icon: Sparkles, end: true },
-  { to: "/dashboard/tools/studio", label: "Archive Studio", icon: Wand2, end: true },
-  { to: "/dashboard/tools/radar", label: "Radar", icon: Radar, end: true },
-  { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true },
-  {
-    to: "/dashboard/themes",
-    label: "Themes, Music, UI & Scaling Presets",
-    icon: Palette,
-    end: true,
-  },
-  { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true },
-] as const;
+// Modules listed in `src/lib/module-visibility.ts` are filtered out of every
+// navigation surface here. Their routes and components stay mounted; only the
+// visible entry points disappear.
+const NAV = (
+  [
+    { to: "/dashboard", label: "The Grid", icon: Grid3X3, end: true, moduleKey: "grid" },
+    { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true, moduleKey: "dms" },
+    { to: "/dashboard/ai", label: "AI Studio", icon: Bot, end: true, moduleKey: "ai" },
+    { to: "/dashboard/nina", label: "Nina Project", icon: Ghost, end: true, moduleKey: "nina" },
+    { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true, moduleKey: "forums" },
+    { to: "/dashboard/community", label: "Community", icon: Users, end: true, moduleKey: "community" },
+    { to: "/dashboard/reserve", label: "Reserve", icon: ShieldCheck, end: true, moduleKey: "reserve" },
+    { to: "/dashboard/tools/cerebro", label: "Cerebro", icon: Sparkles, end: true, moduleKey: "cerebro" },
+    { to: "/dashboard/tools/studio", label: "Archive Studio", icon: Wand2, end: true, moduleKey: "studio" },
+    { to: "/dashboard/tools/radar", label: "Radar", icon: Radar, end: true, moduleKey: "radar" },
+    { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true, moduleKey: "shield" },
+    {
+      to: "/dashboard/themes",
+      label: "Themes, Music, UI & Scaling Presets",
+      icon: Palette,
+      end: true,
+      moduleKey: "themes",
+    },
+    { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true, moduleKey: "settings" },
+  ] as const
+).filter(({ moduleKey }) => !isModuleHidden(moduleKey));
 
 /**
  * Secondary destinations — the GridHub tiles and the module console.
@@ -89,16 +96,18 @@ const NAV = [
  * drawer shipped without them and phone users lost every one of these
  * sections the moment their viewport went small.
  */
-const MODULE_NAV = [
-  { to: "/dashboard/users", label: "User Directory", icon: Users, ownerOnly: false },
-  { to: "/dashboard/tools/voice", label: "Voice Notebook", icon: Mic, ownerOnly: false },
-  { to: "/dashboard/modules/audio", label: "Audio Command", icon: Radio, ownerOnly: false },
-  { to: "/dashboard/modules/logs", label: "System Logs", icon: HardDrive, ownerOnly: false },
-  { to: "/dashboard/modules/pin", label: "Security PIN Hub", icon: Lock, ownerOnly: false },
-  { to: "/dashboard/modules/analytics", label: "Analytics", icon: BarChart3, ownerOnly: false },
-  { to: "/dashboard/modules/api", label: "API Integrations", icon: KeyRound, ownerOnly: false },
-  { to: "/dashboard/master", label: "Master Controls", icon: Flame, ownerOnly: true },
-] as const;
+const MODULE_NAV = (
+  [
+    { to: "/dashboard/users", label: "User Directory", icon: Users, ownerOnly: false, moduleKey: "users" },
+    { to: "/dashboard/tools/voice", label: "Voice Notebook", icon: Mic, ownerOnly: false, moduleKey: "voice" },
+    { to: "/dashboard/modules/audio", label: "Audio Command", icon: Radio, ownerOnly: false, moduleKey: "audio" },
+    { to: "/dashboard/modules/logs", label: "System Logs", icon: HardDrive, ownerOnly: false, moduleKey: "logs" },
+    { to: "/dashboard/modules/pin", label: "Security PIN Hub", icon: Lock, ownerOnly: false, moduleKey: "pin" },
+    { to: "/dashboard/modules/analytics", label: "Analytics", icon: BarChart3, ownerOnly: false, moduleKey: "analytics" },
+    { to: "/dashboard/modules/api", label: "API Integrations", icon: KeyRound, ownerOnly: false, moduleKey: "api" },
+    { to: "/dashboard/master", label: "Master Controls", icon: Flame, ownerOnly: true, moduleKey: "master" },
+  ] as const
+).filter(({ moduleKey }) => !isModuleHidden(moduleKey));
 
 /**
  * The persistent mobile bottom bar — four primary destinations, in thumb

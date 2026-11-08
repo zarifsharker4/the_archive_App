@@ -129,9 +129,9 @@ export default function Landing() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
-  // Splash-screen fourth author credit: visibility + name are commanded from
+  // Footer credits: all four author names are edited by the Master Owner from
   // Master Controls and read publicly here, pre-auth, on the guest splash.
-  const splashCredits = useQuery(api.appSettings.getSplashCredits);
+  const footerCredits = useQuery(api.appSettings.getFooterCredits);
   const { autoTheme, setAutoTheme } = useTheme();
   const [guestBusy, setGuestBusy] = useState(false);
 
@@ -712,22 +712,17 @@ export default function Landing() {
               All Rights Reserved
             </span>
             <span className="mt-2 block text-muted-foreground">
-              Main owner and creator: Zarif Sarker
+              Master author and creator: {footerCredits?.masterAuthor ?? "Zarif Sarker"}
             </span>
             <span className="mt-1 block text-muted-foreground">
-              Advisor 1: Tawhid Ahmed Doha
+              Co-author 1: {footerCredits?.coAuthor1 ?? "Tawhid Ahmed Doha"}
             </span>
             <span className="mt-1 block text-muted-foreground">
-              Advisor 2: Ozayer ibne abedin
+              Co-author 2: {footerCredits?.coAuthor2 ?? "Ozayer ibne abedin"}
             </span>
-            {/* Fourth author credit — dynamically toggleable (visibility +
-                display name) from Master Controls; this public read works from
-                the logged-out splash. */}
-            {splashCredits?.showFourthAuthor && (
-              <span className="mt-1 block text-muted-foreground">
-                Fourth author contributor: {splashCredits.fourthAuthor}
-              </span>
-            )}
+            <span className="mt-1 block text-muted-foreground">
+              Co-author 3: {footerCredits?.coAuthor3 ?? "Co-Creator 4"}
+            </span>
           </p>
         </div>
       </footer>

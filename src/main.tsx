@@ -148,8 +148,8 @@ const UserDirectoryPage = lazy(() =>
 // forwards into the app, so a signed-out share survives the auth detour.
 const ShareTargetPage = lazy(() => import("./pages/ShareTargetPage.tsx"));
 const PwaOpenPage = lazy(() => import("./pages/PwaOpenPage.tsx"));
-// Dedicated upside-down 404: any unknown public URL lands on the Vecna's Vines
-// error page instead of a silent redirect.
+// Dedicated upside-down 404: any unknown public URL lands on the minimal error
+// page instead of a silent redirect.
 const NotFoundPage = lazy(() => import("./pages/NotFound.tsx"));
 
 // PWA: register the offline-capable service worker.
@@ -633,9 +633,9 @@ createRoot(document.getElementById("root")!).render(
                 {/* Unknown dashboard URL → back to The Grid, never a 404. */}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Route>
-              {/* Unknown public URL → the dedicated upside-down 404 with the
-                  Vecna's Vines mini-game. A signed-in escape hatch (“Back to
-                  The Archive”) lives on the page itself. */}
+              {/* Unknown public URL → the minimalist upside-down 404. Its one
+                  wide button routes signed-in users to the dashboard and
+                  guests to the entry landing. */}
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Suspense>

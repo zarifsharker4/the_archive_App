@@ -331,6 +331,98 @@ export function SplashCreditCommandCard() {
 }
 
 /**
+ * Footer credits — the four author names at the bottom of the landing page.
+ *
+ * Master Owner only (enforced again server-side). One save writes all four
+ * names, so the footer can be corrected from the UI without touching source.
+ */
+const FOOTER_FIELDS = [
+  { key: "masterAuthor", label: "Master author", hint: "Main owner and creator" },
+  { key: "coAuthor1", label: "Co-author 1", hint: "First co-author" },
+  { key: "coAuthor2", label: "Co-author 2", hint: "Second co-author" },
+  { key: "coAuthor3", label: "Co-author 3", hint: "Third co-author" },
+] as const;
+
+type FooterFieldKey = (typeof FOOTER_FIELDS)[number]["key"];
+
+export function FooterCreditsCard() {
+  const credits = useQuery(api.appSettings.getFooterCredits);
+  const save = useMutation(api.appSettings.setFooterCredits);
+  const [draft, setDraft] = useState<Partial<Record<FooterFieldKey, string>>>(
+    {},
+  );
+  const [busy, setBusy] = useState(false);
+
+  const valueFor = (key: FooterFieldKey) =>
+    draft[key] ?? credits?.[key] ?? "";
+
+  const submit = async () => {
+    if (busy || !credits) return;
+    setBusy(true);
+    try {
+      await save({
+        masterAuthor: valueFor("masterAuthor"),
+        coAuthor1: valueFor("coAuthor1"),
+        coAuthor2: valueFor("coAuthor2"),
+        coAuthor3: valueFor("coAuthor3"),
+      });
+      toast.success("Footer credits updated");
+      setDraft({});
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save credits");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="glass rounded-2xl border-primary/30 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Users2 className="size-4 text-primary" />
+        Footer Credits
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Edit all four author names printed under &ldquo;All Rights Reserved&rdquo; at the
+        bottom of the landing page. Changes are stored in the backend and apply
+        immediately for every visitor — no source edit required.
+      </p>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {FOOTER_FIELDS.map((field) => (
+          <label key={field.key} className="block">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              {field.label}
+            </span>
+            <input
+              value={valueFor(field.key)}
+              onChange={(event) =>
+                setDraft((prev) => ({
+                  ...prev,
+                  [field.key]: event.target.value.slice(0, 80),
+                }))
+              }
+              placeholder={credits ? field.hint : "loading…"}
+              aria-label={`${field.label} display name`}
+              className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+            />
+          </label>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        disabled={busy || !credits}
+        onClick={() => void submit()}
+        className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+      >
+        <Check className="size-3.5" />
+        {busy ? "Saving…" : "Save credits"}
+      </button>
+    </section>
+  );
+}
+
+/**
  * Key management block (system-wide OpenRouter + Harrington AI master key),
  * plus the deployment-vs-saved overview rendered under it.
  */

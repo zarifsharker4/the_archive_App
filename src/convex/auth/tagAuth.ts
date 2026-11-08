@@ -3,6 +3,7 @@ import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { sendAuthCode } from "./emailOtp";
+import { cleanAuthError } from "./cleanError";
 
 /**
  * tag-auth — sign in with the account's @tag plus one proof.
@@ -64,9 +65,7 @@ export const tagAuth = ConvexCredentials({
         intent,
       });
     } catch (err) {
-      throw new Error(
-        err instanceof Error ? err.message : "Sign-in validation failed.",
-      );
+      throw cleanAuthError(err, "Sign-in validation failed.");
     }
 
     if (result.kind === "code_sent") {
@@ -86,9 +85,7 @@ export const tagAuth = ConvexCredentials({
         account: { id: accountId },
       });
     } catch (err) {
-      throw new Error(
-        err instanceof Error ? err.message : "Could not finish signing in.",
-      );
+      throw cleanAuthError(err, "Could not finish signing in.");
     }
     if (existing) return { userId: existing.user._id };
 
@@ -106,9 +103,7 @@ export const tagAuth = ConvexCredentials({
         shouldLinkViaEmail: true,
       });
     } catch (err) {
-      throw new Error(
-        err instanceof Error ? err.message : "Could not finish signing in.",
-      );
+      throw cleanAuthError(err, "Could not finish signing in.");
     }
 
     return { userId: created.user._id };
