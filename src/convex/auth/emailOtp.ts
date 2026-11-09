@@ -239,8 +239,18 @@ export async function sendAuthCode(email: string, token: string): Promise<void> 
     template_params: templateParams,
   });
 
-  const body = (await readBody(response)).trim();
-  if (!response.ok) throw providerError(response, body);
+  // Log the exact HTTP status and a safe truncation of the response body so we
+  // can see what EmailJS actually returned without ever leaking secrets.
+  const body = (await response.text()).trim();
+  console.error(
+    `[auth-email] EmailJS HTTP ${response.status} (service ${config.serviceId}, template ${config.templateId})`,
+    body ? `: ${body.slice(0, 200)}` : "",
+  );
+
+  if (!response.ok) {
+    // Provider-level error (non-2xx); log and fail closed.
+    throw providerError(response, body);
+  }
 
   // EmailJS answers a successful send with HTTP 200 and the exact body "OK".
   // A 2xx carrying anything else (a captive portal, a proxy error page) is not
@@ -280,14 +290,6 @@ async function postEmailJs(
     throw new Error(DELIVERY_FAILED);
   } finally {
     clearTimeout(timer);
-  }
-}
-
-async function readBody(response: Response): Promise<string> {
-  try {
-    return await response.text();
-  } catch {
-    return "";
   }
 }
 
