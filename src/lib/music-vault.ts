@@ -36,7 +36,7 @@ export interface MusicTrack {
   /** Deterministic seed for the bundled offline stem renderer. */
   seed: number;
   bpm: number;
-  /** Freeform liner notes set by the Master Owner, when one exists. */
+  /** Freeform liner notes set by the Dungeon Master, when one exists. */
   info?: string;
   /** Server upload time (ms) for owner-added tracks; absent in the catalogue. */
   uploadedAt?: number;
@@ -457,7 +457,7 @@ export function trackIndex(id: string): number {
 
 /**
  * Every playable track, in vault order: the curated catalogue first, then the
- * Master Owner's uploaded tracks.
+ * Dungeon Master's uploaded tracks.
  *
  * This — not `MUSIC_TRACKS` — is what the player steps through. The catalogue
  * alone was why a newly uploaded custom track was never reached by Next, Loop
@@ -479,7 +479,7 @@ export function siblingTrack(id: string, direction: 1 | -1): MusicTrack | null {
 }
 
 /**
- * Master-Owner-added tracks (`custom-…` ids, see `convex/music.ts`).
+ * Dungeon Master-added tracks (`custom-…` ids, see `convex/music.ts`).
  *
  * The catalogue above is fixed at build time, but the Music Vault must accept
  * new uploads and delete them again, live. Those rows arrive through the
@@ -561,7 +561,7 @@ export function registerCustomTracks(rows: readonly CustomTrackRow[]): void {
 }
 
 /**
- * Master-Owner overrides on top of the vault.
+ * Dungeon Master overrides on top of the vault.
  *
  * Renames, corrected artists, liner notes and deletions live server-side (see
  * `music.overrides` in `convex/music.ts`) and are applied at read time, so the

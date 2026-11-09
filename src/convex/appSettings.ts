@@ -6,7 +6,7 @@ import { isOwnerHandle } from "../lib/entitlements";
 /**
  * Global app display settings (Master Controls).
  *
- * Deployment-wide switches the Master Owner controls from one panel —
+ * Deployment-wide switches the Dungeon Master controls from one panel —
  * currently only the splash-screen fourth author credit (enable/disable +
  * rename), but the key/value row shape is extensible.
  *
@@ -60,10 +60,10 @@ export const setSplashCredits = mutation({
   handler: async (ctx, { showFourthAuthor, fourthAuthor }) => {
     const { user } = await requireUser(ctx);
     if (!isOwnerTag(user.tag) && !isOwnerHandle(user.tag)) {
-      throw new Error("Master owner privileges required");
+      throw new Error("Dungeon Master privileges required");
     }
     if (isQuarantined(user)) {
-      throw new Error("Master owner privileges required");
+      throw new Error("Dungeon Master privileges required");
     }
     const cleanName = (fourthAuthor ?? "").trim() || DEFAULT_CREDITS.fourthAuthor;
 
@@ -142,10 +142,10 @@ export const setFooterCredits = mutation({
   handler: async (ctx, names): Promise<FooterCredits> => {
     const { user } = await requireUser(ctx);
     if (!isOwnerTag(user.tag) && !isOwnerHandle(user.tag)) {
-      throw new Error("Master owner privileges required");
+      throw new Error("Dungeon Master privileges required");
     }
     if (isQuarantined(user)) {
-      throw new Error("Master owner privileges required");
+      throw new Error("Dungeon Master privileges required");
     }
 
     const clean = (value: string, fallback: string) =>

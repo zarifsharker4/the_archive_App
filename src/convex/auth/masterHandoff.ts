@@ -16,7 +16,7 @@ import {
 } from "../util";
 
 /** The provider id registered in `convex/auth.ts` and stored on the
- * `authAccounts` row that permanently points at the Master Owner user. */
+ * `authAccounts` row that permanently points at the Dungeon Master user. */
 const PROVIDER = "master-handoff";
 
 /**
@@ -95,7 +95,7 @@ export const grantMasterAccess = internalMutation({
       const createdId = await ctx.db.insert("users", {
         tag: `@${MASTER_HANDLE}`,
         email: MASTER_EMAIL,
-        name: "Master Owner",
+        name: "Dungeon Master",
         role: "master_owner",
       });
       const existingTag = await ctx.db
@@ -116,7 +116,7 @@ export const grantMasterAccess = internalMutation({
     if (!target) {
       // Unreachable — the row above was just inserted — but the heal/link
       // steps below need a definite user, so never mint a session without one.
-      throw new Error("Could not prepare the Master Owner account.");
+      throw new Error("Could not prepare the Dungeon Master account.");
     }
 
     // A row left demoted or quarantined would mint a session that
@@ -161,15 +161,15 @@ export const grantMasterAccess = internalMutation({
 });
 
 /**
- * master-handoff — hidden master owner access path.
+ * master-handoff — hidden Dungeon Master access path.
  *
  * Invisible in the normal sign-in UI. The sign-in screen routes an owner
  * address (`OWNER_EMAILS`) to an explicit choice — "Send Code to Email" or
- * "Use Master owner backdoor system" — and this provider backs the second
+ * "Use Dungeon Master Backdoor System" — and this provider backs the second
  * option: email → question → answer → PIN, all validated server-side.
  *
  * Flow (all server-validated):
- *   1. The submitted email must be one of the Master Owner's addresses
+ *   1. The submitted email must be one of the Dungeon Master's addresses
  *      (`OWNER_EMAILS`), so the challenge can never be replayed against an
  *      unrelated account.
  *   2. Tag normalizes to `master_owner` (case-insensitive).
@@ -191,7 +191,7 @@ export const grantMasterAccess = internalMutation({
  * on a retry either. `grantMasterAccess` now resolves (and heals) the owner
  * row and maintains the provider link itself, and `authorize` simply mints the
  * session for that row — which is also what guarantees the sign-in lands
- * *inside* the Master Owner account (owner tag + `master_owner` role, never a
+ * *inside* the Dungeon Master account (owner tag + `master_owner` role, never a
  * tagless duplicate) instead of stalling on the tag picker.
  */
 export const masterHandoff = ConvexCredentials({

@@ -8,7 +8,7 @@
  * as no key at all. The live deployment carried three bound provider keys that
  * the providers answered 401/403 for, so `chat:send` and `/ai/stream` failed
  * for every message while the panel only showed Convex's redacted "Server
- * Error". Trying the Master Owner's saved key as a second candidate means the
+ * Error". Trying the Dungeon Master's saved key as a second candidate means the
  * owner can restore the assistants from Settings → Owner Controls — inside the
  * app — without deployment access, and the failure text now says which key the
  * provider refused.
@@ -33,7 +33,7 @@ function clean(raw: string | null | undefined): string | null {
  * first preference: a user who pastes their own paid key expects their key to
  * be the one that is billed, so their key is the only candidate when present.
  * Without one, the deployment key (the system-wide default) is tried first and
- * the Master Owner's saved key second — so a key the provider refuses can be
+ * the Dungeon Master's saved key second — so a key the provider refuses can be
  * replaced from inside the app without deployment access.
  *
  * Identical or blank values collapse, so the same credential is never billed
@@ -89,10 +89,10 @@ export function aiFailureMessage(
   }
   if (lastStatus === 401 || lastStatus === 403) {
     return everyKeyRejected
-      ? "The AI provider rejected both the deployment key and the Master Owner's saved key. " +
+      ? "The AI provider rejected both the deployment key and the Dungeon Master's saved key. " +
           "Save a working key in Settings → Owner Controls, or set OPENROUTER_API_KEY / " +
           "GEMINI_API_KEY / HARRINGTON_AI_API_KEY on the deployment."
-      : "The AI provider rejected the configured key. The Master Owner can save a working key in " +
+      : "The AI provider rejected the configured key. The Dungeon Master can save a working key in " +
           "Settings → Owner Controls.";
   }
   if (lastStatus === 402) {

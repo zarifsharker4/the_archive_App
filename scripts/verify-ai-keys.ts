@@ -5,7 +5,7 @@
  * refused (401/403), and the client only ever saw Convex's redacted "Server
  * Error", so there was no way to tell "no key configured" from "key rejected"
  * from "out of credit". These checks pin the ordering (deployment key first,
- * Master Owner's saved key second, no duplicates, no blank values) and the exact
+ * Dungeon Master's saved key second, no duplicates, no blank values) and the exact
  * sentence each status produces.
  *
  * Run: bun run verify:ai-keys
@@ -27,7 +27,7 @@ const ok = (name: string, cond: boolean, detail = "") => {
 console.log("\n[1] Candidate order and de-duplication");
 const both = keyCandidates("deployment-key", "master-key");
 ok("deployment key is tried first", both[0]?.source === "deployment");
-ok("Master Owner key is the second chance", both[1]?.source === "master");
+ok("Dungeon Master key is the second chance", both[1]?.source === "master");
 ok("exactly two candidates", both.length === 2, `${both.length}`);
 
 const onlyDeployment = keyCandidates("deployment-key", null);

@@ -179,7 +179,7 @@ export const downloadCheck = internalMutation({
       .first();
     if (!row) return null;
     if (row.ownerId !== userId) {
-      // Master-owner override: the master may download any registered file.
+      // Dungeon Master override: the master may download any registered file.
       const me = await ctx.db.get(userId);
       if (!me || !isOwnerTag(me.tag)) {
         // Community shares are shared files by design — registered with a

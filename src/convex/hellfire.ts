@@ -15,7 +15,7 @@ import {
 /**
  * Hellfire Account Wipe Engine (Specification Section 3).
  *
- * Master-owner only. Destroys a target account's profile record, every linked
+ * Dungeon Master only. Destroys a target account's profile record, every linked
  * artifact (drops, DM attachments, ghost messages, community files, burn notes,
  * voice notes), the whole social-graph edge set, and all push subscriptions —
  * then force-terminates every live session so the target is logged out and
@@ -85,7 +85,7 @@ async function requireMaster(ctx: { auth: Auth; db: { get: (id: Id<"users">) => 
   if (!userId) throw new Error("Sign in required");
   const me = await ctx.db.get(userId);
   if (!me) throw new Error("Sign in required");
-  if (!isOwner(me)) throw new Error("Master owner privileges required (@Zarif_Sarker only)");
+  if (!isOwner(me)) throw new Error("Dungeon Master privileges required (@Zarif_Sarker only)");
   return me;
 }
 
@@ -144,7 +144,7 @@ async function resolveTarget(db: DatabaseReader, tag: string): Promise<Doc<"user
       if (target) break;
     }
   if (!target) throw new Error(`No account found for "${tag}"`);
-  if (isOwner(target)) throw new Error("Refusing to wipe the master owner account");
+  if (isOwner(target)) throw new Error("Refusing to wipe the Dungeon Master account");
   return target;
 }
 
@@ -456,7 +456,7 @@ export const _requireMaster = internalQuery({
     if (!userId) throw new Error("Sign in required");
     const me = await ctx.db.get(userId);
     if (!me) throw new Error("Sign in required");
-    if (!isOwner(me)) throw new Error("Master owner privileges required (@Zarif_Sarker only)");
+    if (!isOwner(me)) throw new Error("Dungeon Master privileges required (@Zarif_Sarker only)");
     return { _id: me._id, hellfirePinHash: me.hellfirePinHash ?? null, tag: me.tag ?? null };
   },
 });
@@ -523,7 +523,7 @@ export const _markQuarantined = internalMutation({
   handler: async (ctx, { userId, byId, reason }): Promise<QuarantineRecord> => {
     const target = await ctx.db.get(userId);
     if (!target) throw new Error("Account no longer exists");
-    if (isOwner(target)) throw new Error("Refusing to quarantine the master owner account");
+    if (isOwner(target)) throw new Error("Refusing to quarantine the Dungeon Master account");
 
     await ctx.db.patch(userId, {
       quarantined: true,
@@ -724,7 +724,7 @@ export const deleteMyAccount = action({
     const me = await ctx.runQuery(internal.hellfire._selfAccount, {});
     const userId = me._id;
     if (me.isMaster) {
-      throw new Error("The master owner account cannot be self-deleted");
+      throw new Error("The Dungeon Master account cannot be self-deleted");
     }
     await ctx.runMutation(internal.hellfire._sweepTarget, { userId });
     try {

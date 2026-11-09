@@ -10,7 +10,7 @@ export const ROLES = {
   /** Secondary Owner: may mint Pro referral links once unlocked by the Master. */
   SECONDARY_OWNER: "secondary_owner",
   /**
-   * Master Owner. This is the explicit role written on the @Zarif_Sarker row;
+   * Dungeon Master. This is the explicit role written on the @Zarif_Sarker row;
    * server-side privileges are still resolved from the tag (`isOwner`) so a
    * stray role value can never grant access on its own.
    */
@@ -117,7 +117,7 @@ const schema = defineSchema(
       tagLoginCodeSentAt: v.optional(v.number()),
 
       // ── Master / Secondary Owner key material (Section 5 vault) ──────
-      // Master owner (@Zarif_Sarker) is granted these three 4-digit keys.
+      // Dungeon Master (@Zarif_Sarker) is granted these three 4-digit keys.
       // Only hashes are persisted; the vault re-derives the plaintext from
       // the operator's input at unlock time.
       isSecondaryOwner: v.optional(v.boolean()),
@@ -129,8 +129,8 @@ const schema = defineSchema(
       ownerAccessPinHash: v.optional(v.string()),
       // hash of the 4-digit "Master Pro Key" (grants the owner Pro tools)
       masterProKeyHash: v.optional(v.string()),
-      // ── Master Owner system-wide API keys (Section: Global API Key Override) ──
-      // The Master Owner (@Zarif_Sarker) can store system-wide API keys here.
+      // ── Dungeon Master system-wide API keys (Section: Global API Key Override) ──
+      // The Dungeon Master (@Zarif_Sarker) can store system-wide API keys here.
       // All standard users and @Guest sessions route through these keys.
       // Stored as plaintext (encrypted at rest by Convex) — only the owner can read/write.
       openrouterApiKey: v.optional(v.string()),
@@ -155,7 +155,7 @@ const schema = defineSchema(
       // ── Quarantine (Co-Owner wipe / Master restore) ──────────────────
       // A quarantined account is signed out and invisible everywhere in the
       // app, but NOTHING is destroyed: the profile, credentials, artifacts and
-      // social edges are all retained so the Master Owner can restore it whole.
+      // social edges are all retained so the Dungeon Master can restore it whole.
       // An absolute purge (master, or self-delete) deletes the row outright
       // instead — see `hellfire.ts`.
       quarantined: v.optional(v.boolean()),
@@ -412,7 +412,7 @@ const schema = defineSchema(
       .index("by_daily_pin", ["dailyPin"]),
 
     // ── Global app settings (Master Controls) ───────────────────────────
-    // Key/value rows for deployment-wide display switches the Master Owner
+    // Key/value rows for deployment-wide display switches the Dungeon Master
     // controls, e.g. the splash-screen fourth author credit. One row per key.
     appSettings: defineTable({
       key: v.string(),
@@ -426,7 +426,7 @@ const schema = defineSchema(
 
     // ── Footer credits (Master Controls) ────────────────────────────────
     // The four author names printed at the bottom of the landing page. One
-    // row, keyed `footer.credits`; only the Master Owner can write it.
+    // row, keyed `footer.credits`; only the Dungeon Master can write it.
     footerCredits: defineTable({
       key: v.string(),
       masterAuthor: v.string(),
@@ -636,7 +636,7 @@ const schema = defineSchema(
     // One row per curated catalogue id. The audio bytes live in Convex Storage;
     // the row only maps a stable track id ("kids", "eulogy", …) to the uploaded
     // file, so the frontend can stream or download the *real* track from the
-    // cloud instead of guessing at a bucket path. Upload is Master-owner only.
+    // cloud instead of guessing at a bucket path. Upload is Dungeon Master only.
     musicTracks: defineTable({
       /** Stable catalogue id from `src/lib/music-vault.ts`, or `custom-…`. */
       trackId: v.string(),
@@ -647,7 +647,7 @@ const schema = defineSchema(
       mime: v.string(),
       uploadedAt: v.number(),
       uploadedBy: v.optional(v.id("users")),
-      /** True for Master-Owner-added tracks outside the fixed catalogue. */
+      /** True for Dungeon Master-added tracks outside the fixed catalogue. */
       custom: v.optional(v.boolean()),
       /** Metadata carried by custom tracks so every client can render them. */
       title: v.optional(v.string()),
@@ -658,7 +658,7 @@ const schema = defineSchema(
       durationSec: v.optional(v.number()),
     }).index("by_track", ["trackId"]),
 
-    // Master-Owner edits and removals on TOP of the vault (see `music.ts`).
+    // Dungeon Master edits and removals on TOP of the vault (see `music.ts`).
     //
     // The catalogue lives in the frontend registry and the uploaded bytes live
     // in `musicTracks`; folding edits into either would mean rewriting shipped
@@ -682,7 +682,7 @@ const schema = defineSchema(
       updatedBy: v.optional(v.id("users")),
     }).index("by_track", ["trackId"]),
 
-    // Master-Owner theme renames (see `themeOverrides.ts`).
+    // Dungeon Master theme renames (see `themeOverrides.ts`).
     //
     // The 30-theme registry is compiled into the bundle, so a rename is stored
     // here as a delta: the display label + tagline for one catalogue id. The

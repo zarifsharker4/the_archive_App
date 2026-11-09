@@ -8,7 +8,7 @@ import { makePinHash } from "@/lib/pin";
 /**
  * Hellfire Account Wipe panel (Specification Section 3).
  *
- * Renders only for the Master Owner (@Zarif_Sarker). Requires the target tag
+ * Renders only for the Dungeon Master (@Zarif_Sarker). Requires the target tag
  * and the 4-digit Hellfire Wipe PIN, shows exactly what would be destroyed,
  * and demands the tag be typed back before the sweep runs.
  */
@@ -36,7 +36,7 @@ export function HellfirePanel() {
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Master Owner only. Permanently erases an account: profile, drops, DMs,
+        Exclusive for Dungeon Master. Permanently erases an account: profile, drops, DMs,
         ghost messages, community files, burn notes, voice notes, the social
         graph and every active session. There is no recovery.
       </p>

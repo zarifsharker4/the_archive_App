@@ -335,7 +335,7 @@ export const deleteDrop = mutation({
 });
 
 /**
- * The Trash & Quarantine bin — Master Owner only.
+ * The Trash & Quarantine bin — Dungeon Master only.
  *
  * This used to hand every signed-in member their own Recycle Bin. Trash &
  * Quarantine is an administrative surface (it is the place where quarantined
@@ -494,7 +494,7 @@ export const setReserved = mutation({
   },
 });
 
-// ── Master Owner feed governance ──────────────────────────────────────────
+// ── Dungeon Master feed governance ──────────────────────────────────────────
 // The Master can govern ANY drop in The Feed: delete it, lock or unlock it
 // with a 4-digit PIN, or re-assign its privacy (public grid ↔ private
 // reserve). `isOwner` is re-checked server-side in every entry point, so the
@@ -505,7 +505,7 @@ export const ownerDeleteDrop = mutation({
   args: { postId: v.id("posts") },
   handler: async (ctx, { postId }) => {
     const { user } = await requireUser(ctx);
-    if (!isOwner(user)) throw new Error("Master owner privileges required");
+    if (!isOwner(user)) throw new Error("Dungeon Master privileges required");
     const post = await ctx.db.get(postId);
     if (!post) return { deleted: false, ownerTag: null as string | null };
     const versions = await ctx.db
@@ -523,7 +523,7 @@ export const ownerSetDropPin = mutation({
   args: { postId: v.id("posts"), pinHash: v.optional(v.string()) },
   handler: async (ctx, { postId, pinHash }) => {
     const { user } = await requireUser(ctx);
-    if (!isOwner(user)) throw new Error("Master owner privileges required");
+    if (!isOwner(user)) throw new Error("Dungeon Master privileges required");
     const post = await ctx.db.get(postId);
     if (!post) throw new Error("Drop not found");
     if (pinHash !== undefined && !PIN_HASH_RE.test(pinHash)) {
@@ -539,7 +539,7 @@ export const ownerSetDropPrivacy = mutation({
   args: { postId: v.id("posts"), reserved: v.boolean() },
   handler: async (ctx, { postId, reserved }) => {
     const { user } = await requireUser(ctx);
-    if (!isOwner(user)) throw new Error("Master owner privileges required");
+    if (!isOwner(user)) throw new Error("Dungeon Master privileges required");
     const post = await ctx.db.get(postId);
     if (!post) throw new Error("Drop not found");
     await ctx.db.patch(postId, { reserved });

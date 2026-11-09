@@ -19,7 +19,7 @@ import {
  * A tag owner can bind a short numeric PIN to their @tag. Inside a project —
  * for example the Nina Project opened through a Guest Account — anyone who
  * types a bound PIN into the secret keypad reveals exactly the tag bound to
- * it (PIN `1` → the Master Owner tag when `@Zarif_Sarker` binds it, PIN `2` →
+ * it (PIN `1` → the Dungeon Master tag when `@Zarif_Sarker` binds it, PIN `2` →
  * whichever tag that number carries, and so on for every registered pair).
  * A PIN nobody bound reveals nothing.
  *
@@ -73,7 +73,7 @@ async function caller(ctx: MutationCtx): Promise<CallerContext> {
 /**
  * Does this caller have the right to bind (rebind / drop) `tag`?
  *
- * The Master Owner (`@Zarif_Sarker` or the hidden `@master_owner` handle,
+ * The Dungeon Master (`@Zarif_Sarker` or the hidden `@master_owner` handle,
  * matched case-insensitively by `isOwnerTag`) may manage any tag. Everyone
  * else may only manage the tag that is literally on their own users row.
  */
@@ -116,7 +116,7 @@ export const attachTagPin = mutation({
     const { userId, user } = await caller(ctx);
     if (!mayManageTag(user, normalized)) {
       throw new Error(
-        "Only the Master Owner can attach a PIN to someone else's tag.",
+        "Only the Dungeon Master can attach a PIN to someone else's tag.",
       );
     }
 
@@ -192,7 +192,7 @@ export const detachTagPin = mutation({
       .first();
     if (!row) return { removed: false };
     if (!mayManageTag(user, row.tag)) {
-      throw new Error("Only the Master Owner can remove someone else's PIN.");
+      throw new Error("Only the Dungeon Master can remove someone else's PIN.");
     }
     await ctx.db.delete(row._id);
     return { removed: true };
@@ -245,7 +245,7 @@ export const myTagPins = query({
     const me = await ctx.db.get(userId);
     if (!me) return [];
 
-    // The Master Owner's Settings list shows the whole registry — they can
+    // The Dungeon Master's Settings list shows the whole registry — they can
     // attach / re-bind / remove anyone's association. Everyone else's list
     // starts from the rows they attached themselves.
     const base: Doc<"tagPins">[] = isOwnerTag(me.tag)
@@ -258,8 +258,8 @@ export const myTagPins = query({
       .collect();
 
     // Also surface associations that point at the caller's own tag even when
-    // they were attached by the Master Owner — "my tags" is about the handle,
-    // not the row's author. (For the Master Owner the base collect already
+    // they were attached by the Dungeon Master — "my tags" is about the handle,
+    // not the row's author. (For the Dungeon Master the base collect already
     // covers those, so only non-owners need this second pass.)
     let ownTagRows: Doc<"tagPins">[] = [];
     if (me.tag && !isOwnerTag(me.tag)) {

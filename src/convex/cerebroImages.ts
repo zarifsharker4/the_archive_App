@@ -16,7 +16,7 @@ import { resolveProviderKey, sanitizeKey } from "./aiProviders";
  *
  * Why an action and not a browser call: the key must never reach the client.
  * The action resolves the caller's own key first, then the deployment key, then
- * the Master Owner's saved fallback — the exact order every other assistant
+ * the Dungeon Master's saved fallback — the exact order every other assistant
  * uses — and only ever returns a storage URL for the finished image.
  *
  * Images are written to Convex storage rather than returned as base64: a

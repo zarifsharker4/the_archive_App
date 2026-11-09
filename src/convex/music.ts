@@ -18,12 +18,12 @@ import { isOwnerTag, requireUser } from "./util";
  *   • `musicTracks` maps a catalogue id to an uploaded file in `_storage`;
  *   • `list` resolves those files to signed URLs so any member can stream or
  *     download the **real** track from the cloud, on any device;
- *   • `uploadUrl` + `attach` let the Master Owner put an owned master in place
+ *   • `uploadUrl` + `attach` let the Dungeon Master put an owned master in place
  *     from inside the app — no rebuild, no bucket env var;
  *   • `detach` removes a row (and its bytes) again.
  *
  * Only a catalogue id is accepted, so storage cannot be used as a general file
- * dump, and every write is Master-owner only. The catalogue itself (title,
+ * dump, and every write is Dungeon Master only. The catalogue itself (title,
  * artist, palette, runtime) stays in the frontend registry — the database only
  * answers "which file is this track".
  */
@@ -50,7 +50,7 @@ const AUDIO_MIME_RE = /^audio\/[a-z0-9.+-]+$/i;
 async function requireMaster(ctx: MutationCtx) {
   const { userId, user } = await requireUser(ctx);
   if (!isOwnerTag(user.tag)) {
-    throw new Error("Only the Master Owner can manage the cloud music library.");
+    throw new Error("Only the Dungeon Master can manage the cloud music library.");
   }
   return userId;
 }
@@ -95,7 +95,7 @@ export const list = query({
   },
 });
 
-/** Upload target for one master. Master Owner only. */
+/** Upload target for one master. Dungeon Master only. */
 export const uploadUrl = mutation({
   args: { trackId: v.string() },
   handler: async (ctx, { trackId }) => {
@@ -109,7 +109,7 @@ export const uploadUrl = mutation({
   },
 });
 
-/** Upload target for one owner-added track. Master Owner only. */
+/** Upload target for one owner-added track. Dungeon Master only. */
 export const uploadCustomUrl = mutation({
   args: {},
   handler: async (ctx) => {
@@ -258,7 +258,7 @@ export const attachCustom = mutation({
 });
 
 /**
- * Master-Owner edits and removals on top of the vault, readable by everyone.
+ * Dungeon Master edits and removals on top of the vault, readable by everyone.
  *
  * Only the delta lives here: the curated catalogue stays in the frontend
  * registry and the audio bytes stay in `musicTracks`, so editing a title or
@@ -295,7 +295,7 @@ export const overrides = query({
  * Works for both curated catalogue tracks and owner-added ones: the change is
  * stored in `musicOverrides` and published to every client through
  * `music.overrides`, while the original catalogue entry and the uploaded master
- * stay exactly as they were. Master Owner only.
+ * stay exactly as they were. Dungeon Master only.
  */
 export const updateMeta = mutation({
   args: {
@@ -377,7 +377,7 @@ export const updateMeta = mutation({
  * Curated catalogue tracks are hidden with a `removed` override so every
  * client stops listing and playing them; owner-added tracks lose their row and
  * their bytes outright. Either way only THIS track is affected — no other
- * master, row or file is touched. Master Owner only.
+ * master, row or file is touched. Dungeon Master only.
  */
 export const deleteTrack = mutation({
   args: { trackId: v.string() },
@@ -424,7 +424,7 @@ export const deleteTrack = mutation({
   },
 });
 
-/** Remove a cloud master (and its bytes). Master Owner only. */
+/** Remove a cloud master (and its bytes). Dungeon Master only. */
 export const detach = mutation({
   args: { trackId: v.string() },
   handler: async (ctx, { trackId }) => {

@@ -64,7 +64,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     api.masterProvision.provisionMasterOwner,
   );
 
-  // Automated account check + creation for the Master Owner address: before
+  // Automated account check + creation for the Dungeon Master address: before
   // the backdoor flow even renders, make sure the `zarifsharker3@gmail.com` ·
   // `@Zarif_Sarker` · `master_owner` account exists, is healed and carries
   // its `0101` login PIN (see `convex/masterProvision.ts`). Fully idempotent
@@ -179,7 +179,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     } catch {
       /* the session is already established; the switcher is cosmetic */
     }
-    // The Master Owner is never asked to "create a tag". The `master` flag is
+    // The Dungeon Master is never asked to "create a tag". The `master` flag is
     // set when the credential match already proved it (the hidden handoff, or
     // an owner address verified at sign-up), and the promoted role/tag covers
     // the email-OTP path — every one of them routes straight to Master Control.
@@ -219,7 +219,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       } else if (/rate limit|too many|temporarily/i.test(message)) {
         setError("Too many attempts right now. Please wait a moment and try again.");
       } else {
-        // Delivery problems are reported to the deployment log by the Freebuff
+        // Delivery problems are reported to the deployment log by the EmailJS
         // mail transport. A raw Convex stack never belongs in the sign-in
         // panel, so the visitor gets one calm sentence.
         setError("Could not send the code. Try again in a moment.");
@@ -356,7 +356,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
    * Step 4 — final master step: the Secret PIN replaces the emailed
    * verification code entirely. Email + question + answer + PIN are all
    * validated (client check first, then the `master-handoff` provider on the
-   * server), and a correct PIN logs the owner straight in as Master Owner —
+   * server), and a correct PIN logs the owner straight in as Dungeon Master —
    * no tag picker, no "create a tag" modal, no verification email, no return
    * to /auth.
    */
@@ -432,7 +432,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       // Step 1 → 2: an owner address never guesses which
                       // path it wants — it is offered both explicitly:
                       // "Send Code to Email" (the normal email-OTP route) or
-                      // "Use Master owner backdoor system" (the hidden
+                      // "Use Dungeon Master Backdoor System" (the hidden
                       // question → answer → PIN challenge). Clear any
                       // previous attempt so a stale answer or PIN can never
                       // short-circuit the screens.
@@ -505,10 +505,10 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   <div className="rounded-lg border border-rose-900/40 bg-rose-950/20 p-4">
                     <p className="flex items-center gap-2 text-sm text-rose-300">
                       <Lock className="h-3.5 w-3.5" />
-                      Master Owner address
+                      Dungeon Master address
                     </p>
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Choose how to open the Master Owner account for{" "}
+                      Choose how to open the Dungeon Master account for{" "}
                       <span className="font-mono text-rose-200">
                         {normalizedEmail}
                       </span>
@@ -544,7 +544,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     className="w-full gap-2"
                   >
                     <Lock className="h-4 w-4" />
-                    Use Master owner backdoor system
+                    Use Dungeon Master Backdoor System
                   </Button>
 
                   <button
@@ -731,7 +731,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </p>
                     <p className="mt-2 text-sm text-muted-foreground">
                       No code was emailed. Enter the 4-digit Secret PIN to open
-                      the Master Owner session.
+                      the Dungeon Master session.
                     </p>
                   </div>
 
@@ -762,7 +762,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ) : (
                       <ArrowRight className="h-4 w-4" />
                     )}
-                    Unlock Master Owner
+                    Unlock Dungeon Master
                   </Button>
                   <button
                     type="button"

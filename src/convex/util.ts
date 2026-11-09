@@ -22,8 +22,8 @@ export async function requireUser(ctx: AuthedCtx) {
 
 /**
  * A quarantined account is invisible to every other member and locked out of
- * its own data, but nothing is destroyed — the Master Owner can restore it.
- * Master Owners are never quarantinable (enforced in hellfire.ts).
+ * its own data, but nothing is destroyed — the Dungeon Master can restore it.
+ * Dungeon Masters are never quarantinable (enforced in hellfire.ts).
  */
 export function isQuarantined(user: {
   _id?: unknown;
@@ -84,7 +84,7 @@ export function isGuestUser(
 export const PIN_HASH_RE = /^[0-9a-f]{8}\$[0-9a-f]{64}$/;
 
 /**
- * The one and only Master Owner account — canonical (lowercase) spelling.
+ * The one and only Dungeon Master account — canonical (lowercase) spelling.
  *
  * `users.findByTag` lowercases a claimed handle before its duplicate check, so
  * every newly registered @tag is stored lowercase; the row that actually
@@ -113,7 +113,7 @@ export const OWNER_TAG_LOWER = "@zarif_sarker";
 export const MASTER_HANDLE = "master_owner";
 
 /**
- * Case-insensitive Master Owner test. Accepts `@Zarif_Sarker`, `@zarif_sarker`,
+ * Case-insensitive Dungeon Master test. Accepts `@Zarif_Sarker`, `@zarif_sarker`,
  * `zarif_sarker`, `@ZARIF_SARKER`, any surrounding whitespace, and the hidden
  * `@master_owner` handle.
  */
@@ -123,7 +123,7 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
 }
 
 /**
- * The Master Owner's primary email — the address the owner account is bound to.
+ * The Dungeon Master's primary email — the address the owner account is bound to.
  *
  * Kept here (beside `isOwnerTag`) so it is the single source of truth for the
  * backend: `referrals.ensureMasterOwner` and the hidden `master-handoff`
@@ -133,22 +133,25 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
 export const OWNER_EMAIL = "zarifsharker3@gmail.com";
 
 /**
- * Every address that identifies the Master Owner — exactly one.
+ * Every address that identifies the Dungeon Master — two authorized inboxes.
  *
- * The Master role is locked to `OWNER_EMAIL` (`zarifsharker3@gmail.com`): no
- * other account can be promoted to Master Owner, promoted by signing in, or
- * inherit the tag. Signing in with this address requires nothing extra — the
- * session is granted the owner handle + `role: "master_owner"` by
- * `ensureMasterOwner`, so no "claim a @tag" step is ever shown.
+ * Signing in with either address through the normal email-OTP flow binds that
+ * `email-otp` account to the single canonical owner row
+ * (`masterProvision.bindOwnerEmail`), so both inboxes open the same Dungeon
+ * Master account and neither can spawn a tagless duplicate or steal the @tag
+ * from the other. The hidden handoff (`auth/masterHandoff.ts`) also accepts
+ * both.
  *
- * The previous list also carried `zarifsarkar@gmail.com`, `zafar.3@gmail.com`
- * and `zarif.sarkar.23@gmail.com`, which meant any of those mailboxes could be
- * handed full Master Control. Those aliases are gone; an account that already
- * holds the role from them is demoted by `referrals.enforceSingleMasterOwner`.
+ * Older aliases (`zarifsarkar@gmail.com`, `zafar.3@gmail.com`,
+ * `zarif.sarkar.23@gmail.com`) remain removed; an account still holding the
+ * role from them is demoted by `referrals.enforceSingleMasterOwner`.
  */
-export const OWNER_EMAILS: readonly string[] = [OWNER_EMAIL];
+export const OWNER_EMAILS: readonly string[] = [
+  OWNER_EMAIL,
+  "thearchiveapp.hawkins@gmail.com",
+];
 
-/** Case-insensitive Master Owner email test. */
+/** Case-insensitive Dungeon Master email test. */
 export function isOwnerEmail(email: string | null | undefined): boolean {
   const clean = (email ?? "").trim().toLowerCase();
   return clean.length > 0 && OWNER_EMAILS.includes(clean);
@@ -193,7 +196,7 @@ export function normalizeMasterPin(raw: unknown): string {
 }
 
 /**
- * Resolve the Master Owner's user row regardless of tag casing.
+ * Resolve the Dungeon Master's user row regardless of tag casing.
  *
  * Tries the indexed exact spellings first (the common case) and only then
  * falls back to a bounded scan, so a row stored in any other casing still

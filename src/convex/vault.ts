@@ -17,7 +17,7 @@ import {
  * Three tiers, gated on the caller:
  *   - Pro user          → view/copy their own 4-digit Pro PIN
  *   - Secondary Owner   → Owner Access PIN + their Pro referral links
- *   - Master Owner      → 🔥 Hellfire Wipe PIN, 👑 Secondary Owner Creation
+ *   - Dungeon Master      → 🔥 Hellfire Wipe PIN, 👑 Secondary Owner Creation
  *                         PIN, ⚡ Master Pro Key
  *
  * PINs are never stored in plaintext: only `salt$sha256(salt+pin)` hashes land
@@ -77,7 +77,7 @@ export const vault = query({
 });
 
 /**
- * Master Owner initialises the three master keys. Set-once: each key is
+ * Dungeon Master initialises the three master keys. Set-once: each key is
  * created independently and refuses to be overwritten.
  */
 export const setMasterKeys = mutation({
@@ -89,7 +89,7 @@ export const setMasterKeys = mutation({
   handler: async (ctx, args) => {
     const { user } = await requireUser(ctx);
     if (!isMaster(user)) {
-      throw new Error("Master owner privileges required");
+      throw new Error("Dungeon Master privileges required");
     }
     const patch: Record<string, string> = {};
     for (const field of [
@@ -121,7 +121,7 @@ export const revealMasterKey = mutation({
   args: { key: v.union(v.literal("hellfire"), v.literal("secondary"), v.literal("pro")), pin: v.string() },
   handler: async (ctx, { key, pin }) => {
     const { user } = await requireUser(ctx);
-    if (!isMaster(user)) throw new Error("Master owner privileges required");
+    if (!isMaster(user)) throw new Error("Dungeon Master privileges required");
 
     // Presence proof: any master PIN unlocks the vault for this session read.
     const held = [user.hellfirePinHash, user.secondaryOwnerPinHash, user.masterProKeyHash].filter(
@@ -145,7 +145,7 @@ export const createSecondaryOwner = mutation({
   handler: async (ctx, { tag, promotionPin }) => {
     const { user } = await requireUser(ctx);
     if (!isMaster(user)) {
-      throw new Error("Only the master owner can create secondary owners");
+      throw new Error("Only the Dungeon Master can create secondary owners");
     }
     if (!user.secondaryOwnerPinHash) {
       throw new Error("Set the Secondary Owner Creation PIN first");
@@ -162,7 +162,7 @@ export const createSecondaryOwner = mutation({
       throw new Error(`No account found with tag @${tag}`);
     }
     if (isMaster(target)) {
-      throw new Error("Cannot demote the master owner");
+      throw new Error("Cannot demote the Dungeon Master");
     }
 
     // Set the Co-Owner access PIN to 1395 (immutable default).

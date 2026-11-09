@@ -8,7 +8,7 @@ import {
   internalQuery,
   query,
 } from "./_generated/server";
-import { isOwnerTag, OWNER_EMAIL } from "./util";
+import { isOwnerTag, OWNER_EMAILS } from "./util";
 
 /**
  * Total master purge — wipe every account and every record.
@@ -32,7 +32,7 @@ import { isOwnerTag, OWNER_EMAIL } from "./util";
  * Recovery: `referrals.ensureMasterOwner` promotes the account that signs in
  * with the owner address (`OWNER_EMAIL`) and re-materialises the master handle,
  * and `referrals.restoreSoleMasterOwner` can do it from the CLI. A total purge
- * therefore costs the Master Owner nothing but a fresh registration.
+ * therefore costs the Dungeon Master nothing but a fresh registration.
  */
 
 /**
@@ -237,7 +237,7 @@ export const purgeAllAccounts = internalAction({
 // Master-preserving absolute purge
 //
 // The deployment reset above intentionally empties everything, including the
-// Master Owner. This companion path is the one the owner uses when the system
+// Dungeon Master. This companion path is the one the owner uses when the system
 // must start clean *but* the master account and its records must survive:
 //
 //   • every other users row, profile and credential is destroyed;
@@ -245,7 +245,7 @@ export const purgeAllAccounts = internalAction({
 //   • sessions, refresh tokens, verification codes and OTP rows are cleared;
 //   • the master account, its content and global settings are untouched.
 //
-// It is reachable only from a live Master Owner session (the same
+// It is reachable only from a live Dungeon Master session (the same
 // `_requireMaster` gate as Hellfire) and additionally requires the operator to
 // type an exact confirmation phrase. Nothing is exposed to anonymous callers.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -256,17 +256,16 @@ export const PURGE_CONFIRMATION = "PURGE ALL EXCEPT MASTER";
 /**
  * Addresses that must never be deleted.
  *
- * `OWNER_EMAIL` is the backend's canonical master address. The second spelling
- * is the one supplied in the reset instruction; both are protected so a typo
- * in either direction can never destroy the owner's account. Only the
- * canonical address carries master privileges — this list is a deletion guard,
- * not a promotion list.
+ * `OWNER_EMAILS` are the two authorized Dungeon Master inboxes, and
+ * `ALTERNATE_MASTER_EMAIL` is a legacy spelling supplied by an earlier reset
+ * instruction. All of them are protected so a typo in either direction can
+ * never destroy the owner's account. This list is a deletion guard, not a
+ * promotion list — promotion still requires `isOwnerEmail`.
  */
-/** The alternate address named in the reset instruction; always retained. */
 export const ALTERNATE_MASTER_EMAIL = "zarisarkar3@gmail.com";
 
 export const PROTECTED_MASTER_EMAILS: readonly string[] = [
-  OWNER_EMAIL,
+  ...OWNER_EMAILS,
   ALTERNATE_MASTER_EMAIL,
 ];
 
@@ -759,7 +758,7 @@ export const purgePreview = query({
     if (!userId) throw new Error("Sign in required");
     const me = await ctx.db.get(userId);
     if (!me || !isOwnerTag(me.tag)) {
-      throw new Error("Master owner privileges required");
+      throw new Error("Dungeon Master privileges required");
     }
 
     const users = await ctx.db.query("users").take(1000);
@@ -783,7 +782,7 @@ export const purgePreview = query({
 });
 
 /**
- * The absolute reset, preserving the Master Owner.
+ * The absolute reset, preserving the Dungeon Master.
  *
  * Authorization is layered: a live master session, plus the exact typed
  * confirmation phrase. Every batch is idempotent, so a retry after a network

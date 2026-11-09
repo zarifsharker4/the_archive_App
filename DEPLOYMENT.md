@@ -1,7 +1,7 @@
 # Deployment setup
 
 ## Overview
-- **Freebuff** hosts the Master Owner account and identity layer.
+- **Freebuff** hosts the Dungeon Master account and identity layer.
 - **Vercel** serves the primary public production frontend.
 - Both environments share one Convex backend so identities, roles, and records persist across hosts.
 
@@ -51,14 +51,14 @@ From your own machine: `npx convex login` once (opens a browser), then `npx conv
 ## Convex production environment variables
 Set these on the Convex production deployment (`dashing-duck-771`), in Convex Dashboard → Settings → Environment Variables (or via the CLI if you have a deploy key with `deployment:env:write`):
 
-Required for ALL sign-in (guests, finisher, master-owner backdoor, tag/PIN):
+Required for ALL sign-in (guests, finisher, Dungeon Master backdoor, tag/PIN):
 - `JWT_PRIVATE_KEY` — RS256 PKCS#8 RSA private key the backend signs session JWTs with
 - `JWKS` — the matching public-key JWK set (`{"keys":[{"kty":"RSA","alg":"RS256","use":"sig","n":"…","e":"AQAB"}]}`)
 
 Required for email/OTP flows:
 - `SITE_URL` — redirect base for auth flows: `https://dashing-duck-771.convex.site`
 
-If `JWT_PRIVATE_KEY` is missing, `auth:signIn` fails with `Missing environment variable `JWT_PRIVATE_KEY`` for **every** token-minting path, which presents itself as broken guest creation and a dead master-owner backdoor. `npx convex deploy` alone does not create these (local `convex dev` sessions generate them for dev deployments only). The one-command fix on any Convex-authenticated machine:
+If `JWT_PRIVATE_KEY` is missing, `auth:signIn` fails with `Missing environment variable `JWT_PRIVATE_KEY`` for **every** token-minting path, which presents itself as broken guest creation and a dead Dungeon Master backdoor. `npx convex deploy` alone does not create these (local `convex dev` sessions generate them for dev deployments only). The one-command fix on any Convex-authenticated machine:
 
 ```sh
 npm run setup:auth-env        # generates + sets JWT_PRIVATE_KEY, JWKS, SITE_URL
@@ -99,18 +99,28 @@ Sign-in email delivery (`email-otp`):
 
 The provider in `src/convex/auth/DevEmailOTP.ts` issues a real 6-digit code and
 mails it through `sendAuthCode` (`src/convex/auth/emailOtp.ts`) with the sender
-identity hardcoded as **`The Archive`**. Delivery needs one transport on the
-Convex deployment: `RESEND_API_KEY` (+ `EMAIL_FROM` on a verified domain), or
-`VLY_INTEGRATION_KEY` as the automatic fallback. Codes are stored hashed in
-`authEmailCodes`, expire after 15 minutes, allow 5 attempts, and are limited to
-one send per 60 seconds and 5 per hour per address. Without a transport the
-sign-in screen shows an actionable configuration message and no code is left
-usable.
+identity hardcoded as **`Hawkins Lab — The Archive`**. Delivery runs strictly through
+**EmailJS** and requires these on the Convex deployment:
+
+- `EMAILJS_SERVICE_ID`
+- `EMAILJS_TEMPLATE_ID`
+- `EMAILJS_PUBLIC_KEY`
+- `EMAILJS_PRIVATE_KEY` (required for server-side sends; the template must reference one of
+  `code`, `otp`, `verification_code`, `passcode` or `token` and address the
+  recipient with `to_email` / `email`)
+
+There is no gateway or secondary provider. The service and template IDs fall
+back to the pinned `service_qsiz67g` / `template_hw7pwdh`, so only the public and
+private keys must be present; a missing key is reported by name in the
+deployment log and the sign-in screen stays on one neutral sentence. Codes
+are stored hashed in `authEmailCodes`, expire after 15 minutes, allow 5 attempts,
+and are limited to one send per 60 seconds and 5 per hour per address. Without a
+transport no code is left usable.
 
 The AI key resolution order (shared by `/ai/stream` and `chat:send`, configured once in `src/convex/aiProviders.ts`) is:
 1. **The caller's own key**, when they have saved one in *API Integrations → My AI keys*. This is an explicit replacement, so a member paying for their own key never spends the owner's credits.
-2. The per-assistant deployment key (`HENDERSON_AI_OPENROUTER_KEY` / `ARCHIVE_AI_OPENROUTER_KEY` / `GEMINI_API_KEY`) — the system-wide default, owned by the Master Owner.
-3. The Master Owner's saved system key in the users table (`masterApiKey.readSystemKey`).
+2. The per-assistant deployment key (`HENDERSON_AI_OPENROUTER_KEY` / `ARCHIVE_AI_OPENROUTER_KEY` / `GEMINI_API_KEY`) — the system-wide default, owned by the Dungeon Master.
+3. The Dungeon Master's saved system key in the users table (`masterApiKey.readSystemKey`).
 4. The assistant's **fallback transport** (`PROVIDERS[x].fallback`): Archive AI retries the same prompt/persona on the Henderson OpenRouter transport when its own dedicated key is refused, so one revoked key cannot take it offline. The API Integrations panel reports that state as `FALLBACK`. Cerebro AI is OpenRouter-only (`sk-or-v1-…`); a member's own key saved under **Cerebro AI** replaces the deployment key for their requests. Image generation and the storyboard pipeline run through OpenRouter's Images API in `src/convex/cerebroImages.ts`, which never returns the key to the browser.
 
 A refused credential short-circuits to the next candidate and surfaces a message naming which case failed — 401/403, and Google's `400 "API key not valid"`, are all treated as key rejections rather than model failures. That is what makes the chat panels readable and recoverable from inside the app.
@@ -119,7 +129,7 @@ A refused credential short-circuits to the next candidate and surfaces a message
 The 25-track catalogue (`src/lib/music-vault.ts`) resolves audio from Convex Storage first:
 
 - `convex/music.ts` maps a catalogue id to an uploaded master (`musicTracks` table) and returns signed URLs from `music.list`.
-- The Master Owner uploads a master per track directly in *Themes, Music,
+- The Dungeon Master uploads a master per track directly in *Themes, Music,
   UI & Scaling Presets → Music* (the `Upload` control on each card, or
   `Master` to remove one). Files are capped at 40 MB and must be audio.
 - Until a master is uploaded, the app plays the bundled `public/audio/ambient-drone.mp3` loop — never a third-party stream, which is what used to make unrelated music play everywhere.
@@ -127,9 +137,9 @@ The 25-track catalogue (`src/lib/music-vault.ts`) resolves audio from Convex Sto
 
 Only upload audio you have the rights to distribute. The app deliberately does not fetch or rip audio from YouTube or any other streaming service.
 
-## Master Owner fallback
-The Master Owner fallback is active in `src/convex/chat.ts` and `src/convex/aiStudio.ts`. It reads the Master Owner's stored key from the users table when the deployment key is missing or rejected. To make it useful in production:
-- Ensure the Master Owner record exists and holds a valid key
+## Dungeon Master fallback
+The Dungeon Master fallback is active in `src/convex/chat.ts` and `src/convex/aiStudio.ts`. It reads the Dungeon Master's stored key from the users table when the deployment key is missing or rejected. To make it useful in production:
+- Ensure the Dungeon Master record exists and holds a valid key
 - Keep at least one deployment-level key bound as a first attempt, so the fallback is a safety net rather than the only path
 
 ## Access-control / guest-cleanup release (deploy order matters)

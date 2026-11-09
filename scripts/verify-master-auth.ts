@@ -1,5 +1,5 @@
 /**
- * Verifies the Master Owner sign-in fixes — the backdoor provider
+ * Verifies the Dungeon Master sign-in fixes — the backdoor provider
  * (`src/convex/auth/masterHandoff.ts`) and the sign-in choice screen
  * (`src/pages/Auth.tsx`).
  *
@@ -19,7 +19,7 @@
  *      empty twin of their real account.
  *   3. **No explicit choice.** An owner email used to jump straight into the
  *      hidden challenge; the sign-in screen must now offer "Send Code to
- *      Email" and "Use Master owner backdoor system" side by side.
+ *      Email" and "Use Dungeon Master Backdoor System" side by side.
  *
  * Sections 1–3 exercise the mutation/authorize logic directly against an
  * in-memory stand-in for the Convex database; section 4 checks the screen
@@ -37,6 +37,8 @@ import {
   MASTER_PIN,
   MASTER_QUESTION,
   OWNER_EMAIL,
+  OWNER_EMAILS,
+  isOwnerEmail,
 } from "../src/convex/util.ts";
 
 let pass = 0;
@@ -376,8 +378,21 @@ console.log("\n[5] Screen wiring — the choice prompt and the handoff call");
     auth.includes("Send Code to Email"),
   );
   ok(
-    'the screen offers "Use Master owner backdoor system"',
-    auth.includes("Use Master owner backdoor system"),
+    'the screen offers "Use Dungeon Master Backdoor System"',
+    auth.includes("Use Dungeon Master Backdoor System"),
+  );
+  ok(
+    "both authorized Dungeon Master addresses are recognized",
+    OWNER_EMAILS.length === 2 &&
+      isOwnerEmail(OWNER_EMAIL) &&
+      isOwnerEmail("thearchiveapp.hawkins@gmail.com") &&
+      !isOwnerEmail("someone@example.com"),
+  );
+  ok(
+    "both addresses are bound to the single canonical owner row",
+    read("src/convex/masterProvision.ts").includes("OWNER_EMAILS") &&
+      read("src/convex/masterProvision.ts").includes("bindOwnerEmail") &&
+      read("src/convex/auth/DevEmailOTP.ts").includes("bindOwnerEmail"),
   );
   ok(
     "the emailed-code path for an owner routes straight to Master Control",

@@ -74,7 +74,7 @@ export function MasterMemberAdmin() {
       <p className="mt-1 text-xs text-muted-foreground">
         Strip a member&apos;s @tag, restrict or ban access (reversible — nothing
         is deleted, and you can restore from Quarantined Accounts), and promote
-        Co-Owners. The Master Owner account is protected from every one of these
+        Co-Owners. The Dungeon Master account is protected from every one of these
         commands.
       </p>
 

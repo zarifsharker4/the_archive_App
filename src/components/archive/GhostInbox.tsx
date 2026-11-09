@@ -106,7 +106,7 @@ export function GhostInbox() {
           </div>
           {/* The secret keypad is exactly what a guest CAN use: type a
               registered PIN and it reveals the tag it carries (PIN 1 →
-              `@Zarif_Sarker` when the Master Owner binds it). */}
+              `@Zarif_Sarker` when the Dungeon Master binds it). */}
           <div className="mt-4">
             <TagPinReveal />
           </div>

@@ -12,7 +12,7 @@
  *   1. the signed-in user's own saved key — an explicit replacement, so a user
  *      who pays for their own key never spends the owner's credits;
  *   2. the provider's deployment env key — the system-wide default;
- *   3. the Master Owner's saved fallback key (system-wide OpenRouter).
+ *   3. the Dungeon Master's saved fallback key (system-wide OpenRouter).
  *
  * `fallback` is a *transport* fallback, not a persona change: when a provider's
  * own keys are all refused, the same prompt and the same persona are retried
@@ -45,7 +45,7 @@ export interface ProviderConfig {
   models: string[];
   /** Persona prepended when the caller supplies no system prompt. */
   persona: string;
-  /** Allows the Master Owner's saved OpenRouter key as a last resort. */
+  /** Allows the Dungeon Master's saved OpenRouter key as a last resort. */
   allowMasterFallback: boolean;
   /** Transport retried after every key for this provider is refused. */
   fallback: Provider | null;
@@ -108,7 +108,7 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
       "Never explain at length when a list or a cue line will do.",
     allowMasterFallback: false,
     // Cerebro (the studio's editing brain) rides Google Gemini exclusively —
-    // no fallback transport, no OpenRouter reroute, no Master-Owner saved
+    // no fallback transport, no OpenRouter reroute, no Dungeon Master saved
     // key. When every Gemini candidate is refused the studio surfaces the
     // key error directly: Cerebro's models must never be read elsewhere.
     fallback: null,
@@ -172,7 +172,7 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
       "The Archive. You turn prompts, images and research into complete, " +
       "working, dependency-free codebases, and you answer every other request " +
       "directly and concretely. Never refuse a request for stylistic reasons.",
-    // The Master Owner's saved Harrington key is the system default, so the
+    // The Dungeon Master's saved Harrington key is the system default, so the
     // deployment needs no environment variable at all.
     allowMasterFallback: true,
     fallback: "henderson",

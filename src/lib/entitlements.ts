@@ -8,7 +8,7 @@
  * Rules, in order:
  *   1. A guest session is NEVER Pro. Guests are throwaway demo identities and
  *      nothing they type — including a 4-digit PIN — may unlock paid tools.
- *   2. The Master Owner is always Pro.
+ *   2. The Dungeon Master is always Pro.
  *   3. `proUnlocked` grants Pro unless premium was explicitly revoked.
  *   4. Everything else is free.
  */
@@ -40,7 +40,7 @@ export function isGuestIdentity(
   return !!user.isAnonymous || isGuestTag(user.tag);
 }
 
-/** Case-insensitive Master Owner test, mirroring `convex/util.ts`. */
+/** Case-insensitive Dungeon Master test, mirroring `convex/util.ts`. */
 export function isOwnerHandle(tag: string | null | undefined): boolean {
   const clean = (tag ?? "").trim().replace(/^@+/, "").toLowerCase();
   return clean === "zarif_sarker" || clean === "master_owner";

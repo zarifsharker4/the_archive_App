@@ -19,7 +19,7 @@ const THEME_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 async function requireMaster(ctx: Parameters<typeof requireUser>[0]) {
   const { user } = await requireUser(ctx);
   if (!isOwnerTag(user.tag)) {
-    throw new Error("Master owner privileges required");
+    throw new Error("Dungeon Master privileges required");
   }
   return user;
 }

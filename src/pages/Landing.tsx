@@ -129,7 +129,7 @@ export default function Landing() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
-  // Footer credits: all four author names are edited by the Master Owner from
+  // Footer credits: all four author names are edited by the Dungeon Master from
   // Master Controls and read publicly here, pre-auth, on the guest splash.
   const footerCredits = useQuery(api.appSettings.getFooterCredits);
   const { autoTheme, setAutoTheme } = useTheme();

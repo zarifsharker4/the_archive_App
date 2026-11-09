@@ -47,7 +47,7 @@ import {
  *      explicit replacement, so a member paying for their own key never spends
  *      the owner's credits;
  *   2. the assistant's dedicated deployment key (the system-wide default);
- *   3. the Master Owner's saved system-wide key.
+ *   3. the Dungeon Master's saved system-wide key.
  *
  * If every key for the assistant is refused, the same prompt and persona are
  * retried on the assistant's fallback transport (see `PROVIDERS[x].fallback`)
@@ -186,7 +186,7 @@ export const streamAi = httpAction(async (ctx, request) => {
    *
    * The Grid tile, the route guard and the tile badge are presentation; this is
    * the boundary that actually stops a free or guest session from spending the
-   * Master Owner's key. Anonymous guests and Co-Owners without an active Pro
+   * Dungeon Master's key. Anonymous guests and Co-Owners without an active Pro
    * entitlement are refused exactly like a signed-out visitor.
    */
   if (provider === "harrington") {
@@ -256,7 +256,7 @@ export const streamAi = httpAction(async (ctx, request) => {
 
   const config = PROVIDERS[provider];
 
-  // The caller's own keys (if any) plus the Master Owner's saved fallback key,
+  // The caller's own keys (if any) plus the Dungeon Master's saved fallback key,
   // read through internal queries so neither can be reached from a browser.
   // The saved key is sanitised here too because it arrives through a form field
   // where a stray space or a copied `Bearer ` prefix is easy to introduce.
@@ -298,7 +298,7 @@ export const streamAi = httpAction(async (ctx, request) => {
     return new Response(
       JSON.stringify({
         error:
-          "No AI key is configured for this assistant yet. The Master Owner " +
+          "No AI key is configured for this assistant yet. The Dungeon Master " +
           "can set CEREBRO_OPENROUTER_KEY / OPENROUTER_API_KEY on the " +
           "deployment, or you can paste your own OpenRouter key in API " +
           "Integrations → My AI keys.",

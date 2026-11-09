@@ -19,7 +19,7 @@ import { randomDailyPin, makeDailyPinHash, randomToken } from "./referrals";
  *   # everyone re-acquires Pro from scratch (new referral token or daily PIN).
  *   bun convex run proRecovery:purgeStaleProStates '{"scope":"all"}'
  *
- *   # Unlock the forgotten-Master-Owner-PIN bottleneck: clear the owner's Pro
+ *   # Unlock the forgotten-Dungeon Master-PIN bottleneck: clear the owner's Pro
  *   # PIN (they can set a new one on next Pro entry) and optionally re-bind a
  *   # fresh 4-digit login PIN from the CLI.
  *   bun convex run proRecovery:resetOwnerPins '{"proPin":true}'
@@ -93,7 +93,7 @@ export const purgeStaleProStates = internalMutation({
 });
 
 /**
- * Master-Owner PIN recovery. The owner is deliberately excluded from the
+ * Dungeon Master PIN recovery. The owner is deliberately excluded from the
  * client-facing `referrals.masterResetUserPins` (nobody should be able to
  * strip the owner's own access through the app), so the forgotten-owner-PIN
  * bottleneck is broken here instead — from the CLI only.
@@ -117,7 +117,7 @@ export const resetOwnerPins = internalMutation({
       // No owner row is signed in yet — nothing can be patched fail-safely.
       return {
         ok: false,
-        note: "No account holds the Master Owner identity yet. Sign in with the owner address first.",
+        note: "No account holds the Dungeon Master identity yet. Sign in with the owner address first.",
       };
     }
 

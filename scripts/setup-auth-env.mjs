@@ -10,7 +10,7 @@
  * Why: `npx convex deploy` does NOT create these on a fresh deployment. Without
  * JWT_PRIVATE_KEY every sign-in that mints a token fails with
  * "Missing environment variable `JWT_PRIVATE_KEY`" — that broke guest sign-in
- * AND the master owner backdoor with zero code errors.
+ * AND the Dungeon Master backdoor with zero code errors.
  *
  * Usage (machine authenticated to Convex, e.g. `npx convex login`, or a deploy
  * key with deployment:env:write):

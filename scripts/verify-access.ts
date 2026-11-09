@@ -63,7 +63,7 @@ ok(
     false,
 );
 const owner = entitlementOf({ tag: "@Zarif_Sarker" });
-ok("the Master Owner is always Pro", owner.isPro === true && owner.tier === "master");
+ok("the Dungeon Master is always Pro", owner.isPro === true && owner.tier === "master");
 
 console.log("\n[2] Studio access model (Cerebro Pro suite free; others gated)");
 const cerebro = read("src/components/archive/CerebroStudio.tsx");

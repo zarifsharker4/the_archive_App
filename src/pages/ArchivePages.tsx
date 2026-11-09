@@ -64,7 +64,7 @@ export function FeedPage() {
   const { openComposer } = useComposer();
   const { user } = useAuth();
   const feed = useQuery(api.posts.listFeed);
-  // Trash & Quarantine is Master Owner only. Skipping the subscription (rather
+  // Trash & Quarantine is Dungeon Master only. Skipping the subscription (rather
   // than fetching and hiding) means a regular or co-owner account never even
   // receives another member's deleted rows.
   const isMaster = isOwnerTag(user?.tag);
@@ -244,7 +244,7 @@ export function FeedPage() {
         )}
       </div>
 
-      {/* Recycle Bin drawer — Master Owner only, same as the button above. */}
+      {/* Recycle Bin drawer — Dungeon Master only, same as the button above. */}
       {isMaster && showTrash && (
         <div className="mb-4 rounded-2xl border border-destructive/30 bg-destructive/5 p-3">
           <div className="mb-2 flex items-center gap-2">

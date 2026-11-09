@@ -38,17 +38,25 @@ random identifier instead. Only the transport and the envelope *address* are
 configurable, and both belong to the **Convex** deployment environment (add them
 via the project's Keys / API keys UI, not in Vercel):
 
+Auth mail is delivered **only** through EmailJS (`api.emailjs.com`). There is no
+gateway or secondary provider: if these values are absent, sign-in fails with a
+clear log line instead of silently routing somewhere else.
+
 | Key | Purpose |
 | --- | --- |
-| `RESEND_API_KEY` | Preferred transport — gives full control of the `From` header. |
-| `EMAIL_FROM` | Envelope address on a domain verified in Resend, e.g. `no-reply@yourdomain.com`. Empty → Resend's sandbox sender `onboarding@resend.dev` (still branded, but only delivers to your own Resend account address). |
-| `EMAIL_REPLY_TO` | Optional Reply-To address. |
-| `VLY_INTEGRATION_KEY` | Fallback transport, used when no `RESEND_API_KEY` is set **and** automatically whenever Resend refuses a send, so a sender problem can never block sign-in. |
+| `EMAILJS_SERVICE_ID` | EmailJS service the template is attached to. |
+| `EMAILJS_TEMPLATE_ID` | EmailJS template that renders the code email. It must use one of `code`, `otp`, `verification_code`, `passcode` or `token`, and address the recipient with `to_email` / `email`. |
+| `EMAILJS_PUBLIC_KEY` | EmailJS public key (`user_id`). |
+| `EMAILJS_PRIVATE_KEY` | EmailJS private key (`accessToken`). Required: EmailJS only accepts server-side sends with it. |
+| `EMAILJS_REPLY_TO` | Optional Reply-To address. Omitted from the payload when unset. |
 
-> Resend rejects any `EMAIL_FROM` address whose domain is not verified on
-> <https://resend.com/domains> (HTTP 403, `domain is not verified`). Verify the
-> domain that owns `EMAIL_FROM` or auth mail falls back to the gateway, whose
-> letterhead the platform controls.
+`EMAILJS_SERVICE_ID` and `EMAILJS_TEMPLATE_ID` fall back to the deployment's
+pinned `service_qsiz67g` / `template_hw7pwdh` when unset; the public and private
+keys are always required.
+
+> EmailJS sends as the address connected to the selected service, so connect a
+> sender address you control in the EmailJS dashboard. The display name stays
+> `Hawkins Lab — The Archive` in the rendered message.
 
 Confirm exactly what the deployed backend will send — this sends no mail and
 returns no secrets:
@@ -67,8 +75,8 @@ You must follow these conventions when using authentication.
 All convex authentication functions are already set up. The auth currently uses email OTP and anonymous users, but can support more.
 
 The email OTP provider is `src/convex/auth/DevEmailOTP.ts` and every code is delivered through
-`sendAuthCode` in `src/convex/auth/emailOtp.ts` (Resend first, integrations gateway as fallback).
-Neither transport is a log-only stub: an unconfigured deployment fails the sign-in loudly instead
+`sendAuthCode` in `src/convex/auth/emailOtp.ts` (EmailJS only, no fallback transport).
+It is not a log-only stub: an unconfigured deployment fails the sign-in loudly instead
 of pretending a mail was sent.
 
 Also, DO NOT MODIFY THESE AUTH FILES: `src/convex/auth.config.ts` and `src/convex/auth.ts`.

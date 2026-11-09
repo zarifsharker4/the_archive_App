@@ -2,22 +2,24 @@ import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials"
 import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { sendAuthCode } from "./emailOtp";
+import { DELIVERY_FAILED, sendAuthCode } from "./emailOtp";
 import { cleanAuthError } from "./cleanError";
+import { isOwnerEmail } from "../util";
 
 /**
  * The app's email-OTP provider.
  *
- * The provider id is "email-otp" — the exact id the frontend
- * (`src/pages/Auth.tsx`) signs in with — so the client needs no change, and
- * existing accounts keep resolving: `@convex-dev/auth`'s Email helper keyed its
- * account rows on the same lower-cased address, which is the id used here.
+ * The provider id is "email-otp" — the exact id the frontend (`src/pages/Auth.tsx`)
+ * signs in with — so the client needs no change, and existing accounts keep
+ * resolving: `@convex-dev/auth`'s Email helper keyed its account rows on the
+ * same lower-cased address, which is the id used here.
  *
  * Why a credentials provider instead of the Email helper: the helper stores its
  * own code but exposes no hook for rate limiting or attempt caps. This provider
  * delegates both to `authEmailOtp.issueCode` / `verifyCode`, so the deployment
  * owns the 15-minute expiry, the 60-second resend cooldown, the 5-per-hour
- * ceiling per address and the five-attempt budget per code.
+ * ceiling per address and the five-attempt budget per code. The code itself is
+ * mailed only by `sendAuthCode` through EmailJS.
  *
  * Flow:
  *   signIn("email-otp", { email })        → issue + mail a code, no session
@@ -39,8 +41,9 @@ export const devEmailOtp = ConvexCredentials({
 
     const rawCode =
       typeof credentials.code === "string" ? credentials.code.trim() : "";
+
+    // ── Step 1: issue a fresh code and deliver it ──────────────────────────
     if (!rawCode) {
-      // ── Step 1: issue a fresh code and deliver it ─────────────────────
       let issued: { code: string; expiresAt: number };
       try {
         issued = await ctx.runMutation(internal.authEmailOtp.issueCode, {
@@ -57,30 +60,21 @@ export const devEmailOtp = ConvexCredentials({
 
       try {
         await sendAuthCode(email, issued.code);
-      } catch (error) {
-        // Never leave an undelivered code usable, and never surface the
-        // transport's raw body: the sender/config hint is actionable, a stack
-        // is not.
+      } catch {
+        // An undelivered code must never stay usable. The transport has
+        // already logged the provider detail server-side; the browser gets one
+        // neutral sentence — never a key name, request id or stack trace.
         await ctx.runMutation(internal.authEmailOtp.discardUnsentCode, {
           email,
         });
-        // The transport already logged the provider detail server-side. The
-        // client gets one neutral sentence — never a key name, request id or
-        // stack trace.
-        console.error(
-          "[auth-email] verification mail failed:",
-          error instanceof Error ? error.message : String(error),
-        );
-        throw new Error(
-          "We could not deliver the verification email right now. Please try again in a moment.",
-        );
+        throw new Error(DELIVERY_FAILED);
       }
 
       // No session yet — the client moves to the code step.
       return null;
     }
 
-    // ── Step 2: verify and open the session ──────────────────────────────
+    // ── Step 2: verify and open the session ────────────────────────────────
     if (!/^\d{6}$/.test(rawCode)) {
       throw new Error("Enter the 6-digit code from the email.");
     }
@@ -94,6 +88,27 @@ export const devEmailOtp = ConvexCredentials({
         error,
         "That code did not work. Check it and try again.",
       );
+    }
+
+    // An authorized Dungeon Master address must land ON the canonical owner
+    // row, not on a fresh tagless twin. Binding the provider account before
+    // the lookup below makes `retrieveAccount` resolve the owner row for
+    // either authorized inbox, so both carry full override privileges without
+    // competing for the @tag.
+    if (isOwnerEmail(email)) {
+      try {
+        await ctx.runMutation(internal.masterProvision.bindOwnerEmail, {
+          email,
+        });
+      } catch (error) {
+        console.error(
+          "[auth] Dungeon Master email binding failed:",
+          error instanceof Error ? error.message : String(error),
+        );
+        throw new Error(
+          "Could not open the Dungeon Master account. Please try again.",
+        );
+      }
     }
 
     // A verified email is a proven identity. Reuse the existing

@@ -93,7 +93,7 @@ const BOTS = {
  * Each plan is one transport: the assistant's own endpoint first, then its
  * `fallback` (see `./aiProviders`). Within a plan the keys are ordered by
  * `keyCandidates`: the caller's own saved key (an explicit replacement), then
- * the dedicated deployment key, then the Master Owner's saved system key — the
+ * the dedicated deployment key, then the Dungeon Master's saved system key — the
  * latter read through an internal query so it is never a public function.
  *
  * An empty list means the call must be refused rather than attempted with an
@@ -157,7 +157,7 @@ export const send = action({
     const plans = await resolvePlans(ctx, config.provider);
     if (plans.length === 0) {
       throw new ConvexError(
-        "No AI key is configured for this assistant yet. The Master Owner can " +
+        "No AI key is configured for this assistant yet. The Dungeon Master can " +
           "bind one on the deployment, or you can paste your own key in API " +
           "Integrations → My AI keys.",
       );
@@ -172,7 +172,7 @@ export const send = action({
     // never leaves the panel dead. A key the provider refuses outright
     // (401/403/402) moves straight to the next candidate key, because it would
     // refuse every model — that is the difference between a stale deployment key
-    // and the Master Owner's saved one.
+    // and the Dungeon Master's saved one.
     let lastStatus = 0;
     let attempts = 0;
     let lastSource: "personal" | "deployment" | "master" = "deployment";

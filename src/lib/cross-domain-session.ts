@@ -43,7 +43,7 @@
  *     relayed payload can never sign an active user out or swap their account.
  *   - An empty JWT is never written, so a metadata-only payload can never blank
  *     a live session (that bug signed users out on every reload).
- *   - Imported sessions also re-seat the account role, so Master Owner and
+ *   - Imported sessions also re-seat the account role, so Dungeon Master and
  *     elevated tiers survive the move.
  *   - This module only ever reads/writes on its own origin; it never tries to
  *     touch another origin's storage.
@@ -313,7 +313,7 @@ export function applyBootstrapPayload(payload: unknown): HandoffResult {
     if (candidate.refresh) localStorage.setItem(keys.refreshKey, candidate.refresh);
     else localStorage.removeItem(keys.refreshKey);
 
-    // Re-seat the role so Master Owner / elevated tiers survive the move.
+    // Re-seat the role so Dungeon Master / elevated tiers survive the move.
     if (identity.id) setAccountRole(identity.id, identity.role);
   } catch {
     return EMPTY_RESULT;

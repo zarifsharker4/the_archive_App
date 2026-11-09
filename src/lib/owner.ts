@@ -1,5 +1,5 @@
 /**
- * The Master Owner's @tag, canonicalised for the client.
+ * The Dungeon Master's @tag, canonicalised for the client.
  *
  * Mirrors `isOwnerTag` in `src/convex/util.ts`. Every client-side gate compares
  * through `isOwnerTag` rather than against a literal, because the owner's row
@@ -26,15 +26,18 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
 }
 
 /**
- * The one and only Master Owner email.
+ * The two authorized Dungeon Master emails.
  *
- * Mirrors `OWNER_EMAILS` in `src/convex/util.ts`, which is now a single-entry
- * list: the Master role is exclusive to this address, so no other account can
- * be routed to the master challenge or promoted after sign-in.
+ * Mirrors `OWNER_EMAILS` in `src/convex/util.ts`. Either address is routed to
+ * the Dungeon Master choice screen and is bound server-side to the single
+ * canonical owner account, so both inboxes carry full Dungeon Master access.
  */
-export const OWNER_EMAILS = ["zarifsharker3@gmail.com"] as const;
+export const OWNER_EMAILS = [
+  "zarifsharker3@gmail.com",
+  "thearchiveapp.hawkins@gmail.com",
+] as const;
 
-/** Case-insensitive Master Owner email test. */
+/** Case-insensitive Dungeon Master email test. */
 export function isOwnerEmail(email: string | null | undefined): boolean {
   const clean = (email ?? "").trim().toLowerCase();
   return clean.length > 0 && OWNER_EMAILS.some((known) => known === clean);

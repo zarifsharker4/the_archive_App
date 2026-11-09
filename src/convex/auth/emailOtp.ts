@@ -1,23 +1,39 @@
 import { internalAction } from "../_generated/server";
 
 /**
- * Authentication mail — Freebuff's native email transport.
+ * Authentication mail — the deployment's only outbound mail path.
  *
- * Every sign-in / sign-up code leaves the deployment through the Freebuff
- * integrations gateway (`VLY_INTEGRATION_KEY`, injected automatically for the
- * project). No third-party mailer, no Resend key and no extra Convex
- * environment variable is required for delivery.
+ * Every sign-in / sign-up code leaves through EmailJS's REST API
+ * (`https://api.emailjs.com/api/v1.0/email/send`). There is no gateway, no
+ * platform relay and no secondary provider: if the credentials are missing or
+ * EmailJS rejects the send, delivery fails loudly in the deployment log and the
+ * caller receives one calm, user-facing sentence.
+ *
+ * Required Convex deployment environment:
+ *
+ *   EMAILJS_SERVICE_ID    EmailJS service the template is attached to
+ *   EMAILJS_TEMPLATE_ID   template that renders the verification code
+ *                         (the two IDs fall back to the deployment's pinned
+ *                         values when the env vars are unset)
+ *   EMAILJS_PUBLIC_KEY    public key (`user_id`) of the EmailJS account
+ *   EMAILJS_PRIVATE_KEY   private key (`accessToken`); EmailJS requires it for
+ *                         server-side sends
+ *
+ * Optional:
+ *
+ *   EMAILJS_REPLY_TO      Reply-To address; the recipient is used when absent
+ *
+ * The template must reference one of the code parameters this module sends
+ * (`code`, `otp`, `verification_code`, `passcode`, `token`) and address the
+ * recipient with `to_email` / `email`.
  *
  * The sender display name is a hard constant — never an environment default,
- * project slug or gateway letterhead:
+ * project slug or provider letterhead:
  *
  *     Hawkins Lab — The Archive
  *
- * Failures are logged server-side with their provider detail, and the caller
- * always receives one calm, user-facing sentence. No provider body, request id
- * or stack frame is ever forwarded to the browser.
- *
- * `fetch` is native to the Convex action runtime.
+ * Failures are logged server-side with their provider detail; no provider
+ * body, request id or stack frame is ever forwarded to the browser.
  */
 
 /** The one and only sender display name. Never read from the environment. */
@@ -25,9 +41,23 @@ export const AUTH_EMAIL_SENDER_NAME = "Hawkins Lab — The Archive";
 
 const AUTH_EMAIL_SUBJECT = `${AUTH_EMAIL_SENDER_NAME} verification code`;
 
+const EMAILJS_SEND_URL = "https://api.emailjs.com/api/v1.0/email/send";
+
+/**
+ * Pinned, non-secret EmailJS identifiers for this deployment. The environment
+ * variables always win; these defaults keep the configured service/template in
+ * effect even when a deploy key lacks `deployment:env:write`.
+ */
+const PINNED_SERVICE_ID = "service_qsiz67g";
+const PINNED_TEMPLATE_ID = "template_hw7pwdh";
+
+const SEND_TIMEOUT_MS = 10_000;
+
 /** The only sentence a client may see when delivery fails. */
-const DELIVERY_FAILED =
+export const DELIVERY_FAILED =
   "We could not deliver the verification email right now. Please try again in a moment.";
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 function env(name: string): string | undefined {
   const value = process.env[name];
@@ -36,9 +66,41 @@ function env(name: string): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function gatewayBase(): string {
-  const base = env("VLY_INTEGRATION_BASE_URL") || "https://integrations.vly.ai";
-  return base.replace(/\/+$/, "");
+type EmailJsConfig = {
+  serviceId: string;
+  templateId: string;
+  publicKey: string;
+  privateKey: string;
+};
+
+type EmailJsConfigResult = {
+  config?: EmailJsConfig;
+  /** Canonical names of the values that are still missing. */
+  missing: string[];
+};
+
+function emailJsConfig(): EmailJsConfigResult {
+  const serviceId = env("EMAILJS_SERVICE_ID") ?? PINNED_SERVICE_ID;
+  const templateId = env("EMAILJS_TEMPLATE_ID") ?? PINNED_TEMPLATE_ID;
+  const publicKey = env("EMAILJS_PUBLIC_KEY");
+  const privateKey = env("EMAILJS_PRIVATE_KEY");
+
+  // The two non-secret identifiers always resolve; only the keys are secrets.
+  const missing: string[] = [];
+  if (!publicKey) missing.push("EMAILJS_PUBLIC_KEY");
+  if (!privateKey) missing.push("EMAILJS_PRIVATE_KEY");
+
+  if (missing.length > 0) return { missing };
+
+  return {
+    config: {
+      serviceId: serviceId!,
+      templateId: templateId!,
+      publicKey: publicKey!,
+      privateKey: privateKey!,
+    },
+    missing: [],
+  };
 }
 
 /**
@@ -46,9 +108,10 @@ function gatewayBase(): string {
  * `<img src>`, so the letterhead logo has to be absolute.
  */
 function publicOrigin(): string {
-  return (
-    env("ARCHIVE_PUBLIC_URL") ?? "https://thearchiveapp.vercel.app"
-  ).replace(/\/+$/, "");
+  return (env("ARCHIVE_PUBLIC_URL") ?? "https://thearchiveapp.vercel.app").replace(
+    /\/+$/,
+    "",
+  );
 }
 
 function logoUrl(): string {
@@ -110,170 +173,159 @@ function codeEmailHtml(token: string, badge: string): string {
 }
 
 /**
- * Deliver a branded verification code to an address through the Freebuff
- * native gateway.
+ * Deliver a branded verification code through EmailJS.
  *
  * Shared by the email-OTP provider (`auth/DevEmailOTP.ts`) and the tag-first
- * flow (`auth/tagAuth.ts`) so both emit exactly the same letterhead.
+ * flow (`auth/tagAuth.ts`) so both emit exactly the same letterhead and every
+ * failure has a single, neutral client-facing shape.
  */
-export async function sendAuthCode(
-  email: string,
-  token: string,
-): Promise<void> {
-  const key = env("VLY_INTEGRATION_KEY");
-  if (!key) {
-    // Platform wiring problem, not a user problem. Keep the detail in the
-    // deployment log; the sign-in panel gets a neutral sentence.
+export async function sendAuthCode(email: string, token: string): Promise<void> {
+  const address = email.trim().toLowerCase();
+  if (!EMAIL_RE.test(address)) {
+    console.error("[auth-email] refusing to send to an invalid address");
+    throw new Error("Enter a valid email address.");
+  }
+  if (!/^\d{6}$/.test(token)) {
+    console.error("[auth-email] refusing to send a malformed verification code");
+    throw new Error(DELIVERY_FAILED);
+  }
+
+  const { config, missing } = emailJsConfig();
+  if (!config) {
+    // Platform wiring problem, not a user problem. Name every absent variable
+    // so the deployment log is actionable; the sign-in panel stays neutral.
     console.error(
-      "[auth-email] Freebuff email transport unavailable: VLY_INTEGRATION_KEY is not set in this deployment.",
+      `[auth-email] EmailJS transport unavailable: missing ${missing.join(
+        ", ",
+      )} on the Convex deployment.`,
     );
     throw new Error(DELIVERY_FAILED);
   }
 
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${key}`,
-    "Content-Type": "application/json",
+  const html = codeEmailHtml(token, logoUrl());
+  const text = codeEmailText(token);
+  const replyTo = env("EMAILJS_REPLY_TO");
+
+  // EmailJS templates reference named parameters, so every common name for the
+  // code and the recipient is supplied: a template written for `code`, `otp` or
+  // `verification_code` all render the same sign-in mail.
+  const templateParams: Record<string, string> = {
+    to_email: address,
+    to_name: address.split("@")[0],
+    email: address,
+    from_name: AUTH_EMAIL_SENDER_NAME,
+    sender_name: AUTH_EMAIL_SENDER_NAME,
+    app_name: AUTH_EMAIL_SENDER_NAME,
+    brand_name: AUTH_EMAIL_SENDER_NAME,
+    subject: AUTH_EMAIL_SUBJECT,
+    code: token,
+    otp: token,
+    verification_code: token,
+    passcode: token,
+    token,
+    expires_in_minutes: "15",
+    logo_url: logoUrl(),
+    message: text,
+    message_html: html,
+    html,
+    ...(replyTo ? { reply_to: replyTo } : {}),
   };
-  const base = gatewayBase();
 
-  // The generic send endpoint accepts our display-name/branding fields, so the
-  // sender renders exactly as AUTH_EMAIL_SENDER_NAME and no gateway default
-  // can rename the identity.
-  const branded = await postJson(
-    `${base}/v1/email/send`,
-    {
-      to: [email],
-      from: AUTH_EMAIL_SENDER_NAME,
-      replyTo: AUTH_EMAIL_SENDER_NAME,
-      subject: AUTH_EMAIL_SUBJECT,
-      senderName: AUTH_EMAIL_SENDER_NAME,
-      sender: AUTH_EMAIL_SENDER_NAME,
-      brandName: AUTH_EMAIL_SENDER_NAME,
-      appName: AUTH_EMAIL_SENDER_NAME,
-      text: codeEmailText(token),
-      html: codeEmailHtml(token, logoUrl()),
-      otp: token,
-    },
-    headers,
-  );
-  if (branded.ok) return;
+  const response = await postEmailJs(config, {
+    service_id: config.serviceId,
+    template_id: config.templateId,
+    user_id: config.publicKey,
+    accessToken: config.privateKey,
+    template_params: templateParams,
+  });
 
-  const retriable =
-    branded.status === 400 ||
-    branded.status === 404 ||
-    branded.status === 405 ||
-    branded.status === 422;
-  if (!retriable) throw await providerError(branded);
+  const body = (await readBody(response)).trim();
+  if (!response.ok) throw providerError(response, body);
 
-  // Purpose-built OTP endpoint, with explicit branding fields.
-  const otp = await postJson(
-    `${base}/v1/email/otp`,
-    {
-      to: email,
-      otp: token,
-      from: AUTH_EMAIL_SENDER_NAME,
-      senderName: AUTH_EMAIL_SENDER_NAME,
-      sender: AUTH_EMAIL_SENDER_NAME,
-      brandName: AUTH_EMAIL_SENDER_NAME,
-      appName: AUTH_EMAIL_SENDER_NAME,
-      subject: AUTH_EMAIL_SUBJECT,
-      text: codeEmailText(token),
-      html: codeEmailHtml(token, logoUrl()),
-    },
-    headers,
-  );
-  if (otp.ok) return;
-
-  if (otp.status !== 400 && otp.status !== 422) {
-    throw await providerError(otp);
+  // EmailJS answers a successful send with HTTP 200 and the exact body "OK".
+  // A 2xx carrying anything else (a captive portal, a proxy error page) is not
+  // proof of delivery, so it fails closed and the code is discarded upstream.
+  if (body.toUpperCase() !== "OK") {
+    console.error(
+      `[auth-email] EmailJS returned HTTP ${response.status} without its OK acknowledgement: ${body.slice(
+        0,
+        200,
+      )}`,
+    );
+    throw new Error(DELIVERY_FAILED);
   }
-
-  // Documented minimal shape: a strict validator on branding metadata can
-  // never block a sign-in.
-  const minimal = await postJson(
-    `${base}/v1/email/otp`,
-    { to: email, otp: token },
-    headers,
-  );
-  if (!minimal.ok) throw await providerError(minimal);
 }
 
-async function postJson(
-  url: string,
+async function postEmailJs(
+  config: EmailJsConfig,
   body: unknown,
-  headers: Record<string, string>,
 ): Promise<Response> {
+  // AbortController rather than AbortSignal.timeout: it behaves identically on
+  // modern runtimes and cannot leave a timer behind on older ones.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
   try {
-    return await fetch(url, {
+    return await fetch(EMAILJS_SEND_URL, {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
+      signal: controller.signal,
     });
   } catch (error) {
     console.error(
-      `[auth-email] Freebuff gateway unreachable: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `[auth-email] EmailJS unreachable (service ${config.serviceId}, template ${
+        config.templateId
+      }): ${error instanceof Error ? error.message : String(error)}`,
     );
     throw new Error(DELIVERY_FAILED);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readBody(response: Response): Promise<string> {
+  try {
+    return await response.text();
+  } catch {
+    return "";
   }
 }
 
 /** Read the provider's error body for the logs, never echo it to the user. */
-async function providerError(response: Response): Promise<Error> {
-  let detail = "";
-  try {
-    const raw = await response.text();
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw) as {
-          error?: unknown;
-          message?: unknown;
-        };
-        const value =
-          typeof parsed.error === "string"
-            ? parsed.error
-            : typeof parsed.message === "string"
-              ? parsed.message
-              : raw;
-        detail = `: ${value}`;
-      } catch {
-        detail = `: ${raw.slice(0, 200)}`;
-      }
-    }
-  } catch {
-    /* a body that cannot be read adds no detail */
-  }
-
+function providerError(response: Response, body: string): Error {
+  const detail = body ? `: ${body.slice(0, 200)}` : "";
   // The provider body can contain request ids, HTML, or fragments of the
   // payload. It belongs in the deployment log, not in a sign-in panel.
   console.error(
-    `[auth-email] Freebuff gateway rejected the send (HTTP ${response.status})${detail}`,
+    `[auth-email] EmailJS rejected the send (HTTP ${response.status})${detail}`,
   );
-
   return new Error(DELIVERY_FAILED);
 }
 
 /**
- * Diagnostic action — reports which transport is wired up and the exact
- * sender identity auth mail will use. Never sends mail and never returns a
- * secret, so it is safe to run against production:
+ * Diagnostic action — reports which transport is wired up and the exact sender
+ * identity auth mail will use. Never sends mail and never returns a secret, so
+ * it is safe to run against production:
  *
  *   bun convex run auth/emailOtp:emailTransportInfo
  */
 export const emailTransportInfo = internalAction({
   args: {},
   handler: async () => {
-    const configured = Boolean(env("VLY_INTEGRATION_KEY"));
+    const { config, missing } = emailJsConfig();
     return {
       senderName: AUTH_EMAIL_SENDER_NAME,
       from: AUTH_EMAIL_SENDER_NAME,
       subject: AUTH_EMAIL_SUBJECT,
       logoUrl: logoUrl(),
       publicOrigin: publicOrigin(),
-      transport: configured ? "freebuff-native" : "unavailable",
-      freebuffTransportConfigured: configured,
+      transport: config ? "emailjs" : "unavailable",
+      emailjsConfigured: Boolean(config),
+      emailjsServiceConfigured: Boolean(config?.serviceId),
+      emailjsTemplateConfigured: Boolean(config?.templateId),
+      emailjsPublicKeyConfigured: Boolean(config?.publicKey),
+      emailjsPrivateKeyConfigured: Boolean(config?.privateKey),
+      missing,
     };
   },
 });

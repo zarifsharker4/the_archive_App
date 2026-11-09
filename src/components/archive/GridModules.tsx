@@ -265,10 +265,10 @@ const AI_KEY_ROWS: {
  * Two distinct things are reported here, and they used to be conflated:
  *
  *   1. **Which key serves each assistant right now**, from `aiUserKeys.keyReport`
- *      — your own key, the Master Owner's system-wide key, a fallback
+ *      — your own key, the Dungeon Master's system-wide key, a fallback
  *      transport, or nothing. Modes and masked hints only; no key value ever
  *      crosses the wire.
- *   2. **How to replace it.** The system-wide keys belong to the Master Owner
+ *   2. **How to replace it.** The system-wide keys belong to the Dungeon Master
  *      and are the default for everybody. A member who pays for their own key can
  *      paste it here and it replaces the system key *for their requests only*;
  *      removing it drops them straight back onto the system key. Nothing about
@@ -330,7 +330,7 @@ function ApiIntegrationPanel() {
           : mode === "personal"
             ? `your key ${state?.hint ?? ""}`
             : mode === "system"
-              ? "system key — Master Owner default"
+              ? "system key — Dungeon Master default"
               : mode === "fallback"
                 ? `served by ${state?.via ?? "fallback"} (dedicated key unavailable)`
                 : "no key — this assistant is offline";
@@ -449,7 +449,7 @@ function ApiIntegrationPanel() {
 
       <section className="glass rounded-2xl p-4">
         <p className="text-xs text-muted-foreground">
-          The default keys are the Master Owner&apos;s system-wide keys and are
+          The default keys are the Dungeon Master&apos;s system-wide keys and are
           never exposed to a browser. Paste your own paid key above to replace
           one for your account only — your usage is then billed to you, and
           removing it puts you straight back on the system key.

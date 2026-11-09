@@ -14,7 +14,7 @@ import { cleanAuthError } from "./cleanError";
  * a normal Convex Auth session for the same user row.
  *
  * This file is deliberately a *thin adapter*. Every decision — does the tag
- * exist, does the code or PIN match, is this the Master Owner recovery path,
+ * exist, does the code or PIN match, is this the Dungeon Master recovery path,
  * when is a code burned — lives in `convex/authTag.ts`, a normal Convex module
  * with a testable surface, reached here through `internal`. Provider modules
  * sit inside the `convexAuth()` config graph, so keeping them free of
@@ -70,8 +70,22 @@ export const tagAuth = ConvexCredentials({
 
     if (result.kind === "code_sent") {
       // Mail the one-time code, then stop: no session exists until the caller
-      // comes back with it.
-      await sendAuthCode(result.email, result.code);
+      // comes back with it. If delivery fails, drop the pending code so the
+      // cooldown cannot block a retry and no undelivered credential survives;
+      // the transport has already logged the provider detail.
+      try {
+        await sendAuthCode(result.email, result.code);
+      } catch (error) {
+        try {
+          await ctx.runMutation(internal.authTag.clearLoginCode, {
+            tag,
+            email: result.email,
+          });
+        } catch {
+          /* the send failure is the error worth reporting */
+        }
+        throw error;
+      }
       return null;
     }
 

@@ -23,7 +23,7 @@ import { getAmbientEngine } from "@/lib/audio";
  */
 export function useCloudMusicLibrary() {
   const library = useQuery(api.music.list);
-  // Master-Owner edits and deletions, applied on top of the catalogue at read
+  // Dungeon Master edits and deletions, applied on top of the catalogue at read
   // time. Subscribed here (not only in the Music tab) so a renamed or deleted
   // track is reflected by the player, the ambient bed and every list at once.
   const overrides = useQuery(api.music.overrides);

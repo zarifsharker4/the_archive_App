@@ -9,6 +9,7 @@ import {
 } from "./_generated/server";
 import {
   OWNER_EMAIL,
+  OWNER_EMAILS,
   OWNER_TAG,
   findOwnerUser,
   isGuestUser,
@@ -21,7 +22,7 @@ import {
 } from "./util";
 
 /**
- * The one and only master owner tag — full admin rights live here.
+ * The one and only Dungeon Master tag — full admin rights live here.
  *
  * The constant and the case-insensitive matcher are defined in `util.ts`, the
  * module every backend file already imports, and re-exported here because most
@@ -30,10 +31,10 @@ import {
 export { OWNER_EMAIL, OWNER_TAG };
 
 /**
- * The Master Owner's addresses live in `util.ts` (`OWNER_EMAILS`) beside
+ * The Dungeon Master's addresses live in `util.ts` (`OWNER_EMAILS`) beside
  * `isOwnerTag`, so the client mirror (`src/lib/owner.ts`) and every backend
  * promotion path agree on one list. A session that verifies any of them via the
- * normal email-OTP flow is promoted to Master Owner automatically, so the owner
+ * normal email-OTP flow is promoted to Dungeon Master automatically, so the owner
  * can always sign in with plain email authentication and is never asked to
  * claim a @tag.
  */
@@ -67,7 +68,7 @@ async function takeOwnerTag(
   return released;
 }
 
-/** Promote the signed-in session to Master Owner when its verified email is the
+/** Promote the signed-in session to Dungeon Master when its verified email is the
  * master address. Safe to call after every sign-in: it is a no-op for every
  * other account.
  */
@@ -93,7 +94,8 @@ export function isOwner(user: Doc<"users">): boolean {
 }
 
 /**
- * Enforce "one Master Owner, and only this address" on existing data.
+ * Enforce "one Dungeon Master row, and only the authorized addresses" on
+ * existing data.
  *
  * The role used to be reachable from four addresses (`OWNER_EMAILS`), and the
  * hidden handoff could leave a second `@master_owner` row behind, so a data
@@ -111,27 +113,29 @@ export function isOwner(user: Doc<"users">): boolean {
 export const enforceSingleMasterOwner = internalMutation({
   args: {},
   handler: async (ctx) => {
-    const masterEmail = OWNER_EMAIL.trim().toLowerCase();
     const users = await ctx.db.query("users").collect();
-    const hasMasterEmail = (user: Doc<"users">) =>
-      (user.email ?? "").trim().toLowerCase() === masterEmail;
+    const hasMasterEmail = (user: Doc<"users">) => isOwnerEmail(user.email);
 
     const candidates = users.filter(
       (user) => isOwnerTag(user.tag) || user.role === "master_owner",
     );
 
-    // Preferred keeper: the owner email *and* an owner handle. Then the owner
-    // email with any handle. Nothing else is ever promoted.
+    // Preferred keeper: an owner handle *and* one of the authorized addresses.
+    // Then an authorized address with any handle, then the canonical owner
+    // handle. Nothing else is ever promoted.
     const keeper =
-      candidates.find((user) => hasMasterEmail(user) && isOwnerTag(user.tag)) ??
+      candidates.find((user) => isOwnerTag(user.tag) && hasMasterEmail(user)) ??
       candidates.find(hasMasterEmail) ??
+      candidates.find((user) => isOwnerTag(user.tag)) ??
       null;
 
     if (!keeper) {
       return {
         keeper: null,
         demoted: [],
-        note: `No account is bound to ${OWNER_EMAIL} — nothing changed. Sign in with that address first.`,
+        note: `No account is bound to ${OWNER_EMAILS.join(
+          " or ",
+        )} — nothing changed. Sign in with one of those addresses first.`,
       };
     }
 
@@ -172,10 +176,10 @@ export const enforceSingleMasterOwner = internalMutation({
       demoted,
       note:
         demoted.length > 0
-          ? "Demoted every other owner row; the Master role is now exclusive to " +
-            OWNER_EMAIL +
+          ? "Demoted every other owner row; the Dungeon Master role now belongs to " +
+            OWNER_EMAILS.join(" and ") +
             "."
-          : `Master role confirmed exclusive to ${OWNER_EMAIL}.`,
+          : `Dungeon Master role confirmed for ${OWNER_EMAILS.join(" and ")}.`,
     };
   },
 });
@@ -339,7 +343,7 @@ export const restoreSoleMasterOwner = internalMutation({
  * kills their Convex Auth credentials + live sessions and finally deletes the
  * user rows themselves. Re-registering with the address afterwards starts a
  * completely fresh account — and for an `OWNER_EMAILS` address
- * (`ensureMasterOwner`) it lands straight on Master Owner.
+ * (`ensureMasterOwner`) it lands straight on Dungeon Master.
  */
 export const purgeAccountByEmail = internalMutation({
   args: { email: v.string() },
@@ -481,7 +485,7 @@ export const me = query({
   },
 });
 
-/** The master owner tag carries full admin rights. */
+/** The Dungeon Master tag carries full admin rights. */
 export const ensureOwnerRole = mutation({
   args: {},
   handler: async (ctx) => {
@@ -509,12 +513,12 @@ export const masterResetUserPins = mutation({
   handler: async (ctx, { userId, what }) => {
     const { user: me } = await requireUser(ctx);
     if (!isOwner(me)) {
-      throw new Error(`Only the master owner (${OWNER_TAG}) can reset account PINs`);
+      throw new Error(`Only the Dungeon Master (${OWNER_TAG}) can reset account PINs`);
     }
     const target = await ctx.db.get(userId);
     if (!target) throw new Error("Account not found");
     if (isOwner(target)) {
-      throw new Error("Refusing to reset the master owner's own PINs");
+      throw new Error("Refusing to reset the Dungeon Master's own PINs");
     }
 
     const patch: Partial<Doc<"users">> = {};
@@ -539,7 +543,7 @@ export const generateReferral = mutation({
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
     if (!isOwner(user)) {
-      throw new Error(`Only the master owner (${OWNER_TAG}) can generate referral tokens`);
+      throw new Error(`Only the Dungeon Master (${OWNER_TAG}) can generate referral tokens`);
     }
     const token = randomToken();
     await ctx.db.insert("referrals", {
@@ -581,7 +585,7 @@ export const generateDailyPin = mutation({
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
     if (!isOwner(user)) {
-      throw new Error(`Only the master owner (${OWNER_TAG}) can generate the daily PIN`);
+      throw new Error(`Only the Dungeon Master (${OWNER_TAG}) can generate the daily PIN`);
     }
 
     const now = Date.now();
@@ -929,7 +933,7 @@ export const generateProPin = mutation({
   handler: async (ctx, { validHours }) => {
     const { userId, user } = await requireUser(ctx);
     if (!isOwner(user)) {
-      throw new Error(`Only the master owner (${OWNER_TAG}) can generate a Pro PIN`);
+      throw new Error(`Only the Dungeon Master (${OWNER_TAG}) can generate a Pro PIN`);
     }
     const hours = Math.max(1, Math.min(24 * 30, Math.floor(validHours ?? 24)));
     const now = Date.now();
@@ -1016,12 +1020,12 @@ export const revokePremium = mutation({
   handler: async (ctx, { userId }) => {
     const { user: owner } = await requireUser(ctx);
     if (!isOwner(owner)) {
-      throw new Error(`Only the master owner (${OWNER_TAG}) can revoke premium`);
+      throw new Error(`Only the Dungeon Master (${OWNER_TAG}) can revoke premium`);
     }
 
     const target = await ctx.db.get(userId);
     if (!target) throw new Error("Account not found");
-    if (isOwner(target)) throw new Error("Cannot revoke premium from the master owner");
+    if (isOwner(target)) throw new Error("Cannot revoke premium from the Dungeon Master");
     if (!target.proUnlocked) throw new Error("This account does not have premium access");
     if (target.premiumRevokedAt) throw new Error("Premium was already revoked from this account");
 
@@ -1077,11 +1081,11 @@ export const upsertDemoGuest = mutation({
   handler: async (ctx, { tag, name, pin }) => {
     const { user: owner } = await requireUser(ctx);
     if (!isOwner(owner)) {
-      throw new Error(`Only the master owner (${OWNER_TAG}) can provision the demo guest`);
+      throw new Error(`Only the Dungeon Master (${OWNER_TAG}) can provision the demo guest`);
     }
 
     if (isOwnerTag(tag)) {
-      throw new Error("The demo guest handle must be distinct from the master owner");
+      throw new Error("The demo guest handle must be distinct from the Dungeon Master");
     }
     if (!/^\d{4}$/.test(pin)) throw new Error("The demo guest PIN must be 4 digits");
 

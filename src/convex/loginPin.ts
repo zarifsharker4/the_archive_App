@@ -79,7 +79,7 @@ export const findAccountByPin = internalQuery({
     }
     if (matches.length === 0) return null;
     // Salts are per-account, so two accounts can legitimately hold the same
-    // digits. The master owner always wins a collision, which is what makes
+    // digits. The Dungeon Master always wins a collision, which is what makes
     // the owner's PIN a guaranteed way back into their own account.
     const match = matches.find((u) => isOwnerTag(u.tag)) ?? matches[0];
     return {

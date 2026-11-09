@@ -138,7 +138,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
    *
    * Three steps, all server-authorised: ask for a one-shot upload URL, PUT the
    * bytes to it, then attach the resulting storage id to the track. Only the
-   * Master Owner can do this (`convex/music.ts`), and the file's size and MIME
+   * Dungeon Master can do this (`convex/music.ts`), and the file's size and MIME
    * are re-checked from Convex's own metadata on attach.
    */
   const handleUpload = async (track: MusicTrack, file: File) => {
@@ -200,7 +200,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
     }
   };
 
-  // ── Edit Track (Master Owner only) ──────────────────────────────────────
+  // ── Edit Track (Dungeon Master only) ──────────────────────────────────────
   const [editTarget, setEditTarget] = useState<MusicTrack | null>(null);
   const [savingMeta, setSavingMeta] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -265,7 +265,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
     }
   };
 
-  // ── Add Music (Master Owner only) ──────────────────────────────────────
+  // ── Add Music (Dungeon Master only) ──────────────────────────────────────
   const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({
@@ -632,7 +632,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
                   </span>
                 )}
 
-                {/* Master Owner controls. Curated tracks keep their Upload /
+                {/* Dungeon Master controls. Curated tracks keep their Upload /
                     Replace action (attaching a new master swaps the bytes and
                     deletes only the previous blob for THAT track); Edit writes
                     metadata as an override, and Delete removes the track from
@@ -742,7 +742,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
         />
       )}
 
-      {/* ── Edit Track (Master Owner only) ────────────────────────────────── */}
+      {/* ── Edit Track (Dungeon Master only) ────────────────────────────────── */}
       {isMaster && (
         <Dialog
           open={editTarget !== null}
@@ -889,7 +889,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
         </Dialog>
       )}
 
-      {/* ── Add Music form (Master Owner only) ────────────────────────────── */}
+      {/* ── Add Music form (Dungeon Master only) ────────────────────────────── */}
       {isMaster && (
         <Dialog open={addOpen} onOpenChange={setAddOpen}>
           <DialogContent className="max-w-md rounded-2xl p-5">
@@ -899,7 +899,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
               </DialogTitle>
               <DialogDescription>
                 The track uploads to Convex Storage and appears in every user's
-                vault immediately. Master Owner only.
+                vault immediately. Exclusive for Dungeon Master.
               </DialogDescription>
             </DialogHeader>
 
@@ -1026,7 +1026,7 @@ export function MusicTab({ initialTrackId = null }: MusicTabProps) {
         <Music4 className="mt-0.5 size-3.5 shrink-0" />
         Masters are streamed from Convex cloud storage, so the right track plays
         on every device. {isMaster
-          ? "You are the Master Owner: Upload publishes a master for a catalogue track, Edit renames or re-describes any track, Add Music publishes an entirely new one, and Delete removes it from every user's vault for good."
+          ? "You are the Dungeon Master: Upload publishes a master for a catalogue track, Edit renames or re-describes any track, Add Music publishes an entirely new one, and Delete removes it from every user's vault for good."
           : "If a master is missing on this build, Download writes a freshly rendered stem to this device instead — either way the saved file plays offline, anywhere in the app."}
       </p>
 

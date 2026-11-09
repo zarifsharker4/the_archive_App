@@ -80,7 +80,7 @@ export function UpgradeModal({
           <DialogDescription>
             {feature} is a Pro-tier module. Premium access is granted by a
             single-use referral link or today's 4-digit daily PIN from the
-            Master Owner — nothing else unlocks it.
+            Dungeon Master — nothing else unlocks it.
           </DialogDescription>
         </DialogHeader>
 

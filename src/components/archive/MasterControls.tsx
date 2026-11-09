@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { SystemApiKeyManager } from "./SystemApiKeyManager";
 
 /**
- * Master Controls internals — the restricted, master-owner-only toolbelt,
+ * Master Controls internals — the restricted, Dungeon Master-only toolbelt,
  * deliberately separate from /dashboard/settings.
  *
  * Housed here (and nowhere else):
@@ -335,7 +335,7 @@ export function SplashCreditCommandCard() {
 /**
  * Footer credits — the four author names at the bottom of the landing page.
  *
- * Master Owner only (enforced again server-side). One save writes all four
+ * Dungeon Master only (enforced again server-side). One save writes all four
  * names, so the footer can be corrected from the UI without touching source.
  */
 const FOOTER_FIELDS = [
@@ -478,7 +478,7 @@ export function DeploymentResetCard() {
         Deployment Reset
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Permanently delete every account except the Master Owner, including all
+        Permanently delete every account except the Dungeon Master, including all
         profiles, sessions, verification codes and owned drops, messages and
         notes. Global settings, music and the master account are kept. This
         cannot be undone.

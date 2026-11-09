@@ -30,7 +30,7 @@ import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
 
 /**
- * Master Owner Dashboard (Section 3) — the bundle of Hellfire controls,
+ * Dungeon Master Dashboard (Section 3) — the bundle of Hellfire controls,
  * quarantine recovery, premium policing and the master toolbelt.
  *
  * The Quarantined Trash bin + Premium Members panel. When a Secondary Owner
@@ -116,7 +116,7 @@ export function MasterDashboard() {
         </p>
       </header>
 
-      {/* ── Master-owner toolbelt (moved out of Settings exclusively) ─────── */}
+      {/* ── Dungeon Master toolbelt (moved out of Settings exclusively) ─────── */}
       <StandardUserModeSwitch />
       <ProAccessPinCard />
       <ProReferralLinkCard />

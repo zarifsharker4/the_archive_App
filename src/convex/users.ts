@@ -31,10 +31,10 @@ export const currentUser = query({
     // Credential material never crosses this boundary for a non-owner.
     //
     // `currentUser` feeds every client component (`useAuth().user`), so the
-    // Master Owner's saved provider keys used to be serialised into *that
+    // Dungeon Master's saved provider keys used to be serialised into *that
     // account's own* session — fine for him, but it also meant the shape of the
     // row (and any key a future write put on a member) was one careless render
-    // away from a leak. Only the Master Owner's own session keeps the fields;
+    // away from a leak. Only the Dungeon Master's own session keeps the fields;
     // everyone else — including Co-Owners — receives the row without them.
     const handle = (user.tag ?? "").trim().replace(/^@+/, "").toLowerCase();
     const owner = handle === "zarif_sarker" || handle === "master_owner";
@@ -71,7 +71,7 @@ export const findByEmail = mutation({
 /**
  * Resolve a user by their claimed @tag. Throws server-side when the tag is
  * already claimed, so a client can never register or overwrite an existing
- * account (including the master owner @Zarif_Sarker) with a duplicate tag.
+ * account (including the Dungeon Master @Zarif_Sarker) with a duplicate tag.
  */
 export const findByTag = mutation({
   args: {
@@ -120,7 +120,7 @@ export const lookupTag = mutation({
 });
 
 /**
- * Master-owner diagnostics: does this session's account still exist, and has
+ * Dungeon Master diagnostics: does this session's account still exist, and has
  * it been quarantined? Used by the Quarantined Accounts dashboard so the
  * Master can act on an account that can no longer sign in itself.
  */

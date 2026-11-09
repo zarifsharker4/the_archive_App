@@ -115,7 +115,7 @@ export function SystemApiKeyManager({
         </div>
         {keyValue && !currentKey && (
           <p className="mt-1.5 text-[10px] text-muted-foreground">
-            Key will be stored server-side. Only the Master Owner can view or remove it.
+            Key will be stored server-side. Only the Dungeon Master can view or remove it.
           </p>
         )}
       </div>

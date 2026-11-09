@@ -67,7 +67,7 @@ export function DropDialog({
   const verifyPin = useMutation(api.posts.verifyPin);
   const deleteDrop = useMutation(api.posts.deleteDrop);
   const setReserved = useMutation(api.posts.setReserved);
-  // Master Owner governance: these mutations are owner-gated on the server.
+  // Dungeon Master governance: these mutations are owner-gated on the server.
   const me = useQuery(api.users.currentUser);
   const ownerDelete = useMutation(api.posts.ownerDeleteDrop);
   const ownerSetPin = useMutation(api.posts.ownerSetDropPin);
@@ -550,7 +550,7 @@ export function DropDialog({
           {post.mine && <TagEditor post={post} />}
           {post.mine && <VersionHistory postId={post._id} />}
 
-          {/* Master Owner governance — moderate ANY drop in The Feed. */}
+          {/* Dungeon Master governance — moderate ANY drop in The Feed. */}
           {isMaster && (
             <div className="mt-3 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-2.5">
               <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--neon-2)]">

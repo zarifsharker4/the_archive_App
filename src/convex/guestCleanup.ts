@@ -29,7 +29,7 @@ import { isGuestTag, isGuestUser, isOwnerTag } from "./util";
  *      legacy guest rows that never had a heartbeat).
  *
  * Every sweep re-reads the row and refuses to touch a verified account, the
- * Master Owner, or anything that stopped looking like a guest. Destructive work
+ * Dungeon Master, or anything that stopped looking like a guest. Destructive work
  * reuses `hellfire._sweepTarget`, the same audited deletion path the owner's
  * Hellfire wipe and self-delete use, so a guest leaves no auth rows, sessions,
  * posts, DMs, follows or push subscriptions behind.

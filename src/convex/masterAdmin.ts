@@ -12,7 +12,7 @@ import { isOwnerTag, makePinHash, normalizeTag, requireUser } from "./util";
 /**
  * Master Controls — member administration.
  *
- * Everything in this module is reserved for the Master Owner (@Zarif_Sarker).
+ * Everything in this module is reserved for the Dungeon Master (@Zarif_Sarker).
  * It backs the three destructive-but-reversible powers that used to live
  * nowhere in the UI:
  *
@@ -28,7 +28,7 @@ import { isOwnerTag, makePinHash, normalizeTag, requireUser } from "./util";
 async function requireMaster(ctx: QueryCtx | MutationCtx) {
   const { userId, user } = await requireUser(ctx);
   if (!isOwnerTag(user.tag)) {
-    throw new Error("Master owner privileges required");
+    throw new Error("Dungeon Master privileges required");
   }
   return { userId, user };
 }
@@ -84,7 +84,7 @@ export const listMembers = query({
  *
  * The account, its records and its credentials are untouched — the handle is
  * simply cleared (and any Co-Owner role demoted to a plain member) so the tag
- * can be reclaimed. The Master Owner's own row can never be stripped.
+ * can be reclaimed. The Dungeon Master's own row can never be stripped.
  */
 export const removeMemberTag = mutation({
   args: { tag: v.string() },
@@ -92,7 +92,7 @@ export const removeMemberTag = mutation({
     await requireMaster(ctx);
     const target = await findMember(ctx, tag);
     if (isOwnerTag(target.tag)) {
-      throw new Error("Refusing to strip the Master Owner's @tag");
+      throw new Error("Refusing to strip the Dungeon Master's @tag");
     }
     const removed = target.tag ?? null;
     await ctx.db.patch(target._id, {
@@ -127,7 +127,7 @@ export const setMemberAccess = mutation({
     const { userId: masterId } = await requireMaster(ctx);
     const target = await findMember(ctx, tag);
     if (isOwnerTag(target.tag)) {
-      throw new Error("The Master Owner account cannot be restricted");
+      throw new Error("The Dungeon Master account cannot be restricted");
     }
 
     if (action === "clear") {
@@ -141,7 +141,7 @@ export const setMemberAccess = mutation({
     }
 
     const label =
-      action === "ban" ? "Banned by the Master Owner" : "Restricted by the Master Owner";
+      action === "ban" ? "Banned by the Dungeon Master" : "Restricted by the Dungeon Master";
     const cleanReason = (reason ?? "").trim().slice(0, 160);
     await ctx.db.patch(target._id, {
       quarantined: true,
@@ -169,7 +169,7 @@ export const setCoOwner = mutation({
     await requireMaster(ctx);
     const target = await findMember(ctx, tag);
     if (isOwnerTag(target.tag)) {
-      throw new Error("The Master Owner is already the highest tier");
+      throw new Error("The Dungeon Master is already the highest tier");
     }
 
     if (promote) {

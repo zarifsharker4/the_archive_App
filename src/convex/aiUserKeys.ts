@@ -12,7 +12,7 @@ import { requireUser } from "./util";
 /**
  * Per-user AI keys — the "bring your own key" replacement path.
  *
- * The three assistants run on the Master Owner's system-wide keys by default,
+ * The three assistants run on the Dungeon Master's system-wide keys by default,
  * so a regular member never needs a credential of their own. A member who *does*
  * pay for an OpenRouter or Google key can paste it here; from that moment their
  * key replaces the system key **for their own requests only** (see

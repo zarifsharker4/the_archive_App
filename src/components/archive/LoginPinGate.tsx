@@ -10,7 +10,7 @@ import { toast } from "sonner";
  *
  * Dual authentication lets an account be reached by email (OTP) OR by its own
  * 4-digit PIN, so every account needs a PIN. Accounts that predate this feature
- * — including the Master Owner — have none, so this gate blocks the dashboard
+ * — including the Dungeon Master — have none, so this gate blocks the dashboard
  * until one is created.
  *
  * The modal is intentionally not dismissible: it is the only path into the app

@@ -21,7 +21,7 @@
  *   2. Import that portable shape back into localStorage on the receiving host
  *      so Convex Auth recognizes the existing server session immediately.
  *
- * This preserves Master Owner rights because the role travels with the export
+ * This preserves Dungeon Master rights because the role travels with the export
  * and is re-applied to the local registry on the receiving host.
  */
 
@@ -344,7 +344,7 @@ export function exportActiveSessionSnapshot(): PortableSessionSnapshot | null {
  * This is called on the target deployment after a relayed session arrives, so
  * Convex Auth can recognize the existing server session without another login.
  *
- * The role is also restored into the local account registry so Master Owner
+ * The role is also restored into the local account registry so Dungeon Master
  * and other elevated rights survive the domain transfer.
  */
 export function importSessionSnapshot(

@@ -7,7 +7,7 @@ import { useState } from "react";
 /**
  * TagCopy — privileged tag copy button.
  *
- * ONLY Master Owners and Co-Owners can click to copy @usernames to clipboard.
+ * ONLY Dungeon Masters and Co-Owners can click to copy @usernames to clipboard.
  * Standard and guest users see a non-clickable tag indicator.
  *
  * Usage:
@@ -24,7 +24,7 @@ export function TagCopy({ tag, className, showIcon = true }: TagCopyProps) {
   const { user } = useAuth();
   const [copied, setCopied] = useState(false);
 
-  // Check if user is Master Owner or Co-Owner. `isOwnerTag` is
+  // Check if user is Dungeon Master or Co-Owner. `isOwnerTag` is
   // case-insensitive and tolerates a missing "@" — the previous literal
   // comparison ("Zarif_Sarker" with no "@") never matched a real stored tag.
   const isMaster = isOwnerTag(user?.tag);
@@ -60,7 +60,7 @@ export function TagCopy({ tag, className, showIcon = true }: TagCopyProps) {
       <span
         className={`font-mono text-xs ${canCopy ? "cursor-pointer hover:underline" : "cursor-not-allowed"}`}
         onClick={canCopy ? handleCopy : undefined}
-        title={canCopy ? "Click to copy tag" : "Only Master Owners and Co-Owners can copy tags"}
+        title={canCopy ? "Click to copy tag" : "Only Dungeon Masters and Co-Owners can copy tags"}
       >
         {tag}
       </span>

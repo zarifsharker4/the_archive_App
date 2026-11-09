@@ -739,7 +739,7 @@ function OfflineBadge({ pending, online }: { pending: number; online: boolean })
 export function AppShell() {
   const { user } = useAuth();
 
-  // The Master Owner is never sent to the "claim a @tag" gate. `ensureMasterOwner`
+  // The Dungeon Master is never sent to the "claim a @tag" gate. `ensureMasterOwner`
   // commits the owner handle server-side, but there is a brief window right
   // after sign-in where the promoted tag has not reached this component yet —
   // the owner must fall through to the dashboard, not be blocked by a tag

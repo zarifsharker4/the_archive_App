@@ -45,7 +45,7 @@ export function CoOwnerWipePanel() {
       toast.success(
         `${record.tag ?? tag} quarantined`,
         {
-          description: "Signed out and hidden everywhere. The Master Owner can restore it.",
+          description: "Signed out and hidden everywhere. The Dungeon Master can restore it.",
         },
       );
       getFxEngine().play("switch");
@@ -76,7 +76,7 @@ export function CoOwnerWipePanel() {
       <p className="mt-1 mb-4 text-xs text-muted-foreground">
         Quarantines a target: every session is terminated and they disappear from
         all directories, DMs, feeds and follow graphs. <strong>Nothing is
-        destroyed</strong> — the Master Owner can restore the account and its
+        destroyed</strong> — the Dungeon Master can restore the account and its
         data from the Quarantined Accounts dashboard.
       </p>
 
@@ -119,7 +119,7 @@ export function CoOwnerWipePanel() {
       {!authority.canRestore && (
         <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <Undo2 className="size-3" />
-          Restoration is Master-Owner only.
+          Restoration: Exclusive for Dungeon Master.
         </p>
       )}
     </section>
@@ -168,7 +168,7 @@ export function SelfDeleteCard({ tag }: { tag: string | null | undefined }) {
         Permanently destroys your profile, avatar, credentials, drops, messages,
         notes and keys — on the server and on this device. Your email and @tag
         are released so you can register again from scratch. This cannot be
-        undone by anyone, including the Master Owner.
+        undone by anyone, including the Dungeon Master.
       </p>
 
       <input

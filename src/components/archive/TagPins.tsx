@@ -20,7 +20,7 @@ import { isOwnerTag } from "@/lib/owner";
  *     An unbound PIN simply reveals nothing and says so; nothing is locked,
  *     nothing is soft-locked, and the pad resets itself after a reveal.
  *   - `TagPinManager` — the association editor in Settings. The signed-in user
- *     binds / re-binds / removes a PIN for their own @tag; the Master Owner
+ *     binds / re-binds / removes a PIN for their own @tag; the Dungeon Master
  *     may wire any existing tag to any PIN (which is how `1` →
  *     `@Zarif_Sarker` exists in the first place).
  */

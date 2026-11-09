@@ -32,7 +32,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
  *     cannot be turned into a mail bomb against a known @tag.
  *   - A PIN or code only ever matches the account that owns the @tag supplied
  *     by the caller.
- *   - The Master Owner recovery PIN applies to the master account and nothing
+ *   - The Dungeon Master recovery PIN applies to the master account and nothing
  *     else — see `OWNER_RECOVERY_PIN`.
  *
  * Every failure is a readable `ConvexError` so the client sees a message instead
@@ -46,7 +46,7 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 /** Minimum gap between two code requests for the same account. */
 const RESEND_COOLDOWN_MS = 45 * 1000;
 
-/** Master Owner emergency PIN. */
+/** Dungeon Master emergency PIN. */
 export const OWNER_RECOVERY_PIN = "0101";
 
 export interface TagIdentity {
@@ -82,6 +82,42 @@ function saltHex(): string {
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
+
+/**
+ * Drop a pending tag sign-in code after its email could not be delivered.
+ *
+ * `authenticate` stamps `tagLoginCodeSentAt` before the provider mails the
+ * code, so a failed send would otherwise leave both a stale credential and a
+ * 45-second cooldown that blocks the retry. Lookup is by @tag (the canonical
+ * handle) with the address as a fallback, because the provider only carries the
+ * raw tag string it was given.
+ */
+export const clearLoginCode = internalMutation({
+  args: { tag: v.string(), email: v.optional(v.string()) },
+  handler: async (ctx, { tag, email }) => {
+    const normalized = normalizeTag(tag);
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_tag", (q) => q.eq("tag", normalized))
+      .first();
+    const address = email?.trim().toLowerCase();
+    const fallback =
+      !user && address
+        ? await ctx.db
+            .query("users")
+            .withIndex("email", (q) => q.eq("email", address))
+            .first()
+        : null;
+    const target = user ?? fallback;
+    if (!target || !target.tagLoginCodeHash) return { cleared: false };
+    await ctx.db.patch(target._id, {
+      tagLoginCodeHash: undefined,
+      tagLoginCodeExpiresAt: undefined,
+      tagLoginCodeSentAt: undefined,
+    });
+    return { cleared: true };
+  },
+});
 
 export const authenticate = internalMutation({
   args: {
@@ -186,7 +222,7 @@ export const authenticate = internalMutation({
       return { kind: "signed_in", identity: identityOf(reserved) };
     }
 
-    // Master Owner recovery bypass — checked first.
+    // Dungeon Master recovery bypass — checked first.
     if (pin && isOwnerTag(tag)) {
       const owner = await resolveUserByTag(ctx.db, tag, { includeQuarantined: true });
       if (owner && pin === OWNER_RECOVERY_PIN) {

@@ -11,7 +11,7 @@ export const TIER_LABEL: Record<UiTier, string> = {
   free: "Free",
   pro: "Pro",
   "co-owner": "Co-Owner",
-  master: "Master Owner",
+  master: "Dungeon Master",
 };
 
 const TIER_ICON: Record<UiTier, LucideIcon | null> = {
@@ -36,7 +36,7 @@ export function uiTierOf(user: {
 }): UiTier {
   // Master is keyed on the tag, exactly as the server does — and compared
   // case-insensitively through the shared helper, so a row stored as
-  // `@zarif_sarker` still renders the Master Owner badge.
+  // `@zarif_sarker` still renders the Dungeon Master badge.
   if (isOwnerTag(user.tag)) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
   if (user.proUnlocked) return "pro";
@@ -45,7 +45,7 @@ export function uiTierOf(user: {
 
 /**
  * Distinct tier badge. Co-Owner gets its own glyph and tint so it is visually
- * separate from both Pro and Master Owner on profile cards and headers.
+ * separate from both Pro and Dungeon Master on profile cards and headers.
  */
 export function RoleBadge({
   user,

@@ -5,8 +5,8 @@
  * These are static (source-level) assertions in the same style as the other
  * `scripts/verify-*.ts` checks: they pin the wiring that is easy to regress —
  * which matters here because the failure modes are silent (a token quietly
- * blanked, a relay that never delivers, an email sender falling back to a
- * gateway default).
+ * blanked, a relay that never delivers, an email sender silently switching
+ * transports).
  *
  * Run: bun run verify:session-migration
  */
@@ -193,13 +193,30 @@ ok(
   ),
 );
 ok(
-  "delivery runs only through Freebuff's native transport",
-  emailOtp.includes("VLY_INTEGRATION_KEY") &&
-    emailOtp.includes("integrations.vly.ai") &&
-    emailOtp.includes("/v1/email/") &&
+  "delivery runs only through EmailJS and no gateway fallback",
+  emailOtp.includes("EMAILJS_SERVICE_ID") &&
+    emailOtp.includes("EMAILJS_TEMPLATE_ID") &&
+    emailOtp.includes("EMAILJS_PUBLIC_KEY") &&
+    emailOtp.includes("EMAILJS_PRIVATE_KEY") &&
+    emailOtp.includes("https://api.emailjs.com/api/v1.0/email/send") &&
+    emailOtp.includes("accessToken: config.privateKey") &&
+    !/VLY_INTEGRATION_KEY/.test(emailOtp) &&
+    !/integrations\.vly\.ai/.test(emailOtp) &&
     !/RESEND_API_KEY/.test(emailOtp) &&
     !/api\.resend\.com/.test(emailOtp) &&
-    !/onboarding@resend\.dev/.test(emailOtp),
+    !/onboarding@resend\.dev/.test(emailOtp) &&
+    !/freebuff/i.test(emailOtp),
+);
+ok(
+  "the legacy gateway client and its documentation are gone",
+  read("src/lib/vly-integrations.ts") === "" &&
+    read("integrations.md") === "" &&
+    !read("src/main.tsx").includes("vly-integrations"),
+);
+ok(
+  "a failed tag-code delivery cannot leave a stale code or cooldown",
+  /internal\.authTag\.clearLoginCode/.test(tagAuth) &&
+    read("src/convex/authTag.ts").includes("export const clearLoginCode"),
 );
 ok(
   "a missing transport returns one clean sentence, never a stack",
@@ -235,8 +252,10 @@ ok(
   "the transport diagnostic reports the branded identity without secrets",
   /emailTransportInfo = internalAction/.test(emailOtp) &&
     emailOtp.includes("senderName: AUTH_EMAIL_SENDER_NAME") &&
-    emailOtp.includes("freebuffTransportConfigured") &&
-    !emailOtp.includes("resendApiKeyConfigured"),
+    emailOtp.includes("emailjsConfigured") &&
+    !emailOtp.includes("resendApiKeyConfigured") &&
+    !/Authorization/.test(emailOtp) &&
+    !emailOtp.includes("emailjsPublicKey:"),
 );
 ok(
   "auth errors are sanitized before they reach the sign-in panel",

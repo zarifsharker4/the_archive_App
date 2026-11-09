@@ -78,14 +78,14 @@ const TILES: Tile[] = [
   // Dedicated administrative tile. /dashboard/settings is per-user only; every
   // master-privilege surface (Hellfire, Lighthouse, Tag Pins, bulk Pro codes,
   // system API keys) lives behind this route and is owner-gated server-side.
-  { label: "Master Controls", tag: "master", to: "/dashboard/master", accent: "pink", icon: Crown, subtitle: "Master Owner Only" },
+  { label: "Master Controls", tag: "master", to: "/dashboard/master", accent: "pink", icon: Crown, subtitle: "Exclusive for Dungeon Master" },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },
   // The two administrative tiles are pinned to the very bottom of The Grid and
-  // rendered for the Master Owner only — never for members or Co-Owners.
-  { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3, subtitle: "Master Owner Only" },
-  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame, subtitle: "Master Owner Only" },
+  // rendered for the Dungeon Master only — never for members or Co-Owners.
+  { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3, subtitle: "Exclusive for Dungeon Master" },
+  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame, subtitle: "Exclusive for Dungeon Master" },
 ];
 
 const ACCENTS = {
@@ -117,7 +117,7 @@ interface GridHubProps {
 export function GridHub({ onFeedClick }: GridHubProps = {}) {
   const { user } = useAuth();
   // The two administrative tiles (Trash & Quarantine, Analytics & Performance)
-  // are rendered for the Master Owner only. Regular members and Co-Owners
+  // are rendered for the Dungeon Master only. Regular members and Co-Owners
   // never see the entry points at all; every backend query and page behind
   // them is gated the same way, so hiding the tiles is presentation, not the
   // security boundary itself.
@@ -142,7 +142,7 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
 
       {/* Master Controls — the single, prominent owner entry point. It sits
           above the module grid (never buried among the tiles) and is rendered
-          for the Master Owner account only; the route and every command behind
+          for the Dungeon Master account only; the route and every command behind
           it re-check the owner tag server-side. */}
       {isMaster && (
         <Link

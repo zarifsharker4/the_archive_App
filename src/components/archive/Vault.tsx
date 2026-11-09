@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  *
  *   Pro user         → their 4-digit Pro PIN, 1-tap copy
  *   Secondary Owner  → Owner Access PIN + their Pro referral links
- *   Master Owner     → 🔥 Hellfire Wipe PIN · 👑 Secondary Owner Creation PIN
+ *   Dungeon Master     → 🔥 Hellfire Wipe PIN · 👑 Secondary Owner Creation PIN
  *                      ⚡ Master Pro Key, each with its own copy button
  *
  * PINs are stored only as `salt$sha256(salt+pin)`, so a key is revealed after
@@ -85,7 +85,7 @@ export function Vault() {
           </span>
         </h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Master Owner keys. Enter any master PIN you already hold to prove
+          Dungeon Master keys. Enter any master PIN you already hold to prove
           presence, then copy the keys below.
         </p>
 
@@ -216,7 +216,7 @@ export function Vault() {
           <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
             {vault.hasOwnerAccessPin
               ? "Stored as a salted hash. Re-enter it to mint a link."
-              : "Not yet issued by the Master Owner."}
+              : "Not yet issued by the Dungeon Master."}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <input
@@ -331,7 +331,7 @@ export function Vault() {
       </h2>
       <p className="mt-2 text-xs text-muted-foreground">
         Vault keys are issued by tier: Pro accounts get their Pro PIN, Secondary
-        Owners get an Owner Access PIN plus referral links, and the Master Owner
+        Owners get an Owner Access PIN plus referral links, and the Dungeon Master
         gets the full master vault. Redeem a Pro link to unlock your key.
       </p>
     </section>

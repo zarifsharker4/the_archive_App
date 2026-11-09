@@ -4,7 +4,7 @@ import { internalQuery, mutation, query, type MutationCtx } from "./_generated/s
 import { findOwnerUser, isOwnerTag } from "./util";
 
 /**
- * The Master Owner's tag.
+ * The Dungeon Master's tag.
  *
  * Compared **case-insensitively** everywhere in this file. The tag is unique in
  * the database (`users.findByTag` lowercases before its duplicate check), but
@@ -24,12 +24,12 @@ async function requireMasterOwner(ctx: MutationCtx) {
   }
   const user = await ctx.db.get(userId);
   if (!user || !isMaster(user)) {
-    throw new Error("Only the Master Owner (@Zarif_Sarker) can manage the system-wide API key.");
+    throw new Error("Only the Dungeon Master (@Zarif_Sarker) can manage the system-wide API key.");
   }
   return userId;
 }
 
-/** Set the system-wide OpenRouter API key (Master Owner only). */
+/** Set the system-wide OpenRouter API key (Dungeon Master only). */
 export const setOpenRouterKey = mutation({
   args: {
     key: v.string(),
@@ -43,7 +43,7 @@ export const setOpenRouterKey = mutation({
   },
 });
 
-/** Remove the system-wide OpenRouter API key (Master Owner only). */
+/** Remove the system-wide OpenRouter API key (Dungeon Master only). */
 export const removeOpenRouterKey = mutation({
   args: {},
   handler: async (ctx) => {
@@ -56,7 +56,7 @@ export const removeOpenRouterKey = mutation({
 });
 
 /**
- * Read the system-wide OpenRouter key (Master Owner only).
+ * Read the system-wide OpenRouter key (Dungeon Master only).
  *
  * Formerly misnamed `getSystemOpenRouterKey`, which returned the Master's key
  * to *any* signed-in caller — including anonymous `@guest` sessions — so any
@@ -85,7 +85,7 @@ export const getOpenRouterKey = query({
 /**
  * Harrington AI's dedicated master key (Gemini / Google AI Studio).
  *
- * Same guard as the OpenRouter key: only the Master Owner can read or write it,
+ * Same guard as the OpenRouter key: only the Dungeon Master can read or write it,
  * and every ordinary member simply inherits it server-side. Regular users and
  * Co-Owners never receive it in any response — the read queries below are
  * Master-gated, and `users.currentUser` strips the field for non-owners.
@@ -112,7 +112,7 @@ export const removeHarringtonKey = mutation({
   },
 });
 
-/** Read the Harrington master key (Master Owner only; null for everyone else). */
+/** Read the Harrington master key (Dungeon Master only; null for everyone else). */
 export const getHarringtonKey = query({
   args: {},
   handler: async (ctx) => {
@@ -135,7 +135,7 @@ export const readHarringtonKey = internalQuery({
 });
 
 /**
- * Which master keys exist, for the Master Owner's own key manager.
+ * Which master keys exist, for the Dungeon Master's own key manager.
  *
  * Booleans and masked hints only — enough for the owner to see that all four
  * assistants have a key without shipping the secrets into a dashboard view.

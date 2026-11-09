@@ -5,31 +5,33 @@ import { makePinHash, pinHashMatches } from "./util";
 /**
  * Server-side state for the `email-otp` provider.
  *
- * The provider was a thin wrapper around `@convex-dev/auth`'s Email helper,
- * which stores its own codes but offers no way to rate-limit the send or cap
- * verification attempts from inside the deployment. This module owns both:
+ * A 6-digit code is generated cryptographically, stored only as
+ * `salt$sha256(salt + code)`, and mailed by the provider through EmailJS. This
+ * module owns everything a bare code store cannot:
  *
- *   • **Issuing** — one row per code, hashed with `salt$sha256(salt+code)` and
- *     valid for exactly 15 minutes. A 60-second cooldown and a hard 5-per-hour
- *     ceiling per address stop the sign-in screen from becoming a mail bomb.
- *   • **Verifying** — single use, at most five wrong guesses, and every lookup
- *     is scoped to the lower-cased address the code was issued to, so a code
+ *   • **Issuing** — one active code per address, valid for exactly 15 minutes.
+ *     A 60-second cooldown and a hard 5-per-hour ceiling per address keep the
+ *     sign-in screen from becoming a mail bomb, and every other still-usable
+ *     code for the address is retired so exactly one code can ever work.
+ *   • **Verifying** — scoped to the lower-cased address the code was issued to,
+ *     single use, at most five wrong guesses, and an absolute expiry. A code
  *     for one inbox can never open another account.
- *   • **Hygiene** — rows older than a day are swept whenever a new code is
- *     issued, so the table cannot grow without bound.
+ *   • **Hygiene** — a failed delivery deletes the undelivered row
+ *     (`discardUnsentCode`), and rows older than a day are swept on the next
+ *     issue, so the table cannot grow without bound.
  *
- * The plaintext code only ever exists in the internal mutation's return value
- * (consumed immediately by the provider action) and in the outbound email. It
+ * The plaintext code exists only in this mutation's return value (consumed
+ * immediately by the provider action) and in the outbound EmailJS payload. It
  * is never written to the database, never logged, and never returned to a
- * client. Every failure is a `ConvexError` with a sentence a user can act on —
- * no provider body, no stack, no internal id.
+ * client. Every rejection is a `ConvexError` with a sentence a user can act
+ * on — no provider body, no stack, no internal id.
  */
 
-/** The provider advertises 15 minutes; the store is the source of truth. */
+/** The provider advertises 15 minutes; this store is the source of truth. */
 export const EMAIL_CODE_TTL_MS = 15 * 60 * 1000;
 
 /** Minimum gap between two code requests for the same address. */
-const RESEND_COOLDOWN_MS = 60 * 1000;
+const SEND_COOLDOWN_MS = 60 * 1000;
 
 /** Hard ceiling on requests per address per rolling hour. */
 const HOURLY_LIMIT = 5;
@@ -37,8 +39,11 @@ const HOURLY_LIMIT = 5;
 /** Wrong guesses allowed against one issued code. */
 const MAX_ATTEMPTS = 5;
 
-/** Rows older than this are swept on the next issue. */
+/** Undelivered / expired history older than this is swept on the next issue. */
 const RETENTION_MS = 24 * 60 * 60 * 1000;
+
+/** Bound on rows touched by one sweep or rate-limit query. */
+const QUERY_LIMIT = HOURLY_LIMIT + 1;
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -46,9 +51,20 @@ function normalizeEmail(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
+function assertEmail(raw: string): string {
+  const address = normalizeEmail(raw);
+  if (address.length > 254 || !EMAIL_RE.test(address)) {
+    throw new ConvexError("Enter a valid email address.");
+  }
+  return address;
+}
+
+/**
+ * Uniformly random 6-digit code. Rejection sampling removes the tiny modulo
+ * bias a plain `% 1_000_000` would introduce, so all one million codes are
+ * equally likely.
+ */
 function sixDigitCode(): string {
-  // Rejection sampling removes the tiny modulo bias a plain `% 1_000_000`
-  // would introduce, so all one million codes are equally likely.
   const ceiling = Math.floor(0xffff_ffff / 1_000_000) * 1_000_000;
   const buffer = new Uint32Array(1);
   let value = 0;
@@ -61,34 +77,31 @@ function sixDigitCode(): string {
 
 function randomSalt(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(8)))
-    .map((b) => b.toString(16).padStart(2, "0"))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 }
 
 /**
  * Issue a code for an address, or refuse with a human-readable reason.
  *
- * Returns the plaintext exactly once — to the provider, which mails it. The
- * returned row is already persisted (hashed), so a delivery failure is handled
- * by `discardUnsentCode` rather than by leaving a usable code behind.
+ * Returns the plaintext exactly once — to the provider, which mails it. The row
+ * is already persisted (hashed) and every older usable code is consumed, so a
+ * delivery failure is handled by `discardUnsentCode` rather than by leaving a
+ * usable code behind.
  */
 export const issueCode = internalMutation({
   args: { email: v.string() },
   handler: async (ctx, { email }): Promise<{ code: string; expiresAt: number }> => {
-    const address = normalizeEmail(email);
-    if (!EMAIL_RE.test(address)) {
-      throw new ConvexError("Enter a valid email address.");
-    }
-
+    const address = assertEmail(email);
     const now = Date.now();
 
-    // Sweep expired history for this address. Bounded so one issue can never
-    // perform an unbounded amount of work.
-    const stale = await ctx.db
+    // Sweep rows older than the retention window. Bounded so one issue can
+    // never perform an unbounded amount of work.
+    const history = await ctx.db
       .query("authEmailCodes")
       .withIndex("by_email_createdAt", (q) => q.eq("email", address))
-      .take(40);
-    for (const row of stale) {
+      .take(50);
+    for (const row of history) {
       if (now - row.createdAt > RETENTION_MS) await ctx.db.delete(row._id);
     }
 
@@ -97,7 +110,7 @@ export const issueCode = internalMutation({
       .withIndex("by_email_createdAt", (q) =>
         q.eq("email", address).gte("createdAt", now - 60 * 60 * 1000),
       )
-      .take(HOURLY_LIMIT + 1);
+      .take(QUERY_LIMIT);
 
     if (recent.length >= HOURLY_LIMIT) {
       throw new ConvexError(
@@ -107,7 +120,7 @@ export const issueCode = internalMutation({
 
     const newest = recent[recent.length - 1];
     if (newest) {
-      const waitMs = RESEND_COOLDOWN_MS - (now - newest.createdAt);
+      const waitMs = SEND_COOLDOWN_MS - (now - newest.createdAt);
       if (waitMs > 0) {
         const seconds = Math.max(1, Math.ceil(waitMs / 1000));
         throw new ConvexError(
@@ -116,8 +129,7 @@ export const issueCode = internalMutation({
       }
     }
 
-    // Any older, still-usable code for this address is retired: exactly one
-    // code can ever be valid at a time.
+    // Exactly one code may ever be valid at a time.
     for (const row of recent) {
       if (!row.consumed) await ctx.db.patch(row._id, { consumed: true });
     }
@@ -147,8 +159,11 @@ export const issueCode = internalMutation({
 export const verifyCode = internalMutation({
   args: { email: v.string(), code: v.string() },
   handler: async (ctx, { email, code }): Promise<{ ok: true }> => {
-    const address = normalizeEmail(email);
+    const address = assertEmail(email);
     const submitted = code.trim();
+    if (!/^\d{6}$/.test(submitted)) {
+      throw new ConvexError("Enter the 6-digit code from the email.");
+    }
 
     const row = await ctx.db
       .query("authEmailCodes")
@@ -203,15 +218,18 @@ export const discardUnsentCode = internalMutation({
       .withIndex("by_email_createdAt", (q) => q.eq("email", address))
       .order("desc")
       .first();
-    if (row && !row.consumed) await ctx.db.delete(row._id);
-    return { discarded: Boolean(row) };
+    if (row && !row.consumed) {
+      await ctx.db.delete(row._id);
+      return { discarded: true };
+    }
+    return { discarded: false };
   },
 });
 
 /**
  * Diagnostic, internal only: how many codes an address requested in the last
- * hour. Never returns a hash or a code; useful when a user reports "it says
- * too many" after a failed delivery loop.
+ * hour. Never returns a hash or a code; useful when a user reports "it says too
+ * many" after a failed delivery loop.
  */
 export const usage = internalMutation({
   args: { email: v.string() },
@@ -223,14 +241,14 @@ export const usage = internalMutation({
       .withIndex("by_email_createdAt", (q) =>
         q.eq("email", address).gte("createdAt", now - 60 * 60 * 1000),
       )
-      .take(HOURLY_LIMIT + 1);
+      .take(QUERY_LIMIT);
     const latest = rows[rows.length - 1];
     return {
       requestedLastHour: rows.length,
       hourlyLimit: HOURLY_LIMIT,
-      cooldownSeconds: RESEND_COOLDOWN_MS / 1000,
+      cooldownSeconds: SEND_COOLDOWN_MS / 1000,
       nextAllowedInMs: latest
-        ? Math.max(0, RESEND_COOLDOWN_MS - (now - latest.createdAt))
+        ? Math.max(0, SEND_COOLDOWN_MS - (now - latest.createdAt))
         : 0,
     };
   },

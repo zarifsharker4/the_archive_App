@@ -91,7 +91,7 @@ const MasterDashboardPage = lazy(() =>
 );
 
 /**
- * Trash & Quarantine / Master Controls — Master Owner only.
+ * Trash & Quarantine / Master Controls — Dungeon Master only.
  *
  * The tile is already hidden from every other account, and the backend queries
  * behind this page return empty lists for non-owners, but typing the URL used to
