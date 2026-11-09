@@ -64,7 +64,21 @@ async function ensureOwnerRow(ctx: MutationCtx): Promise<OwnerRow> {
   let target: Doc<"users"> | null = await findOwnerUser(ctx.db);
 
   // The account may already exist but under no owner-facing spelling:
-  // someone verified OTP for an owner address and got a plain row.
+  // someone verified OTP for an owner address and got a plain row. Hit the
+  // email index first so a large users table cannot hide that row behind a
+  // bounded scan and make provisioning create a second, data-less account.
+  if (!target) {
+    for (const address of OWNER_EMAILS) {
+      const hit = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", address))
+        .first();
+      if (hit) {
+        target = hit;
+        break;
+      }
+    }
+  }
   if (!target) {
     const rows = await ctx.db.query("users").take(1000);
     target = rows.find((user) => isOwnerEmail(user.email)) ?? null;

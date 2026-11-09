@@ -6,7 +6,13 @@ import tseslint from "typescript-eslint";
 import eslintConfigPrettier from "eslint-config-prettier/flat";
 
 export default tseslint.config(
-  { ignores: ["dist", "scripts/generate-pwa-icons.mjs"] },
+  {
+    ignores: [
+      "dist",
+      "scripts/generate-pwa-icons.mjs",
+      "src/convex/_generated",
+    ],
+  },
   {
     extends: [
       js.configs.recommended,
@@ -29,5 +35,11 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
     },
+  },
+  {
+    // The Vite entry module boots the app and defines its route components
+    // inline; Fast Refresh never applies to it, so the rule is noise here.
+    files: ["src/main.tsx"],
+    rules: { "react-refresh/only-export-components": "off" },
   },
 );
