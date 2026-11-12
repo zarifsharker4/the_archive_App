@@ -80,6 +80,9 @@ const schema = defineSchema(
       // Set the moment a single-use referral token is redeemed; the PIN is
       // then required before the Upside Down opens.
       proUnlocked: v.optional(v.boolean()),
+      // End of a time-limited Premium grant (a Pro PIN for 1 day, 3 days, …).
+      // Absent means the grant never lapses.
+      proExpiresAt: v.optional(v.number()),
 
       // ── Dual authentication: account login PIN ───────────────────────
       // A 4-digit PIN that is a full sign-in credential for this account
@@ -387,6 +390,9 @@ const schema = defineSchema(
       dailyPin: v.optional(v.string()),
       // Absolute expiry for the daily PIN (rolling 24h from generation).
       expiresAt: v.optional(v.number()),
+      // How long Premium lasts once this PIN is redeemed. Absent on referral
+      // links, which grant permanent access.
+      durationHours: v.optional(v.number()),
     })
       .index("by_token", ["token"])
       .index("by_creator", ["createdBy", "createdAt"])

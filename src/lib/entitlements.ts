@@ -9,7 +9,8 @@
  *   1. A guest session is NEVER Pro. Guests are throwaway demo identities and
  *      nothing they type — including a 4-digit PIN — may unlock paid tools.
  *   2. The Dungeon Master is always Pro.
- *   3. `proUnlocked` grants Pro unless premium was explicitly revoked.
+ *   3. `proUnlocked` grants Pro unless premium was explicitly revoked or the
+ *      grant's `proExpiresAt` has passed (a timed Pro PIN).
  *   4. Everything else is free.
  */
 
@@ -20,6 +21,8 @@ export interface EntitlementUser {
   tag?: string | null;
   isAnonymous?: boolean;
   proUnlocked?: boolean;
+  /** End of a time-limited grant; absent means the grant never lapses. */
+  proExpiresAt?: number;
   premiumRevokedAt?: number;
   isSecondaryOwner?: boolean;
   role?: string;
@@ -76,7 +79,10 @@ export function entitlementOf(
     return { tier: "master", isPro: true, isGuest: false, isPremium: true };
   }
 
-  const premium = !!user.proUnlocked && !user.premiumRevokedAt;
+  const premium =
+    !!user.proUnlocked &&
+    !user.premiumRevokedAt &&
+    (user.proExpiresAt === undefined || user.proExpiresAt > Date.now());
   if (user.isSecondaryOwner || user.role === "secondary_owner") {
     return {
       tier: "co-owner",

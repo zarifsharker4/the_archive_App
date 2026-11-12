@@ -394,6 +394,18 @@ export function makeDailyPinHash(pin: string): string {
 /** The four account tiers, in ascending order of authority. */
 export type AccountTier = "free" | "pro" | "co-owner" | "master";
 
+/**
+ * True while a stored Premium grant is still valid. An absent `proExpiresAt`
+ * means the grant never lapses (permanent links and the owner's own key); a Pro
+ * PIN sets it to the end of the window it was minted with.
+ */
+export function proActive(
+  proExpiresAt: number | undefined,
+  now = Date.now(),
+): boolean {
+  return proExpiresAt === undefined || proExpiresAt > now;
+}
+
 export function tierOf(user: {
   tag?: string;
   isAnonymous?: boolean;
@@ -401,13 +413,14 @@ export function tierOf(user: {
   role?: string;
   proUnlocked?: boolean;
   premiumRevokedAt?: number;
+  proExpiresAt?: number;
 }): AccountTier {
   // A guest session is a throwaway identity: it never holds a paid tier.
   if (isGuestUser(user)) return "free";
   if (isOwnerTag(user.tag)) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
   if (user.premiumRevokedAt) return "free";
-  if (user.proUnlocked) return "pro";
+  if (user.proUnlocked && proActive(user.proExpiresAt)) return "pro";
   return "free";
 }
 
@@ -427,7 +440,11 @@ export const me = query({
     const { user } = await requireUser(ctx);
     // Guests are never premium, even if a stale row still says `proUnlocked`.
     const guest = isGuestUser(user);
-    const premium = !guest && !!user.proUnlocked && !user.premiumRevokedAt;
+    const premium =
+      !guest &&
+      !!user.proUnlocked &&
+      !user.premiumRevokedAt &&
+      proActive(user.proExpiresAt);
     return {
       ownerId: user._id,
       tag: user.tag ?? null,
@@ -438,6 +455,8 @@ export const me = query({
       hasProPin: !!user.proPinHash,
       proUnlocked: premium || isOwner(user),
       isPremium: premium,
+      // End of a timed Pro PIN grant; null means permanent access.
+      proExpiresAt: premium ? (user.proExpiresAt ?? null) : null,
       hasDailyPin: !!user.dailyPinHash,
       dailyPinLastRotated: user.dailyPinLastRotated ?? null,
     };
@@ -654,10 +673,14 @@ async function grantPro(
   userId: Doc<"users">["_id"],
   user: Doc<"users">,
   method: "daily_pin" | "referral_link",
+  durationMs?: number,
 ): Promise<RedeemResult> {
   await ctx.db.patch(userId, {
     proUnlocked: true,
     premiumRevokedAt: undefined,
+    // A timed grant carries its own expiry; a permanent one clears any expiry
+    // left behind by an earlier Pro PIN.
+    proExpiresAt: durationMs ? Date.now() + durationMs : undefined,
   });
   // `needsPinSetup` is permanently deprecated: the secondary Pro-PIN barrier
   // was removed from the Pro model, so nothing ever needs setting after a
@@ -790,7 +813,8 @@ async function redeemIssuedPin(
       redeemedByTags: [...(row.redeemedByTags ?? []), user.tag ?? "unknown"],
       ...(willExhaust ? { redeemedAt: now } : {}),
     });
-    return grantPro(ctx, userId, user, "daily_pin");
+    const hours = row.durationHours ?? 24;
+    return grantPro(ctx, userId, user, "daily_pin", hours * 60 * 60 * 1000);
   }
   return {
     ok: false,
@@ -826,10 +850,16 @@ export const redeemPremium = mutation({
             "Guest sessions cannot unlock Premium. Create a full account with an email address first.",
         };
       }
-      if (user.proUnlocked && !user.premiumRevokedAt) {
+      // A lapsed Pro PIN grant must be able to redeem again, so the guard is
+      // about *live* Premium only.
+      if (
+        user.proUnlocked &&
+        !user.premiumRevokedAt &&
+        proActive(user.proExpiresAt)
+      ) {
         return {
           ok: false,
-          error: "This account already has Lifetime Premium access",
+          error: "This account already has Premium access",
         };
       }
 
@@ -881,6 +911,7 @@ export const generateProPin = mutation({
       createdAt: now,
       isDailyPin: true,
       dailyPin: pin,
+      durationHours: hours,
       maxUses: 1,
       useCount: 0,
       redeemedByTags: [],
@@ -932,7 +963,7 @@ export const listPremiumMembers = query({
       .collect();
 
     return rows
-      .filter((u) => !u.premiumRevokedAt && !u.quarantined)
+      .filter((u) => !u.premiumRevokedAt && !u.quarantined && proActive(u.proExpiresAt))
       .map((u) => ({
         _id: u._id,
         tag: u.tag ?? null,
@@ -964,6 +995,7 @@ export const revokePremium = mutation({
     await ctx.db.patch(userId, {
       premiumRevokedAt: Date.now(),
       proUnlocked: false,
+      proExpiresAt: undefined,
     });
 
     return {
@@ -986,7 +1018,7 @@ export const premiumMemberCount = query({
       .filter((q) => q.eq(q.field("proUnlocked"), true))
       .collect();
 
-    return rows.filter((u) => !u.premiumRevokedAt && !u.quarantined).length;
+    return rows.filter((u) => !u.premiumRevokedAt && !u.quarantined && proActive(u.proExpiresAt)).length;
   },
 });
 

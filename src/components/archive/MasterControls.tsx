@@ -81,12 +81,13 @@ export function ProAccessPinCard() {
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
         Generate one four-digit PIN and send it to a single person. Redeeming it
-        grants Premium immediately, and the PIN dies on first use.
+        grants Premium immediately for the window below, and the PIN dies on
+        first use.
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-          <span className="font-mono uppercase tracking-widest">valid for</span>
+          <span className="font-mono uppercase tracking-widest">premium for</span>
           <select
             value={hours}
             onChange={(event) => setHours(Number(event.target.value))}

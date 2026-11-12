@@ -62,6 +62,7 @@ export const vault = query({
         tag: user.tag,
         isAnonymous: user.isAnonymous,
         proUnlocked: user.proUnlocked,
+        proExpiresAt: user.proExpiresAt,
         premiumRevokedAt: user.premiumRevokedAt,
         isSecondaryOwner: user.isSecondaryOwner,
         role: user.role,
