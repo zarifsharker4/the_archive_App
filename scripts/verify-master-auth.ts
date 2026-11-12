@@ -374,8 +374,8 @@ console.log("\n[5] Screen wiring — the choice prompt and the handoff call");
       auth.includes('step === "masterMethod"'),
   );
   ok(
-    'the screen offers "Send Code to Email"',
-    auth.includes("Send Code to Email"),
+    'the screen offers password sign-in for an owner',
+    auth.includes("Continue with Password"),
   );
   ok(
     'the screen offers "Use Dungeon Master Backdoor System"',
@@ -389,14 +389,14 @@ console.log("\n[5] Screen wiring — the choice prompt and the handoff call");
       !isOwnerEmail("someone@example.com"),
   );
   ok(
-    "both addresses are bound to the single canonical owner row",
+    "both addresses reach the single canonical owner row",
     read("src/convex/masterProvision.ts").includes("OWNER_EMAILS") &&
-      read("src/convex/masterProvision.ts").includes("bindOwnerEmail") &&
-      read("src/convex/auth/DevEmailOTP.ts").includes("bindOwnerEmail"),
+      read("src/convex/auth/firebaseAuth.ts").includes("shouldLinkViaEmail") &&
+      read("src/convex/referrals.ts").includes("ensureMasterOwner"),
   );
   ok(
-    "the emailed-code path for an owner routes straight to Master Control",
-    auth.includes("finish({ master: isOwnerEmail(normalizedEmail) })"),
+    "the password path for an owner routes straight to Master Control",
+    auth.includes("finish({ master: isOwnerEmail("),
   );
   ok(
     "the backdoor still signs in through the master-handoff provider",

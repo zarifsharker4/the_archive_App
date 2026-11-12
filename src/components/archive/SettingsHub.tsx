@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
 import { NotesEngine } from "@/components/archive/NotesEngine";
 import { Vault } from "@/components/archive/Vault";
+import { LocalVault } from "@/components/archive/LocalVault";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { AudioSettings } from "@/components/archive/AudioSettings";
@@ -151,6 +152,10 @@ export function SettingsHub() {
           );
         })}
       </section>
+
+      {/* Vault — the PIN-locked, IndexedDB file store lives here in Settings.
+          Device-local by design: nothing in this section is uploaded. */}
+      <LocalVault />
 
       {/* Dungeon Master tools live on their own route; this is the only door to
           them from Settings, and it renders for the owner only. */}

@@ -444,7 +444,6 @@ interface DeploymentResetReport {
   authRowsDeleted: number;
   masterTag: string | null;
   remainingUsers: number;
-  remainingCodes: number;
 }
 
 export function DeploymentResetCard() {
@@ -529,8 +528,7 @@ export function DeploymentResetCard() {
           <p className="font-semibold">Reset complete</p>
           <p className="mt-1 font-mono">
             accounts removed: {report.usersDeleted} · rows removed:{" "}
-            {report.rowsDeleted} · users remaining: {report.remainingUsers} ·
-            codes remaining: {report.remainingCodes}
+            {report.rowsDeleted} · users remaining: {report.remainingUsers}
           </p>
           <p className="mt-1 font-mono">
             master preserved: {report.masterTag ?? "@Zarif_Sarker"}

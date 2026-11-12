@@ -1,11 +1,5 @@
-import { v } from "convex/values";
-import type { Doc, Id } from "./_generated/dataModel";
-import {
-  internalMutation,
-  mutation,
-  query,
-  type MutationCtx,
-} from "./_generated/server";
+import type { Doc } from "./_generated/dataModel";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import { randomToken } from "./referrals";
 import {
   findOwnerUser,
@@ -42,11 +36,11 @@ import {
  *   3. HEAL   — a found row that was demoted/quarantined or lost its owner
  *               tag/email is repaired in place (never re-created), so no
  *               second owner account can ever diverge from the first.
- *   4. BIND   — wire the `email-otp` credential for **both** authorized
- *               addresses (`OWNER_EMAILS`) onto the row, so a normal OTP
- *               sign-in with either inbox lands INSIDE the master account
- *               instead of a fresh tagless twin that `ensureMasterOwner` then
- *               has to sweep/merge.
+ *   4. BIND   — Firebase owns the email credential now. A verified Firebase
+ *               sign-in with either owner address links to this row through
+ *               `shouldLinkViaEmail` (`convex/auth/firebaseAuth.ts`), so both
+ *               inboxes still land INSIDE the master account instead of a
+ *               fresh tagless twin that `ensureMasterOwner` has to sweep.
  *   5. PIN    — when the account has no 4-digit login PIN yet, provision the
  *               `0101` Dungeon Master PIN (salted hash + indexed lookup,
  *               exactly as `restoreSoleMasterOwner` does). An existing PIN is
@@ -122,51 +116,10 @@ async function ensureOwnerRow(ctx: MutationCtx): Promise<OwnerRow> {
   };
 }
 
-/**
- * Point an `email-otp` credential at the owner row.
- *
- * `email-otp` account ids are the lower-cased address (see
- * `auth/DevEmailOTP.ts`), so upserting the provider link is enough for the next
- * OTP verification of that inbox to resolve the Dungeon Master account. The
- * address is only the account *name*: the verification code still goes to that
- * inbox, so this bind never hands the account to anyone who cannot read it.
- */
-async function bindEmailAccount(
-  ctx: MutationCtx,
-  userId: Id<"users">,
-  email: string,
-): Promise<boolean> {
-  const address = email.trim().toLowerCase();
-  const link = await ctx.db
-    .query("authAccounts")
-    .withIndex("providerAndAccountId", (q) =>
-      q.eq("provider", "email-otp").eq("providerAccountId", address),
-    )
-    .unique();
-  if (!link) {
-    await ctx.db.insert("authAccounts", {
-      userId,
-      provider: "email-otp",
-      providerAccountId: address,
-    });
-    return true;
-  }
-  if (link.userId !== userId) {
-    await ctx.db.patch(link._id, { userId });
-    return true;
-  }
-  return false;
-}
-
 export const provisionMasterOwner = mutation({
   args: {},
   handler: async (ctx) => {
     const { user, created, healed } = await ensureOwnerRow(ctx);
-
-    let emailBound = false;
-    for (const address of OWNER_EMAILS) {
-      if (await bindEmailAccount(ctx, user._id, address)) emailBound = true;
-    }
 
     // Dungeon Master login PIN `0101` — created only when the row has none, so
     // a PIN the owner rotated later is never clobbered by a re-run.
@@ -187,32 +140,8 @@ export const provisionMasterOwner = mutation({
       tag: user.tag ?? OWNER_TAG,
       email: OWNER_EMAIL,
       healed,
-      emailBound,
-      emailBoundAddresses: [...OWNER_EMAILS],
       pinProvisioned,
     };
-  },
-});
-
-/**
- * Bind one authorized Dungeon Master inbox to the canonical owner row.
- *
- * Called by `auth/DevEmailOTP.ts` after the OTP for that inbox is verified and
- * before the provider looks up / creates its account, so both authorized
- * addresses open the same owner account instead of fighting over the @tag.
- * Refuses any address outside `OWNER_EMAILS`, so it cannot be used to hand the
- * account to someone else.
- */
-export const bindOwnerEmail = internalMutation({
-  args: { email: v.string() },
-  handler: async (ctx, { email }) => {
-    const address = email.trim().toLowerCase();
-    if (!isOwnerEmail(address)) {
-      throw new Error("That address is not an authorized Dungeon Master address.");
-    }
-    const { user } = await ensureOwnerRow(ctx);
-    const bound = await bindEmailAccount(ctx, user._id, address);
-    return { userId: user._id, bound };
   },
 });
 

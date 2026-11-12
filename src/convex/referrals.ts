@@ -266,25 +266,10 @@ export const restoreSoleMasterOwner = internalMutation({
       ...(email ? { email } : {}),
     });
 
-    if (email) {
-      const accounts = await ctx.db
-        .query("authAccounts")
-        .withIndex("providerAndAccountId", (q) => q.eq("provider", "email-otp"))
-        .collect();
-      const existing = accounts.find((a) => a.providerAccountId === email);
-      if (existing) {
-        if (existing.userId !== master._id) {
-          await ctx.db.patch(existing._id, { userId: master._id });
-        }
-      } else {
-        await ctx.db.insert("authAccounts", {
-          userId: master._id,
-          provider: "email-otp",
-          providerAccountId: email,
-        });
-      }
-      bound.push(`email-otp:${email}`);
-    }
+    // Email credentials belong to Firebase now: a verified Firebase sign-in
+    // links to this row through `shouldLinkViaEmail`, so there is no
+    // server-side credential to pre-bind here.
+    if (email) bound.push(`email:${email}`);
 
     if (loginPin) {
       if (!/^\d{4}$/.test(loginPin)) throw new Error("The login PIN must be 4 digits");
@@ -352,23 +337,8 @@ export const purgeAccountByEmail = internalMutation({
     if (!clean.includes("@")) throw new Error("Not an email address");
 
     const all: Doc<"users">[] = await ctx.db.query("users").collect();
-    // Every row whose user.email matches, plus any row that merely holds the
-    // matching authAccounts credential (the email may have been moved or
-    // re-bound over time).
+    // Every row whose user.email matches the address.
     const victims = all.filter((u) => (u.email ?? "").trim().toLowerCase() === clean);
-
-    const credentialRows = await ctx.db
-      .query("authAccounts")
-      .withIndex("providerAndAccountId", (q) => q.eq("provider", "email-otp"))
-      .collect();
-    for (const cred of credentialRows) {
-      if ((cred.providerAccountId ?? "").trim().toLowerCase() !== clean) continue;
-      const holder = cred.userId;
-      if (!victims.some((v) => v._id === holder)) {
-        const row = await ctx.db.get(holder);
-        if (row) victims.push(row);
-      }
-    }
 
     let rowsDeleted = 0;
     const purgedIds: string[] = [];
@@ -376,17 +346,6 @@ export const purgeAccountByEmail = internalMutation({
       rowsDeleted += await sweepUserRows(ctx, victim._id);
       // sweepUserRows deletes authAccounts + authSessions + the user row.
       purgedIds.push(String(victim._id));
-    }
-    // Any leftover credentials pointing at the address (e.g. rows whose user
-    // was already gone) still fall here.
-    for (const cred of credentialRows) {
-      if ((cred.providerAccountId ?? "").trim().toLowerCase() !== clean) continue;
-      try {
-        await ctx.db.delete(cred._id);
-        rowsDeleted++;
-      } catch {
-        /* already gone via sweepUserRows */
-      }
     }
 
     return {

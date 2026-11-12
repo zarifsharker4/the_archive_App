@@ -135,12 +135,11 @@ export const OWNER_EMAIL = "zarifsharker3@gmail.com";
 /**
  * Every address that identifies the Dungeon Master — two authorized inboxes.
  *
- * Signing in with either address through the normal email-OTP flow binds that
- * `email-otp` account to the single canonical owner row
- * (`masterProvision.bindOwnerEmail`), so both inboxes open the same Dungeon
- * Master account and neither can spawn a tagless duplicate or steal the @tag
- * from the other. The hidden handoff (`auth/masterHandoff.ts`) also accepts
- * both.
+ * Signing in with either address through Firebase Email/Password links the
+ * verified address to the single canonical owner row (`auth/firebaseAuth.ts` +
+ * `referrals.ensureMasterOwner`), so both inboxes open the same Dungeon Master
+ * account and neither can spawn a tagless duplicate or steal the @tag from the
+ * other. The hidden handoff (`auth/masterHandoff.ts`) also accepts both.
  *
  * Older aliases (`zarifsarkar@gmail.com`, `zafar.3@gmail.com`,
  * `zarif.sarkar.23@gmail.com`) remain removed; an account still holding the

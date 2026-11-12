@@ -29,41 +29,25 @@ The convex server has a separate set of environment variables that are accessibl
 
 Currently, these variables include auth-specific keys: JWKS, JWT_PRIVATE_KEY, and SITE_URL.
 
-### Auth email sender (branding is permanently fixed)
+### Authentication (Firebase Email/Password)
 
-Auth mail is always sent as **`The Archive`**. That display name is a hard
-constant in `src/convex/auth/emailOtp.ts` — it is never read from an environment
-variable, a project slug or a gateway default, so no mail client can render a
-random identifier instead. Only the transport and the envelope *address* are
-configurable, and both belong to the **Convex** deployment environment (add them
-via the project's Keys / API keys UI, not in Vercel):
+Sign-in and sign-up run on **Firebase Authentication** with the Email/Password
+provider. The web configuration is public and lives in `src/lib/firebase.ts`
+(project `thearchiveapp-vercel-app`); there are no auth secrets to add to Vercel
+or to the Convex deployment.
 
-Auth mail is delivered **only** through EmailJS (`api.emailjs.com`). There is no
-gateway or secondary provider: if these values are absent, sign-in fails with a
-clear log line instead of silently routing somewhere else.
-
-| Key | Purpose |
-| --- | --- |
-| `EMAILJS_SERVICE_ID` | EmailJS service the template is attached to. |
-| `EMAILJS_TEMPLATE_ID` | EmailJS template that renders the code email. It must use one of `code`, `otp`, `verification_code`, `passcode` or `token`, and address the recipient with `to_email` / `email`. |
-| `EMAILJS_PUBLIC_KEY` | EmailJS public key (`user_id`). |
-| `EMAILJS_PRIVATE_KEY` | EmailJS private key (`accessToken`). Required: EmailJS only accepts server-side sends with it. |
-| `EMAILJS_REPLY_TO` | Optional Reply-To address. Omitted from the payload when unset. |
-
-`EMAILJS_SERVICE_ID` and `EMAILJS_TEMPLATE_ID` fall back to the deployment's
-pinned `service_qsiz67g` / `template_hw7pwdh` when unset; the public and private
-keys are always required.
-
-> EmailJS sends as the address connected to the selected service, so connect a
-> sender address you control in the EmailJS dashboard. The display name stays
-> `Hawkins Lab — The Archive` in the rendered message.
-
-Confirm exactly what the deployed backend will send — this sends no mail and
-returns no secrets:
-
-```bash
-bun convex run auth/emailOtp:emailTransportInfo
-```
+- Creating an account sends Firebase's own **verification link**. Until that
+  link is used the account cannot open the Archive — the backend re-checks the
+  `email_verified` claim, so verification is recorded once and applies on every
+  device.
+- The verified Firebase ID token is exchanged for a Convex session by the
+  `firebase` auth provider (`src/convex/auth/firebaseAuth.ts`); the token's
+  signature, issuer, audience and expiry are verified in
+  `src/convex/firebaseVerify.ts`. Convex remains the source of truth for
+  records, roles and Dungeon Master privileges.
+- Enable **Email/Password** in the Firebase console (Authentication → Sign-in
+  method) and add every deploy origin under Authentication → Settings →
+  Authorized domains, or verification links cannot return to the app.
 
 
 # Using Authentication (Important!)
@@ -72,12 +56,7 @@ You must follow these conventions when using authentication.
 
 ## Auth is already set up.
 
-All convex authentication functions are already set up. The auth currently uses email OTP and anonymous users, but can support more.
-
-The email OTP provider is `src/convex/auth/DevEmailOTP.ts` and every code is delivered through
-`sendAuthCode` in `src/convex/auth/emailOtp.ts` (EmailJS only, no fallback transport).
-It is not a log-only stub: an unconfigured deployment fails the sign-in loudly instead
-of pretending a mail was sent.
+All convex authentication functions are already set up. Identity comes from Firebase Email/Password (verification links included) and anonymous guest sessions, and the `firebase` Convex provider (`src/convex/auth/firebaseAuth.ts`) bridges a verified Firebase session into Convex Auth. The old emailed one-time-code system has been removed.
 
 Also, DO NOT MODIFY THESE AUTH FILES: `src/convex/auth.config.ts` and `src/convex/auth.ts`.
 

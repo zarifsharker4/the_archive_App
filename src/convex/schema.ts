@@ -181,25 +181,6 @@ const schema = defineSchema(
       // Guest presence sweep: anonymous rows, least-recently-seen first.
       .index("by_anonymous_lastSeen", ["isAnonymous", "lastSeenAt"]),
 
-    // Emailed sign-in codes (the `email-otp` provider).
-    //
-    // The code itself is never stored: only `salt$sha256(salt+code)`, exactly
-    // like every PIN in the app. One row per issued code gives us the pieces a
-    // log-only transport could never provide — a real 15-minute expiry, a
-    // per-code attempt budget, and a queryable send history so requests can be
-    // rate-limited per address.
-    authEmailCodes: defineTable({
-      email: v.string(),
-      codeHash: v.string(),
-      createdAt: v.number(),
-      expiresAt: v.number(),
-      attempts: v.number(),
-      consumed: v.boolean(),
-    })
-      .index("by_email", ["email"])
-      .index("by_email_createdAt", ["email", "createdAt"])
-      .index("by_createdAt", ["createdAt"]),
-
     // Community templates for Cerebro Studio.
     //
     // A template is the *structure* of an edit — tracks, timings, trims,

@@ -28,6 +28,7 @@ import {
 } from "@/lib/cross-domain-session";
 import { stageDocumentShareIntake, stagePwaIntake } from "@/lib/pwa-intake";
 import { initPlatformSync } from "@/lib/platform";
+import { initFirebaseAnalytics } from "@/lib/firebase";
 import { installNativeShell } from "@/lib/native-app";
 import { CapacitorUpdater } from "@capgo/capacitor-updater";
 
@@ -47,6 +48,11 @@ void CapacitorUpdater.notifyAppReady().catch(() => {
 // so the first paint is already the right layout — no mobile flash on a desktop
 // window and no desktop chrome on a phone. Keeps them current afterwards.
 initPlatformSync();
+
+// Firebase Analytics — feature-checked and failure-tolerant, so a WebView
+// without the required APIs simply skips it. Authentication itself is
+// initialised by `src/lib/firebase.ts` when its module first loads.
+void initFirebaseAnalytics();
 
 // Capacitor glue: Android's hardware/gesture back button (close overlay → step
 // back → exit), registered once and a no-op in a browser tab or Electron.

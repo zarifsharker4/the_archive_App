@@ -55,7 +55,7 @@ Required for ALL sign-in (guests, finisher, Dungeon Master backdoor, tag/PIN):
 - `JWT_PRIVATE_KEY` — RS256 PKCS#8 RSA private key the backend signs session JWTs with
 - `JWKS` — the matching public-key JWK set (`{"keys":[{"kty":"RSA","alg":"RS256","use":"sig","n":"…","e":"AQAB"}]}`)
 
-Required for email/OTP flows:
+Required for auth redirects:
 - `SITE_URL` — redirect base for auth flows: `https://dashing-duck-771.convex.site`
 
 If `JWT_PRIVATE_KEY` is missing, `auth:signIn` fails with `Missing environment variable `JWT_PRIVATE_KEY`` for **every** token-minting path, which presents itself as broken guest creation and a dead Dungeon Master backdoor. `npx convex deploy` alone does not create these (local `convex dev` sessions generate them for dev deployments only). The one-command fix on any Convex-authenticated machine:
@@ -95,27 +95,21 @@ present is the pool it uses, and it refuses cleanly with setup instructions
 when none are configured. Sector seats degrade from 5+2+2 to a smaller fan-out
 the same way.
 
-Sign-in email delivery (`email-otp`):
+Sign-in and email verification (Firebase):
 
-The provider in `src/convex/auth/DevEmailOTP.ts` issues a real 6-digit code and
-mails it through `sendAuthCode` (`src/convex/auth/emailOtp.ts`) with the sender
-identity hardcoded as **`Hawkins Lab — The Archive`**. Delivery runs strictly through
-**EmailJS** and requires these on the Convex deployment:
+Authentication is **Firebase Email/Password** and Firebase sends the
+verification link itself. The web app configuration is public and committed in
+`src/lib/firebase.ts`; there are no Firebase secrets on the Convex deployment.
+The `firebase` provider (`src/convex/auth/firebaseAuth.ts`) verifies the ID
+token against Google's published signing certificates
+(`src/convex/firebaseVerify.ts`) before minting a Convex session, and refuses
+any address whose `email_verified` claim is false.
 
-- `EMAILJS_SERVICE_ID`
-- `EMAILJS_TEMPLATE_ID`
-- `EMAILJS_PUBLIC_KEY`
-- `EMAILJS_PRIVATE_KEY` (required for server-side sends; the template must reference one of
-  `code`, `otp`, `verification_code`, `passcode` or `token` and address the
-  recipient with `to_email` / `email`)
-
-There is no gateway or secondary provider. The service and template IDs fall
-back to the pinned `service_qsiz67g` / `template_hw7pwdh`, so only the public and
-private keys must be present; a missing key is reported by name in the
-deployment log and the sign-in screen stays on one neutral sentence. Codes
-are stored hashed in `authEmailCodes`, expire after 15 minutes, allow 5 attempts,
-and are limited to one send per 60 seconds and 5 per hour per address. Without a
-transport no code is left usable.
+Firebase console checklist: enable **Email/Password** under Authentication →
+Sign-in method, and add each deployed origin (production host, preview hosts
+used for testing) under Authentication → Settings → Authorized domains so the
+verification link can return to the app. EmailJS and the old one-time-code
+transport are no longer used and their environment variables can be removed.
 
 The AI key resolution order (shared by `/ai/stream` and `chat:send`, configured once in `src/convex/aiProviders.ts`) is:
 1. **The caller's own key**, when they have saved one in *API Integrations → My AI keys*. This is an explicit replacement, so a member paying for their own key never spends the owner's credits.

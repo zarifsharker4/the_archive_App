@@ -30,7 +30,6 @@ import {
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { useAuthActions } from "@convex-dev/auth/react";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -247,8 +246,9 @@ export function AccountDrawer({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { user } = useAuth();
-  const { signOut } = useAuthActions();
+  // `useAuth().signOut` clears both the Firebase identity and the Archive
+  // (Convex) session, so logging out here cannot silently re-authenticate.
+  const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const { accounts, remove, switchTo } = useAccounts();
 

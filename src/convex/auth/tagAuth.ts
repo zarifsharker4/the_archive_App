@@ -2,7 +2,6 @@ import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials"
 import { createAccount, retrieveAccount } from "@convex-dev/auth/server";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
-import { sendAuthCode } from "./emailOtp";
 import { cleanAuthError } from "./cleanError";
 
 /**
@@ -69,24 +68,12 @@ export const tagAuth = ConvexCredentials({
     }
 
     if (result.kind === "code_sent") {
-      // Mail the one-time code, then stop: no session exists until the caller
-      // comes back with it. If delivery fails, drop the pending code so the
-      // cooldown cannot block a retry and no undelivered credential survives;
-      // the transport has already logged the provider detail.
-      try {
-        await sendAuthCode(result.email, result.code);
-      } catch (error) {
-        try {
-          await ctx.runMutation(internal.authTag.clearLoginCode, {
-            tag,
-            email: result.email,
-          });
-        } catch {
-          /* the send failure is the error worth reporting */
-        }
-        throw error;
-      }
-      return null;
+      // Emailed one-time codes are retired: Firebase Email/Password with its
+      // verification link is the only email-based proof now. The @tag + PIN
+      // path below is unaffected and still signs the same account in.
+      throw new Error(
+        "Email sign-in codes are no longer used. Sign in with your email and password instead.",
+      );
     }
 
     const { identity } = result as Extract<typeof result, { kind: "signed_in" }>;

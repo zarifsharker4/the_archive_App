@@ -7,9 +7,8 @@ export const brand: {
   };
   author: string;
   /**
-   * Display name every outbound system email is sent under. It must stay
-   * byte-identical to `AUTH_EMAIL_SENDER_NAME` in `src/convex/auth/emailOtp.ts`,
-   * which is the constant the mailer actually puts in the `From` header.
+   * Display name the app's own outbound system email is sent under. Account
+   * verification mail is sent by Firebase, not by this mailer.
    */
   emailSender: {
     name: string;

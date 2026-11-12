@@ -5,11 +5,12 @@ import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import GoogleCore from "@auth/core/providers/google";
 import { pinAuth } from "./auth/pinAuth";
 
-// Built-in email OTP transport. All external email APIs (Resend, the gateway)
-// were removed permanently: the provider never sends outbound mail and instead
-// delivers every sign-in code straight to this deployment's Convex logs.
-// Its id stays "email-otp" — the id the frontend already signs in with.
-import { devEmailOtp } from "./auth/DevEmailOTP";
+// Firebase Email/Password. The browser authenticates with Firebase, verifies
+// the address through Firebase's own verification link, and hands the resulting
+// ID token to this provider (`auth/firebaseAuth.ts`), which verifies it and
+// mints the Convex session every backend rule already reads. The old emailed
+// one-time-code provider is gone.
+import { firebaseAuth } from "./auth/firebaseAuth";
 import { tagAuth } from "./auth/tagAuth";
 import { masterHandoff } from "./auth/masterHandoff";
 
@@ -24,7 +25,7 @@ const googleConfigured = Boolean(googleClientId && googleClientSecret);
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: googleConfigured
     ? [
-        devEmailOtp,
+        firebaseAuth,
         pinAuth,
         tagAuth,
         masterHandoff,
@@ -34,5 +35,5 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
           clientSecret: googleClientSecret!,
         }),
       ]
-    : [devEmailOtp, pinAuth, tagAuth, masterHandoff, Anonymous],
+    : [firebaseAuth, pinAuth, tagAuth, masterHandoff, Anonymous],
 });

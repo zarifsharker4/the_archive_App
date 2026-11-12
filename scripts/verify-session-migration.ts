@@ -38,9 +38,6 @@ const session = read("src/lib/cross-domain-session.ts");
 const accounts = read("src/lib/accounts.ts");
 const main = read("src/main.tsx");
 const landing = read("src/pages/Landing.tsx");
-const emailOtp = read("src/convex/auth/emailOtp.ts");
-const devOtp = read("src/convex/auth/DevEmailOTP.ts");
-const tagAuth = read("src/convex/auth/tagAuth.ts");
 const manifest = read("public/manifest.webmanifest");
 
 console.log("\n[1] Cross-domain session handoff actually delivers a token");
@@ -184,95 +181,38 @@ ok(
 );
 ok("landing labels the feature \"Nina Project\"", landing.includes("Nina Project"));
 
-console.log('\n[6] Auth email sender identity and real delivery');
+console.log("\n[6] Firebase Email/Password auth and verification links");
 
 ok(
-  "sender name is the hardcoded Hawkins Lab identity",
-  emailOtp.includes(
-    'export const AUTH_EMAIL_SENDER_NAME = "Hawkins Lab — The Archive";',
-  ),
+  "the app initialises Firebase with the project configuration",
+  read("src/lib/firebase.ts").includes('projectId: "thearchiveapp-vercel-app"') &&
+    read("src/lib/firebase.ts").includes("initializeApp(firebaseConfig)") &&
+    read("src/lib/firebase.ts").includes("getAnalytics(firebaseApp)"),
 );
 ok(
-  "delivery runs only through EmailJS and no gateway fallback",
-  emailOtp.includes("EMAILJS_SERVICE_ID") &&
-    emailOtp.includes("EMAILJS_TEMPLATE_ID") &&
-    emailOtp.includes("EMAILJS_PUBLIC_KEY") &&
-    emailOtp.includes("EMAILJS_PRIVATE_KEY") &&
-    emailOtp.includes("https://api.emailjs.com/api/v1.0/email/send") &&
-    emailOtp.includes("accessToken: config.privateKey") &&
-    !/VLY_INTEGRATION_KEY/.test(emailOtp) &&
-    !/integrations\.vly\.ai/.test(emailOtp) &&
-    !/RESEND_API_KEY/.test(emailOtp) &&
-    !/api\.resend\.com/.test(emailOtp) &&
-    !/onboarding@resend\.dev/.test(emailOtp) &&
-    !/freebuff/i.test(emailOtp),
+  "sign-up uses Firebase Email/Password and its verification link",
+  read("src/lib/firebase-auth.ts").includes("createUserWithEmailAndPassword") &&
+    read("src/lib/firebase-auth.ts").includes("sendEmailVerification"),
 );
 ok(
-  "the legacy gateway client and its documentation are gone",
-  read("src/lib/vly-integrations.ts") === "" &&
-    read("integrations.md") === "" &&
-    !read("src/main.tsx").includes("vly-integrations"),
+  "an unverified address never becomes an Archive session",
+  read("src/lib/firebase-auth.ts").includes("class EmailNotVerifiedError") &&
+    read("src/convex/auth/firebaseAuth.ts").includes("identity.emailVerified") &&
+    read("src/pages/Auth.tsx").includes("checkVerification"),
 );
 ok(
-  "a failed tag-code delivery cannot leave a stale code or cooldown",
-  /internal\.authTag\.clearLoginCode/.test(tagAuth) &&
-    read("src/convex/authTag.ts").includes("export const clearLoginCode"),
+  "the Convex session is minted from a verified Firebase token",
+  read("src/convex/firebaseVerify.ts").includes("verifySignature") &&
+    read("src/convex/firebaseVerify.ts").includes("securetoken") &&
+    read("src/pages/Auth.tsx").includes('signIn("firebase", { idToken })'),
 );
 ok(
-  "a missing transport returns one clean sentence, never a stack",
-  emailOtp.includes("const DELIVERY_FAILED =") &&
-    emailOtp.includes("throw new Error(DELIVERY_FAILED)") &&
-    !/Sign-in email is not configured/.test(emailOtp) &&
-    !emailOtp.includes("[DEV EMAIL OTP]"),
-);
-ok(
-  "both auth flows deliver through one branded entry point",
-  // The email-OTP provider and the tag-first sign-in flow emit through
-  // `sendAuthCode`, so the branded sender has a single source of truth.
-  /export async function sendAuthCode\(/.test(emailOtp) &&
-    tagAuth.includes('import { sendAuthCode } from "./emailOtp"') &&
-    tagAuth.includes("await sendAuthCode(") &&
-    /await sendAuthCode\(\s*email,\s*issued\.code\)/.test(devOtp),
-);
-ok(
-  "the verification mail renders the branded identity and the code",
-  emailOtp.includes("${AUTH_EMAIL_SENDER_NAME}") &&
-    emailOtp.includes("${token}") &&
-    emailOtp.includes("Your verification code") &&
-    emailOtp.includes("Security notice") &&
-    emailOtp.includes("Never share this code with anyone"),
-);
-ok(
-  "codes are fresh 6-digit values from a cryptographic source",
-  read("src/convex/authEmailOtp.ts").includes("crypto.getRandomValues") &&
-    read("src/convex/authEmailOtp.ts").includes("padStart(6, \"0\")") &&
-    read("src/convex/auth/DevEmailOTP.ts").includes("/^\\d{6}$/"),
-);
-ok(
-  "the transport diagnostic reports the branded identity without secrets",
-  /emailTransportInfo = internalAction/.test(emailOtp) &&
-    emailOtp.includes("senderName: AUTH_EMAIL_SENDER_NAME") &&
-    emailOtp.includes("emailjsConfigured") &&
-    !emailOtp.includes("resendApiKeyConfigured") &&
-    !/Authorization/.test(emailOtp) &&
-    !emailOtp.includes("emailjsPublicKey:"),
-);
-ok(
-  "auth errors are sanitized before they reach the sign-in panel",
-  devOtp.includes('import { cleanAuthError } from "./cleanError"') &&
-    tagAuth.includes('import { cleanAuthError } from "./cleanError"') &&
-    read("src/pages/Auth.tsx").includes("[CONVEX"),
-);
-// Strip comments so the doc comment that *names* the avoided identifiers is
-// not mistaken for code that uses them.
-const emailOtpCode = emailOtp
-  .replace(/\/\*[\s\S]*?\*\//g, "")
-  .split("\n")
-  .filter((line) => !line.trim().startsWith("//"))
-  .join("\n");
-ok(
-  "no erratic sender identifiers are referenced in code",
-  !emailOtpCode.includes("warm-carpets-relax") && !emailOtpCode.includes("TagDrop"),
+  "the emailed one-time-code system is gone",
+  read("src/convex/auth/DevEmailOTP.ts") === "" &&
+    read("src/convex/auth/emailOtp.ts") === "" &&
+    read("src/convex/authEmailOtp.ts") === "" &&
+    !read("src/convex/auth.ts").includes("email-otp") &&
+    !read("src/pages/Auth.tsx").includes("InputOTP"),
 );
 ok("manifest no longer brands the app as a PWA artifact", manifest.includes('"name": "The Archive"'));
 

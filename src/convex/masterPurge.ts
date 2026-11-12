@@ -537,21 +537,6 @@ export const _sweepOneUser = internalMutation({
       /* deployment without auth accounts */
     }
 
-    // OTP rows addressed to this account's inbox — verification records that
-    // must not outlive the identity.
-    const email = typeof target.email === "string" ? target.email.trim().toLowerCase() : "";
-    if (email) {
-      const codes = await db
-        .query("authEmailCodes")
-        .withIndex("by_email_createdAt", (q) => q.eq("email", email))
-        .take(SWEEP_CAP);
-      for (const code of codes) {
-        await db.delete(code._id);
-        deleted += 1;
-      }
-      if (codes.length === SWEEP_CAP) more = true;
-    }
-
     if (more) return { done: false, deleted, userDeleted: false };
 
     // Only delete the user row once nothing it owned remains. A table that
@@ -597,19 +582,16 @@ export const _sweepOneUser = internalMutation({
   },
 });
 
-/** Clear one batch of OTP rows and rate-limit counters. */
+/** Clear one batch of rate-limit counters. */
 export const _clearTransientBatch = internalMutation({
   args: {},
   handler: async (ctx): Promise<{ deleted: number; hasMore: boolean }> => {
-    const codes = await ctx.db.query("authEmailCodes").take(200);
-    for (const code of codes) await ctx.db.delete(code._id);
-
     const limits = await ctx.db.query("rateLimits").take(200);
     for (const limit of limits) await ctx.db.delete(limit._id);
 
     return {
-      deleted: codes.length + limits.length,
-      hasMore: codes.length === 200 || limits.length === 200,
+      deleted: limits.length,
+      hasMore: limits.length === 200,
     };
   },
 });
@@ -797,7 +779,6 @@ interface MasterPreservingPurgeReport {
   masterId: string;
   masterTag: string | null;
   remainingUsers: number;
-  remainingCodes: number;
 }
 
 export const purgeAllExceptMaster = action({
@@ -876,7 +857,6 @@ export const purgeAllExceptMaster = action({
       masterId: master._id,
       masterTag: master.tag,
       remainingUsers: remaining.users ?? 0,
-      remainingCodes: remaining.authEmailCodes ?? 0,
     };
   },
 });
