@@ -3,13 +3,13 @@ import { getAnalytics, isSupported, type Analytics } from "firebase/analytics";
 import { getAuth, type Auth } from "firebase/auth";
 
 /**
- * Firebase — the app's identity and analytics layer.
+ * Firebase — the app's configured identity project and analytics layer.
  *
- * Sign-in / sign-up is Firebase Email & Password with Firebase's own
- * verification-link mail (see `src/pages/Auth.tsx` and `src/lib/firebase-auth.ts`).
- * Storage and records stay on Convex; the Firebase ID token is exchanged for a
- * Convex session by the `firebase` auth provider (`src/convex/auth/firebaseAuth.ts`),
- * so every existing role and Dungeon Master rule is evaluated exactly as before.
+ * Sign-in itself is a six-digit email code (`src/pages/Auth.tsx` → the
+ * `email-otp` provider): Firebase's email provider only sends links, so the app
+ * issues and verifies the code and Firebase stays the identity project for
+ * accounts that already live there. Storage and records stay on Convex, so every
+ * existing role and Dungeon Master rule is evaluated exactly as before.
  */
 
 /** Your web app's Firebase configuration. */
@@ -27,12 +27,10 @@ const firebaseConfig = {
 export const firebaseApp = initializeApp(firebaseConfig);
 
 /**
- * Email/password authentication handle.
+ * Firebase auth handle.
  *
- * The default browser persistence (local IndexedDB) is what makes a verified
- * account stay signed in across reloads and device restarts; verification
- * itself is recorded server-side by Firebase, so the link activates the account
- * on every device that signs in with it.
+ * Used only to clear a legacy Firebase session on sign-out. The Archive's own
+ * session is the six-digit-code one, persisted by Convex Auth.
  */
 export const firebaseAuth: Auth = getAuth(firebaseApp);
 

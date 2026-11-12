@@ -6,11 +6,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useConvex, useMutation } from "convex/react";
-import { ArrowRight, Ghost, Loader2, Lock, MailCheck, ShieldCheck } from "lucide-react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { ArrowRight, Ghost, Loader2, Lock } from "lucide-react";
+import { Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
@@ -25,18 +26,6 @@ import {
 } from "@/lib/owner";
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { isValidEmail } from "@/lib/email";
-import {
-  EmailNotVerifiedError,
-  confirmEmailCode,
-  firebaseErrorMessage,
-  readPendingEmail,
-  refreshVerificationState,
-  registerWithEmail,
-  resendVerificationForCurrentUser,
-  signInWithEmail,
-  signOutFirebase,
-} from "@/lib/firebase-auth";
-import type { User } from "firebase/auth";
 
 interface AuthProps {
   redirectAfterAuth?: string;
@@ -51,45 +40,36 @@ function resolveRedirectAfterAuth(
 }
 
 type Step =
-  | "signin"
-  | "signup"
-  | "verifyEmail"
+  | "signinEmail"
   | "masterMethod"
+  | "signinCode"
   | "masterQuestion"
   | "masterAnswer"
   | "masterPin"
+  | "newEmail"
+  | "newOtp"
   | "newTag";
 
-/**
- * The Archive sign-in screen.
- *
- * Identity is Firebase Email/Password. Signing up sends Firebase's own
- * verification link; the account only becomes usable once that address is
- * verified, and the same Firebase record verifies it on every device. The
- * verified ID token is then exchanged for a Convex session (`signIn("firebase")`),
- * so every role, entitlement and Dungeon Master rule continues to be enforced
- * by the same server code as before.
- *
- * The hidden Dungeon Master path is unchanged: owner email → secret question →
- * secret answer → Secret PIN → `master-handoff`. It deliberately does not go
- * through Firebase, so the owner can always recover the account.
- */
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { signIn } = useAuth();
   const convex = useConvex();
 
   // ── Hooks: every one of these is called unconditionally, at the top level
   // of the component, on every render. A hook invoked from inside a submit
-  // handler is an invalid hook call (React error #321).
+  // handler (the old `await useMutation(...)({ tag })`) is an invalid hook
+  // call — that is what surfaced as `Minified React error #321`.
   const updateProfile = useMutation(api.profile.updateProfile);
   const ensureMasterOwner = useMutation(api.referrals.ensureMasterOwner);
   const provisionMasterOwner = useMutation(
     api.masterProvision.provisionMasterOwner,
   );
 
-  // Automated account check + creation for the Dungeon Master address — fully
-  // idempotent and derived from server constants only, so any failure is a
-  // no-op for the rest of this page.
+  // Automated account check + creation for the Dungeon Master address: before
+  // the backdoor flow even renders, make sure the `zarifsharker3@gmail.com` ·
+  // `@Zarif_Sarker` · `master_owner` account exists, is healed and carries
+  // its `0101` login PIN (see `convex/masterProvision.ts`). Fully idempotent
+  // and derived from server constants only, so any failure is a no-op for the
+  // rest of this page.
   useEffect(() => {
     void provisionMasterOwner({}).catch(() => {
       /* the backdoor's own first-run materialisation covers this later */
@@ -112,38 +92,26 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     stepParam === "newTag"
       ? "newTag"
       : modeParam === "signUp"
-        ? "signup"
-        : "signin";
+        ? "newEmail"
+        : "signinEmail";
 
   const [step, setStep] = useState<Step>(initialStep);
 
-  // Firebase's hosted handler redirects back with `?verified=1`; the success
-  // banner is seeded from the URL so no effect has to synchronously set state
-  // during its first render pass.
-  const verifiedInUrl = searchParams.get("verified") === "1";
+  // The account drawer hands the address over in the URL, so the visitor does
+  // not retype an email the app already knows.
+  const addressParam = searchParams.get("email")?.trim().toLowerCase() ?? "";
 
-  const [email, setEmail] = useState(
-    () => searchParams.get("email")?.trim().toLowerCase() ?? "",
-  );
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [verifyAddress, setVerifyAddress] = useState(() =>
-    verifiedInUrl ? readPendingEmail() : "",
-  );
+  const [email, setEmail] = useState(addressParam);
+  const [otp, setOtp] = useState("");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(() =>
-    verifiedInUrl
-      ? "Email verified. Sign in with your password to open the Archive."
-      : null,
-  );
   const [submitting, setSubmitting] = useState(false);
-  // An owner address is offered both paths; this lets it choose password
-  // sign-in without being bounced back to the choice screen.
-  const [passwordPath, setPasswordPath] = useState(false);
   const [newTag, setNewTag] = useState("");
+  const [newEmail, setNewEmail] = useState(
+    modeParam === "signUp" ? addressParam : "",
+  );
 
   const normalizedEmail = email.trim().toLowerCase();
   const isMasterEmail = isOwnerEmail(normalizedEmail);
@@ -151,34 +119,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   // can never be rejected for characters the visitor cannot see.
   const normalizedNewTag = normalizeTagInput(sanitizeTagInput(newTag)).toLowerCase();
   const newTagValid = isValidTag(normalizedNewTag);
-  const passwordValid = password.length >= 6;
-  const confirmValid = password.length > 0 && password === confirmPassword;
-
-  // Firebase links are single-use; React StrictMode mounts effects twice in
-  // development, so the `oobCode` confirmation is guarded.
-  const handledLink = useRef(false);
-
-  // A verification link opened directly in the app (`?mode=verifyEmail&oobCode=…`).
-  // Firebase's hosted handler covers the normal case; this is the fallback when
-  // the code reaches an origin without that handler. All state updates happen
-  // inside the promise callbacks, never synchronously in the effect body.
-  useEffect(() => {
-    const oobCode = searchParams.get("oobCode");
-    const mode = searchParams.get("mode");
-    if (!oobCode || mode !== "verifyEmail") return;
-    if (handledLink.current) return;
-    handledLink.current = true;
-    void confirmEmailCode(oobCode)
-      .then(() => {
-        setVerifyAddress(readPendingEmail());
-        setNotice("Email verified. Sign in with your password to open the Archive.");
-        setStep("signin");
-      })
-      .catch(() => {
-        setError("That verification link is invalid or has already been used.");
-        setStep("signin");
-      });
-  }, [searchParams]);
 
   const showError = (err: unknown, fallback: string) => {
     const message = err instanceof Error ? err.message : String(err ?? "");
@@ -201,17 +141,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(cleaned.slice(0, 280) || fallback);
   };
 
-  /**
-   * Settle the Archive session once Firebase has proven the address.
-   *
-   * Role resolution, Dungeon Master promotion and the tag gate are untouched:
-   * this is the same `finish` the old flow used, fed by a Convex session
-   * minted from the verified Firebase token.
-   */
   const finish = async ({ master = false }: { master?: boolean } = {}) => {
     let role = "free";
     let resolvedTag = "";
 
+    // A freshly-minted session can lag a beat behind the `signIn()` promise.
+    // When it does, `ensureMasterOwner` threw — so the promotion never ran —
+    // and `currentUser` came back null, which dropped the owner into the
+    // "claim a @tag" gate or let `RequireAuth` bounce the navigation straight
+    // back to /auth. Poll until the session is visible, promote, then read.
     const loadUser = async () => {
       try {
         return await convex.query(api.users.currentUser, {});
@@ -250,7 +188,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     // The Dungeon Master is never asked to "create a tag". The `master` flag is
     // set when the credential match already proved it (the hidden handoff, or
     // an owner address verified at sign-up), and the promoted role/tag covers
-    // the password path — every one of them routes straight to Master Control.
+    // the email-OTP path — every one of them routes straight to Master Control.
     if (master || role === "master_owner" || isOwnerTag(resolvedTag)) {
       navigate("/dashboard/master", { replace: true });
       return;
@@ -262,154 +200,113 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep("newTag");
   };
 
-  /** Exchange a verified Firebase session for the Archive's Convex session. */
-  const connectFirebaseSession = async (firebaseUser: User) => {
-    await firebaseUser.reload();
-    if (!firebaseUser.emailVerified) {
-      setVerifyAddress(firebaseUser.email ?? "");
-      setStep("verifyEmail");
-      setNotice(null);
-      setError(null);
-      return;
-    }
-    const idToken = await firebaseUser.getIdToken(true);
-    await signIn("firebase", { idToken });
-    await finish({ master: isOwnerEmail(firebaseUser.email ?? "") });
+  const requestEmailCode = async (targetEmail: string) => {
+    await signIn("email-otp", { email: targetEmail });
+    setOtp("");
   };
 
-  const goToSignIn = (nextEmail?: string) => {
-    if (nextEmail !== undefined) setEmail(nextEmail);
-    setPassword("");
-    setConfirmPassword("");
-    setVerifyAddress("");
-    setPasswordPath(false);
-    setError(null);
-    setStep("signin");
-  };
-
-  /** Password sign-in. Unverified accounts are stopped before any session. */
-  const submitSignIn = async () => {
+  /** Send a code for sign-in, with the message mapped to a friendly line. */
+  const sendSignInCode = async (targetEmail: string) => {
     if (submitting) return;
-    if (!isValidEmail(normalizedEmail)) {
-      setError("Enter a valid email address.");
-      return;
-    }
-    if (!passwordValid) {
-      setError("Enter your password (at least 6 characters).");
-      return;
-    }
-    if (isMasterEmail && !passwordPath) {
-      setError(null);
-      setQuestion("");
-      setAnswer("");
-      setPin("");
-      setStep("masterMethod");
-      return;
-    }
-
     setSubmitting(true);
     setError(null);
-    setNotice(null);
     try {
-      const user = await signInWithEmail(normalizedEmail, password);
-      await connectFirebaseSession(user);
+      await requestEmailCode(targetEmail);
+      setStep("signinCode");
     } catch (err) {
-      if (err instanceof EmailNotVerifiedError) {
-        setVerifyAddress(err.email);
-        setStep("verifyEmail");
-        setNotice("We sent a verification link to that address. Open it, then continue.");
-      } else {
-        setError(firebaseErrorMessage(err));
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  /** Create the Firebase account and send the verification link. */
-  const submitSignUp = async () => {
-    if (submitting) return;
-    if (!isValidEmail(normalizedEmail)) {
-      setError("Enter a valid email address.");
-      return;
-    }
-    if (!passwordValid) {
-      setError("Use at least 6 characters for your password.");
-      return;
-    }
-    if (!confirmValid) {
-      setError("The two passwords do not match.");
-      return;
-    }
-
-    setSubmitting(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const user = await registerWithEmail(normalizedEmail, password);
-      setVerifyAddress(user.email ?? normalizedEmail);
-      setPassword("");
-      setConfirmPassword("");
-      setStep("verifyEmail");
-      setNotice(
-        `Verification link sent to ${user.email ?? normalizedEmail}. Open it to activate the account — it works on any device.`,
-      );
-    } catch (err) {
-      setError(firebaseErrorMessage(err));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const resendLink = async () => {
-    if (submitting) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      const result = await resendVerificationForCurrentUser();
-      if (result === "already-verified") {
-        setNotice("That email is already verified — continue below.");
-      } else {
-        setNotice(`A fresh verification link is on its way to ${result}.`);
-      }
-    } catch (err) {
-      setError(firebaseErrorMessage(err));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const checkVerification = async () => {
-    if (submitting) return;
-    setSubmitting(true);
-    setError(null);
-    try {
-      const user = await refreshVerificationState();
-      if (!user) {
-        setError("Sign in with your email and password, then check again.");
-        return;
-      }
-      if (!user.emailVerified) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : String(err ?? "Could not send the code. Try again.");
+      if (/invalid|does not match any account/i.test(message)) {
         setError(
-          "That link has not been confirmed yet. Open the newest email, then try again.",
+          "No account uses that email. Check the address, or create a new account.",
         );
-        return;
+      } else if (/rate limit|too many|temporarily/i.test(message)) {
+        setError("Too many attempts right now. Please wait a moment and try again.");
+      } else {
+        // Delivery problems are reported to the deployment log by the EmailJS
+        // mail transport. A raw Convex stack never belongs in the sign-in
+        // panel, so the visitor gets one calm sentence.
+        setError("Could not send the code. Try again in a moment.");
       }
-      await connectFirebaseSession(user);
-    } catch (err) {
-      setError(firebaseErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
   };
 
-  const abandonVerification = async () => {
-    await signOutFirebase();
-    setVerifyAddress("");
-    goToSignIn("");
+  /** Verify the sign-in code, then hand off to `finish()`. */
+  const verifySignInCode = async () => {
+    if (submitting || otp.length !== 6) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await signIn("email-otp", { email: normalizedEmail, code: otp });
+      // An owner address may legitimately choose the emailed code over the
+      // backdoor (`masterMethod` → "Send Code to Email"). Pass `master` so
+      // the promotion timing can never strand the session on the tag
+      // picker — it routes straight to Master Control like the backdoor does.
+      await finish({ master: isOwnerEmail(normalizedEmail) });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : String(err ?? "That code did not work.");
+      if (/expired/i.test(message)) {
+        setError("That code has expired. Request a new one.");
+      } else if (/incorrect|does not match/i.test(message)) {
+        setError("That code did not work. Check it and try again.");
+      } else {
+        setError("That code did not work.");
+      }
+      setOtp("");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  /** Create-account final step: commit the chosen @tag. */
+  /** Create-account step 1: request a code for a brand-new email. */
+  const sendNewAccountCode = async (value: string) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await signIn("email-otp", { email: value });
+      setOtp("");
+      setStep("newOtp");
+    } catch (err) {
+      showError(err, "Could not send the code. Try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** Create-account step 2: verify the code, then offer the tag picker. */
+  const verifyNewAccountCode = async (value: string) => {
+    if (submitting || otp.length !== 6) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await signIn("email-otp", { email: value, code: otp });
+      setOtp("");
+      // Route through `finish()` so an owner address lands on Master Control
+      // instead of the tag picker; a fresh normal account still gets `newTag`.
+      await finish({ master: isOwnerEmail(value) });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : String(err ?? "That code did not work.");
+      if (/expired/i.test(message)) {
+        setError("That code has expired. Request a new one.");
+      } else if (/incorrect|does not match/i.test(message)) {
+        setError("That code did not work. Check it and try again.");
+      } else {
+        setError("That code did not work.");
+      }
+      setOtp("");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** Create-account step 3: commit the chosen @tag. */
   const claimTag = async () => {
     if (submitting || !newTagValid) return;
     setSubmitting(true);
@@ -441,11 +338,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
   /**
    * Step 3 of the handoff: the secret answer is verified HERE, locally, and
-   * the very next screen is the Secret PIN. No sign-in runs on this step and no
-   * email is involved anywhere in this path.
+   * the very next screen is the Secret PIN. No `signIn` runs on this step —
+   * authenticating before the PIN was entered is what bounced the flow back
+   * to /auth between the answer and the PIN. No email code is dispatched
+   * anywhere in this path — the Secret PIN replaces the verification-code
+   * system entirely.
    */
   const submitMasterAnswer = (raw: string) => {
     if (submitting || !raw) return;
+    // Case-insensitive + whitespace-tolerant, matching the server exactly.
     if (normalizeMasterSecret(raw) !== normalizeMasterSecret(MASTER_ANSWER)) {
       setError("That did not work.");
       setAnswer("");
@@ -458,10 +359,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   };
 
   /**
-   * Step 4 — the Secret PIN replaces any emailed code entirely. Email +
-   * question + answer + PIN are all validated (client check first, then the
-   * `master-handoff` provider on the server), and a correct PIN logs the owner
-   * straight in as Dungeon Master — no tag picker, no return to /auth.
+   * Step 4 — final master step: the Secret PIN replaces the emailed
+   * verification code entirely. Email + question + answer + PIN are all
+   * validated (client check first, then the `master-handoff` provider on the
+   * server), and a correct PIN logs the owner straight in as Dungeon Master —
+   * no tag picker, no "create a tag" modal, no verification email, no return
+   * to /auth.
    */
   const submitMasterPin = async (raw: string) => {
     if (submitting || !/^\d{4}$/.test(raw)) return;
@@ -480,8 +383,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         question: MASTER_QUESTION,
         answer,
       });
+      // `master: true` routes straight to the authenticated Master Control
+      // session — the tag-creation step is never shown for the owner.
       await finish({ master: true });
     } catch (err) {
+      // The challenge itself stays silent by design, but the real server-side
+      // denial is surfaced to the owner's devtools console so a stale
+      // deployment or a rejected credential is diagnosable.
       console.error("master-handoff sign-in failed:", err);
       setError("That did not work.");
       setPin("");
@@ -514,59 +422,58 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
               ) : null}
             </CardHeader>
             <CardContent className="px-5 py-6">
-              {notice && (
-                <div className="mb-4 flex items-start gap-2 rounded-lg bg-primary/10 px-3 py-2 text-xs leading-5 text-primary">
-                  <MailCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{notice}</span>
-                </div>
-              )}
               {error && (
                 <div className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {error}
                 </div>
               )}
 
-              {/* ── Sign in: email + password ── */}
-              {step === "signin" && (
+              {/* ── Sign-in: email ── */}
+              {step === "signinEmail" && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void submitSignIn();
+                    if (submitting || !normalizedEmail) return;
+                    if (isMasterEmail) {
+                      // Step 1 → 2: an owner address never guesses which
+                      // path it wants — it is offered both explicitly:
+                      // "Send Code to Email" (the normal email-OTP route) or
+                      // "Use Dungeon Master Backdoor System" (the hidden
+                      // question → answer → PIN challenge). Clear any
+                      // previous attempt so a stale answer or PIN can never
+                      // short-circuit the screens.
+                      setError(null);
+                      setQuestion("");
+                      setAnswer("");
+                      setPin("");
+                      setStep("masterMethod");
+                      return;
+                    }
+                    void sendSignInCode(normalizedEmail);
                   }}
                   className="space-y-4"
                 >
                   <div className="space-y-1">
                     <p className="text-sm font-semibold">Sign In</p>
                     <p className="text-sm text-muted-foreground">
-                      Email and password. Accounts are protected by Firebase and
-                      must be verified by email.
+                      Enter the email for the account you want to open. Every
+                      sign-in sends a fresh 6-digit code.
                     </p>
                   </div>
                   <Input
                     type="email"
                     value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      setPasswordPath(false);
-                    }}
+                    onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@example.com"
                     className="font-mono"
                     autoFocus
                     autoComplete="email"
                     spellCheck={false}
                   />
-                  <Input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="password"
-                    autoComplete="current-password"
-                  />
                   <Button
                     type="submit"
-                    className="w-full"
                     disabled={
-                      submitting || !normalizedEmail || !passwordValid
+                      submitting || !normalizedEmail || !isValidEmail(normalizedEmail)
                     }
                   >
                     {submitting ? (
@@ -582,159 +489,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     className="w-full"
                     disabled={submitting}
                     onClick={() => {
-                      setPassword("");
-                      setConfirmPassword("");
-                      setStep("signup");
+                      setStep("newEmail");
+                      setNewEmail("");
+                      setNewTag("");
+                      setOtp("");
                       setError(null);
-                      setNotice(null);
                     }}
                   >
                     Create Account
                   </Button>
                   <p className="text-center text-xs text-muted-foreground">
-                    New here? Create an account, verify the link Firebase emails
-                    you, then pick a tag.
+                    New here? Create an account with your email and pick a tag
+                    after verifying the code.
                   </p>
-                  {isMasterEmail && (
-                    <button
-                      type="button"
-                      className="w-full text-center text-xs text-rose-300 underline hover:text-rose-200"
-                      onClick={() => {
-                        setError(null);
-                        setQuestion("");
-                        setAnswer("");
-                        setPin("");
-                        setStep("masterMethod");
-                      }}
-                    >
-                      Dungeon Master access
-                    </button>
-                  )}
                 </form>
-              )}
-
-              {/* ── Create account: email + password ── */}
-              {step === "signup" && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void submitSignUp();
-                  }}
-                  className="space-y-4"
-                >
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold">Create Account</p>
-                    <p className="text-sm text-muted-foreground">
-                      Firebase sends a verification link to this address. Open it
-                      to activate the account, then choose your @tag.
-                    </p>
-                  </div>
-                  <Input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="font-mono"
-                    autoFocus
-                    autoComplete="email"
-                    spellCheck={false}
-                  />
-                  <Input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="password (6+ characters)"
-                    autoComplete="new-password"
-                  />
-                  <Input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="confirm password"
-                    autoComplete="new-password"
-                  />
-                  {confirmPassword.length > 0 && !confirmValid && (
-                    <p className="font-mono text-[11px] text-destructive">
-                      The two passwords do not match.
-                    </p>
-                  )}
-                  <Button
-                    type="submit"
-                    className="w-full"
-                    disabled={
-                      submitting ||
-                      !normalizedEmail ||
-                      !passwordValid ||
-                      !confirmValid
-                    }
-                  >
-                    {submitting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowRight className="h-4 w-4" />
-                    )}
-                    Create Account
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="w-full"
-                    disabled={submitting}
-                    onClick={() => goToSignIn()}
-                  >
-                    Back to Sign In
-                  </Button>
-                </form>
-              )}
-
-              {/* ── Verify email ── */}
-              {step === "verifyEmail" && (
-                <div className="space-y-4">
-                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
-                    <p className="flex items-center gap-2 text-sm font-semibold text-primary">
-                      <MailCheck className="h-3.5 w-3.5" />
-                      Check your inbox
-                    </p>
-                    <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                      We sent a verification link to{" "}
-                      <span className="font-mono text-foreground">
-                        {verifyAddress || normalizedEmail}
-                      </span>
-                      . Open it once — Firebase records the verification on the
-                      account itself, so it counts on every device.
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    className="w-full gap-2"
-                    disabled={submitting}
-                    onClick={() => void checkVerification()}
-                  >
-                    {submitting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ShieldCheck className="h-4 w-4" />
-                    )}
-                    I've verified — continue
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full"
-                    disabled={submitting}
-                    onClick={() => void resendLink()}
-                  >
-                    Resend verification link
-                  </Button>
-                  <button
-                    type="button"
-                    className="w-full text-xs text-muted-foreground underline hover:text-primary"
-                    disabled={submitting}
-                    onClick={() => void abandonVerification()}
-                  >
-                    use a different email
-                  </button>
-                </div>
               )}
 
               {/* ── Master: choose the sign-in path ── */}
@@ -757,15 +525,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   <Button
                     type="button"
                     disabled={submitting || !normalizedEmail}
-                    onClick={() => {
-                      setPasswordPath(true);
-                      setError(null);
-                      setStep("signin");
-                    }}
+                    onClick={() => void sendSignInCode(normalizedEmail)}
                     className="w-full gap-2"
                   >
-                    <ArrowRight className="h-4 w-4" />
-                    Continue with Password
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    Send Code to Email
                   </Button>
 
                   <Button
@@ -781,17 +549,67 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     }}
                     className="w-full gap-2"
                   >
-                    <Lock className="h-4 w-4" /> Use Dungeon Master Backdoor System
+                    <Lock className="h-4 w-4" />
+                    Use Dungeon Master Backdoor System
                   </Button>
 
                   <button
                     type="button"
                     className="text-xs text-muted-foreground underline hover:text-primary"
-                    onClick={() => goToSignIn()}
+                    onClick={() => {
+                      setStep("signinEmail");
+                      setError(null);
+                    }}
                   >
                     use a different email
                   </button>
                 </div>
+              )}
+
+              {/* ── Sign-in: OTP code ── */}
+              {step === "signinCode" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void verifySignInCode();
+                  }}
+                  className="space-y-4"
+                >
+                  <p className="text-sm text-muted-foreground">
+                    Enter the 6-digit code we sent to{" "}
+                    <span className="font-mono text-primary">{normalizedEmail}</span>.
+                  </p>
+                  <InputOTP
+                    value={otp}
+                    onChange={(v) => setOtp(v)}
+                    maxLength={6}
+                    className="w-full"
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: 6 }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+                  <Button type="submit" disabled={submitting || otp.length !== 6}>
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Sign In"
+                    )}
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setStep("signinEmail");
+                      setOtp("");
+                      setError(null);
+                    }}
+                  >
+                    use a different email
+                  </button>
+                </form>
               )}
 
               {/* ── Master: question challenge ── */}
@@ -903,7 +721,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </form>
               )}
 
-              {/* ── Master: Secret PIN (no email code anywhere) ── */}
+              {/* ── Master: Secret PIN (replaces the emailed code) ── */}
               {step === "masterPin" && (
                 <form
                   onSubmit={(e) => {
@@ -923,19 +741,22 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </p>
                   </div>
 
-                  <Input
+                  <InputOTP
                     value={pin}
-                    onChange={(e) => {
-                      setPin(e.target.value.replace(/\D/g, "").slice(0, 4));
+                    onChange={(v) => {
+                      setPin(v);
                       if (error) setError(null);
                     }}
-                    inputMode="numeric"
                     maxLength={4}
-                    placeholder="••••"
-                    autoComplete="off"
+                    className="w-full"
                     autoFocus
-                    className="w-full text-center font-mono text-2xl tracking-[0.6em]"
-                  />
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: 4 }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
 
                   <Button
                     type="submit"
@@ -963,7 +784,113 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </form>
               )}
 
-              {/* ── Verified account: tag picker ── */}
+              {/* ── New account: email ── */}
+              {step === "newEmail" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const value = newEmail.trim().toLowerCase();
+                    if (!value || !isValidEmail(value)) return;
+                    void sendNewAccountCode(value);
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">Create Account</p>
+                    <p className="text-sm text-muted-foreground">
+                      Add your email. We send a fresh 6-digit code to verify it,
+                      then you pick a public tag.
+                    </p>
+                  </div>
+                  <Input
+                    type="email"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="font-mono"
+                    autoFocus
+                    autoComplete="email"
+                    spellCheck={false}
+                  />
+                  <Button
+                    type="submit"
+                    disabled={
+                      submitting ||
+                      !newEmail.trim() ||
+                      !isValidEmail(newEmail.trim().toLowerCase())
+                    }
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ArrowRight className="h-4 w-4" />
+                    )}
+                    Create Account
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    disabled={submitting}
+                    onClick={() => {
+                      setStep("signinEmail");
+                      setNewEmail("");
+                      setOtp("");
+                      setError(null);
+                    }}
+                  >
+                    Back to Sign In
+                  </Button>
+                </form>
+              )}
+
+              {/* ── New account: OTP ── */}
+              {step === "newOtp" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void verifyNewAccountCode(newEmail.trim().toLowerCase());
+                  }}
+                  className="space-y-4"
+                >
+                  <p className="text-sm text-muted-foreground">
+                    Enter the 6-digit code we sent to{" "}
+                    <span className="font-mono text-primary">{newEmail}</span>.
+                  </p>
+                  <InputOTP
+                    value={otp}
+                    onChange={(v) => setOtp(v)}
+                    maxLength={6}
+                    className="w-full"
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: 6 }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+                  <Button type="submit" disabled={submitting || otp.length !== 6}>
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      "Verify code"
+                    )}
+                  </Button>
+                  <button
+                    type="button"
+                    className="text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setStep("newEmail");
+                      setOtp("");
+                      setError(null);
+                    }}
+                  >
+                    resend code
+                  </button>
+                </form>
+              )}
+
+              {/* ── New account: tag picker (only after OTP verified) ── */}
               {step === "newTag" && (
                 <form
                   onSubmit={(e) => {

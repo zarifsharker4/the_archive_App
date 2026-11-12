@@ -43,7 +43,8 @@
     "verify:master-auth": "bun scripts/verify-master-auth.ts",
     "setup:auth-env": "node scripts/setup-auth-env.mjs",
     "verify:music": "bun scripts/verify-music.ts",
-    "verify:voice": "bun scripts/verify-voice.ts"
+    "verify:voice": "bun scripts/verify-voice.ts",
+    "verify:auth": "bun scripts/verify-otp-auth.ts"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",

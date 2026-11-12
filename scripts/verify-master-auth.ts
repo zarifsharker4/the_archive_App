@@ -374,8 +374,12 @@ console.log("\n[5] Screen wiring — the choice prompt and the handoff call");
       auth.includes('step === "masterMethod"'),
   );
   ok(
-    'the screen offers password sign-in for an owner',
-    auth.includes("Continue with Password"),
+    'the screen offers to send a one-time code to an owner address',
+    auth.includes("Send Code to Email") && auth.includes("sendSignInCode"),
+  );
+  ok(
+    'no password field is offered anywhere on the screen',
+    !auth.includes('type="password"'),
   );
   ok(
     'the screen offers "Use Dungeon Master Backdoor System"',
