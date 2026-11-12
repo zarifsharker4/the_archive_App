@@ -168,7 +168,9 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
         </Link>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {/* Capped at four columns: five tiles in one straight line read as a
+          single cramped strip on desktop. */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {tiles.map((tile) => {
           const Icon = tile.icon;
           // "The Feed" tile on the live Grid page: a real event handler that

@@ -9,7 +9,11 @@
  * Run: bun run verify:voice
  */
 import { readFileSync } from "node:fs";
-import { appendTranscript, visibleInterim } from "../src/lib/transcript";
+import {
+  appendTranscript,
+  dedupeSentences,
+  visibleInterim,
+} from "../src/lib/transcript";
 
 let pass = 0;
 let fail = 0;
@@ -103,6 +107,33 @@ ok(
   visibleInterim("The tape is rolling.", "and the lights") === "and the lights",
 );
 ok("empty interim stays empty", visibleInterim("anything", "   ") === "");
+
+console.log("\n[2b] Sentence-level de-duplication of the finished transcript");
+
+ok(
+  "an immediately repeated sentence is removed",
+  dedupeSentences("The tape rolled. The tape rolled.") === "The tape rolled.",
+  dedupeSentences("The tape rolled. The tape rolled."),
+);
+ok(
+  "a repeat with different punctuation still collapses",
+  dedupeSentences("Open the door. open the door") === "Open the door.",
+  dedupeSentences("Open the door. open the door"),
+);
+ok(
+  "distinct sentences are untouched",
+  dedupeSentences("One. Two. Three.") === "One. Two. Three.",
+);
+ok(
+  "paragraph breaks survive",
+  dedupeSentences("First line.\n\nSecond line.") === "First line.\n\nSecond line.",
+  JSON.stringify(dedupeSentences("First line.\n\nSecond line.")),
+);
+ok("an empty transcript stays empty", dedupeSentences("   ") === "");
+ok(
+  "the notebook displays the de-duplicated text",
+  /dedupeSentences\(final\)/.test(notebook),
+);
 
 console.log("\n[3] Recognizer wiring in the Voice Notebook");
 

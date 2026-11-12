@@ -170,7 +170,7 @@ export function SettingsHub() {
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold">Master Controls</span>
             <span className="block text-xs text-muted-foreground">
-              Hellfire wipe · Tag Pins · bulk Pro codes · system API keys
+                                Hellfire wipe · Tag Pins · Pro PINs &amp; links · API keys
             </span>
           </span>
         </Link>

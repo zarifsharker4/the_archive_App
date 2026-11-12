@@ -728,33 +728,6 @@ async function redeemReferralToken(
     .first();
   if (!row) return { ok: false, error: "Unknown referral code" };
 
-  if (row.isBatchCode) {
-    const maxUses = row.maxUses ?? 1;
-    const used = row.useCount ?? 0;
-    if (row.expiresAt && Date.now() > row.expiresAt) {
-      return { ok: false, error: "This batch code has expired" };
-    }
-    if (used >= maxUses) {
-      return {
-        ok: false,
-        error: "This batch code is fully redeemed — every slot has been used",
-      };
-    }
-    if ((row.redeemedByTags ?? []).includes(user.tag ?? "")) {
-      return {
-        ok: false,
-        error: "This account already redeemed this batch code once",
-      };
-    }
-    const willExhaust = used + 1 >= maxUses;
-    await ctx.db.patch(row._id, {
-      useCount: used + 1,
-      redeemedByTags: [...(row.redeemedByTags ?? []), user.tag ?? "unknown"],
-      ...(willExhaust ? { redeemedAt: Date.now() } : {}),
-    });
-    return grantPro(ctx, userId, user, "referral_link");
-  }
-
   if (row.redeemedAt || row.redeemedBy) {
     return {
       ok: false,

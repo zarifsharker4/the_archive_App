@@ -366,9 +366,9 @@ const schema = defineSchema(
     // One-time Pro referral tokens. Generated exclusively by the master
     // owner (@Zarif_Sarker); each token dies the moment it is redeemed.
     //
-    // `isBatchCode` marks a bulk-issued code (`generateBulkProCodes`): a single
-    // token that up to `maxUses` distinct accounts (≤ 50) can redeem before it
-    // expires — `useCount` tracks progress so the owner can audit adoption.
+    // Legacy bulk-code fields, kept only so old rows still read. No code path
+    // writes them any more: Pro access is a single-use, timed PIN or a single
+    // referral link. `listProPins` filters legacy rows out.
     referrals: defineTable({
       token: v.string(),
       createdBy: v.id("users"),

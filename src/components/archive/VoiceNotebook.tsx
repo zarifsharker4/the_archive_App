@@ -14,7 +14,11 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { downloadBlob, textToPdf } from "@/lib/pdf";
 import { timeAgo } from "@/lib/format";
-import { appendTranscript, visibleInterim } from "@/lib/transcript";
+import {
+  appendTranscript,
+  dedupeSentences,
+  visibleInterim,
+} from "@/lib/transcript";
 
 /**
  * Voice Notebook (Specification Section 7).
@@ -328,7 +332,9 @@ export function VoiceNotebook() {
     setInterim("");
   };
 
-  const transcript = final.trim();
+  // Clean single pass: sentence repeats that survived the live merge — or that
+  // an earlier session left behind — are collapsed before display and save.
+  const transcript = dedupeSentences(final);
   const interimVisible = visibleInterim(transcript, interim);
 
   const persist = async () => {

@@ -60,6 +60,42 @@ export function appendTranscript(existing: string, addition: string): string {
 }
 
 /**
+ * Collapse a transcript that already contains repeated sentences.
+ *
+ * The merge guards stop new repeats, but a finished transcript can still hold
+ * them: two recognition sessions can each deliver the same sentence, and some
+ * engines re-emit a line with different punctuation ("The tape rolled." then
+ * "the tape rolled"). This cleans a completed transcript before it is
+ * displayed, saved or exported. Paragraph breaks are preserved.
+ */
+export function dedupeSentences(text: string): string {
+  if (!text.trim()) return "";
+  return text
+    .split(/\n{2,}/)
+    .map(dedupeParagraph)
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function dedupeParagraph(paragraph: string): string {
+  const flat = paragraph.replace(/\s+/g, " ").trim();
+  if (!flat) return "";
+  // Keep each sentence with its terminator.
+  const sentences = flat.match(/[^.!?\u0964]+[.!?\u0964]*/gu) ?? [flat];
+  const kept: string[] = [];
+  let previous = "";
+  for (const candidate of sentences) {
+    const sentence = candidate.trim();
+    const key = compareKey(sentence);
+    if (!sentence || !key) continue;
+    if (key === previous) continue;
+    kept.push(sentence);
+    previous = key;
+  }
+  return kept.join(" ");
+}
+
+/**
  * Interim text that is not already visible at the end of the final transcript.
  *
  * The live preview renders `final + interim`, so an interim stream that echoes
