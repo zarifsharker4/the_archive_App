@@ -121,6 +121,10 @@ export function SettingsHub() {
         <p className="mt-1 text-[11px] text-muted-foreground">
           personal preferences · {me?.isOwner ? "administrative tools live in Master Controls" : "no admin clutter"}
         </p>
+        {/* Build stamp: proves at a glance which deployment is being viewed. */}
+        <p className="mt-1 font-mono text-[10px] text-muted-foreground/70">
+          build {__BUILD_STAMP__}
+        </p>
       </header>
 
       {/* ── Settings hub — exactly four vertically stacked sections, in this

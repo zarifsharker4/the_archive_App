@@ -192,6 +192,13 @@ function archiveShareEndpoint(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), vlyPlugin(), tailwindcss(), archiveServiceWorker(), archiveShareEndpoint()],
+  define: {
+    // Stamped into the bundle so the running deployment can be identified from
+    // Settings alone. Vercel supplies the commit SHA; local builds say "dev".
+    __BUILD_STAMP__: JSON.stringify(
+      process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? "dev",
+    ),
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
