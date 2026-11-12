@@ -374,8 +374,8 @@ console.log("\n[5] Screen wiring — the choice prompt and the handoff call");
       auth.includes('step === "masterMethod"'),
   );
   ok(
-    'the screen offers to send a one-time code to an owner address',
-    auth.includes("Send Code to Email") && auth.includes("sendSignInCode"),
+    'the screen offers to email an owner a Firebase sign-in link',
+    auth.includes("Send Link to Email") && auth.includes("sendLink"),
   );
   ok(
     'no password field is offered anywhere on the screen',

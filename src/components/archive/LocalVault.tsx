@@ -13,6 +13,10 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  DeviceUnlockEnrollment,
+  DeviceUnlockPanel,
+} from "@/components/archive/DeviceUnlock";
+import {
   addFilesToVault,
   createVault,
   deleteVaultFile,
@@ -220,6 +224,20 @@ export function LocalVault() {
     setPhase("locked");
   };
 
+  /**
+   * Open the Vault after a device check (fingerprint or face scan).
+   *
+   * Those checks are only ever enrolled from inside an unlocked Vault, so a
+   * verified sensor is equivalent to having presented the PIN that was required
+   * to set it up.
+   */
+  const openAfterDeviceCheck = () => {
+    void refresh();
+    setPin("");
+    setError(null);
+    setPhase("open");
+  };
+
   const header = (
     <div className="flex items-start gap-3">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
@@ -313,6 +331,8 @@ export function LocalVault() {
       )}
 
       {phase === "locked" && (
+        <>
+          <DeviceUnlockPanel onVerified={openAfterDeviceCheck} />
         <div className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
           <p className="flex items-center gap-2 text-sm font-semibold">
             <Unlock className="size-4 text-primary" /> Enter your PIN
@@ -348,6 +368,7 @@ export function LocalVault() {
             Files are only listed after the correct PIN.
           </p>
         </div>
+        </>
       )}
 
       {phase === "open" && (
@@ -457,6 +478,8 @@ export function LocalVault() {
               ))}
             </ul>
           )}
+
+          <DeviceUnlockEnrollment />
 
           <p className="font-mono text-[10px] leading-4 text-muted-foreground">
             Stored on this device only. Clearing site data or using private

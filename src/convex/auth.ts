@@ -5,13 +5,11 @@ import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import GoogleCore from "@auth/core/providers/google";
 import { pinAuth } from "./auth/pinAuth";
 
-// Six-digit email OTP. The app issues and mails a code, the visitor types it,
-// and this provider mints the Convex session every backend rule already reads.
-// Firebase has no first-class email *code* sign-in (only links), so Firebase
-// stays the configured identity project and the `firebase` bridge below keeps
-// any existing Firebase-linked account working, while the sign-in screen is
-// code-only: no passwords, no verification links.
-import { devEmailOtp } from "./auth/DevEmailOTP";
+// Firebase native Email Link (passwordless). The browser completes Firebase's
+// own one-time sign-in link, then hands the resulting ID token to this provider,
+// which verifies it (`convex/firebaseVerify.ts`) and mints the Convex session
+// every backend rule already reads. Passwords and the app-issued OTP code path
+// are both gone.
 import { firebaseAuth } from "./auth/firebaseAuth";
 import { tagAuth } from "./auth/tagAuth";
 import { masterHandoff } from "./auth/masterHandoff";
@@ -27,7 +25,6 @@ const googleConfigured = Boolean(googleClientId && googleClientSecret);
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: googleConfigured
     ? [
-        devEmailOtp,
         firebaseAuth,
         pinAuth,
         tagAuth,
@@ -38,5 +35,5 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
           clientSecret: googleClientSecret!,
         }),
       ]
-    : [devEmailOtp, firebaseAuth, pinAuth, tagAuth, masterHandoff, Anonymous],
+    : [firebaseAuth, pinAuth, tagAuth, masterHandoff, Anonymous],
 });
