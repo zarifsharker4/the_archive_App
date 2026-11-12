@@ -98,12 +98,41 @@ ok(
   !/Array\.from\(\{ length: 6 \}\)/.test(authPage),
 );
 
-console.log("\n[3] One flow serves sign-in and sign-up");
+console.log("\n[3] Sign In and Create Account are two distinct flows");
 
+ok("the screen opens on a chooser", /step === "landing"/.test(authPage));
+ok(
+  "both actions are offered as separate buttons",
+  /Sign In/.test(authPage) && /Create Account/.test(authPage),
+);
+ok(
+  "Sign In starts only the sign-in flow",
+  /beginFlow\("signIn"\)/.test(authPage),
+);
+ok(
+  "Create Account starts only the registration flow",
+  /beginFlow\("signUp"\)/.test(authPage),
+);
+ok(
+  "the email step is titled by the chosen flow",
+  /authMode === "signUp" \? "Create Account" : "Sign In"/.test(authPage),
+);
+ok(
+  "the chosen flow travels with the emailed link",
+  /mode=\$\{mode\}/.test(firebaseClient) && /readPendingMode\(\)/.test(authPage),
+);
+ok(
+  "sign-in refuses to register an unknown address",
+  /No Archive account is registered to that email yet/.test(authPage),
+);
+ok(
+  "registration refuses an address that already has an account",
+  /already has an Archive account/.test(authPage),
+);
 ok("an email step exists", /step === "signinEmail"/.test(authPage));
 ok("a sent-link step exists", /step === "linkSent"/.test(authPage));
 ok(
-  "the same link creates a new account",
+  "the link creates a new account in the registration flow",
   /creates the account[^.]{0,80}first\s+time/is.test(authPage),
 );
 ok(
@@ -185,6 +214,39 @@ ok(
 ok(
   "the owner address still gets a choice screen",
   /step === "masterMethod"/.test(authPage),
+);
+
+console.log("\n[7] Biometric and PIN device unlock are retained");
+
+const deviceUnlock = read("src/lib/device-unlock.ts");
+const unlockPanel = read("src/components/archive/DeviceUnlock.tsx");
+const localVault = read("src/components/archive/LocalVault.tsx");
+
+ok(
+  "fingerprint mints a real WebAuthn platform credential",
+  /navigator\.credentials\.create/.test(deviceUnlock) &&
+    /isUserVerifyingPlatformAuthenticatorAvailable/.test(deviceUnlock),
+);
+ok(
+  "fingerprint verification asserts against that credential",
+  /navigator\.credentials\.get/.test(deviceUnlock),
+);
+ok(
+  "the face scan opens the front camera with getUserMedia",
+  /getUserMedia\(\{\s*video: \{ facingMode: "user"/.test(deviceUnlock),
+);
+ok(
+  "the face scan requires liveness, so a still photo fails",
+  /MIN_MOTION/.test(deviceUnlock) && /no-liveness/.test(unlockPanel),
+);
+ok(
+  "the 4-digit PIN stays the fallback",
+  /PIN_LENGTH = 4/.test(read("src/lib/pin.ts")),
+);
+ok(
+  "the unlock panel and enrolment are still mounted in the Vault",
+  /DeviceUnlockPanel/.test(localVault) &&
+    /DeviceUnlockEnrollment/.test(localVault),
 );
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

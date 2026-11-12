@@ -15,8 +15,10 @@ import {
   Ghost,
   Loader2,
   Lock,
+  LogIn,
   MailCheck,
   Send,
+  UserPlus,
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -38,8 +40,10 @@ import {
   firebaseErrorMessage,
   isLoginLink,
   readPendingEmail,
+  readPendingMode,
   resendLoginLink,
   sendLoginLink,
+  type AuthMode,
 } from "@/lib/firebase-auth";
 
 interface AuthProps {
@@ -55,6 +59,7 @@ function resolveRedirectAfterAuth(
 }
 
 type Step =
+  | "landing"
   | "signinEmail"
   | "linkSent"
   | "completeLink"
@@ -66,20 +71,26 @@ type Step =
   | "newTag";
 
 /**
- * The Archive sign-in screen.
+ * The Archive auth screen.
  *
- * Identity is Firebase's native Email Link (passwordless) flow. One address is
- * all it takes: Firebase mails a single-use sign-in link, opening it proves the
- * inbox and creates or resumes the account, and the resulting ID token is
- * exchanged for a Convex session (`signIn("firebase")`). There are no passwords
- * and no app-issued codes anywhere on this screen.
+ * Two separate entry points, never one ambiguous form:
  *
- * The hidden Dungeon Master path is unchanged: owner email → secret question →
+ *   - "Sign In" opens an account that already exists. Firebase mails a
+ *     passwordless sign-in link, opening it proves the inbox, and the resulting
+ *     ID token is exchanged for a Convex session (`signIn("firebase")`). If the
+ *     verified address has no Archive account, sign-in refuses and points the
+ *     visitor at Create Account — it never registers silently.
+ *   - "Create Account" registers a new account with the same Firebase email
+ *     link, then claims the account's @tag. If the address already has an
+ *     Archive account, registration refuses and points at Sign In.
+ *
+ * There are no passwords and no app-issued codes anywhere on this screen. The
+ * hidden Dungeon Master path is unchanged: owner email → secret question →
  * secret answer → Secret PIN → `master-handoff`. It deliberately does not go
  * through Firebase, so the owner can always recover the account.
  */
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
-  const { signIn } = useAuth();
+  const { signIn, signOut } = useAuth();
   const convex = useConvex();
 
   const updateProfile = useMutation(api.profile.updateProfile);
@@ -109,10 +120,19 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const modeParam = searchParams.get("mode");
   const addressParam = searchParams.get("email")?.trim().toLowerCase() ?? "";
 
+  // Deep links from the landing page and the account drawer name the flow they
+  // want ("Create Account" → signUp, "Sign In" → signIn); everything else
+  // starts on the chooser so the two flows are never conflated.
+  const initialMode: AuthMode = modeParam === "signUp" ? "signUp" : "signIn";
   const initialStep: Step =
-    stepParam === "newTag" ? "newTag" : "signinEmail";
+    stepParam === "newTag"
+      ? "newTag"
+      : modeParam === "signUp" || modeParam === "signIn" || addressParam
+        ? "signinEmail"
+        : "landing";
 
   const [step, setStep] = useState<Step>(initialStep);
+  const [authMode, setAuthMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState(addressParam);
   const [linkAddress, setLinkAddress] = useState("");
   const [question, setQuestion] = useState("");
@@ -147,9 +167,14 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(cleaned.slice(0, 280) || fallback);
   };
 
-  const finish = async ({ master = false }: { master?: boolean } = {}) => {
+  const finish = async ({
+    master = false,
+    mode = authMode,
+  }: { master?: boolean; mode?: AuthMode } = {}) => {
     let role = "free";
     let resolvedTag = "";
+    // null = the session never resolved; "" = resolved with no claimed tag yet.
+    let accountTag: string | null = null;
 
     const loadUser = async () => {
       try {
@@ -175,6 +200,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       if (user) {
         role = user.role ?? "free";
         resolvedTag = user.tag ?? "";
+        accountTag = resolvedTag;
         if (resolvedTag) {
           addAccount(String(user._id), resolvedTag, role);
         }
@@ -187,6 +213,40 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       navigate("/dashboard/master", { replace: true });
       return;
     }
+
+    // ── Strict separation of the two flows ──────────────────────────────
+    // Create Account only registers; Sign In only opens an existing account.
+    // A tag is what makes an account complete, so it is the marker used here.
+    if (mode === "signUp" && accountTag) {
+      try {
+        await signOut();
+      } catch {
+        /* the link's fresh session is being dropped either way */
+      }
+      setAuthMode("signIn");
+      setError(
+        "That email already has an Archive account. Use Sign In instead.",
+      );
+      setStep("landing");
+      return;
+    }
+    if (mode === "signIn" && accountTag === "") {
+      try {
+        await signOut();
+      } catch {
+        /* the link's fresh session is being dropped either way */
+      }
+      setAuthMode("signUp");
+      setError(
+        "No Archive account is registered to that email yet. Use Create Account to start one.",
+      );
+      setStep("landing");
+      return;
+    }
+    if (mode === "signUp") {
+      setStep("newTag");
+      return;
+    }
     if (resolvedTag) {
       navigate(redirect, { replace: true });
       return;
@@ -194,16 +254,21 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep("newTag");
   };
 
-  /** Finish a Firebase sign-in link: exchange the token, then route. */
-  const completeLink = async (address: string, href: string) => {
+  /** Finish an emailed Firebase link: exchange the token, then route. */
+  const completeLink = async (
+    address: string,
+    href: string,
+    mode: AuthMode = authMode,
+  ) => {
     if (submitting) return;
     setSubmitting(true);
+    setAuthMode(mode);
     setError(null);
     try {
       const user = await completeLoginLink(address, href);
       const idToken = await user.getIdToken(true);
       await signIn("firebase", { idToken });
-      await finish({ master: isOwnerEmail(address) });
+      await finish({ master: isOwnerEmail(address), mode });
     } catch (err) {
       setError(firebaseErrorMessage(err));
       setStep("signinEmail");
@@ -223,9 +288,14 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     if (!isLoginLink(href)) return;
     handledLink.current = true;
     const stored = readPendingEmail();
+    // The flow that requested the link wins: it is stored locally and repeated
+    // in the link's own `mode` parameter, so a link opened on another device
+    // still finishes in the flow the visitor picked.
+    const mode = readPendingMode() ?? authMode;
     if (stored) {
-      void completeLink(stored, href);
+      void completeLink(stored, href, mode);
     } else {
+      setAuthMode(mode);
       setStep("completeLink");
     }
     // `completeLink` closes over the latest render; the effect runs once.
@@ -242,7 +312,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(null);
     setNotice(null);
     try {
-      const address = await sendLoginLink(normalizedEmail);
+      const address = await sendLoginLink(normalizedEmail, authMode);
       setLinkAddress(address);
       setStep("linkSent");
     } catch (err) {
@@ -250,6 +320,14 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  /** Start one of the two flows from the chooser. */
+  const beginFlow = (mode: AuthMode) => {
+    setAuthMode(mode);
+    setError(null);
+    setNotice(null);
+    setStep("signinEmail");
   };
 
   const resend = async () => {
@@ -278,7 +356,10 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(null);
     try {
       await signIn("pin-auth", { pin: raw });
-      await finish();
+      // A PIN always opens an existing account; it is a sign-in, never a
+      // registration, so the flow marker is pinned here.
+      setAuthMode("signIn");
+      await finish({ mode: "signIn" });
     } catch {
       setError("That PIN did not work. Try again, or use an email link.");
       setPin("");
@@ -293,7 +374,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(null);
     try {
       await updateProfile({ tag: normalizedNewTag });
-      await finish();
+      await finish({ mode: "signUp" });
     } catch (err) {
       showError(err, "Could not claim that tag.");
     } finally {
@@ -389,7 +470,58 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </div>
               )}
 
-              {/* ── Sign in: email → Firebase sign-in link ── */}
+              {/* ── Landing: the two flows are chosen up front ── */}
+              {step === "landing" && (
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">
+                      Sign in or create an account
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      Signing in opens an account that already exists. Creating
+                      an account registers a new one and claims your tag.
+                    </p>
+                  </div>
+
+                  <div className="grid gap-2">
+                    <Button
+                      type="button"
+                      className="w-full justify-center gap-2"
+                      onClick={() => beginFlow("signIn")}
+                    >
+                      <LogIn className="h-4 w-4" />
+                      Sign In
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-center gap-2"
+                      onClick={() => beginFlow("signUp")}
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      Create Account
+                    </Button>
+                  </div>
+
+                  <p className="text-center text-xs text-muted-foreground">
+                    Both use a secure email link. No password is ever created.
+                  </p>
+
+                  <button
+                    type="button"
+                    className="w-full text-center text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setError(null);
+                      setPin("");
+                      setStep("signinPin");
+                    }}
+                  >
+                    Sign in with a 4-digit PIN
+                  </button>
+                </div>
+              )}
+
+              {/* ── Sign in / Create Account: email → Firebase link ── */}
               {step === "signinEmail" && (
                 <form
                   onSubmit={(e) => {
@@ -408,12 +540,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 >
                   <div className="space-y-1">
                     <p className="text-sm font-semibold">
-                      {modeParam === "signUp" ? "Create Account" : "Sign In"}
+                      {authMode === "signUp" ? "Create Account" : "Sign In"}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      Enter your email and Firebase sends a secure sign-in link.
-                      Opening it signs you in — and creates the account if this
-                      is your first time.
+                      {authMode === "signUp"
+                        ? "New here? Enter your email and Firebase sends a secure link. Opening it creates the account the first time you use it, then you pick your tag."
+                        : "Enter the email on your existing account and Firebase sends a secure sign-in link. Opening it signs you in; it never creates a new account."}
                     </p>
                   </div>
                   <Input
@@ -440,7 +572,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ) : (
                       <Send className="h-4 w-4" />
                     )}
-                    Email me a sign-in link
+                    {authMode === "signUp"
+                      ? "Email me the account link"
+                      : "Email me a sign-in link"}
                   </Button>
                   <p className="text-center text-xs text-muted-foreground">
                     No password. The link is single-use and expires on its own.
@@ -455,6 +589,16 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     }}
                   >
                     Sign in with a 4-digit PIN
+                  </button>
+                  <button
+                    type="button"
+                    className="w-full text-center text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setError(null);
+                      setStep("landing");
+                    }}
+                  >
+                    ← choose Sign In or Create Account
                   </button>
                   {isMasterEmail && (
                     <button
@@ -483,11 +627,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       Check your inbox
                     </p>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                      We sent a sign-in link to{" "}
+                      {authMode === "signUp"
+                        ? "We sent your account link to "
+                        : "We sent a sign-in link to "}
                       <span className="font-mono text-foreground">
                         {linkAddress || normalizedEmail}
                       </span>
-                      . Open it on this device to finish signing in.
+                      . Open it on this device to finish.
                     </p>
                   </div>
                   <Button
@@ -580,7 +726,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void completeLink(email.trim().toLowerCase(), window.location.href);
+                    void completeLink(
+                      email.trim().toLowerCase(),
+                      window.location.href,
+                      readPendingMode() ?? authMode,
+                    );
                   }}
                   className="space-y-4"
                 >
