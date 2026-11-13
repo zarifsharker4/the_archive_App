@@ -110,8 +110,8 @@ export async function notifySelf(title: string, body: string) {
   if (!reg) return;
   await reg.showNotification(title, {
     body,
-    icon: "/the-archive-badge.svg",
-    badge: "/the-archive-badge.svg",
+    icon: "/icons/icon-192x192.png",
+    badge: "/icons/icon-192x192.png",
     tag: "archive-self-drop",
   });
 }

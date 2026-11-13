@@ -230,7 +230,7 @@ export default function Landing() {
       {/* Top nav — identity only, so the hero below stays uncluttered. */}
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-5 py-5">
         <Link to="/" className="flex items-center gap-2.5">
-          <img src="/the-archive-badge.svg" alt="The Archive" className="size-9 rounded-xl" />
+          <img src="/the-archive-logo.svg" alt="The Archive" className="size-9 rounded-xl" />
           <span className="text-lg font-black tracking-tight">
             The <span className="neon-cyan text-primary">Archive</span>
           </span>

@@ -201,7 +201,7 @@ export function DesktopMenubar({
         aria-label="The Archive — dashboard"
         className="flex shrink-0 items-center gap-1.5 pr-1"
       >
-        <img src="/the-archive-badge.svg" alt="" aria-hidden className="size-5 rounded-md" />
+        <img src="/the-archive-logo.svg" alt="" aria-hidden className="size-5 rounded-md" />
         <span className="hidden text-xs font-black tracking-tight xl:inline">
           The Archive
         </span>
@@ -444,7 +444,7 @@ export function DesktopMenubar({
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <img src="/the-archive-badge.svg" alt="" aria-hidden className="size-7 rounded-lg" />
+              <img src="/the-archive-logo.svg" alt="" aria-hidden className="size-7 rounded-lg" />
               {info?.name ?? "The Archive"}
             </DialogTitle>
             <DialogDescription>

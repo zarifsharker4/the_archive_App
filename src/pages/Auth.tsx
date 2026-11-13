@@ -12,7 +12,6 @@ import { api } from "@/convex/_generated/api";
 import { useAction, useConvex, useMutation } from "convex/react";
 import {
   ArrowRight,
-  Ghost,
   Loader2,
   Lock,
   LogIn,
@@ -464,7 +463,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         <div className="flex h-full flex-col items-center justify-center">
           <Card className="glass scanlines w-[min(92vw,400px)] rounded-2xl border">
             <CardHeader className="flex flex-row items-center gap-3 border-b px-5 py-4">
-              <Ghost className="h-5 w-5 text-primary" />
+              <img
+                src="/the-archive-logo.svg"
+                alt="The Archive"
+                className="size-9 rounded-xl border border-white/15"
+              />
               <CardTitle className="text-lg font-semibold tracking-tight">
                 The Archive
               </CardTitle>

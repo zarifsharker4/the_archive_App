@@ -18,7 +18,7 @@
  */
 
 const BUILD_ID = "__ARCHIVE_BUILD_ID__";
-const VERSION = `v13-${BUILD_ID}`;
+const VERSION = `v14-${BUILD_ID}`;
 const SHELL_CACHE = `the-archive-shell-${VERSION}`;
 const RUNTIME_CACHE = `the-archive-runtime-${VERSION}`;
 const IMAGE_CACHE = `the-archive-images-${VERSION}`;
@@ -30,7 +30,7 @@ const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",
   "/offline.html",
-  "/the-archive-badge.svg",
+  "/the-archive-logo.svg",
   "/icons/icon-192x192.png",
   "/icons/icon-512x512.png",
   /* @archive-precache */

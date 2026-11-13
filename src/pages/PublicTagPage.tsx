@@ -72,7 +72,7 @@ export default function PublicTagPage() {
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
         <Link to="/" className="flex items-center gap-2.5">
           <img
-            src="/the-archive-badge.svg"
+            src="/the-archive-logo.svg"
             alt="The Archive"
             className="size-9 rounded-xl"
           />

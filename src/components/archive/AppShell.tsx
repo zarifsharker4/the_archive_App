@@ -255,7 +255,7 @@ function Shell() {
                 aria-label="The Archive — dashboard"
               >
                 <img
-                  src="/the-archive-badge.svg"
+                  src="/the-archive-logo.svg"
                   alt=""
                   aria-hidden
                   className="size-9 shrink-0 rounded-xl"
@@ -405,7 +405,7 @@ function Shell() {
               className="flex min-w-0 items-center gap-2"
             >
               <img
-                src="/the-archive-badge.svg"
+                src="/the-archive-logo.svg"
                 alt=""
                 aria-hidden
                 className="size-8 shrink-0 rounded-lg"
@@ -596,7 +596,7 @@ function NavigationDrawer({
         <DrawerHeader className="border-b border-border/70">
           <DrawerTitle className="flex items-center gap-2">
             <img
-              src="/the-archive-badge.svg"
+              src="/the-archive-logo.svg"
               alt=""
               aria-hidden
               className="size-7 rounded-lg"

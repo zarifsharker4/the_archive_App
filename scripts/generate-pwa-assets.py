@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Generates the PNG assets PWABuilder/App Store packaging requires.
 
-The app's only bundled artwork is `public/the-archive-badge.svg`, and neither
+The app's bundled artwork is `public/the-archive-logo.svg`, and neither
 PWABuilder nor the Microsoft/Android stores accept SVG for icons or screenshots.
-This script rasterises the same visual language (OLED black, red chrome frame,
-extruded wordmark) into:
+The app icons themselves are committed brand PNGs derived from that mark; this
+script only regenerates the store screenshots and re-emits the committed icons
+at the sizes below:
 
     public/icons/icon-192x192.png   any+maskable app icon
     public/icons/icon-512x512.png   any+maskable app icon
@@ -65,62 +66,15 @@ def vertical_gradient(size, top, bottom):
 
 
 def draw_icon(px: int) -> Image.Image:
-    """Brand mark at `px` pixels. Drawn at 4x and downsampled for clean edges."""
-    s = px * 4
-    img = vertical_gradient((s, s), BG_TOP, BG_BOTTOM).convert("RGBA")
-    d = ImageDraw.Draw(img)
+    """The committed brand icon, resized.
 
-    # Chrome frame — kept well inside the maskable safe circle.
-    inset = round(s * 0.13)
-    d.rectangle(
-        [inset, inset, s - inset, s - inset],
-        outline=RED_DIM,
-        width=max(2, round(s * 0.016)),
-    )
-    inset2 = inset + round(s * 0.03)
-    d.rectangle(
-        [inset2, inset2, s - inset2, s - inset2],
-        outline=RED,
-        width=max(1, round(s * 0.007)),
-    )
-
-    # Extruded monogram: the archival "A" reads at 48px where "ARCHIVE" cannot.
-    layers = [(12, (58, 5, 10)), (9, (85, 7, 14)), (6, (111, 9, 18)), (3, (143, 11, 22))]
-    mono = font(round(s * 0.46))
-    for dy, colour in layers:
-        d.text(
-            (s / 2, s / 2),
-            "A",
-            font=mono,
-            fill=colour,
-            anchor="mm",
-            stroke_width=round(s * 0.012),
-            stroke_fill=colour,
-        )
-    d.text(
-        (s / 2, s / 2),
-        "A",
-        font=mono,
-        fill=RED_BRIGHT,
-        anchor="mm",
-        stroke_width=round(s * 0.008),
-        stroke_fill=CREAM,
-    )
-
-    # 80s chrome stripes, faded at the ends like the SVG's gradient stripes.
-    stripe_y = s * 0.205
-    for i in range(round(s * 0.34)):
-        t = i / max(1, round(s * 0.34) - 1)
-        alpha = round(255 * (1 - abs(t - 0.5) * 2) * 0.55)
-        colour = AMBER if 0.35 < t < 0.65 else RED_BRIGHT
-        x = s * 0.33 + i
-        d.line([(x, stripe_y), (x, stripe_y + max(2, s * 0.008))], fill=colour + (alpha,))
-        d.line(
-            [(x, s - stripe_y - max(2, s * 0.008)), (x, s - stripe_y)],
-            fill=colour + (alpha,),
-        )
-
-    return img.resize((px, px), Image.LANCZOS)
+    The mark (`public/the-archive-logo.svg`, dark charcoal tile with the serif
+    "The Archive" wordmark) is rasterised once into
+    `public/icons/icon-512x512.png`; this resamples that asset instead of
+    redrawing anything, so the retired red monogram cannot come back.
+    """
+    base = Image.open(os.path.join(ICON_DIR, "icon-512x512.png")).convert("RGBA")
+    return base.resize((px, px), Image.LANCZOS)
 
 
 def rounded(draw, box, radius, fill):

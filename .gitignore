@@ -20,3 +20,6 @@ scripts/install-deps.sh
 
 # local dev-server log
 .dev-server.log
+
+# verification screenshots (not shipped)
+artifacts/

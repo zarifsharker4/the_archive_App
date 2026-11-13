@@ -31,6 +31,6 @@ export const brand: {
     footer:
       "This message was sent by The Archive on behalf of the account that triggered it.\nIf you did not request this code, ignore it.",
   },
-  badge: "/the-archive-badge.svg",
-  logoUrl: "/the-archive-badge.svg",
+  badge: "/the-archive-logo.svg",
+  logoUrl: "/the-archive-logo.svg",
 };

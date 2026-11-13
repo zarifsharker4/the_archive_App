@@ -1438,7 +1438,7 @@ html[data-realm="upside-down"] {
 
   /* Alternate-dimension details: the app badge hangs inverted. The moodier
      lighting itself comes from the pointer-transparent atmosphere layers. */
-  #root img[src*="the-archive-badge"] { transform: scaleY(-1); }
+  #root img[src*="the-archive-logo"] { transform: scaleY(-1); }
 }
 
 /* Lighting layers rendered by <RealmProvider> above everything, but purely

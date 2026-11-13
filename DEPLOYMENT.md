@@ -166,7 +166,7 @@ After a production deploy, verify:
 ## PWA packaging (PWABuilder / Microsoft Store)
 `public/manifest.webmanifest` is the single source of truth (linked from `index.html`, precached by `public/sw.js`). It declares the 192x192 and 512x512 PNG icons with `purpose: "any maskable"` plus narrow/wide screenshots; `public/sw.js` supplies the install/activate/fetch handlers PWABuilder requires for an offline-capable package.
 
-- Regenerate the raster assets with `python3 scripts/generate-pwa-assets.py` (needs Pillow; the icons are derived from `public/the-archive-badge.svg`, which no store accepts directly).
+- Regenerate the raster assets with `python3 scripts/generate-pwa-assets.py` (needs Pillow; the icons are derived from `public/the-archive-logo.svg`, which no store accepts directly).
 - Validate the manifest, icon dimensions, screenshots and service-worker wiring before packaging with `npm run verify:pwa`.
 - `public/sw.js` uses a versioned cache name (`the-archive-runtime-v*`). Bump it whenever the precache list or shell changes, otherwise installed clients keep serving the old shell on the first offline load.
 - PWABuilder reads the deployed origin: publish the frontend, then point it at the production URL. A manifest that references `/icons/*.png` before those files are deployed fails packaging.
