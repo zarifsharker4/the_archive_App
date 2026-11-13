@@ -7,8 +7,8 @@ export const brand: {
   };
   author: string;
   /**
-   * Display name the app's own outbound system email is sent under. Account
-   * verification mail is sent by Firebase, not by this mailer.
+   * Display name the app's own outbound system email is sent under. Sign-in
+   * codes are sent by Brevo (`convex/brevo.ts`), not by this mailer.
    */
   emailSender: {
     name: string;

@@ -1,10 +1,11 @@
 /**
- * Firebase native Email Link sign-in invariants.
+ * Sign-in invariants for the Brevo 6-digit code flow.
  *
- * The sign-in screen must be passwordless end to end: one address, one Firebase
- * link, no password field, no app-issued code. These assertions pin the UI
- * steps, the Firebase calls, the removal of the custom OTP stack, the PIN
- * fallback, and the fact that the Dungeon Master path is untouched.
+ * The credential is six digits mailed through Brevo and typed back into the app.
+ * No password, no emailed link, no redirect URL and no Firebase auth anywhere.
+ * These assertions pin the delivery path, the server-side code handling, the two
+ * distinct flows, the PIN fallback, the Dungeon Master backdoor, the retained
+ * Vault biometrics, silent Guest access and the hidden Voice Notebook.
  *
  * Run: bun run verify:auth
  */
@@ -32,106 +33,141 @@ const read = (file: string) => {
 };
 
 const authPage = read("src/pages/Auth.tsx");
-const firebaseClient = read("src/lib/firebase-auth.ts");
+const clientOtp = read("src/lib/email-otp.ts");
+const mailer = read("src/convex/brevo.ts");
+const codes = read("src/convex/emailOtp.ts");
+const provider = read("src/convex/auth/emailOtpProvider.ts");
 const providers = read("src/convex/auth.ts");
-const verify = read("src/convex/firebaseVerify.ts");
 const schema = read("src/convex/schema.ts");
+const util = read("src/convex/util.ts");
+const ownerClient = read("src/lib/owner.ts");
+const handoff = read("src/convex/auth/masterHandoff.ts");
+const firebaseClient = read("src/lib/firebase.ts");
+const requireAuth = read("src/components/RequireAuth.tsx");
+const visibility = read("src/lib/module-visibility.ts");
+const settingsHub = read("src/components/archive/SettingsHub.tsx");
+const mainTsx = read("src/main.tsx");
 
-console.log("\n[1] Firebase owns the credential");
-
-ok(
-  "the link is requested with sendSignInLinkToEmail",
-  /sendSignInLinkToEmail/.test(firebaseClient),
-);
-ok(
-  "the link is completed with signInWithEmailLink",
-  /signInWithEmailLink/.test(firebaseClient),
-);
-ok(
-  "the app detects its own link before spending it",
-  /isSignInWithEmailLink/.test(firebaseClient) &&
-    /isLoginLink/.test(authPage),
-);
-ok(
-  "the link returns into this app (handleCodeInApp)",
-  /handleCodeInApp: true/.test(firebaseClient),
-);
-ok(
-  "the address survives the inbox round trip",
-  /PENDING_EMAIL_KEY/.test(firebaseClient) &&
-    /readPendingEmail/.test(authPage),
-);
-ok(
-  "an expired or reused link produces one actionable sentence",
-  /auth\/expired-action-code/.test(firebaseClient) &&
-    /auth\/invalid-action-code/.test(firebaseClient),
-);
-
-console.log("\n[2] Nothing password or code based is left");
+console.log("\n[1] Brevo owns delivery");
 
 ok(
-  "no password input is rendered",
-  !/type=["']password["']/.test(authPage),
+  "the code is mailed through the Brevo transactional endpoint",
+  mailer.includes("https://api.brevo.com/v3/smtp/email"),
+);
+ok("the sender name is the Hawkins Lab identity", /Hawkins Lab - The Archive/.test(mailer));
+ok(
+  "the sender and reply-to address are the support inbox",
+  /thearchiveapp\.hawkins@gmail\.com/.test(mailer) &&
+    /replyTo/.test(mailer) &&
+    /SUPPORT_EMAIL/.test(mailer),
 );
 ok(
-  "no password flow is left in the client",
-  !/signInWithEmailAndPassword|createUserWithEmailAndPassword|sendPasswordResetEmail/.test(
-    firebaseClient,
+  "the template is the dark neon-red Stranger Things treatment",
+  /#09090b/.test(mailer) && /#ef4444/.test(mailer) && /Hellfire/i.test(mailer),
+);
+ok(
+  "the 6-digit code is the largest element of the email",
+  /spacedCode/.test(mailer) && /font-size:44px/.test(mailer) && /letter-spacing:12px/.test(mailer),
+);
+ok(
+  "the email states the expiry and single use",
+  /CODE_TTL_MINUTES/.test(mailer) && /minutes/i.test(mailer) && /single use/i.test(mailer),
+);
+ok(
+  "the API key is read from the deployment environment",
+  /process\.env\.BREVO_API_KEY/.test(mailer),
+);
+ok(
+  "no API key is hard-coded anywhere in the auth path",
+  ![mailer, codes, provider, authPage, clientOtp].some((source) => /xkeysib-[A-Za-z0-9]/.test(source)),
+);
+ok("a missing key fails with an actionable sentence", /BREVO_API_KEY to this Convex deployment/.test(mailer));
+ok(
+  "the send action runs only after the code is stored",
+  /internal\.brevo\.sendOtpEmail/.test(codes) &&
+    codes.indexOf("issueCode") < codes.indexOf("sendOtpEmail"),
+);
+ok(
+  "a failed delivery retires the code instead of leaving it live",
+  /internal\.emailOtp\.discardCode/.test(codes),
+);
+
+console.log("\n[2] Nothing Firebase or link based remains");
+
+ok("the Firebase auth client module is gone", !existsSync("src/lib/firebase-auth.ts"));
+ok("the Firebase provider module is gone", !existsSync("src/convex/auth/firebaseAuth.ts"));
+ok("the Firebase token verifier is gone", !existsSync("src/convex/firebaseVerify.ts"));
+ok(
+  "no email-link SDK call survives anywhere in the auth path",
+  ![authPage, clientOtp, firebaseClient].some((source) =>
+    /sendSignInLinkToEmail|signInWithEmailLink|isSignInWithEmailLink/.test(source),
   ),
 );
 ok(
-  "no app-issued OTP backend remains",
-  !existsSync("src/convex/authEmailOtp.ts") &&
-    !existsSync("src/convex/auth/DevEmailOTP.ts") &&
-    !existsSync("src/convex/auth/emailOtp.ts"),
+  "the firebase provider is no longer registered",
+  !/firebaseAuth/.test(providers) && /import \{ emailOtp \}/.test(providers),
+);
+ok("Firebase is analytics only", !/firebaseAuth|getAuth\(/.test(firebaseClient));
+ok(
+  "no password field or password flow exists",
+  !/type=["']password["']/.test(authPage) &&
+    !/signInWithEmailAndPassword|createUserWithEmailAndPassword/.test(authPage),
+);
+ok("the old link steps are gone from the screen", !/linkSent|completeLink|completingLink/.test(authPage));
+
+console.log("\n[3] The 6-digit code is verified server-side, once");
+
+ok(
+  "a cryptographic 6-digit code is generated",
+  /sixDigitCode/.test(codes) &&
+    /crypto\.getRandomValues/.test(codes) &&
+    /% 1_000_000/.test(codes),
+);
+ok("only a salted hash is stored", /makePinHash/.test(codes) && /codeHash: v\.string\(\)/.test(schema));
+ok("the code expires in ten minutes", /CODE_TTL_MS = 10 \* 60 \* 1000/.test(codes));
+ok("a code is single use", /consumedAt/.test(codes) && /consumedAt: v\.optional\(v\.number\(\)\)/.test(schema));
+ok("five wrong guesses retire the code", /MAX_ATTEMPTS = 5/.test(codes));
+ok(
+  "resends are throttled per address",
+  /RESEND_COOLDOWN_MS = 45 \* 1000/.test(codes) && /MAX_CODES_PER_HOUR = 6/.test(codes),
+);
+ok("a new code retires the previous one", /await ctx\.db\.patch\(row\._id, \{ consumedAt: now \}\)/.test(codes));
+ok(
+  "the provider re-verifies the typed code before minting a session",
+  /internal\.emailOtp\.consumeCode/.test(provider) &&
+    /ConvexCredentials/.test(provider) &&
+    /const PROVIDER = "email-otp"/.test(provider),
 );
 ok(
-  "the OTP table is gone from the schema",
-  !/authEmailCodes/.test(schema),
+  "a proven address links to the existing account",
+  /shouldLinkViaEmail: true/.test(provider) && /emailVerified: true/.test(provider),
 );
+ok("the provider is registered", /emailOtp,/.test(providers));
 ok(
-  "the OTP provider is no longer registered",
-  !/devEmailOtp/.test(providers),
-);
-ok(
-  "no six-digit entry field remains",
-  !/Array\.from\(\{ length: 6 \}\)/.test(authPage),
+  "the table is keyed by address",
+  /emailOtpCodes: defineTable/.test(schema) && /\.index\("by_email", \["email"\]\)/.test(schema),
 );
 
-console.log("\n[3] Sign In and Create Account are two distinct flows");
+console.log("\n[4] The screen asks for six digits");
 
+ok("a six-digit entry field exists", /maxLength=\{OTP_LENGTH\}/.test(authPage));
+ok(
+  "the field renders six slots",
+  /Array\.from\(\{ length: OTP_LENGTH \}\)/.test(authPage) && /OTP_LENGTH = 6/.test(clientOtp),
+);
+ok(
+  "the code is verified through the email-otp provider",
+  /signIn\("email-otp", \{ email: normalizedEmail, code \}\)/.test(authPage),
+);
+ok(
+  "the screen mails a code instead of a link",
+  /requestCode\(\{ email: normalizedEmail, mode: authMode \}\)/.test(authPage),
+);
+ok("a resend countdown is shown", /resendWait/.test(authPage) && /Resend in/.test(authPage));
 ok("the screen opens on a chooser", /step === "landing"/.test(authPage));
 ok(
-  "both actions are offered as separate buttons",
-  /Sign In/.test(authPage) && /Create Account/.test(authPage),
-);
-ok(
-  "Sign In starts only the sign-in flow",
-  /beginFlow\("signIn"\)/.test(authPage),
-);
-ok(
-  "Create Account starts only the registration flow",
-  /beginFlow\("signUp"\)/.test(authPage),
-);
-ok(
-  "the email step is titled by the chosen flow",
-  /authMode === "signUp" \? "Create Account" : "Sign In"/.test(authPage),
-);
-ok(
-  "the chosen flow travels with the emailed link",
-  /flow=\$\{mode\}/.test(firebaseClient) && /readPendingMode\(\)/.test(authPage),
-);
-ok(
-  "the continue URL never reuses Firebase's reserved mode parameter",
-  !/[?&]mode=\$\{/.test(firebaseClient),
-);
-ok(
-  "a signed-out visitor is never forced onto /auth by a route guard",
-  !/Navigate to=\{`\/auth/.test(read("src/components/RequireAuth.tsx")),
-);
-ok(
-  "a returned email link is detected on its own terms, not only by the SDK",
-  /oobCode/.test(firebaseClient) && /get\("link"\) === "1"/.test(firebaseClient),
+  "Sign In and Create Account stay separate flows",
+  /beginFlow\("signIn"\)/.test(authPage) && /beginFlow\("signUp"\)/.test(authPage),
 );
 ok(
   "sign-in refuses to register an unknown address",
@@ -141,91 +177,54 @@ ok(
   "registration refuses an address that already has an account",
   /already has an Archive account/.test(authPage),
 );
-ok("an email step exists", /step === "signinEmail"/.test(authPage));
-ok("a sent-link step exists", /step === "linkSent"/.test(authPage));
-ok(
-  "the link creates a new account in the registration flow",
-  /creates the account[^.]{0,80}first\s+time/is.test(authPage),
-);
-ok(
-  "sign-up is not a separate password form",
-  !/step === "signup"|step === "signUp"/.test(authPage),
-);
 ok("a new account still chooses a tag", /step === "newTag"/.test(authPage));
-ok(
-  "the link can be resent without retyping the address",
-  /resendLoginLink/.test(authPage),
-);
-ok(
-  "a link opened on a browser without the address asks for it once",
-  /step === "completeLink"/.test(authPage),
-);
-
-console.log("\n[4] The session still comes from the verified token");
-
-ok(
-  "the page exchanges the Firebase session for a Convex one",
-  /signIn\("firebase", \{ idToken \}\)/.test(authPage),
-);
-ok(
-  "the backend still registers the firebase provider",
-  /import \{ firebaseAuth \}/.test(providers) && /firebaseAuth,/.test(providers),
-);
-ok(
-  "the ID token is verified against Google's certificates",
-  /securetoken@system\.gserviceaccount\.com/.test(verify) &&
-    /X509Certificate/.test(verify) &&
-    /RSA-SHA256/.test(verify),
-);
-ok(
-  "the audience and issuer are pinned to this project",
-  /PROJECT_ID = "thearchiveapp-vercel-app"/.test(verify) &&
-    /securetoken\.google\.com/.test(verify),
-);
-ok(
-  "an unverified address can never bridge a session",
-  /emailVerified/.test(verify) && /emailVerified/.test(read("src/convex/auth/firebaseAuth.ts")),
-);
 
 console.log("\n[5] The 4-digit PIN remains a sign-in fallback");
 
-ok(
-  "the page offers PIN sign-in",
-  /step === "signinPin"/.test(authPage) && /Sign in with a 4-digit PIN/.test(authPage),
-);
+ok("the page offers PIN sign-in", /step === "signinPin"/.test(authPage));
 ok(
   "PIN sign-in uses the existing pin-auth provider",
   /signIn\("pin-auth", \{ pin/.test(authPage) && /id: "pin-auth"/.test(read("src/convex/auth/pinAuth.ts")),
 );
+ok("the PIN is entered as four digits", /Array\.from\(\{ length: 4 \}\)/.test(authPage));
+
+console.log("\n[6] Dungeon Master emails and backdoor");
+
 ok(
-  "the PIN is entered as four digits",
-  /Array\.from\(\{ length: 4 \}\)/.test(authPage),
+  "both Dungeon Master addresses are authorised on the client",
+  /zarifsharker3@gmail\.com/.test(ownerClient) &&
+    /thearchiveapp\.hawkins@gmail\.com/.test(ownerClient),
 );
-
-console.log("\n[6] Dungeon Master is untouched");
-
-const handoff = read("src/convex/auth/masterHandoff.ts");
+ok(
+  "both Dungeon Master addresses are authorised on the server",
+  /zarifsharker3@gmail\.com/.test(util) && /thearchiveapp\.hawkins@gmail\.com/.test(util),
+);
+ok(
+  "the secret question is Max or El",
+  /MASTER_QUESTION = "Max or El"/.test(util) && /MASTER_QUESTION = "Max or El"/.test(ownerClient),
+);
+ok(
+  "the secret answer is El",
+  /MASTER_ANSWER = "El"/.test(util) && /MASTER_ANSWER = "El"/.test(ownerClient),
+);
+ok(
+  "the secret PIN is 0101",
+  /MASTER_PIN = "0101"/.test(util) && /MASTER_PIN = "0101"/.test(ownerClient),
+);
 ok("the handoff provider still exists", handoff.length > 0);
 ok("it is still registered", /masterHandoff,/.test(providers));
 ok(
-  "question, answer and Secret PIN are still all checked",
-  /MASTER_QUESTION/.test(handoff) &&
-    /MASTER_ANSWER/.test(handoff) &&
-    /MASTER_PIN/.test(handoff),
+  "question, answer and PIN are all re-checked server-side",
+  /MASTER_QUESTION/.test(handoff) && /MASTER_ANSWER/.test(handoff) && /MASTER_PIN/.test(handoff),
 );
 ok(
-  "the owner row is still auto-provisioned",
-  /provisionMasterOwner/.test(read("src/convex/masterProvision.ts")),
+  "the page still walks the three challenge screens",
+  /masterQuestion/.test(authPage) && /masterAnswer/.test(authPage) && /masterPin/.test(authPage),
 );
+ok("the owner address still gets a choice screen", /step === "masterMethod"/.test(authPage));
 ok(
-  "the page still walks the backdoor steps",
-  /masterQuestion/.test(authPage) &&
-    /masterAnswer/.test(authPage) &&
-    /masterPin/.test(authPage),
-);
-ok(
-  "the owner address still gets a choice screen",
-  /step === "masterMethod"/.test(authPage),
+  "an owner code is routed to the Master Control dashboard",
+  /master: isOwnerEmail\(normalizedEmail\)/.test(authPage),
 );
 
 console.log("\n[7] Biometric and PIN device unlock are retained");
@@ -251,15 +250,36 @@ ok(
   "the face scan requires liveness, so a still photo fails",
   /MIN_MOTION/.test(deviceUnlock) && /no-liveness/.test(unlockPanel),
 );
-ok(
-  "the 4-digit PIN stays the fallback",
-  /PIN_LENGTH = 4/.test(read("src/lib/pin.ts")),
-);
+ok("the 4-digit PIN stays the fallback", /PIN_LENGTH = 4/.test(read("src/lib/pin.ts")));
 ok(
   "the unlock panel and enrolment are still mounted in the Vault",
-  /DeviceUnlockPanel/.test(localVault) &&
-    /DeviceUnlockEnrollment/.test(localVault),
+  /DeviceUnlockPanel/.test(localVault) && /DeviceUnlockEnrollment/.test(localVault),
 );
+
+console.log("\n[8] Guest access never detours through /auth");
+
+ok(
+  "the guard mints a guest session instead of redirecting",
+  /signIn\("anonymous"\)/.test(requireAuth) &&
+    /markGuestSessionActive/.test(requireAuth) &&
+    /markGuestEntrancePending/.test(requireAuth),
+);
+ok(
+  "no route guard navigates to /auth",
+  !/Navigate to=\{`\/auth/.test(requireAuth),
+);
+ok("the landing page still offers Guest Account", /handleGuestClick/.test(read("src/pages/Landing.tsx")));
+
+console.log("\n[9] Voice Notebook is hidden but intact");
+
+ok("the module registry hides voice", /"voice"/.test(visibility) && /HIDDEN_MODULES/.test(visibility));
+ok(
+  "Settings renders it only while the module is visible",
+  /\{!isModuleHidden\("voice"\) && <VoiceNotebook \/>\}/.test(settingsHub),
+);
+ok("its source is preserved", existsSync("src/components/archive/VoiceNotebook.tsx"));
+ok("its route is still mounted", /tools\/voice/.test(mainTsx));
+ok("its backend is preserved", existsSync("src/convex/voiceNotes.ts"));
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

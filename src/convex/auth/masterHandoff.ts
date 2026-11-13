@@ -175,8 +175,8 @@ export const grantMasterAccess = internalMutation({
  *   2. Tag normalizes to `master_owner` (case-insensitive).
  *   3. PIN `0101` does NOT log in directly by itself; it is the final factor
  *      alongside email + question + answer.
- *   4. Question must match exactly: `Who is your crush`.
- *   5. Answer must match exactly: `Muntaha`.
+ *   4. Question must match exactly: `Max or El`.
+ *   5. Answer must match exactly: `El`.
  *
  * No email verification code is dispatched anywhere in this path — the PIN
  * replaces the emailed code entirely.

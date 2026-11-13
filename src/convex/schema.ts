@@ -687,6 +687,25 @@ const schema = defineSchema(
       updatedBy: v.optional(v.string()),
     }).index("by_theme", ["themeId"]),
 
+    // One-time email codes for the Brevo sign-in flow (see `emailOtp.ts`).
+    //
+    // Sign-in is six digits mailed by Brevo; opening a link is no longer part of
+    // the flow. The code is stored only as `salt$sha256(salt+code)`, with an
+    // absolute expiry, an attempt counter and a consumed stamp, so a row is
+    // never a usable credential and a code can be spent exactly once.
+    emailOtpCodes: defineTable({
+      /** Normalised address the code was mailed to. */
+      email: v.string(),
+      /** Which sign-in screen asked for it (`signIn` / `signUp`). */
+      mode: v.union(v.literal("signIn"), v.literal("signUp")),
+      codeHash: v.string(),
+      expiresAt: v.number(),
+      attempts: v.number(),
+      createdAt: v.number(),
+      /** Set the moment the code is spent, superseded or retired. */
+      consumedAt: v.optional(v.number()),
+    }).index("by_email", ["email"]),
+
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as
     // the number of distinct subjects hitting a limited endpoint.

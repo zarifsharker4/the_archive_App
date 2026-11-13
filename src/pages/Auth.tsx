@@ -9,7 +9,7 @@ import {
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
-import { useConvex, useMutation } from "convex/react";
+import { useAction, useConvex, useMutation } from "convex/react";
 import {
   ArrowRight,
   Ghost,
@@ -20,7 +20,7 @@ import {
   Send,
   UserPlus,
 } from "lucide-react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
 import { addAccount } from "@/lib/accounts";
@@ -36,15 +36,12 @@ import {
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { isValidEmail } from "@/lib/email";
 import {
-  completeLoginLink,
-  firebaseErrorMessage,
-  isLoginLink,
-  readPendingEmail,
-  readPendingMode,
-  resendLoginLink,
-  sendLoginLink,
+  OTP_LENGTH,
+  OTP_RESEND_COOLDOWN_MS,
+  normalizeOtpCode,
+  otpErrorMessage,
   type AuthMode,
-} from "@/lib/firebase-auth";
+} from "@/lib/email-otp";
 
 interface AuthProps {
   redirectAfterAuth?: string;
@@ -61,9 +58,7 @@ function resolveRedirectAfterAuth(
 type Step =
   | "landing"
   | "signinEmail"
-  | "linkSent"
-  | "completeLink"
-  | "completingLink"
+  | "otp"
   | "signinPin"
   | "masterMethod"
   | "masterQuestion"
@@ -76,23 +71,26 @@ type Step =
  *
  * Two separate entry points, never one ambiguous form:
  *
- *   - "Sign In" opens an account that already exists. Firebase mails a
- *     passwordless sign-in link, opening it proves the inbox, and the resulting
- *     ID token is exchanged for a Convex session (`signIn("firebase")`). If the
- *     verified address has no Archive account, sign-in refuses and points the
- *     visitor at Create Account — it never registers silently.
- *   - "Create Account" registers a new account with the same Firebase email
- *     link, then claims the account's @tag. If the address already has an
- *     Archive account, registration refuses and points at Sign In.
+ *   - "Sign In" opens an account that already exists. Hawkins Lab emails six
+ *     digits through Brevo, typing them back proves the inbox, and the
+ *     `email-otp` provider mints the Convex session. If the address has no
+ *     Archive account, sign-in refuses and points the visitor at Create
+ *     Account — it never registers silently.
+ *   - "Create Account" registers a new account with the same 6-digit code,
+ *     then claims the account's @tag. If the address already has an Archive
+ *     account, registration refuses and points at Sign In.
  *
- * There are no passwords and no app-issued codes anywhere on this screen. The
- * hidden Dungeon Master path is unchanged: owner email → secret question →
- * secret answer → Secret PIN → `master-handoff`. It deliberately does not go
- * through Firebase, so the owner can always recover the account.
+ * There are no passwords and no emailed links anywhere on this screen: the code
+ * is the credential, so nothing has to be opened in another tab and no redirect
+ * can bounce the visitor back here. The hidden Dungeon Master path is separate:
+ * owner email → secret question → secret answer → Secret PIN → `master-handoff`,
+ * so the owner can always recover the account.
  */
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const { signIn, signOut } = useAuth();
   const convex = useConvex();
+
+  const requestCode = useAction(api.emailOtp.requestCode);
 
   const updateProfile = useMutation(api.profile.updateProfile);
   const ensureMasterOwner = useMutation(api.referrals.ensureMasterOwner);
@@ -118,34 +116,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   );
 
   const stepParam = searchParams.get("step");
-  // `flow` is this app's own parameter (see `src/lib/firebase-auth.ts`); `mode`
-  // is still read so a link mailed before the rename keeps its flow. Firebase
-  // appends its own reserved `mode=signin` to the returned link, so the two can
-  // never share a name.
-  const flowParam = searchParams.get("flow") ?? searchParams.get("mode");
-  const addressParam = searchParams.get("email")?.trim().toLowerCase() ?? "";
-
-  // A Firebase email link is recognised once, before the first paint. Until
-  // now a returned link could render the Sign In / Create Account chooser (or
-  // the email form) while the one-time credential sat unused in the URL — the
-  // "I clicked the link and nothing happened" loop.
-  const [linkHref] = useState(() => {
-    if (typeof window === "undefined") return "";
-    return isLoginLink(window.location.href) ? window.location.href : "";
-  });
-  // The address survives the inbox round trip in localStorage. When the link is
-  // opened somewhere else this is empty and the visitor confirms it once.
-  const [linkEmail] = useState(() => (linkHref ? readPendingEmail() : ""));
-
   // Deep links from the landing page and the account drawer name the flow they
   // want ("Create Account" → signUp, "Sign In" → signIn); everything else
   // starts on the chooser so the two flows are never conflated.
+  const flowParam = searchParams.get("flow") ?? searchParams.get("mode");
+  const addressParam = searchParams.get("email")?.trim().toLowerCase() ?? "";
+
   const initialMode: AuthMode = flowParam === "signUp" ? "signUp" : "signIn";
-  const initialStep: Step = linkHref
-    ? linkEmail
-      ? "completingLink"
-      : "completeLink"
-    : stepParam === "newTag"
+  const initialStep: Step =
+    stepParam === "newTag"
       ? "newTag"
       : flowParam === "signUp" || flowParam === "signIn" || addressParam
         ? "signinEmail"
@@ -154,7 +133,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [step, setStep] = useState<Step>(initialStep);
   const [authMode, setAuthMode] = useState<AuthMode>(initialMode);
   const [email, setEmail] = useState(addressParam);
-  const [linkAddress, setLinkAddress] = useState("");
+  const [otp, setOtp] = useState("");
+  // The address the live code was actually mailed to (survives editing the form).
+  const [verifiedAddress, setVerifiedAddress] = useState("");
+  const [resendAt, setResendAt] = useState(0);
+  const [resendWait, setResendWait] = useState(0);
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
   const [pin, setPin] = useState("");
@@ -239,7 +222,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     // exists — say what happened and offer the email step again instead.
     if (accountTag === null) {
       setError(
-        "We could not confirm your Archive session. Open the link again, or request a fresh one.",
+        "We could not confirm your Archive session. Request a new code and try again.",
       );
       setStep("signinEmail");
       return;
@@ -285,53 +268,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep("newTag");
   };
 
-  /** Finish an emailed Firebase link: exchange the token, then route. */
-  const completeLink = async (
-    address: string,
-    href: string,
-    mode: AuthMode = authMode,
-  ) => {
-    if (submitting) return;
-    setSubmitting(true);
-    setAuthMode(mode);
-    setError(null);
-    setStep("completingLink");
-    try {
-      const user = await completeLoginLink(address, href);
-      const idToken = await user.getIdToken(true);
-      await signIn("firebase", { idToken });
-      await finish({ master: isOwnerEmail(address), mode });
-    } catch (err) {
-      setError(firebaseErrorMessage(err));
-      setStep("signinEmail");
-      setEmail(address);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // A sign-in link opened in this tab completes immediately when the address is
-  // known; otherwise the visitor confirms the address it was sent to. The
-  // StrictMode double-mount is guarded so the single-use code is spent once.
-  const handledLink = useRef(false);
-  useEffect(() => {
-    if (handledLink.current || !linkHref) return;
-    handledLink.current = true;
-    // The flow that requested the link wins: it is stored locally and repeated
-    // in the link's own `flow` parameter, so a link opened on another device
-    // still finishes in the flow the visitor picked.
-    const mode = readPendingMode() ?? initialMode;
-    setAuthMode(mode);
-    if (linkEmail) {
-      void completeLink(linkEmail, linkHref, mode);
-    } else {
-      setStep("completeLink");
-    }
-    // `completeLink` closes over the latest render; the effect runs once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const sendLink = async () => {
+  /** Mail a Brevo 6-digit code for the chosen flow. */
+  const sendCode = async () => {
     if (submitting) return;
     if (!isValidEmail(normalizedEmail)) {
       setError("Enter a valid email address.");
@@ -341,11 +279,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setError(null);
     setNotice(null);
     try {
-      const address = await sendLoginLink(normalizedEmail, authMode);
-      setLinkAddress(address);
-      setStep("linkSent");
+      await requestCode({ email: normalizedEmail, mode: authMode });
+      setVerifiedAddress(normalizedEmail);
+      setOtp("");
+      setResendAt(Date.now() + OTP_RESEND_COOLDOWN_MS);
+      setStep("otp");
     } catch (err) {
-      setError(firebaseErrorMessage(err));
+      // The server's sentence already names the real cause (missing Brevo key,
+      // unverified sender, cooldown, hourly cap).
+      showError(err, otpErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -359,15 +301,59 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep("signinEmail");
   };
 
+  /** Same address, same flow, a new code (the cooldown is enforced server-side). */
   const resend = async () => {
     if (submitting) return;
+    if (!isValidEmail(normalizedEmail)) {
+      setStep("signinEmail");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await requestCode({ email: normalizedEmail, mode: authMode });
+      setResendAt(Date.now() + OTP_RESEND_COOLDOWN_MS);
+      setNotice(`A fresh code is on its way to ${normalizedEmail}.`);
+    } catch (err) {
+      showError(err, "Could not resend the code.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Visible resend countdown, kept in step with the server's cooldown.
+  useEffect(() => {
+    if (!resendAt) return;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
+      setResendWait(left);
+      if (left === 0) setResendAt(0);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendAt]);
+
+  /**
+   * Spend the six digits.
+   *
+   * `email-otp` re-verifies the code server-side (single use, 10-minute expiry,
+   * five attempts) and only then resolves or creates the account, so the same
+   * call opens Sign In and finish-registers Create Account.
+   */
+  const submitOtp = async (raw: string) => {
+    const code = normalizeOtpCode(raw);
+    if (submitting || code.length !== OTP_LENGTH) return;
     setSubmitting(true);
     setError(null);
     try {
-      const address = await resendLoginLink();
-      setNotice(`A fresh sign-in link is on its way to ${address}.`);
+      await signIn("email-otp", { email: normalizedEmail, code });
+      setOtp("");
+      await finish({ master: isOwnerEmail(normalizedEmail), mode: authMode });
     } catch (err) {
-      setError(firebaseErrorMessage(err));
+      setError(otpErrorMessage(err));
+      setOtp("");
     } finally {
       setSubmitting(false);
     }
@@ -377,7 +363,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
    * Fallback sign-in: the account's own 4-digit PIN.
    *
    * This is the `pin-auth` provider, so it lands on the same user row as the
-   * email link and every role rule applies unchanged.
+   * emailed code and every role rule applies unchanged.
    */
   const submitPin = async (raw: string) => {
     if (submitting || !/^\d{4}$/.test(raw)) return;
@@ -390,7 +376,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       setAuthMode("signIn");
       await finish({ mode: "signIn" });
     } catch {
-      setError("That PIN did not work. Try again, or use an email link.");
+      setError("That PIN did not work. Try again, or use an emailed code.");
       setPin("");
     } finally {
       setSubmitting(false);
@@ -533,7 +519,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   </div>
 
                   <p className="text-center text-xs text-muted-foreground">
-                    Both use a secure email link. No password is ever created.
+                    Both use a secure 6-digit code. No password is ever created.
                   </p>
 
                   <button
@@ -550,7 +536,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </div>
               )}
 
-              {/* ── Sign in / Create Account: email → Firebase link ── */}
+              {/* ── Sign in / Create Account: email → Brevo 6-digit code ── */}
               {step === "signinEmail" && (
                 <form
                   onSubmit={(e) => {
@@ -563,7 +549,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       setStep("masterMethod");
                       return;
                     }
-                    void sendLink();
+                    void sendCode();
                   }}
                   className="space-y-4"
                 >
@@ -573,8 +559,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {authMode === "signUp"
-                        ? "New here? Enter your email and Firebase sends a secure link. Opening it creates the account the first time you use it, then you pick your tag."
-                        : "Enter the email on your existing account and Firebase sends a secure sign-in link. Opening it signs you in; it never creates a new account."}
+                        ? "New here? Enter your email and Hawkins Lab sends a 6-digit code. Verifying it creates your account, then you pick your tag."
+                        : "Enter the email on your existing account and Hawkins Lab emails a 6-digit code. Type it in to open your account — it never creates a new one."}
                     </p>
                   </div>
                   <Input
@@ -602,11 +588,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       <Send className="h-4 w-4" />
                     )}
                     {authMode === "signUp"
-                      ? "Email me the account link"
-                      : "Email me a sign-in link"}
+                      ? "Email me a 6-digit code"
+                      : "Email me a sign-in code"}
                   </Button>
                   <p className="text-center text-xs text-muted-foreground">
-                    No password. The link is single-use and expires on its own.
+                    No password, no link to open. The code expires in 10 minutes
+                    and works once.
                   </p>
                   <button
                     type="button"
@@ -647,49 +634,78 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </form>
               )}
 
-              {/* ── Link sent ── */}
-              {step === "linkSent" && (
-                <div className="space-y-4">
+              {/* ── Six digits from the inbox ── */}
+              {step === "otp" && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void submitOtp(otp);
+                  }}
+                  className="space-y-4"
+                >
                   <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
                     <p className="flex items-center gap-2 text-sm font-semibold text-primary">
                       <MailCheck className="h-3.5 w-3.5" />
                       Check your inbox
                     </p>
                     <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                      {authMode === "signUp"
-                        ? "We sent your account link to "
-                        : "We sent a sign-in link to "}
+                      Hawkins Lab sent a 6-digit code to{" "}
                       <span className="font-mono text-foreground">
-                        {linkAddress || normalizedEmail}
+                        {verifiedAddress || normalizedEmail}
                       </span>
-                      . Open it on this device to finish.
+                      . Type it below — it expires in 10 minutes and works once.
                     </p>
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
+                  <InputOTP
+                    value={otp}
+                    onChange={(v) => {
+                      setOtp(normalizeOtpCode(v));
+                      if (error) setError(null);
+                    }}
+                    maxLength={OTP_LENGTH}
                     className="w-full"
-                    disabled={submitting}
-                    onClick={() => void resend()}
+                    autoFocus
+                  >
+                    <InputOTPGroup>
+                      {Array.from({ length: OTP_LENGTH }).map((_, i) => (
+                        <InputOTPSlot key={i} index={i} />
+                      ))}
+                    </InputOTPGroup>
+                  </InputOTP>
+                  <Button
+                    type="submit"
+                    className="w-full gap-2"
+                    disabled={submitting || otp.length !== OTP_LENGTH}
                   >
                     {submitting ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      "Resend the link"
+                      <ArrowRight className="h-4 w-4" />
                     )}
+                    {authMode === "signUp" ? "Create my account" : "Open the Archive"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    disabled={submitting || resendWait > 0}
+                    onClick={() => void resend()}
+                  >
+                    {resendWait > 0 ? `Resend in ${resendWait}s` : "Resend the code"}
                   </Button>
                   <button
                     type="button"
                     className="w-full text-xs text-muted-foreground underline hover:text-primary"
                     onClick={() => {
                       setStep("signinEmail");
+                      setOtp("");
                       setNotice(null);
                       setError(null);
                     }}
                   >
                     use a different email
                   </button>
-                </div>
+                </form>
               )}
 
               {/* ── Fallback: the account's own 4-digit PIN ── */}
@@ -705,7 +721,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     <p className="text-sm font-semibold">Sign in with your PIN</p>
                     <p className="text-sm text-muted-foreground">
                       Enter the 4-digit PIN set for this account. It opens the
-                      same account as the email link.
+                      same account as the emailed code.
                     </p>
                   </div>
                   <InputOTP
@@ -745,76 +761,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       setError(null);
                     }}
                   >
-                    use an email link instead
+                    use an emailed code instead
                   </button>
-                </form>
-              )}
-
-              {/* ── Email link accepted: exchanging it for a session ── */}
-              {step === "completingLink" && (
-                <div className="space-y-4">
-                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
-                    <p className="flex items-center gap-2 text-sm font-semibold text-primary">
-                      <MailCheck className="h-3.5 w-3.5" />
-                      Finishing your sign-in
-                    </p>
-                    <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                      Your email link was accepted. The Archive is opening your
-                      session and returning you to the app.
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Verifying the link…
-                  </div>
-                </div>
-              )}
-
-              {/* ── Link opened where the address is not stored ── */}
-              {step === "completeLink" && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void completeLink(
-                      email.trim().toLowerCase(),
-                      window.location.href,
-                      readPendingMode() ?? authMode,
-                    );
-                  }}
-                  className="space-y-4"
-                >
-                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
-                    <p className="flex items-center gap-2 text-sm font-semibold text-primary">
-                      <MailCheck className="h-3.5 w-3.5" />
-                      Confirm the address
-                    </p>
-                    <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                      This link was opened in a browser that does not remember
-                      which address it was sent to. Type it once to finish.
-                    </p>
-                  </div>
-                  <Input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="font-mono"
-                    autoFocus
-                    autoComplete="email"
-                    spellCheck={false}
-                  />
-                  <Button
-                    type="submit"
-                    className="w-full gap-2"
-                    disabled={submitting || !isValidEmail(normalizedEmail)}
-                  >
-                    {submitting ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowRight className="h-4 w-4" />
-                    )}
-                    Finish signing in
-                  </Button>
                 </form>
               )}
 
@@ -838,11 +786,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   <Button
                     type="button"
                     disabled={submitting || !normalizedEmail}
-                    onClick={() => void sendLink()}
+                    onClick={() => void sendCode()}
                     className="w-full gap-2"
                   >
                     <Send className="h-4 w-4" />
-                    Send Link to Email
+                    Email me a 6-digit code
                   </Button>
 
                   <Button
@@ -983,7 +931,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </form>
               )}
 
-              {/* ── Master: Secret PIN (no email link anywhere) ── */}
+              {/* ── Master: Secret PIN (no emailed code anywhere) ── */}
               {step === "masterPin" && (
                 <form
                   onSubmit={(e) => {

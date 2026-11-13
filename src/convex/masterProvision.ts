@@ -36,9 +36,10 @@ import {
  *   3. HEAL   — a found row that was demoted/quarantined or lost its owner
  *               tag/email is repaired in place (never re-created), so no
  *               second owner account can ever diverge from the first.
- *   4. BIND   — Firebase owns the email credential now. A verified Firebase
- *               sign-in with either owner address links to this row through
- *               `shouldLinkViaEmail` (`convex/auth/firebaseAuth.ts`), so both
+ *   4. BIND   — the Brevo 6-digit code owns the email credential now. A
+ *               verified `email-otp` sign-in with either owner address links
+ *               to this row through `shouldLinkViaEmail`
+ *               (`convex/auth/emailOtpProvider.ts`), so both
  *               inboxes still land INSIDE the master account instead of a
  *               fresh tagless twin that `ensureMasterOwner` has to sweep.
  *   5. PIN    — when the account has no 4-digit login PIN yet, provision the

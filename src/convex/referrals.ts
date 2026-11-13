@@ -266,9 +266,9 @@ export const restoreSoleMasterOwner = internalMutation({
       ...(email ? { email } : {}),
     });
 
-    // Email credentials belong to Firebase now: a verified Firebase sign-in
-    // links to this row through `shouldLinkViaEmail`, so there is no
-    // server-side credential to pre-bind here.
+    // Email credentials belong to the Brevo 6-digit code now: a verified
+    // `email-otp` sign-in links to this row through `shouldLinkViaEmail`, so
+    // there is no server-side credential to pre-bind here.
     if (email) bound.push(`email:${email}`);
 
     if (loginPin) {

@@ -5,12 +5,11 @@ import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import GoogleCore from "@auth/core/providers/google";
 import { pinAuth } from "./auth/pinAuth";
 
-// Firebase native Email Link (passwordless). The browser completes Firebase's
-// own one-time sign-in link, then hands the resulting ID token to this provider,
-// which verifies it (`convex/firebaseVerify.ts`) and mints the Convex session
-// every backend rule already reads. Passwords and the app-issued OTP code path
-// are both gone.
-import { firebaseAuth } from "./auth/firebaseAuth";
+// Email OTP (passwordless). Brevo mails six digits, the visitor types them back,
+// and this provider verifies the code server-side (`convex/emailOtp.ts`) before
+// minting the Convex session every backend rule already reads. There is no email
+// link, no redirect URL and no password anywhere in the flow.
+import { emailOtp } from "./auth/emailOtpProvider";
 import { tagAuth } from "./auth/tagAuth";
 import { masterHandoff } from "./auth/masterHandoff";
 
@@ -25,7 +24,7 @@ const googleConfigured = Boolean(googleClientId && googleClientSecret);
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: googleConfigured
     ? [
-        firebaseAuth,
+        emailOtp,
         pinAuth,
         tagAuth,
         masterHandoff,
@@ -35,5 +34,5 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
           clientSecret: googleClientSecret!,
         }),
       ]
-    : [firebaseAuth, pinAuth, tagAuth, masterHandoff, Anonymous],
+    : [emailOtp, pinAuth, tagAuth, masterHandoff, Anonymous],
 });

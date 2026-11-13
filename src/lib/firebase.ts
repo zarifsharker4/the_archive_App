@@ -1,15 +1,13 @@
 import { initializeApp } from "firebase/app";
 import { getAnalytics, isSupported, type Analytics } from "firebase/analytics";
-import { getAuth, type Auth } from "firebase/auth";
 
 /**
- * Firebase — the app's configured identity project and analytics layer.
+ * Firebase — analytics only.
  *
- * Sign-in itself is a six-digit email code (`src/pages/Auth.tsx` → the
- * `email-otp` provider): Firebase's email provider only sends links, so the app
- * issues and verifies the code and Firebase stays the identity project for
- * accounts that already live there. Storage and records stay on Convex, so every
- * existing role and Dungeon Master rule is evaluated exactly as before.
+ * Firebase is no longer part of authentication at all: sign-in is a 6-digit
+ * code mailed through Brevo (`convex/brevo.ts`) and verified by the `email-otp`
+ * Convex Auth provider. This module keeps the Analytics measurement stream and
+ * nothing else; there is no auth handle, no ID token and no email link here.
  */
 
 /** Your web app's Firebase configuration. */
@@ -26,16 +24,6 @@ const firebaseConfig = {
 /** Initialize Firebase. */
 export const firebaseApp = initializeApp(firebaseConfig);
 
-/**
- * Firebase auth handle.
- *
- * Used only to clear a legacy Firebase session on sign-out. The Archive's own
- * session is the six-digit-code one, persisted by Convex Auth.
- */
-export const firebaseAuth: Auth = getAuth(firebaseApp);
-
-/** Firebase project id — mirrored by `convex/firebaseVerify.ts`. */
-export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 
 let analytics: Analytics | null = null;
 let analyticsStarted = false;

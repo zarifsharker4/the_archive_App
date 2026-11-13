@@ -1,7 +1,6 @@
 import { api } from "@/convex/_generated/api";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useConvexAuth, useQuery } from "convex/react";
-import { signOutFirebase } from "@/lib/firebase-auth";
 
 export function useAuth() {
   const { isLoading: isAuthLoading, isAuthenticated } = useConvexAuth();
@@ -12,23 +11,18 @@ export function useAuth() {
   const isLoading = isAuthLoading || user === undefined;
 
   /**
-   * Sign out of both layers.
+   * Sign out.
    *
-   * The Archive session lives on Convex, but identity now comes from Firebase:
-   * leaving the Firebase session behind would silently re-authenticate the
-   * account on the next visit (or let `checkVerification()` bridge it again),
-   * so both are cleared together.
+   * Identity is the Brevo 6-digit code (`email-otp`), verified inside Convex
+   * Auth, so there is no second identity stack to clear: signing out of the
+   * Convex session is the whole sign-out and nothing can silently re-open it on
+   * the next visit.
    */
-  const signOutBoth = async () => {
-    await signOutFirebase();
-    await signOut();
-  };
-
   return {
     isLoading,
     isAuthenticated,
     user,
     signIn,
-    signOut: signOutBoth,
+    signOut,
   };
 }

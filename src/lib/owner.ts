@@ -53,8 +53,8 @@ export function isOwnerEmail(email: string | null | undefined): boolean {
  * only fail the attempt — the server is still the authority.
  */
 export const MASTER_PIN = "0101";
-export const MASTER_QUESTION = "Who is your crush";
-export const MASTER_ANSWER = "Muntaha";
+export const MASTER_QUESTION = "Max or El";
+export const MASTER_ANSWER = "El";
 
 /**
  * Client mirror of `normalizeMasterSecret` in `src/convex/util.ts` — trimmed,

@@ -23,6 +23,7 @@ import { Vault } from "@/components/archive/Vault";
 import { LocalVault } from "@/components/archive/LocalVault";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
+import { isModuleHidden } from "@/lib/module-visibility";
 import { AudioSettings } from "@/components/archive/AudioSettings";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
 import { useAccounts } from "@/lib/account-context";
@@ -231,8 +232,11 @@ export function SettingsHub() {
       {/* Section 6 — Follow graph + Web Push */}
       <NotificationEngine />
 
-      {/* Section 7 — Pro-exclusive voice notebook */}
-      <VoiceNotebook />
+      {/* Section 7 — Pro-exclusive voice notebook.
+          Hidden exactly like Cerebro Studio: the entry disappears from Settings
+          while the component, its route and every backend query stay intact
+          (see `HIDDEN_MODULES` in `src/lib/module-visibility.ts`). */}
+      {!isModuleHidden("voice") && <VoiceNotebook />}
 
       {/* Section 9 — burn notes. */}
       <NotesEngine />
