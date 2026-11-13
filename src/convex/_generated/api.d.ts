@@ -21,6 +21,7 @@ import type * as auth_masterHandoff from "../auth/masterHandoff.js";
 import type * as auth_pinAuth from "../auth/pinAuth.js";
 import type * as auth_tagAuth from "../auth/tagAuth.js";
 import type * as authTag from "../authTag.js";
+import type * as branding from "../branding.js";
 import type * as brevo from "../brevo.js";
 import type * as cerebroImages from "../cerebroImages.js";
 import type * as cerebroTemplates from "../cerebroTemplates.js";
@@ -81,6 +82,7 @@ declare const fullApi: ApiFromModules<{
   "auth/pinAuth": typeof auth_pinAuth;
   "auth/tagAuth": typeof auth_tagAuth;
   authTag: typeof authTag;
+  branding: typeof branding;
   brevo: typeof brevo;
   cerebroImages: typeof cerebroImages;
   cerebroTemplates: typeof cerebroTemplates;

@@ -398,6 +398,19 @@ const schema = defineSchema(
       .index("by_creator", ["createdBy", "createdAt"])
       .index("by_daily_pin", ["dailyPin"]),
 
+    // ── App logo (Master Controls) ──────────────────────────────────────
+    // One row keyed `app.logo` pointing at the image a Dungeon Master uploaded
+    // to Convex file storage. When the row (or its blob) is absent every
+    // surface falls back to the bundled `public/the-archive-logo.svg`.
+    branding: defineTable({
+      key: v.string(),
+      storageId: v.optional(v.id("_storage")),
+      fileName: v.optional(v.string()),
+      contentType: v.optional(v.string()),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
     // ── Global app settings (Master Controls) ───────────────────────────
     // Key/value rows for deployment-wide display switches the Dungeon Master
     // controls, e.g. the splash-screen fourth author credit. One row per key.

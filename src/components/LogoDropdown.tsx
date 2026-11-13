@@ -11,6 +11,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { Home, LogOut } from "lucide-react";
 import { useNavigate } from "react-router";
+import { AppLogo } from "@/components/AppLogo";
 
 export function LogoDropdown() {
   const { isAuthenticated, signOut } = useAuth();
@@ -32,13 +33,8 @@ export function LogoDropdown() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="h-10 w-10">            <img
-            src="/the-archive-logo.svg"
-            alt="The Archive"
-            width={32}
-            height={32}
-            className="rounded-lg"
-          />
+        <Button variant="ghost" size="icon" className="h-10 w-10">
+          <AppLogo alt="The Archive" decorative={false} className="size-8 rounded-lg" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-48">

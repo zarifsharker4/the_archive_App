@@ -26,6 +26,7 @@ import {
   ProReferralLinkCard,
   StandardUserModeSwitch,
 } from "@/components/archive/MasterControls";
+import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
 
@@ -123,6 +124,7 @@ export function MasterDashboard() {
       <MasterMemberAdmin />
       <ThemeCustomizer />
       <MasterKeySection />
+      <LogoManager />
       <FooterCreditsCard />
       <DeploymentResetCard />
       <HellfirePanel />

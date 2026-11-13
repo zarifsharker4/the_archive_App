@@ -41,6 +41,7 @@ import {
   otpErrorMessage,
   type AuthMode,
 } from "@/lib/email-otp";
+import { AppLogo } from "@/components/AppLogo";
 
 interface AuthProps {
   redirectAfterAuth?: string;
@@ -463,11 +464,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         <div className="flex h-full flex-col items-center justify-center">
           <Card className="glass scanlines w-[min(92vw,400px)] rounded-2xl border">
             <CardHeader className="flex flex-row items-center gap-3 border-b px-5 py-4">
-              <img
-                src="/the-archive-logo.svg"
-                alt="The Archive"
-                className="size-9 rounded-xl border border-white/15"
-              />
+              <AppLogo alt="The Archive" decorative={false} className="size-9 rounded-xl border border-white/15" />
               <CardTitle className="text-lg font-semibold tracking-tight">
                 The Archive
               </CardTitle>

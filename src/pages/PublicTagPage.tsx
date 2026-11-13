@@ -9,6 +9,7 @@ import { type Post } from "@/components/archive/DropGrid";
 import { Id } from "@/convex/_generated/dataModel";
 import { motion } from "framer-motion";
 import { Link as RouterLink } from "react-router";
+import { AppLogo } from "@/components/AppLogo";
 
 
 // Public guest drops are not real Convex `posts` rows, but we render them
@@ -71,11 +72,7 @@ export default function PublicTagPage() {
 
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
         <Link to="/" className="flex items-center gap-2.5">
-          <img
-            src="/the-archive-logo.svg"
-            alt="The Archive"
-            className="size-9 rounded-xl"
-          />
+          <AppLogo alt="The Archive" decorative={false} className="size-9 rounded-xl" />
           <span className="text-lg font-black tracking-tight">
             The <span className="neon-cyan text-primary">Archive</span>
           </span>

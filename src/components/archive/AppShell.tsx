@@ -58,6 +58,7 @@ import { getFxEngine } from "@/lib/audio-fx";
 import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
 import { AccountDrawer } from "./AccountDrawer";
 import { MusicDock } from "./MusicDock";
+import { AppLogo } from "@/components/AppLogo";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
 // Modules listed in `src/lib/module-visibility.ts` are filtered out of every
@@ -254,12 +255,7 @@ function Shell() {
                 className="flex min-w-0 flex-1 items-center gap-2.5 px-1"
                 aria-label="The Archive — dashboard"
               >
-                <img
-                  src="/the-archive-logo.svg"
-                  alt=""
-                  aria-hidden
-                  className="size-9 shrink-0 rounded-xl"
-                />
+                <AppLogo className="size-9 shrink-0 rounded-xl" />
                 {!railCollapsed && (
                   <span className="truncate text-lg font-black tracking-tight">
                     The Archive
@@ -404,12 +400,7 @@ function Shell() {
               aria-label="The Archive — home"
               className="flex min-w-0 items-center gap-2"
             >
-              <img
-                src="/the-archive-logo.svg"
-                alt=""
-                aria-hidden
-                className="size-8 shrink-0 rounded-lg"
-              />
+              <AppLogo className="size-8 shrink-0 rounded-lg" />
               <span className="hidden truncate text-base font-black tracking-tight sm:inline">
                 The Archive
               </span>
@@ -595,12 +586,7 @@ function NavigationDrawer({
       >
         <DrawerHeader className="border-b border-border/70">
           <DrawerTitle className="flex items-center gap-2">
-            <img
-              src="/the-archive-logo.svg"
-              alt=""
-              aria-hidden
-              className="size-7 rounded-lg"
-            />
+            <AppLogo className="size-7 rounded-lg" />
             <span className="truncate text-base font-black tracking-tight">
               The Archive
             </span>
