@@ -119,7 +119,19 @@ ok(
 );
 ok(
   "the chosen flow travels with the emailed link",
-  /mode=\$\{mode\}/.test(firebaseClient) && /readPendingMode\(\)/.test(authPage),
+  /flow=\$\{mode\}/.test(firebaseClient) && /readPendingMode\(\)/.test(authPage),
+);
+ok(
+  "the continue URL never reuses Firebase's reserved mode parameter",
+  !/[?&]mode=\$\{/.test(firebaseClient),
+);
+ok(
+  "a signed-out visitor is never forced onto /auth by a route guard",
+  !/Navigate to=\{`\/auth/.test(read("src/components/RequireAuth.tsx")),
+);
+ok(
+  "a returned email link is detected on its own terms, not only by the SDK",
+  /oobCode/.test(firebaseClient) && /get\("link"\) === "1"/.test(firebaseClient),
 );
 ok(
   "sign-in refuses to register an unknown address",

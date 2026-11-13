@@ -18,7 +18,7 @@
  */
 
 const BUILD_ID = "__ARCHIVE_BUILD_ID__";
-const VERSION = `v11-${BUILD_ID}`;
+const VERSION = `v12-${BUILD_ID}`;
 const SHELL_CACHE = `the-archive-shell-${VERSION}`;
 const RUNTIME_CACHE = `the-archive-runtime-${VERSION}`;
 const IMAGE_CACHE = `the-archive-images-${VERSION}`;

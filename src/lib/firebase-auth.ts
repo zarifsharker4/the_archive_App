@@ -87,18 +87,71 @@ function actionCodeSettings(mode: AuthMode): {
   handleCodeInApp: boolean;
 } {
   return {
-    url: `${window.location.origin}/auth?link=1&mode=${mode}`,
+    // `flow`, deliberately NOT `mode`: Firebase appends its own reserved
+    // `mode=signin` (plus `oobCode`/`apiKey`) to this continue URL, and a second
+    // `mode` parameter made the returned link ambiguous to Firebase's own
+    // parser — which is why `isSignInWithEmailLink()` rejected the link and the
+    // visitor was left on the auth chooser. `flow` carries the visitor's choice
+    // without colliding with anything Firebase owns.
+    url: `${window.location.origin}/auth?link=1&flow=${mode}`,
     handleCodeInApp: true,
   };
 }
 
-/** True when the current URL is a Firebase sign-in link. */
+/** Query parameters that belong to the Firebase action link itself. */
+function linkParams(href: string): URLSearchParams | null {
+  try {
+    return new URL(href).searchParams;
+  } catch {
+    return null;
+  }
+}
+
+/** Does this URL carry Firebase's one-time action code (the credential)? */
+export function hasLoginCode(href: string): boolean {
+  const params = linkParams(href);
+  if (!params) return false;
+  return Boolean(params.get("oobCode"));
+}
+
+/**
+ * Which flow does this link belong to? `flow` is ours, `mode` is also read so
+ * links mailed before the rename still finish in the right flow.
+ */
+export function readLinkFlow(href: string): AuthMode | null {
+  const params = linkParams(href);
+  if (!params) return null;
+  const raw = (params.get("flow") ?? params.get("mode") ?? "").toLowerCase();
+  if (raw === "signup") return "signUp";
+  if (raw === "signin") return "signIn";
+  return null;
+}
+
+/**
+ * True when the current URL is a Firebase sign-in link.
+ *
+ * `isSignInWithEmailLink()` is the authority, but it fails closed: it needs the
+ * SDK to parse the whole URL (mode + action code) and returns false for
+ * anything it does not recognise — including a link a browser or a mail client
+ * has rewritten. The app therefore also accepts the link on its own terms: a
+ * Firebase action code plus our `link=1` marker (or the SDK's `mode=signin`) is
+ * enough to start the exchange, and a code that is genuinely spent still fails
+ * with an actionable message instead of stranding the visitor on the chooser.
+ */
 export function isLoginLink(href: string): boolean {
   try {
-    return isSignInWithEmailLink(firebaseAuth, href);
+    if (isSignInWithEmailLink(firebaseAuth, href)) return true;
   } catch {
-    return false;
+    /* fall through to the structural check below */
   }
+  const params = linkParams(href);
+  if (!params) return false;
+  if (!params.get("oobCode")) return false;
+  const mode = (params.get("mode") ?? "").toLowerCase();
+  if (mode === "signin") return true;
+  if (params.get("link") === "1") return true;
+  // Our own continue URL before Firebase appended its parameters.
+  return readLinkFlow(href) !== null;
 }
 
 /**
@@ -128,7 +181,7 @@ export async function sendLoginLink(
     // without one still signs the visitor in; Firebase's own page confirms it.
     if (/unauthorized-continue-uri|invalid-continue-uri/i.test(code)) {
       await sendSignInLinkToEmail(firebaseAuth, address, {
-        url: `${window.location.origin}/auth?mode=${mode}`,
+        url: `${window.location.origin}/auth?flow=${mode}&link=1`,
         handleCodeInApp: false,
       });
       return address;

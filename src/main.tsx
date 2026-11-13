@@ -570,7 +570,10 @@ createRoot(document.getElementById("root")!).render(
               <Route
                 path="/unlock"
                 element={
-                  <RequireAuth>
+                  // A PIN-unlock surface has nothing to show a session-less
+                  // visitor, so it sends them back to the landing page instead
+                  // of minting a Guest session — and never to `/auth`.
+                  <RequireAuth guestAccess={false}>
                     <UnlockPage />
                   </RequireAuth>
                 }

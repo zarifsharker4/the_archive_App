@@ -63,6 +63,7 @@ type Step =
   | "signinEmail"
   | "linkSent"
   | "completeLink"
+  | "completingLink"
   | "signinPin"
   | "masterMethod"
   | "masterQuestion"
@@ -117,17 +118,36 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   );
 
   const stepParam = searchParams.get("step");
-  const modeParam = searchParams.get("mode");
+  // `flow` is this app's own parameter (see `src/lib/firebase-auth.ts`); `mode`
+  // is still read so a link mailed before the rename keeps its flow. Firebase
+  // appends its own reserved `mode=signin` to the returned link, so the two can
+  // never share a name.
+  const flowParam = searchParams.get("flow") ?? searchParams.get("mode");
   const addressParam = searchParams.get("email")?.trim().toLowerCase() ?? "";
+
+  // A Firebase email link is recognised once, before the first paint. Until
+  // now a returned link could render the Sign In / Create Account chooser (or
+  // the email form) while the one-time credential sat unused in the URL — the
+  // "I clicked the link and nothing happened" loop.
+  const [linkHref] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return isLoginLink(window.location.href) ? window.location.href : "";
+  });
+  // The address survives the inbox round trip in localStorage. When the link is
+  // opened somewhere else this is empty and the visitor confirms it once.
+  const [linkEmail] = useState(() => (linkHref ? readPendingEmail() : ""));
 
   // Deep links from the landing page and the account drawer name the flow they
   // want ("Create Account" → signUp, "Sign In" → signIn); everything else
   // starts on the chooser so the two flows are never conflated.
-  const initialMode: AuthMode = modeParam === "signUp" ? "signUp" : "signIn";
-  const initialStep: Step =
-    stepParam === "newTag"
+  const initialMode: AuthMode = flowParam === "signUp" ? "signUp" : "signIn";
+  const initialStep: Step = linkHref
+    ? linkEmail
+      ? "completingLink"
+      : "completeLink"
+    : stepParam === "newTag"
       ? "newTag"
-      : modeParam === "signUp" || modeParam === "signIn" || addressParam
+      : flowParam === "signUp" || flowParam === "signIn" || addressParam
         ? "signinEmail"
         : "landing";
 
@@ -214,6 +234,17 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       return;
     }
 
+    // The session never resolved. Falling through here used to show the tag
+    // picker, which reads as a broken registration for an account that already
+    // exists — say what happened and offer the email step again instead.
+    if (accountTag === null) {
+      setError(
+        "We could not confirm your Archive session. Open the link again, or request a fresh one.",
+      );
+      setStep("signinEmail");
+      return;
+    }
+
     // ── Strict separation of the two flows ──────────────────────────────
     // Create Account only registers; Sign In only opens an existing account.
     // A tag is what makes an account complete, so it is the marker used here.
@@ -264,6 +295,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setSubmitting(true);
     setAuthMode(mode);
     setError(null);
+    setStep("completingLink");
     try {
       const user = await completeLoginLink(address, href);
       const idToken = await user.getIdToken(true);
@@ -283,19 +315,16 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   // StrictMode double-mount is guarded so the single-use code is spent once.
   const handledLink = useRef(false);
   useEffect(() => {
-    if (handledLink.current) return;
-    const href = window.location.href;
-    if (!isLoginLink(href)) return;
+    if (handledLink.current || !linkHref) return;
     handledLink.current = true;
-    const stored = readPendingEmail();
     // The flow that requested the link wins: it is stored locally and repeated
-    // in the link's own `mode` parameter, so a link opened on another device
+    // in the link's own `flow` parameter, so a link opened on another device
     // still finishes in the flow the visitor picked.
-    const mode = readPendingMode() ?? authMode;
-    if (stored) {
-      void completeLink(stored, href, mode);
+    const mode = readPendingMode() ?? initialMode;
+    setAuthMode(mode);
+    if (linkEmail) {
+      void completeLink(linkEmail, linkHref, mode);
     } else {
-      setAuthMode(mode);
       setStep("completeLink");
     }
     // `completeLink` closes over the latest render; the effect runs once.
@@ -719,6 +748,26 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     use an email link instead
                   </button>
                 </form>
+              )}
+
+              {/* ── Email link accepted: exchanging it for a session ── */}
+              {step === "completingLink" && (
+                <div className="space-y-4">
+                  <div className="rounded-lg border border-primary/30 bg-primary/5 p-4">
+                    <p className="flex items-center gap-2 text-sm font-semibold text-primary">
+                      <MailCheck className="h-3.5 w-3.5" />
+                      Finishing your sign-in
+                    </p>
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                      Your email link was accepted. The Archive is opening your
+                      session and returning you to the app.
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Verifying the link…
+                  </div>
+                </div>
               )}
 
               {/* ── Link opened where the address is not stored ── */}
