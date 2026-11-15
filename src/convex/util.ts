@@ -293,9 +293,14 @@ export function makePinHash(salt: string, pin: string): string {
 }
 
 export function pinHashMatches(pinHash: string, pin: string): boolean {
-  const [salt, hash] = pinHash.split("$");
-  if (!salt || !hash) return false;
-  return makePinHash(salt, pin) === hash;
+  // `makePinHash` returns the COMBINED `salt$digest` form, so the recomputed
+  // value has to be compared with the whole stored string. Comparing it with
+  // the bare digest (the previous behaviour) could never be true, which made
+  // every emailed sign-in code and every account PIN fail verification.
+  const separator = pinHash.indexOf("$");
+  if (separator <= 0 || separator === pinHash.length - 1) return false;
+  const salt = pinHash.slice(0, separator);
+  return makePinHash(salt, pin) === pinHash;
 }
 
 export function threadKeyOf(a: Id<"users">, b: Id<"users">): string {

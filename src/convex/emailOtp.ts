@@ -143,6 +143,19 @@ export const discardCode = internalMutation({
 });
 
 /**
+ * Verdict of a typed code. Returned, never thrown.
+ *
+ * Convex rolls a mutation back when its handler throws, so the attempt counter
+ * (and the `consumedAt` retirement) written just before a `throw` was never
+ * persisted: the counter looked stuck at zero and the code was never retired.
+ * Verification therefore RETURNS its verdict, and the provider raises the
+ * message outside this transaction.
+ */
+export type ConsumeCodeResult =
+  | { ok: true; email: string }
+  | { ok: false; message: string; remaining: number | null };
+
+/**
  * Verify a typed code — single use, expiring, attempt-capped.
  *
  * Called only by the `email-otp` provider, so the code is checked inside the
@@ -151,14 +164,22 @@ export const discardCode = internalMutation({
  */
 export const consumeCode = internalMutation({
   args: { email: v.string(), code: v.string() },
-  handler: async (ctx, { email, code }): Promise<{ email: string }> => {
+  handler: async (ctx, { email, code }): Promise<ConsumeCodeResult> => {
     const address = normalizeOtpEmail(email);
     const clean = normalizeOtpCode(code);
     if (!EMAIL_RE.test(address)) {
-      throw new ConvexError("Enter a valid email address.");
+      return {
+        ok: false,
+        message: "Enter a valid email address.",
+        remaining: null,
+      };
     }
     if (clean.length !== 6) {
-      throw new ConvexError("Enter the 6-digit code from the email.");
+      return {
+        ok: false,
+        message: "Enter the 6-digit code from the email.",
+        remaining: null,
+      };
     }
 
     const rows = await ctx.db
@@ -171,32 +192,53 @@ export const consumeCode = internalMutation({
     );
 
     if (!latest || latest.consumedAt) {
-      throw new ConvexError(
-        "That code is no longer valid. Request a new one.",
-      );
+      return {
+        ok: false,
+        message: "That code is no longer valid. Request a new one.",
+        remaining: null,
+      };
     }
     if (latest.expiresAt < Date.now()) {
       await ctx.db.patch(latest._id, { consumedAt: Date.now() });
-      throw new ConvexError("That code expired. Request a new one.");
+      return {
+        ok: false,
+        message: "That code expired. Request a new one.",
+        remaining: 0,
+      };
     }
-    if (latest.attempts >= MAX_ATTEMPTS) {
+
+    const attempts = latest.attempts ?? 0;
+    if (attempts >= MAX_ATTEMPTS) {
       await ctx.db.patch(latest._id, { consumedAt: Date.now() });
-      throw new ConvexError(
-        "Too many wrong attempts. Request a new code.",
-      );
+      return {
+        ok: false,
+        message: "Too many wrong attempts. Request a new code.",
+        remaining: 0,
+      };
     }
     if (!pinHashMatches(latest.codeHash, clean)) {
-      await ctx.db.patch(latest._id, { attempts: latest.attempts + 1 });
-      const left = MAX_ATTEMPTS - (latest.attempts + 1);
-      throw new ConvexError(
-        left > 0
-          ? `That code is not correct. ${left} attempt${left === 1 ? "" : "s"} left.`
-          : "That code is not correct. Request a new one.",
+      // Count the wrong guess, then retire the code on the very last try so a
+      // six-digit code can never be brute-forced inside its 10-minute window.
+      const next = attempts + 1;
+      const remaining = Math.max(0, MAX_ATTEMPTS - next);
+      await ctx.db.patch(
+        latest._id,
+        remaining === 0
+          ? { attempts: next, consumedAt: Date.now() }
+          : { attempts: next },
       );
+      return {
+        ok: false,
+        remaining,
+        message:
+          remaining > 0
+            ? `That code is not correct. ${remaining} attempt${remaining === 1 ? "" : "s"} left.`
+            : "That code is not correct. Too many wrong attempts \u2014 request a new code.",
+      };
     }
 
     await ctx.db.patch(latest._id, { consumedAt: Date.now() });
-    return { email: address };
+    return { ok: true, email: address };
   },
 });
 

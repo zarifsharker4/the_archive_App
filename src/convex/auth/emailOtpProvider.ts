@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalQuery } from "../_generated/server";
-import { normalizeOtpEmail } from "../emailOtp";
+import { normalizeOtpEmail, type ConsumeCodeResult } from "../emailOtp";
 
 /**
  * email-otp — Brevo mails six digits, Convex mints the session.
@@ -49,12 +49,16 @@ export const emailOtp = ConvexCredentials({
     const code = String(credentials.code ?? "");
     if (!email) throw new Error("Enter the email address the code was sent to.");
 
-    // Throws a readable ConvexError for a wrong, expired, reused or over-guessed
-    // code, and marks the stored code spent on success.
+    // Returns a readable verdict for a wrong, expired, reused or over-guessed
+    // code, and marks the stored code spent on success. The failure is raised
+    // HERE, outside the mutation: Convex rolls back a mutation that throws, so
+    // throwing inside `consumeCode` discarded the attempt counter and the
+    // `consumedAt` retirement it had just written.
     const verified = (await ctx.runMutation(internal.emailOtp.consumeCode, {
       email,
       code,
-    })) as { email: string };
+    })) as ConsumeCodeResult;
+    if (!verified.ok) throw new Error(verified.message);
 
     const accountId = verified.email;
 

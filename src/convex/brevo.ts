@@ -16,13 +16,63 @@ import { internalAction } from "./_generated/server";
 
 const BREVO_ENDPOINT = "https://api.brevo.com/v3/smtp/email";
 
-/** Sender identity — `thearchiveapp.hawkins@gmail.com` must be a verified
- *  sender in the Brevo account, or Brevo rejects the request. */
+/**
+ * Sender identity — `thearchiveapp.hawkins@gmail.com` must be a verified
+ * sender in the Brevo account, or Brevo rejects the request.
+ *
+ * Deliverability: since February 2024 Gmail, Yahoo and Microsoft require
+ * senders to pass SPF + DKIM + DMARC. A FREE mailbox such as gmail.com cannot
+ * be authenticated (its DMARC policy is `p=quarantine` and its SPF record does
+ * not include Brevo), so Brevo ACCEPTS the send — its log says "Sent" — and
+ * then rewrites the From domain to `*.brevosend.com`; Gmail files or silently
+ * rejects the result. That is why a code can be "sent" and never arrive.
+ *
+ * Point `BREVO_SENDER_EMAIL` (and optionally `BREVO_SENDER_NAME` /
+ * `BREVO_REPLY_TO_EMAIL`) at an address on a domain authenticated under
+ * Brevo → Senders, Domains & IPs → Domains, and the same payload routes from
+ * that authenticated domain instead of a rewritten one.
+ */
 const APP_NAME = "The Archive";
 const SENDER_NAME = "Hawkins Lab - The Archive";
 const SENDER_EMAIL = "thearchiveapp.hawkins@gmail.com";
 /** Replies (and support questions) come back to the lab inbox. */
 const SUPPORT_EMAIL = "thearchiveapp.hawkins@gmail.com";
+
+/** Free mailboxes Brevo cannot authenticate; sending From one is spam bait. */
+const FREE_MAIL_DOMAINS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "yahoo.com",
+  "yahoo.co.uk",
+  "hotmail.com",
+  "outlook.com",
+  "live.com",
+  "msn.com",
+  "icloud.com",
+  "me.com",
+  "aol.com",
+  "proton.me",
+  "protonmail.com",
+  "gmx.com",
+  "mail.com",
+  "zoho.com",
+  "yandex.com",
+]);
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Resolve the deployed sender identity, falling back to the lab inbox. */
+function resolveSenderIdentity() {
+  const senderEmail = (process.env.BREVO_SENDER_EMAIL ?? SENDER_EMAIL)
+    .trim()
+    .toLowerCase();
+  const senderName =
+    (process.env.BREVO_SENDER_NAME ?? SENDER_NAME).trim() || SENDER_NAME;
+  const replyToEmail = (process.env.BREVO_REPLY_TO_EMAIL ?? SUPPORT_EMAIL)
+    .trim()
+    .toLowerCase();
+  return { senderEmail, senderName, replyToEmail };
+}
 
 /** How long the code in the email stays valid, mirrored in `emailOtp.ts`. */
 const CODE_TTL_MINUTES = 10;
@@ -209,6 +259,25 @@ export const sendOtpEmail = internalAction({
       );
     }
 
+    const { senderEmail, senderName, replyToEmail } = resolveSenderIdentity();
+
+    // The recipient is what decides where the mail is routed: normalise it in
+    // the transport itself instead of trusting the caller, and refuse anything
+    // that is not a plain address before Brevo accepts it and bounces later.
+    const recipient = String(email ?? "").trim().toLowerCase();
+    if (!EMAIL_RE.test(recipient)) {
+      throw new Error("The access-code email needs a valid recipient address.");
+    }
+    const senderDomain = senderEmail.slice(senderEmail.lastIndexOf("@") + 1);
+    if (FREE_MAIL_DOMAINS.has(senderDomain)) {
+      // Never a secret: names the fix, and explains a "Sent but never arrived".
+      console.warn(
+        `[brevo] From domain ${senderDomain} is a free mailbox that cannot pass DMARC; ` +
+          "Brevo will rewrite it to *.brevosend.com and Gmail may spam-file the mail. " +
+          "Set BREVO_SENDER_EMAIL to an address on a domain authenticated in Brevo.",
+      );
+    }
+
     const { subject, html, text } = renderOtpEmail(code, mode);
 
     const response = await fetch(BREVO_ENDPOINT, {
@@ -219,9 +288,9 @@ export const sendOtpEmail = internalAction({
         "api-key": apiKey,
       },
       body: JSON.stringify({
-        sender: { name: SENDER_NAME, email: SENDER_EMAIL },
-        replyTo: { email: SUPPORT_EMAIL, name: SENDER_NAME },
-        to: [{ email }],
+        sender: { name: senderName, email: senderEmail },
+        replyTo: { email: replyToEmail, name: senderName },
+        to: [{ email: recipient }],
         subject,
         htmlContent: html,
         textContent: text,
@@ -229,12 +298,27 @@ export const sendOtpEmail = internalAction({
       }),
     });
 
+    // Brevo answers with JSON — a `messageId` when it queued the mail, or a
+    // `code`/`message` pair when it refused it. Read the body either way so a
+    // refusal reaches the sign-in screen with Brevo's own reason.
+    const raw = await response.text();
+    let parsed: { messageId?: string; code?: string; message?: string } | null =
+      null;
+    try {
+      parsed = raw ? JSON.parse(raw) : null;
+    } catch {
+      parsed = null;
+    }
+
     if (!response.ok) {
-      // Brevo returns a short JSON body; keep the message useful but bounded.
-      const detail = (await response.text()).slice(0, 240);
+      const detail = String(parsed?.message ?? parsed?.code ?? raw)
+        .trim()
+        .slice(0, 240);
       throw new Error(
-        `Brevo rejected the access-code email (${response.status}). ${detail}`,
+        `Brevo rejected the access-code email (${response.status})${detail ? `: ${detail}` : "."}`,
       );
     }
+
+    return { messageId: parsed?.messageId ?? null };
   },
 });
