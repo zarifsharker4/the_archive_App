@@ -19,10 +19,22 @@ export const OWNER_TAG = "@Zarif_Sarker";
  */
 export const MASTER_HANDLE = "master_owner";
 
+/**
+ * The handle `referrals.ensureMasterOwner` assigns to the second authorized
+ * Dungeon Master inbox (`thearchiveapp.hawkins@gmail.com`). Mirrors
+ * `SECONDARY_OWNER_TAG` in `src/convex/util.ts`. Both master addresses carry
+ * the same privileges without sharing one row.
+ */
+export const SECONDARY_OWNER_HANDLE = "@Hawkins_Master";
+
 /** Case-insensitive owner test. Accepts any casing, with or without "@". */
 export function isOwnerTag(tag: string | null | undefined): boolean {
   const clean = (tag ?? "").trim().replace(/^@+/, "").toLowerCase();
-  return clean === "zarif_sarker" || clean === MASTER_HANDLE;
+  return (
+    clean === "zarif_sarker" ||
+    clean === MASTER_HANDLE ||
+    clean === "hawkins_master"
+  );
 }
 
 /**

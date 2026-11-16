@@ -51,7 +51,6 @@ import {
 import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { ChatPanel } from "./ChatPanel";
-import { LoginPinGate } from "./LoginPinGate";
 import { AmbientMuteButton } from "./AudioControls";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
@@ -736,7 +735,6 @@ export function AppShell() {
 
   return (
     <ComposerProvider>
-      <LoginPinGate />
       <Shell />
     </ComposerProvider>
   );

@@ -7,8 +7,9 @@ import {
   internalMutation,
   internalQuery,
   query,
+  type ActionCtx,
 } from "./_generated/server";
-import { isOwnerTag, OWNER_EMAILS } from "./util";
+import { isOwnerEmail, isOwnerTag, OWNER_EMAILS } from "./util";
 
 /**
  * Total master purge — wipe every account and every record.
@@ -860,3 +861,108 @@ export const purgeAllExceptMaster = action({
     };
   },
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Fresh-start purge (CLI)
+//
+// `purgeAllExceptMaster` is the in-app reset and needs a live Dungeon Master
+// session. This companion exists for the deployment operator who has just
+// changed the sign-in stack and wants every ordinary account gone before the
+// new Google/GitHub flow opens — it needs no session, is never reachable from a
+// browser (internal action only) and is run from the CLI:
+//
+//   bunx convex run masterPurge:purgeStandardUsers
+//
+// Both authorized Dungeon Master inboxes, and every row carrying an owner
+// handle, survive; everything else (accounts, credentials, sessions, drops,
+// messages, files and social rows) is removed in the same batched passes as the
+// in-app reset.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Next account that is neither an owner row nor bound to a master inbox. */
+export const _nextStandardUser = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db.query("users").take(1000);
+    const found = rows.find(
+      (user) => !isOwnerTag(user.tag) && !isOwnerEmail(user.email),
+    );
+    if (!found) return null;
+    return {
+      _id: found._id,
+      tag: found.tag ?? null,
+      email: found.email ?? null,
+    };
+  },
+});
+
+interface StandardPurgeReport {
+  ok: true;
+  usersDeleted: number;
+  rowsDeleted: number;
+  remainingUsers: number;
+}
+
+export const purgeStandardUsers = internalAction({
+  args: {},
+  handler: async (ctx): Promise<StandardPurgeReport> => runStandardPurge(ctx),
+});
+
+async function runStandardPurge(ctx: ActionCtx): Promise<StandardPurgeReport> {
+  let usersDeleted = 0;
+    let rowsDeleted = 0;
+
+    for (let guard = 0; guard < 20_000; guard += 1) {
+      const next = await ctx.runQuery(internal.masterPurge._nextStandardUser, {});
+      if (!next) break;
+
+      let finished = false;
+      for (let pass = 0; pass < 500 && !finished; pass += 1) {
+        const result = await ctx.runMutation(
+          internal.masterPurge._sweepOneUser,
+          { userId: next._id },
+        );
+        rowsDeleted += result.deleted;
+        if (result.done) {
+          finished = true;
+          if (result.userDeleted) usersDeleted += 1;
+        }
+      }
+      if (!finished) {
+        throw new Error(
+          `Could not finish purging ${next.tag ?? next.email ?? next._id}.`,
+        );
+      }
+    }
+
+    for (let guard = 0; guard < 1000; guard += 1) {
+      const result = await ctx.runMutation(
+        internal.masterPurge._clearTransientBatch,
+        {},
+      );
+      rowsDeleted += result.deleted;
+      if (!result.hasMore) break;
+    }
+
+    const relations = (await ctx.runMutation(
+      internal.masterPurge._cleanupRelations,
+      {},
+    )) as { deleted: number };
+    const orphans = (await ctx.runMutation(
+      internal.masterPurge._cleanupAuthOrphans,
+      {},
+    )) as { deleted: number };
+    rowsDeleted += relations.deleted + orphans.deleted;
+
+    const remaining = (await ctx.runQuery(
+      internal.masterPurge.purgeStats,
+      {},
+    )) as Record<string, number>;
+
+  return {
+    ok: true as const,
+    usersDeleted,
+    rowsDeleted,
+    remainingUsers: remaining.users ?? 0,
+  };
+}

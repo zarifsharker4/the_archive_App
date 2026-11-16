@@ -33,6 +33,7 @@ import { useState, useCallback } from "react";
 
 import { relaySessionToTarget } from "@/lib/cross-domain-session";
 import { AppLogo } from "@/components/AppLogo";
+import { MasterBackdoor } from "@/components/archive/MasterBackdoor";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -691,7 +692,7 @@ export default function Landing() {
               ) : (
                 <Ghost className="ml-2 size-4" />
               )}
-              Guest Account
+              Continue as Guest
             </Button>
           </div>
         </motion.div>
@@ -725,6 +726,9 @@ export default function Landing() {
               Co-author 3: {footerCredits?.coAuthor3 ?? "Co-Creator 4"}
             </span>
           </p>
+          <div className="mt-6 flex justify-center">
+            <MasterBackdoor />
+          </div>
         </div>
       </footer>
     </div>

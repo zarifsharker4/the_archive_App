@@ -113,13 +113,44 @@ export const OWNER_TAG_LOWER = "@zarif_sarker";
 export const MASTER_HANDLE = "master_owner";
 
 /**
+ * The handle reserved for the second authorized Dungeon Master inbox
+ * (`thearchiveapp.hawkins@gmail.com`).
+ *
+ * Both master addresses carry full admin rights, but they must NOT share the
+ * single `@Zarif_Sarker` row: signing in from one inbox would otherwise take the
+ * tag away from the other, and the two accounts would swap records on every
+ * login. The primary address keeps `@Zarif_Sarker`; the second gets this handle,
+ * which every owner gate accepts through `isOwnerTag`.
+ */
+export const SECONDARY_OWNER_TAG = "@Hawkins_Master";
+
+/**
+ * Case-insensitive test for the canonical master handles only — the primary
+ * `@Zarif_Sarker` spellings and the hidden `@master_owner` handoff row.
+ *
+ * Used where "the one canonical owner row" is the question (tag hand-off,
+ * `findOwnerUser`), so the second master's handle can never be promoted into
+ * that role or released by mistake.
+ */
+export function isCanonicalOwnerTag(tag: string | null | undefined): boolean {
+  const clean = (tag ?? "").trim().replace(/^@+/, "").toLowerCase();
+  return clean === "zarif_sarker" || clean === MASTER_HANDLE;
+}
+
+/**
  * Case-insensitive Dungeon Master test. Accepts `@Zarif_Sarker`, `@zarif_sarker`,
- * `zarif_sarker`, `@ZARIF_SARKER`, any surrounding whitespace, and the hidden
- * `@master_owner` handle.
+ * `zarif_sarker`, `@ZARIF_SARKER`, any surrounding whitespace, the hidden
+ * `@master_owner` handle, and the second master's `@hawkins_master` handle.
+ *
+ * This is the single privilege test every owner gate uses, so both authorized
+ * Dungeon Master inboxes pass it.
  */
 export function isOwnerTag(tag: string | null | undefined): boolean {
   const clean = (tag ?? "").trim().replace(/^@+/, "").toLowerCase();
-  return clean === "zarif_sarker" || clean === MASTER_HANDLE;
+  return (
+    isCanonicalOwnerTag(clean) ||
+    clean === SECONDARY_OWNER_TAG.trim().replace(/^@+/, "").toLowerCase()
+  );
 }
 
 /**
@@ -135,12 +166,11 @@ export const OWNER_EMAIL = "zarifsharker3@gmail.com";
 /**
  * Every address that identifies the Dungeon Master — two authorized inboxes.
  *
- * Signing in with either address through the Brevo email-OTP provider links the
- * verified address to the single canonical owner row
- * (`auth/emailOtpProvider.ts` + `referrals.ensureMasterOwner`), so both inboxes
- * open the same Dungeon Master
- * account and neither can spawn a tagless duplicate or steal the @tag from the
- * other. The hidden handoff (`auth/masterHandoff.ts`) also accepts both.
+ * Either address signs in with Google or GitHub through Firebase
+ * (`auth/firebaseAuth.ts`) and is promoted by `referrals.ensureMasterOwner`: the
+ * primary keeps `@Zarif_Sarker`, the second gets `@Hawkins_Master`, so both
+ * inboxes carry full admin rights without fighting over one tag. The hidden
+ * handoff (`auth/masterHandoff.ts`) also accepts both addresses.
  *
  * Older aliases (`zarifsarkar@gmail.com`, `zafar.3@gmail.com`,
  * `zarif.sarkar.23@gmail.com`) remain removed; an account still holding the
@@ -213,7 +243,7 @@ export async function findOwnerUser(
     if (hit) return hit;
   }
   const rows = await db.query("users").take(1000);
-  return rows.find((u) => isOwnerTag(u.tag)) ?? null;
+  return rows.find((u) => isCanonicalOwnerTag(u.tag)) ?? null;
 }
 
 /**

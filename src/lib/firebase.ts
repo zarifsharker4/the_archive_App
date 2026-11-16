@@ -1,13 +1,15 @@
 import { initializeApp } from "firebase/app";
 import { getAnalytics, isSupported, type Analytics } from "firebase/analytics";
+import { getAuth, type Auth } from "firebase/auth";
 
 /**
- * Firebase — analytics only.
+ * Firebase — Google/GitHub identity plus analytics.
  *
- * Firebase is no longer part of authentication at all: sign-in is a 6-digit
- * code mailed through Brevo (`convex/brevo.ts`) and verified by the `email-otp`
- * Convex Auth provider. This module keeps the Analytics measurement stream and
- * nothing else; there is no auth handle, no ID token and no email link here.
+ * Google and GitHub are enabled on this Firebase project; the browser signs in
+ * with one of them and `src/lib/firebase-auth.ts` hands the resulting ID token
+ * to the Convex `firebase` provider (`convex/auth/firebaseAuth.ts`), which mints
+ * the Archive session. The web configuration below is public — there is no auth
+ * secret to add to Vercel or to the Convex deployment.
  */
 
 /** Your web app's Firebase configuration. */
@@ -23,6 +25,12 @@ const firebaseConfig = {
 
 /** Initialize Firebase. */
 export const firebaseApp = initializeApp(firebaseConfig);
+
+/** Firebase auth handle — the Google/GitHub sign-in client. */
+export const firebaseAuth: Auth = getAuth(firebaseApp);
+
+/** Firebase project id — mirrored by `convex/firebaseVerify.ts`. */
+export const FIREBASE_PROJECT_ID = firebaseConfig.projectId;
 
 
 let analytics: Analytics | null = null;

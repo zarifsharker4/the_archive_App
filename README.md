@@ -29,25 +29,33 @@ The convex server has a separate set of environment variables that are accessibl
 
 Currently, these variables include auth-specific keys: JWKS, JWT_PRIVATE_KEY, and SITE_URL.
 
-### Authentication (Firebase Email/Password)
+### Authentication (Firebase Google + GitHub)
 
-Sign-in and sign-up run on **Firebase Authentication** with the Email/Password
-provider. The web configuration is public and lives in `src/lib/firebase.ts`
-(project `thearchiveapp-vercel-app`); there are no auth secrets to add to Vercel
-or to the Convex deployment.
+Sign-in and sign-up run on **Firebase Authentication** with only the **Google**
+and **GitHub** providers. The web configuration is public and lives in
+`src/lib/firebase.ts` (project `thearchiveapp-vercel-app`); there are no auth
+secrets to add to Vercel or to the Convex deployment.
 
-- Creating an account sends Firebase's own **verification link**. Until that
-  link is used the account cannot open the Archive — the backend re-checks the
-  `email_verified` claim, so verification is recorded once and applies on every
-  device.
-- The verified Firebase ID token is exchanged for a Convex session by the
-  `firebase` auth provider (`src/convex/auth/firebaseAuth.ts`); the token's
-  signature, issuer, audience and expiry are verified in
-  `src/convex/firebaseVerify.ts`. Convex remains the source of truth for
-  records, roles and Dungeon Master privileges.
-- Enable **Email/Password** in the Firebase console (Authentication → Sign-in
-  method) and add every deploy origin under Authentication → Settings →
-  Authorized domains, or verification links cannot return to the app.
+- `/auth` offers exactly three entries: **Create Account** and **Sign In**
+  (each then "Continue using Google" / "Continue using GitHub"), plus
+  **Continue as Guest**.
+- There is no email/password, no emailed link, no OTP code and no account PIN
+  anywhere in the stack; those providers are no longer registered in
+  `src/convex/auth.ts`.
+- The Firebase ID token is exchanged for a Convex session by the `firebase`
+  provider (`src/convex/auth/firebaseAuth.ts`); signature, issuer, audience and
+  expiry are verified in `src/convex/firebaseVerify.ts`. Convex remains the
+  source of truth for records, roles and Dungeon Master privileges.
+- Both authorized Dungeon Master inboxes are promoted on sign-in by
+  `referrals.ensureMasterOwner`: `zarifsharker3@gmail.com` keeps
+  `@Zarif_Sarker` and `thearchiveapp.hawkins@gmail.com` gets `@Hawkins_Master`,
+  so both carry full admin rights.
+- The hidden backdoor is the small Archive mark at the bottom of `/` and
+  `/auth`: hold it for **10 seconds** for the email → secret question → secret
+  answer → Security PIN challenge (`src/components/archive/MasterBackdoor.tsx`).
+- Enable **Google** and **GitHub** in the Firebase console (Authentication →
+  Sign-in method) and add every deploy origin under Authentication → Settings →
+  Authorized domains.
 
 
 # Using Authentication (Important!)
@@ -56,7 +64,7 @@ You must follow these conventions when using authentication.
 
 ## Auth is already set up.
 
-All convex authentication functions are already set up. Identity comes from Firebase Email/Password (verification links included) and anonymous guest sessions, and the `firebase` Convex provider (`src/convex/auth/firebaseAuth.ts`) bridges a verified Firebase session into Convex Auth. The old emailed one-time-code system has been removed.
+All convex authentication functions are already set up. Identity comes from Firebase Google/GitHub sign-in, the hidden Dungeon Master handoff, and anonymous guest sessions; the `firebase` Convex provider (`src/convex/auth/firebaseAuth.ts`) bridges a verified Firebase session into Convex Auth. Email/password, emailed links, the old one-time-code system and the account PIN provider have all been removed.
 
 Also, DO NOT MODIFY THESE AUTH FILES: `src/convex/auth.config.ts` and `src/convex/auth.ts`.
 

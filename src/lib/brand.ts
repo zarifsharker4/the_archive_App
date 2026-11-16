@@ -8,7 +8,8 @@ export const brand: {
   author: string;
   /**
    * Display name the app's own outbound system email is sent under. Sign-in
-   * codes are sent by Brevo (`convex/brevo.ts`), not by this mailer.
+   * sign-in is Google/GitHub through Firebase (`convex/auth/firebaseAuth.ts`),
+   * so this mailer is not part of authentication.
    */
   emailSender: {
     name: string;

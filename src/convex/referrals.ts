@@ -11,7 +11,9 @@ import {
   OWNER_EMAIL,
   OWNER_EMAILS,
   OWNER_TAG,
+  SECONDARY_OWNER_TAG,
   findOwnerUser,
+  isCanonicalOwnerTag,
   isGuestUser,
   isOwnerEmail,
   isOwnerTag,
@@ -33,10 +35,9 @@ export { OWNER_EMAIL, OWNER_TAG };
 /**
  * The Dungeon Master's addresses live in `util.ts` (`OWNER_EMAILS`) beside
  * `isOwnerTag`, so the client mirror (`src/lib/owner.ts`) and every backend
- * promotion path agree on one list. A session that verifies any of them via the
- * normal email-OTP flow is promoted to Dungeon Master automatically, so the owner
- * can always sign in with plain email authentication and is never asked to
- * claim a @tag.
+ * promotion path agree on one list. A session whose Google/GitHub identity
+ * carries one of them is promoted to Dungeon Master automatically, so the owner
+ * is never asked to claim a @tag.
  */
 
 /**
@@ -53,7 +54,9 @@ async function takeOwnerTag(
   // be released. An exact lookup on the display spelling found nothing, which
   // is how a second row could keep holding the tag.
   const all: Doc<"users">[] = await ctx.db.query("users").take(1000);
-  const holders = all.filter((u) => isOwnerTag(u.tag));
+  // Canonical handles only: the second master's `@Hawkins_Master` row owns its
+  // own handle and must never be released by the primary signing in.
+  const holders = all.filter((u) => isCanonicalOwnerTag(u.tag));
   let released: string | null = null;
   for (const holder of holders) {
     if (holder._id !== userId) {
@@ -76,14 +79,40 @@ export const ensureMasterOwner = mutation({
   args: {},
   handler: async (ctx) => {
     const { userId, user } = await requireUser(ctx);
-    if (isOwnerEmail(user.email)) {
-      if (isOwnerTag(user.tag) && user.role === "master_owner") {
-        return { granted: true, released: null };
-      }
+    if (!isOwnerEmail(user.email)) {
+      return { granted: false, released: null };
+    }
+
+    if (isOwnerTag(user.tag) && user.role === "master_owner") {
+      return { granted: true, released: null };
+    }
+
+    // The primary inbox owns the canonical `@Zarif_Sarker` row.
+    if ((user.email ?? "").trim().toLowerCase() === OWNER_EMAIL) {
       const released = await takeOwnerTag(ctx, userId);
       return { granted: true, released };
     }
-    return { granted: false, released: null };
+
+    // The second authorized inbox gets its own owner handle. Sharing
+    // `@Zarif_Sarker` would make the two master accounts steal the tag (and
+    // therefore each other's records) on every sign-in.
+    const holder = await ctx.db
+      .query("users")
+      .withIndex("by_tag", (q) => q.eq("tag", SECONDARY_OWNER_TAG))
+      .first();
+    if (holder && holder._id !== userId) {
+      await ctx.db.patch(holder._id, {
+        tag: `@released_owner_${String(holder._id).slice(-6)}`,
+        ...(holder.role === "master_owner" ? { role: "user" } : {}),
+      });
+    }
+
+    await ctx.db.patch(userId, {
+      role: "master_owner",
+      quarantined: false,
+      ...(isOwnerTag(user.tag) ? {} : { tag: SECONDARY_OWNER_TAG }),
+    });
+    return { granted: true, released: null };
   },
 });
 
@@ -267,7 +296,7 @@ export const restoreSoleMasterOwner = internalMutation({
     });
 
     // Email credentials belong to the Brevo 6-digit code now: a verified
-    // `email-otp` sign-in links to this row through `shouldLinkViaEmail`, so
+    // the Firebase bridge links the verified Google/GitHub address to this row through `shouldLinkViaEmail`, so
     // there is no server-side credential to pre-bind here.
     if (email) bound.push(`email:${email}`);
 

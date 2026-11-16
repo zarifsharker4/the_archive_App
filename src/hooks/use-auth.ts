@@ -13,10 +13,9 @@ export function useAuth() {
   /**
    * Sign out.
    *
-   * Identity is the Brevo 6-digit code (`email-otp`), verified inside Convex
-   * Auth, so there is no second identity stack to clear: signing out of the
-   * Convex session is the whole sign-out and nothing can silently re-open it on
-   * the next visit.
+   * Identity is Google or GitHub through Firebase (`firebase`), verified inside
+   * Convex Auth. Signing out also clears the Firebase client session so nothing
+   * can silently re-open the archive on the next visit.
    */
   return {
     isLoading,

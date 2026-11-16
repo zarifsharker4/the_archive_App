@@ -1,38 +1,22 @@
 // THIS FILE IS READ ONLY. Do not touch this file unless you are correctly adding a new auth provider in accordance to the vly auth documentation
+//
+// Provider set (final):
+//   • firebase     — Google and GitHub, both federated through Firebase Auth and
+//                    bridged into a Convex session by `auth/firebaseAuth.ts`.
+//   • master-handoff — the hidden Dungeon Master backdoor (email → question →
+//                    answer → PIN), validated server-side.
+//   • Anonymous    — "Continue as Guest".
+//
+// Email/password, emailed links, the six-digit Brevo OTP and the account PIN
+// provider are all gone. Nothing below can mint a session without either a
+// Firebase-verified Google/GitHub identity, the Dungeon Master challenge, or an
+// explicit anonymous guest session.
 
 import { convexAuth } from "@convex-dev/auth/server";
 import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
-import GoogleCore from "@auth/core/providers/google";
-import { pinAuth } from "./auth/pinAuth";
-
-// Email OTP (passwordless). Brevo mails six digits, the visitor types them back,
-// and this provider verifies the code server-side (`convex/emailOtp.ts`) before
-// minting the Convex session every backend rule already reads. There is no email
-// link, no redirect URL and no password anywhere in the flow.
-import { emailOtp } from "./auth/emailOtpProvider";
-import { tagAuth } from "./auth/tagAuth";
+import { firebaseAuth } from "./auth/firebaseAuth";
 import { masterHandoff } from "./auth/masterHandoff";
 
-// Google OAuth (The Archive spec) activates as soon as GOOGLE_CLIENT_ID and
-// GOOGLE_CLIENT_SECRET exist in the deployment environment (add them via the
-// project's Keys / API keys UI, redirect URI: `${CONVEX_SITE_URL}/api/auth/callback/google`).
-// Until then the provider stays unregistered so email/guest sign-in keeps working.
-const googleClientId = process.env.GOOGLE_CLIENT_ID;
-const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
-const googleConfigured = Boolean(googleClientId && googleClientSecret);
-
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: googleConfigured
-    ? [
-        emailOtp,
-        pinAuth,
-        tagAuth,
-        masterHandoff,
-        Anonymous,
-        GoogleCore({
-          clientId: googleClientId!,
-          clientSecret: googleClientSecret!,
-        }),
-      ]
-    : [emailOtp, pinAuth, tagAuth, masterHandoff, Anonymous],
+  providers: [firebaseAuth, masterHandoff, Anonymous],
 });
