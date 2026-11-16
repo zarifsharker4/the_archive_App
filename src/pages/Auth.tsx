@@ -402,7 +402,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     <p className="text-sm text-muted-foreground">
                       {flow === "signUp"
                         ? "Continue with Google or GitHub to create your Archive account, then claim your tag."
-                        : "Continue with the Google or GitHub account you signed up with."}
+                        : "Continue with the Google or GitHub account you signed up with — or look around as a guest."}
                     </p>
                   </div>
 
@@ -434,6 +434,23 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                         <Github className="h-4 w-4" />
                       )}
                       Continue using GitHub
+                    </Button>
+                    {/* Guest sits beside the providers so the chooser has all
+                        three ways in — this is the screen "Add Account" opens. */}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-full justify-center gap-2"
+                      disabled={busy !== null}
+                      aria-busy={busy === "guest" || undefined}
+                      onClick={() => void handleGuest()}
+                    >
+                      {busy === "guest" ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Ghost className="h-4 w-4" />
+                      )}
+                      Continue as Guest
                     </Button>
                   </div>
 

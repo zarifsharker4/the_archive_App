@@ -1,5 +1,13 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  ACCOUNTS_CHANGED_EVENT,
   addAccount,
   forgetAccount,
   listAccounts,
@@ -33,7 +41,11 @@ interface AccountContextValue {
    * signed in on this device — the caller should route to `/auth` rather than
    * treating the press as a no-op.
    */
-  switchTo: (id: string) => "switched" | "needs-signin" | "missing";
+  switchTo: (
+    id: string,
+    /** Id of the signed-in account, snapshotted before the swap. */
+    currentId?: string | null,
+  ) => "switched" | "needs-signin" | "missing";
   /** "+ Add Account" modal visibility. */
   addOpen: boolean;
   setAddOpen: (open: boolean) => void;
@@ -46,6 +58,20 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   const [addOpen, setAddOpen] = useState(false);
 
   const refresh = useCallback(() => setAccounts(listAccounts()), []);
+
+  // Stay in lock-step with storage. Every registry write dispatches
+  // ACCOUNTS_CHANGED_EVENT (see lib/accounts.ts), and another tab updates via
+  // the native `storage` event — so an account saved from the auth screen, the
+  // settings panel or Add Account shows up in the tray without a reload.
+  useEffect(() => {
+    const sync = () => setAccounts(listAccounts());
+    window.addEventListener(ACCOUNTS_CHANGED_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(ACCOUNTS_CHANGED_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const value = useMemo<AccountContextValue>(
     () => ({
@@ -67,7 +93,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
         forgetAccount(id);
         refresh();
       },
-      switchTo: (id) => switchAccount(id),
+      switchTo: (id, currentId) => switchAccount(id, currentId),
       addOpen,
       setAddOpen,
     }),

@@ -15,23 +15,20 @@ import { RoleBadge, SlotAvatar, TagAvatar } from "./bits";
 import { AddAccountModal } from "./AddAccountModal";
 import { SelfDeleteCard } from "./AccountPurge";
 import { cn } from "@/lib/utils";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
 import {
   Camera,
   CheckCircle2,
   Loader2,
   LogOut,
   Pencil,
-  Plus,
   Trash2,
   UserPlus,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Bottom-sheet geometry: 80% of the screen on open, full screen pulled up.
@@ -259,29 +256,26 @@ export function AccountDrawer({
   // dragging up from 80% expands it full-screen.
   const [snap, setSnap] = useState<number | string | null>(ACCOUNT_SNAP_POINTS[0]);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [showAddFlow, setShowAddFlow] = useState(false);
-  const [email, setEmail] = useState("");
   // Inline "Edit Account" panel (display name + profile picture).
   const [editing, setEditing] = useState(false);
 
-  // The "Add Account" flow prompts for an email and routes to the matching
-  // auth flow: no account exists → registration; one exists → sign-in.
-  const emailValid = EMAIL_RE.test(email.trim());
-  const status = useQuery(
-    api.users.emailAccountExists,
-    open && showAddFlow && emailValid ? { email: email.trim() } : "skip",
-  );
+  // Keep the signed-in account itself in the registry. This is what puts the
+  // active profile in the tray at the bottom — an account that signed in before
+  // the row existed (or through any path that skipped the auth screen) would
+  // otherwise be missing from its own switcher. Guests are session-bound
+  // throwaways, so they never get a permanent slot.
+  useEffect(() => {
+    if (!user?._id || !user.tag) return;
+    if (/^@?guest_/i.test(user.tag)) return;
+    addAccount(String(user._id), user.tag, user.role ?? "free");
+  }, [user?._id, user?.tag, user?.role]);
 
   // Resetting on close — not in an effect watching `open`, which React's
   // lint flags as a cascading render. Every close path (tap, ESC, swipe,
   // programmatic) funnels through here.
   const handleClose = (next: boolean) => {
     onOpenChange(next);
-    if (!next) {
-      setShowAddFlow(false);
-      setEditing(false);
-      setEmail("");
-    }
+    if (!next) setEditing(false);
   };
 
   // Reopening always lands on the standard 80% snap — a full-screen session
@@ -302,10 +296,6 @@ export function AccountDrawer({
       });
       onOpenChange(false);
       navigate("/", { replace: true });
-      // The close handler above resets via onOpenChange; keep this explicit
-      // since sign-out closes the drawer too.
-      setShowAddFlow(false);
-      setEmail("");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not log out");
     } finally {
@@ -313,32 +303,24 @@ export function AccountDrawer({
     }
   };
 
-  const proceedWithAdd = () => {
-    const clean = email.trim();
-    if (!EMAIL_RE.test(clean)) return;
-
-    // Snapshot the live session into its own slot *before* leaving for the
-    // sign-in screen. Convex Auth keeps one token per origin, so without this
-    // adding a second account would overwrite the only snapshot this device
-    // holds and the account being left could never be switched back to.
-    if (user?._id) {
+  /**
+   * "Add Account" → the standard auth chooser (Google, GitHub, Guest).
+   *
+   * The live session is snapshotted into its own slot *before* leaving: Convex
+   * Auth keeps one token per origin, so without this adding a second account
+   * would overwrite the only snapshot this device holds and the account being
+   * left could never be switched back to.
+   */
+  const startAddAccount = () => {
+    if (user?._id && user.tag) {
       try {
-        addAccount(
-          String(user._id),
-          user.tag ?? "anonymous",
-          user.role ?? "free",
-        );
+        addAccount(String(user._id), user.tag, user.role ?? "free");
       } catch {
         /* private mode — the same-tab session still works */
       }
     }
-
-    const emailParam = `email=${encodeURIComponent(clean)}`;
-    // Existing account → sign-in flow; brand-new address → registration.
-    navigate(status?.exists ? `/auth?${emailParam}` : `/auth?mode=signUp&${emailParam}`, {
-      replace: false,
-    });
     handleClose(false);
+    navigate("/auth?flow=signIn", { replace: false });
   };
 
   return (
@@ -461,13 +443,13 @@ export function AccountDrawer({
                             variant="outline"
                             className="h-7 shrink-0 text-[11px]"
                             onClick={() => {
-                              const result = switchTo(acct.id);
+                              const result = switchTo(acct.id, user?._id);
                               if (result === "needs-signin") {
                                 // A placeholder slot (name + avatar, never signed
                                 // in here) is finished by signing in, not by a
                                 // silent sign-out of the current account.
                                 handleClose(false);
-                                navigate("/auth", { replace: false });
+                                navigate("/auth?flow=signIn", { replace: false });
                                 toast.info("Sign in to finish adding this account", {
                                   description: `${acct.tag} has no saved session on this device yet.`,
                                 });
@@ -493,67 +475,15 @@ export function AccountDrawer({
             </div>
           )}
 
-          {/* ── Add Account (email → register or sign in) ──────────────── */}
+          {/* ── Add Account → standard auth chooser ────────────────────── */}
           <div className="px-4 pt-3">
-            {!showAddFlow ? (
-              <Button
-                variant="outline"
-                className="w-full gap-2"
-                onClick={() => setShowAddFlow(true)}
-              >
-                <UserPlus className="size-4" /> Add Account
-              </Button>
-            ) : (
-              <div className="rounded-xl border border-border bg-card/50 p-3">
-                <p className="flex items-center gap-2 text-xs font-semibold">
-                  <Plus className="size-3.5 text-primary" /> Sign in with email
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  New address? You'll be guided through registration. Existing
-                  account? We'll sign you in.
-                </p>
-                <input
-                  type="email"
-                  inputMode="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && emailValid && proceedWithAdd()}
-                  placeholder="you@example.com"
-                  autoFocus
-                  className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary"
-                  aria-label="Email address"
-                />
-                <div className="mt-2 flex gap-2">
-                  <Button
-                    className="h-9 flex-1 text-xs"
-                    disabled={!emailValid || status === undefined}
-                    onClick={proceedWithAdd}
-                  >
-                    {status === undefined && emailValid ? (
-                      <Loader2 className="size-3.5 animate-spin" />
-                    ) : null}
-                    {emailValid && status?.exists ? "Sign in →" : "Continue →"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    className="h-9 text-xs"
-                    onClick={() => {
-                      setShowAddFlow(false);
-                      setEmail("");
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-                {emailValid && status?.exists && (
-                  <p className="mt-1.5 flex items-center gap-1 text-[10px] text-muted-foreground">
-                    <CheckCircle2 className="size-3 text-primary" />
-                    Account found — continuing to sign in.
-                  </p>
-                )}
-              </div>
-            )}
+            <Button className="w-full gap-2" onClick={startAddAccount}>
+              <UserPlus className="size-4" /> Add Account
+            </Button>
+            <p className="mt-1 text-center text-[10px] text-muted-foreground">
+              Continue with Google, GitHub or Guest — the new account lands in
+              this tray, ready for one-tap switching.
+            </p>
           </div>
 
           {/* ── Session + danger zone ──────────────────────────────────── */}

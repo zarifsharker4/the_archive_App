@@ -79,12 +79,33 @@ export function readRegistry(): StoredAccount[] {
   }
 }
 
+/**
+ * Broadcast emitted whenever the registry changes.
+ *
+ * `AccountProvider` listens for this so a write made anywhere — the auth
+ * screen, the settings panel, a cross-domain hand-off — repaints the account
+ * tray immediately. Before this, callers that used these helpers directly
+ * saved the account to localStorage but left the mounted provider's state
+ * stale, so a newly added account was missing from the switcher until a full
+ * reload.
+ */
+export const ACCOUNTS_CHANGED_EVENT = "archive:accounts-changed";
+
+function notifyAccountsChanged(): void {
+  try {
+    window.dispatchEvent(new Event(ACCOUNTS_CHANGED_EVENT));
+  } catch {
+    /* no window (SSR / tests) — consumers read storage on mount anyway */
+  }
+}
+
 function writeRegistry(rows: StoredAccount[]): void {
   try {
     localStorage.setItem(REGISTRY_KEY, JSON.stringify(rows));
   } catch {
     /* private mode */
   }
+  notifyAccountsChanged();
 }
 
 /**
@@ -181,15 +202,40 @@ export function rememberSession(id: string): void {
 
 /** Register the signed-in account as switchable (idempotent). */
 export function addAccount(id: string, tag: string, role: string = "free"): void {
+  // Read before the session snapshot so a brand-new canonical row can be told
+  // apart from one that already had user-chosen display metadata.
+  const before = readRegistry();
+  const canonicalBefore = before.find((r) => r.id === id);
   rememberSession(id);
   const rows = readRegistry();
+
+  // A slot named before signing in (the Add Account picker) carries a synthetic
+  // id and no session. Once the real Convex user arrives, fold that placeholder
+  // into the canonical row — keeping the chosen label/avatar — instead of
+  // leaving two entries for the same @tag in the tray.
+  const placeholder = rows.find(
+    (r) =>
+      r.id !== id &&
+      !r.jwt &&
+      !!tag &&
+      r.tag.replace(/^@/, "").toLowerCase() === tag.replace(/^@/, "").toLowerCase(),
+  );
+
   writeRegistry(
-    rows.map(
-      (r) =>
+    rows
+      .filter((r) => r.id !== placeholder?.id)
+      .map((r) =>
         r.id === id
-          ? { ...r, tag, label: r.label || "Main", avatar: r.avatar || "", role }
+          ? {
+              ...r,
+              tag,
+              label: canonicalBefore?.label || placeholder?.label || r.label || "Main",
+              avatar: canonicalBefore?.avatar || placeholder?.avatar || r.avatar || "",
+              role,
+              lastUsedAt: Date.now(),
+            }
           : r,
-    ),
+      ),
   );
 }
 
@@ -252,19 +298,39 @@ export function createAccountSlot(input: {
  */
 export function switchAccount(
   id: string,
+  currentId?: string | null,
 ): "switched" | "needs-signin" | "missing" {
   const keys = activeKeys();
-  const registry = readRegistry();
+  let registry = readRegistry();
   const row = registry.find((r) => r.id === id);
   if (!row) return "missing";
   if (!row.jwt) return "needs-signin";
   if (!keys) return "needs-signin";
 
+  // Snapshot the session we are about to replace before touching the token
+  // keys. Convex Auth refreshes the JWT over the life of a session, so the
+  // stored snapshot can be older than the live one; without this the account
+  // being left behind could come back expired (or, if it was never registered,
+  // become unreachable entirely).
+  const liveJwt = localStorage.getItem(keys.jwtKey) ?? undefined;
+  const liveRefresh = localStorage.getItem(keys.refreshKey) ?? undefined;
+  if (liveJwt) {
+    registry = registry.map((r) => {
+      const isLeaving = currentId ? r.id === currentId : r.jwt === liveJwt;
+      return isLeaving && r.id !== id
+        ? { ...r, jwt: liveJwt, refresh: liveRefresh, lastUsedAt: Date.now() }
+        : r;
+    });
+  }
+
+  // One write for both changes: remember the account being left *and* bump the
+  // target's recency, so neither update can overwrite the other.
+  const now = Date.now();
+  writeRegistry(registry.map((r) => (r.id === id ? { ...r, lastUsedAt: now } : r)));
+
   localStorage.setItem(keys.jwtKey, row.jwt);
   if (row.refresh) localStorage.setItem(keys.refreshKey, row.refresh);
   else localStorage.removeItem(keys.refreshKey);
-  row.lastUsedAt = Date.now();
-  writeRegistry(registry.map((r) => (r.id === id ? row : r)));
   window.location.reload();
   return "switched";
 }
