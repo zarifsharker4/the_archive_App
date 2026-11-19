@@ -8,12 +8,15 @@ import { ArrowRight, Ghost, Github, Loader2, LogIn, UserPlus } from "lucide-reac
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
-import { addAccount } from "@/lib/accounts";
+import { addAccount, clearAccountSwitchMarker } from "@/lib/accounts";
 import { isOwnerTag } from "@/lib/owner";
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { AppLogo } from "@/components/AppLogo";
 import { MasterBackdoor } from "@/components/archive/MasterBackdoor";
 import {
+  endGuestSession,
+  isGuestTag,
+  isGuestUser,
   markGuestEntrancePending,
   markGuestSessionActive,
 } from "@/lib/guest-session";
@@ -22,6 +25,7 @@ import {
   firebaseIdToken,
   oauthErrorMessage,
   signInWithOAuth,
+  signOutFirebase,
   type OAuthProviderId,
 } from "@/lib/firebase-auth";
 import { toast } from "sonner";
@@ -86,7 +90,7 @@ function GoogleMark() {
  * challenge.
  */
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
-  const { signIn } = useAuth();
+  const { signIn, user: currentUser } = useAuth();
   const convex = useConvex();
 
   const updateProfile = useMutation(api.profile.updateProfile);
@@ -95,6 +99,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     api.masterProvision.provisionMasterOwner,
   );
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
+  const leaveGuestSession = useMutation(api.guestCleanup.leave);
 
   // Make sure the Dungeon Master account exists before the backdoor renders.
   // Fully idempotent and derived from server constants only.
@@ -112,6 +117,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     searchParams.get("returnTo"),
     redirectAfterAuth,
   );
+
+  const reason = searchParams.get("reason");
+  // A switch that could not restore its saved session routes here with
+  // `reason=expired|switch`. Explaining it is the difference between "the app
+  // signed me in as a guest" and "that slot needs a fresh sign-in".
+  const switchNotice =
+    reason === "expired" || reason === "switch"
+      ? "That account's saved session on this device has expired. Sign in again to continue as it — you are not signed in as a guest."
+      : null;
 
   const flowParam = searchParams.get("flow") ?? searchParams.get("mode");
   const initialFlow: Flow = flowParam === "signUp" ? "signUp" : "signIn";
@@ -173,7 +187,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
         role = user.role ?? "free";
         resolvedTag = user.tag ?? "";
         accountTag = resolvedTag;
-        if (resolvedTag) addAccount(String(user._id), resolvedTag, role);
+        // Guests are throwaway identities: they never enter the permanent
+        // switcher (also enforced inside lib/accounts.ts).
+        if (resolvedTag && !isGuestTag(resolvedTag)) {
+          addAccount(String(user._id), resolvedTag, role);
+        }
         refresh();
       }
     } catch {
@@ -181,6 +199,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
 
     if (role === "master_owner" || isOwnerTag(resolvedTag)) {
+      // A real sign-in just landed, so any pending switch is settled.
+      clearAccountSwitchMarker();
       navigate("/dashboard/master", { replace: true });
       return;
     }
@@ -191,6 +211,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       );
       return;
     }
+
+    // A real session is confirmed: any pending account switch is settled.
+    clearAccountSwitchMarker();
 
     if (!accountTag) {
       setStep("newTag");
@@ -216,6 +239,16 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setBusy(provider);
     setError(null);
     try {
+      // Signing into a real account from a guest session is a switch: the
+      // throwaway identity is deleted server-side and its local traces are
+      // wiped before the provider flow starts. A guest row must never be left
+      // behind (or folded into the permanent account list).
+      if (isGuestUser(currentUser)) {
+        await endGuestSession({
+          leave: () => leaveGuestSession({}),
+          signOut: () => signOutFirebase(),
+        });
+      }
       const user = await signInWithOAuth(provider);
       // null = dismissed, or the page is redirecting and will finish on return.
       if (!user) return;
@@ -257,6 +290,17 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     if (busy) return;
     setBusy("guest");
     setError(null);
+    // A signed-in account is snapshotted before the guest session replaces the
+    // live token, so "Continue as Guest" can never cost that account its
+    // one-tap slot. Guests themselves are never snapshotted.
+    if (currentUser?._id && currentUser.tag && !isGuestTag(currentUser.tag)) {
+      try {
+        addAccount(String(currentUser._id), currentUser.tag, currentUser.role ?? "free");
+        refresh();
+      } catch {
+        /* private mode — the same-tab session still works */
+      }
+    }
     // Recorded before the first await: the guest guard tears down any session
     // it did not see created in this document.
     markGuestSessionActive();
@@ -325,6 +369,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
               </CardTitle>
             </CardHeader>
             <CardContent className="px-5 py-6">
+              {switchNotice && (
+                <div className="mb-4 rounded-lg border border-[var(--neon-2)]/40 bg-[color-mix(in_oklab,var(--neon-2)_8%,transparent)] px-3 py-2 text-xs leading-5 text-foreground">
+                  {switchNotice}
+                </div>
+              )}
               {error && (
                 <div className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {error}

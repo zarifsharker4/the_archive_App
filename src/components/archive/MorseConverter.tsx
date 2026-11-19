@@ -7,78 +7,48 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { ArrowLeftRight, Copy, Eraser, Radio } from "lucide-react";
+import { looksLikeMorse, toMorse, fromMorse } from "@/lib/morse";
+import { ArrowLeftRight, Check, Copy, Eraser, Radio } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 /**
- * Transmogrifier — the Morse code translator, in its own dedicated popup.
+ * Cerebro Transmogrifier — the Morse code translator.
  *
- * Lives completely outside the DM feed: the chat room's top bar carries the
- * Cerebro-style trigger and this modal opens on top of (not inside) the
- * message list, exactly like Dustin's radio rig in the Wheeler basement.
+ * Lives in its own popup so the DM feed stays a conversation and never turns
+ * into a tool panel. The composer's radio button opens it with the current
+ * draft already loaded; "Use in message" pushes the translated text straight
+ * back into the composer, which is what makes the converter part of the chat
+ * rather than a separate toy.
  *
- * Input converts in real time — no convert button — in both directions:
- * English → International Morse and Morse → English. "Copy" puts the current
- * output on the clipboard, "Clear" wipes both fields.
+ * Conversion is live in both directions — English → International Morse and
+ * Morse → English — and the direction is guessed when the dialog opens.
  */
-
-const MORSE: Record<string, string> = {
-  "A": ".-", "B": "-...", "C": "-.-.", "D": "-..", "E": ".", "F": "..-.",
-  "G": "--.", "H": "....", "I": "..", "J": ".---", "K": "-.-", "L": ".-..",
-  "M": "--", "N": "-.", "O": "---", "P": ".--.", "Q": "--.-", "R": ".-.",
-  "S": "...", "T": "-", "U": "..-", "V": "...-", "W": ".--", "X": "-..-",
-  "Y": "-.--", "Z": "--..", "1": ".----", "2": "..---", "3": "...--",
-  "4": "....-", "5": ".....", "6": "-....", "7": "--...", "8": "---..",
-  "9": "----.", "0": "-----", " ": "/", ".": ".-.-.-", ",": "--..--",
-  "?": "..--..", "'": ".----.", "!": "-.-.--", "/": "-..-.", "(": "-.--.",
-  ")": "-.--.-", "&": ".-...", ":": "---...", ";": "-.-.-.", "=": "-...-",
-  "+": ".-.-.", "-": "-....-", "_": "..--.-", '"': ".-..-.", "$": "...-..-",
-  "@": ".--.-.",
-};
-
-const REVERSE: Record<string, string> = Object.fromEntries(
-  Object.entries(MORSE).map(([k, v]) => [v, k]),
-);
-
-const LETTER_GAP = " ";
-const WORD_GAP = " / ";
-
-export function toMorse(text: string): string {
-  return text
-    .trim()
-    .toUpperCase()
-    .split("")
-    .map((ch) => MORSE[ch])
-    .filter(Boolean)
-    .join(LETTER_GAP);
-}
-
-export function fromMorse(morse: string): string {
-  return morse
-    .trim()
-    .split(WORD_GAP)
-    .map((word) =>
-      word
-        .split(LETTER_GAP)
-        .map((code) => REVERSE[code] ?? "")
-        .filter(Boolean)
-        .join(""),
-    )
-    .filter(Boolean)
-    .join(" ");
-}
 
 export function MorseTranslator({
   open,
   onOpenChange,
+  initialText = "",
+  onInsert,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Draft text to load when the dialog opens. */
+  initialText?: string;
+  /** Push the translated output back into the composer. */
+  onInsert?: (text: string) => void;
 }) {
-  const [text, setText] = useState("");
-  const [morse, setMorse] = useState("");
-  const [mode, setMode] = useState<"encode" | "decode">("encode");
+  // Seeded once per mount. The composer remounts this dialog each time it
+  // opens (`key`), so the draft that exists at that moment is the starting
+  // point — and starting in decode mode when the draft is already Morse means
+  // "translate my message" does the obvious thing.
+  const seededMorse = looksLikeMorse(initialText);
+  const [text, setText] = useState(seededMorse ? "" : initialText.trim());
+  const [morse, setMorse] = useState(seededMorse ? initialText.trim() : "");
+  const [mode, setMode] = useState<"encode" | "decode">(
+    seededMorse ? "decode" : "encode",
+  );
+  const [copied, setCopied] = useState(false);
 
   const output = useMemo(
     () => (mode === "encode" ? toMorse(text) : fromMorse(morse)),
@@ -86,13 +56,13 @@ export function MorseTranslator({
   );
 
   const swap = () => {
-    // Swapping carries the current output back into the input so a round
-    // trip never loses what was just built.
+    // Carry the current output back into the input so a round trip never loses
+    // what was just built.
     if (mode === "encode") {
-      setMorse(toMorse(text));
+      setMorse(output);
       setMode("decode");
     } else {
-      setText(fromMorse(morse));
+      setText(output);
       setMode("encode");
     }
   };
@@ -101,10 +71,19 @@ export function MorseTranslator({
     if (!output.trim()) return;
     try {
       await navigator.clipboard.writeText(output);
+      setCopied(true);
       toast.success("Copied", { description: "Morse output is on the clipboard." });
+      window.setTimeout(() => setCopied(false), 1500);
     } catch {
       toast.error("Couldn't reach the clipboard");
     }
+  };
+
+  const use = () => {
+    if (!output.trim() || !onInsert) return;
+    onInsert(output);
+    toast.success("Added to your message");
+    onOpenChange(false);
   };
 
   const clear = () => {
@@ -121,7 +100,6 @@ export function MorseTranslator({
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {/* Cerebro radio — the cave signal rig, now on the grid. */}
             <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <Radio className="size-4" />
             </span>
@@ -133,10 +111,11 @@ export function MorseTranslator({
         </DialogHeader>
 
         {/* Mode flip: text → morse, or morse → text. */}
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Translation direction">
           <button
             type="button"
             onClick={() => setMode("encode")}
+            aria-pressed={mode === "encode"}
             className={cn(
               "rounded-lg px-3 py-2 font-mono text-xs font-semibold transition-colors",
               mode === "encode"
@@ -149,6 +128,7 @@ export function MorseTranslator({
           <button
             type="button"
             onClick={() => setMode("decode")}
+            aria-pressed={mode === "decode"}
             className={cn(
               "rounded-lg px-3 py-2 font-mono text-xs font-semibold transition-colors",
               mode === "decode"
@@ -160,7 +140,6 @@ export function MorseTranslator({
           </button>
         </div>
 
-        {/* Input — full standard keyboard support (plain textarea). */}
         <label className="sr-only" htmlFor="morse-input">
           {mode === "encode" ? "English text to translate" : "Morse code to translate"}
         </label>
@@ -170,7 +149,9 @@ export function MorseTranslator({
           onChange={(e) =>
             mode === "encode" ? setText(e.target.value) : setMorse(e.target.value)
           }
-          placeholder={mode === "encode" ? "Type a message…" : "-.. ..- -.-. . -.- . -.--"}
+          placeholder={
+            mode === "encode" ? "Type a message…" : "-.. ..- -.-. . -.- . -.--"
+          }
           autoFocus
           spellCheck={false}
           autoCapitalize="none"
@@ -181,12 +162,17 @@ export function MorseTranslator({
 
         {/* Live output — updates on every keystroke, no convert step. */}
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-3">
-          <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-            {mode === "encode" ? "Morse" : "English"} · live
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              {mode === "encode" ? "Morse" : "English"} · live
+            </p>
+            <span className="font-mono text-[10px] text-muted-foreground">
+              {output.length} chars
+            </span>
+          </div>
           <p
             className={cn(
-              "mt-1 break-words font-mono text-sm",
+              "mt-1 max-h-40 break-words overflow-y-auto font-mono text-sm",
               output ? "text-foreground" : "text-muted-foreground/50",
             )}
             style={mode === "encode" ? { letterSpacing: "0.08em" } : undefined}
@@ -196,14 +182,39 @@ export function MorseTranslator({
           </p>
         </div>
 
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1 gap-1.5" onClick={() => void copy()} disabled={!output.trim()}>
-            <Copy className="size-3.5" /> Copy
+        <div className="flex flex-wrap gap-2">
+          {onInsert && (
+            <Button
+              className="w-full gap-1.5"
+              onClick={use}
+              disabled={!output.trim()}
+            >
+              <Check className="size-3.5" /> Use in message
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            className="flex-1 gap-1.5"
+            onClick={() => void copy()}
+            disabled={!output.trim()}
+          >
+            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            {copied ? "Copied" : "Copy"}
           </Button>
-          <Button variant="outline" className="flex-1 gap-1.5" onClick={clear} disabled={!text && !morse}>
+          <Button
+            variant="outline"
+            className="flex-1 gap-1.5"
+            onClick={clear}
+            disabled={!text && !morse}
+          >
             <Eraser className="size-3.5" /> Clear
           </Button>
-          <Button variant="ghost" className="gap-1.5" onClick={swap} title="Swap input and output">
+          <Button
+            variant="ghost"
+            className="gap-1.5"
+            onClick={swap}
+            title="Swap input and output"
+          >
             <ArrowLeftRight className="size-3.5" /> Swap
           </Button>
         </div>
@@ -212,7 +223,7 @@ export function MorseTranslator({
   );
 }
 
-/** The Cerebro-style trigger button the chat room's top bar renders. */
+/** The Cerebro-style trigger the chat room's top bar renders. */
 export function MorseTranslatorButton({ onOpen }: { onOpen: () => void }) {
   return (
     <Button

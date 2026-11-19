@@ -27,9 +27,42 @@
 
 import { CONVEX_URL } from "@/lib/convex-url";
 
-const REGISTRY_KEY = "archive.accounts";
+/** localStorage key holding the permanent account registry (never guests). */
+export const ACCOUNTS_REGISTRY_KEY = "archive.accounts";
+const REGISTRY_KEY = ACCOUNTS_REGISTRY_KEY;
 const JWT_PREFIX = "__convexAuthJWT_";
 const REFRESH_PREFIX = "__convexAuthRefreshToken_";
+
+/**
+ * sessionStorage key recording a switch that is about to reload the page.
+ *
+ * A switch writes a saved token into the live auth slots and then reloads so
+ * Convex Auth re-reads storage. If that saved session turns out to be expired
+ * anyway, the reload lands signed out — and the router must say "that slot's
+ * session expired, sign in again" instead of quietly minting a guest session.
+ * The marker is how the router knows a *switch* happened rather than a normal
+ * signed-out visit.
+ */
+export const ACCOUNT_SWITCH_MARKER_KEY = "archive.account.switch";
+
+export interface AccountSwitchMarker {
+  accountId: string;
+  tag: string;
+  at: number;
+}
+
+/**
+ * Guest handles are server-allocated (`@guest_1`, `@guest_2`, …) and strictly
+ * temporary, so they are never allowed to become a permanent tray slot.
+ *
+ * Enforced at the storage boundary (`readRegistry` / `writeRegistry`) rather
+ * than only in the UI: every writer — the auth screen, the account drawer, a
+ * cross-domain hand-off — goes through this module, so no future caller can
+ * append a guest session to the permanent account list.
+ */
+export function isGuestAccountTag(tag: string | null | undefined): boolean {
+  return /^@?guest_\d+$/i.test((tag ?? "").trim());
+}
 
 export interface SwitchAccount {
   id: string;
@@ -73,7 +106,11 @@ export function readRegistry(): StoredAccount[] {
     const raw = localStorage.getItem(REGISTRY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StoredAccount[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    // Guests never surface here, even if an older build wrote one.
+    return (parsed as StoredAccount[]).filter(
+      (row) => !!row && !isGuestAccountTag(row.tag),
+    );
   } catch {
     return [];
   }
@@ -100,12 +137,91 @@ function notifyAccountsChanged(): void {
 }
 
 function writeRegistry(rows: StoredAccount[]): void {
+  // Single choke point for the "guests never persist" rule.
+  const permanent = rows.filter(
+    (row) => !!row && !isGuestAccountTag(row.tag),
+  );
   try {
-    localStorage.setItem(REGISTRY_KEY, JSON.stringify(rows));
+    localStorage.setItem(REGISTRY_KEY, JSON.stringify(permanent));
   } catch {
     /* private mode */
   }
   notifyAccountsChanged();
+}
+
+/**
+ * Strip every guest row from the permanent registry.
+ *
+ * Returns how many permanent accounts remain, which the guest teardown uses to
+ * decide whether the local IndexedDB vault still belongs to somebody.
+ */
+export function purgeGuestRegistryRows(): number {
+  const rows = readRegistry();
+  const permanent = rows.filter((row) => !isGuestAccountTag(row.tag));
+  if (permanent.length !== rows.length) writeRegistry(permanent);
+  return permanent.length;
+}
+
+/** Show that a switch is in flight (read after the reload by the router). */
+export function markAccountSwitch(marker: Omit<AccountSwitchMarker, "at">): void {
+  try {
+    sessionStorage.setItem(
+      ACCOUNT_SWITCH_MARKER_KEY,
+      JSON.stringify({ ...marker, at: Date.now() }),
+    );
+  } catch {
+    /* private mode — the router simply shows its normal signed-out gate */
+  }
+}
+
+/** The switch that is settling, or null when this is an ordinary load. */
+export function readAccountSwitchMarker(): AccountSwitchMarker | null {
+  try {
+    const raw = sessionStorage.getItem(ACCOUNT_SWITCH_MARKER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AccountSwitchMarker>;
+    if (typeof parsed.accountId !== "string" || typeof parsed.at !== "number") {
+      return null;
+    }
+    return {
+      accountId: parsed.accountId,
+      tag: typeof parsed.tag === "string" ? parsed.tag : "",
+      at: parsed.at,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearAccountSwitchMarker(): void {
+  try {
+    sessionStorage.removeItem(ACCOUNT_SWITCH_MARKER_KEY);
+  } catch {
+    /* nothing to clear */
+  }
+}
+
+/**
+ * Is a saved JWT already past its `exp` claim?
+ *
+ * Convex Auth JWTs are short-lived, so a slot saved weeks ago carries an
+ * expired token even though its refresh token is still good. Writing that dead
+ * token into storage and reloading would land the visitor signed out — which is
+ * exactly the state that used to be papered over with a brand-new guest
+ * session. Decoding `exp` here lets the switcher distinguish "revive locally"
+ * from "this slot needs a fresh sign-in".
+ */
+function snapshotExpired(jwt: string): boolean {
+  try {
+    const payload = jwt.split(".")[1];
+    if (!payload) return true;
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    const claims = JSON.parse(json) as { exp?: number };
+    if (typeof claims.exp !== "number") return false;
+    return claims.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -175,9 +291,11 @@ export function listAccounts(): SwitchAccount[] {
 }
 
 /** Snapshot the live session into the account with this id. */
-export function rememberSession(id: string): void {
+export function rememberSession(id: string, tag?: string): void {
   const keys = activeKeys();
   if (!keys) return;
+  const known = readRegistry().find((r) => r.id === id);
+  if (isGuestAccountTag(tag) || (known && isGuestAccountTag(known.tag))) return;
   const jwt = localStorage.getItem(keys.jwtKey) ?? undefined;
   const refresh = localStorage.getItem(keys.refreshKey) ?? undefined;
   const rows = readRegistry();
@@ -185,9 +303,12 @@ export function rememberSession(id: string): void {
   if (idx >= 0) {
     rows[idx] = { ...rows[idx], jwt, refresh, lastUsedAt: Date.now() };
   } else {
+    // Never invent a nameless permanent slot: a session can only be remembered
+    // for an identified, non-guest account.
+    if (!tag) return;
     rows.push({
       id,
-      tag: "",
+      tag,
       label: "Main",
       avatar: "",
       addedAt: Date.now(),
@@ -202,11 +323,14 @@ export function rememberSession(id: string): void {
 
 /** Register the signed-in account as switchable (idempotent). */
 export function addAccount(id: string, tag: string, role: string = "free"): void {
+  // A guest session is a throwaway identity: it must never take a permanent
+  // slot in the switcher, no matter which screen calls this.
+  if (isGuestAccountTag(tag)) return;
   // Read before the session snapshot so a brand-new canonical row can be told
   // apart from one that already had user-chosen display metadata.
   const before = readRegistry();
   const canonicalBefore = before.find((r) => r.id === id);
-  rememberSession(id);
+  rememberSession(id, tag);
   const rows = readRegistry();
 
   // A slot named before signing in (the Add Account picker) carries a synthetic
@@ -244,6 +368,7 @@ export function updateAccountMeta(
   id: string,
   meta: { tag?: string; label?: string; avatar?: string },
 ): void {
+  if (isGuestAccountTag(meta.tag)) return;
   const rows = readRegistry();
   writeRegistry(rows.map((r) => (r.id === id ? { ...r, ...meta } : r)));
 }
@@ -267,6 +392,7 @@ export function createAccountSlot(input: {
   avatar: string;
   role?: string;
 }): void {
+  if (isGuestAccountTag(input.tag)) return;
   const rows = readRegistry();
   if (rows.some((r) => r.id === input.id)) {
     updateAccountMeta(input.id, input);
@@ -295,17 +421,36 @@ export function createAccountSlot(input: {
  * used to fall through to `removeItem`, i.e. pressing the slot silently signed the
  * user out of the account they were already using. It is now reported to the
  * caller so the UI can send them to the sign-in screen instead.
+ *
+ * Returns:
+ *   - `switched`     — tokens written, the page is reloading into that account;
+ *   - `current`      — the requested slot is already the live session;
+ *   - `needs-signin` — placeholder slot, or no local auth storage;
+ *   - `expired`      — saved JWT is past `exp` and there is no refresh token;
+ *   - `missing`      — the slot is gone (another tab removed it).
  */
+export type SwitchResult =
+  | "switched"
+  | "current"
+  | "needs-signin"
+  | "expired"
+  | "missing";
+
 export function switchAccount(
   id: string,
   currentId?: string | null,
-): "switched" | "needs-signin" | "missing" {
+): SwitchResult {
   const keys = activeKeys();
   let registry = readRegistry();
   const row = registry.find((r) => r.id === id);
   if (!row) return "missing";
+  if (currentId && currentId === id) return "current";
   if (!row.jwt) return "needs-signin";
   if (!keys) return "needs-signin";
+  // An expired access token is normal — Convex Auth re-issues it with the
+  // refresh token. Without a refresh token there is nothing to revive, so the
+  // slot is reported as expired instead of reloading into a dead session.
+  if (snapshotExpired(row.jwt) && !row.refresh) return "expired";
 
   // Snapshot the session we are about to replace before touching the token
   // keys. Convex Auth refreshes the JWT over the life of a session, so the
@@ -328,10 +473,23 @@ export function switchAccount(
   const now = Date.now();
   writeRegistry(registry.map((r) => (r.id === id ? { ...r, lastUsedAt: now } : r)));
 
+  // Any guest entrance markers belong to the session being left behind.
+  try {
+    sessionStorage.removeItem("archive.guest.doc");
+    sessionStorage.removeItem("archive.guest.entrance");
+  } catch {
+    /* private mode */
+  }
+
+  // Record the switch before writing tokens: if the saved session turns out to
+  // be unusable, the signed-out gate can name the slot and offer a fresh
+  // sign-in rather than silently starting a guest session.
+  markAccountSwitch({ accountId: id, tag: row.tag });
+
   localStorage.setItem(keys.jwtKey, row.jwt);
   if (row.refresh) localStorage.setItem(keys.refreshKey, row.refresh);
   else localStorage.removeItem(keys.refreshKey);
-  window.location.reload();
+  if (typeof window !== "undefined") window.location.reload();
   return "switched";
 }
 

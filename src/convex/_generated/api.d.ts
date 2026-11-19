@@ -30,6 +30,7 @@ import type * as files from "../files.js";
 import type * as firebaseVerify from "../firebaseVerify.js";
 import type * as forums from "../forums.js";
 import type * as ghost from "../ghost.js";
+import type * as grammarFixer from "../grammarFixer.js";
 import type * as guestCleanup from "../guestCleanup.js";
 import type * as guestDrops from "../guestDrops.js";
 import type * as harringtonAgents from "../harringtonAgents.js";
@@ -88,6 +89,7 @@ declare const fullApi: ApiFromModules<{
   firebaseVerify: typeof firebaseVerify;
   forums: typeof forums;
   ghost: typeof ghost;
+  grammarFixer: typeof grammarFixer;
   guestCleanup: typeof guestCleanup;
   guestDrops: typeof guestDrops;
   harringtonAgents: typeof harringtonAgents;

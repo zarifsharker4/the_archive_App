@@ -18,10 +18,16 @@ export const ARCHIVE_DB_NAMES = [
   "archive-vault",
   "archive-upside-down",
   "archive-community",
+  // PIN-locked device vault (see `lib/secure-vault.ts`). It is account data,
+  // not a device preference, so a wipe and a guest teardown both drop it.
+  "archive-secure-vault",
 ] as const;
 
 /** Device-level preferences that survive an account wipe unless told otherwise. */
 const KEEP_ON_WIPE = ["archive.theme", "archive.type"];
+
+/** The permanent account registry (see `lib/accounts.ts`). */
+const ACCOUNTS_REGISTRY_KEY = "archive.accounts";
 
 /** `archive.*` keys that hold account data rather than device preferences. */
 const ACCOUNT_KEY_PREFIXES = ["archive."];
@@ -57,18 +63,43 @@ export interface PurgeResult {
   storageKeysRemoved: string[];
 }
 
+export interface PurgeOptions {
+  /** Keep theme/typography/audio preferences (device-level, default true). */
+  keepPreferences?: boolean;
+  /**
+   * Keep the permanent account registry and the keys saved for those accounts.
+   *
+   * Used by the guest teardown: a guest must leave nothing of its own behind,
+   * but it does not own the tray — destroying the registry would sign every
+   * *other* account on this device out of a switcher they still belong to.
+   */
+  keepAccounts?: boolean;
+  /**
+   * Skip the shared IndexedDB vaults.
+   *
+   * The local-first vault belongs to the device, not to one session. Guest
+   * teardown drops it only when this browser holds no permanent account that
+   * could own those bytes.
+   */
+  keepDatabases?: boolean;
+}
+
 /**
  * Destroy every local trace of the account. Safe to call when there is nothing
  * to delete (idempotent) and safe to call in private mode.
  */
 export async function purgeLocalArchive(
-  opts: { keepPreferences?: boolean } = {},
+  opts: PurgeOptions = {},
 ): Promise<PurgeResult> {
   const keepPreferences = opts.keepPreferences ?? true;
+  const keepAccounts = opts.keepAccounts ?? false;
+  const keepDatabases = opts.keepDatabases ?? false;
 
   const databasesDeleted: string[] = [];
-  for (const name of ARCHIVE_DB_NAMES) {
-    if (await deleteDatabase(name)) databasesDeleted.push(name);
+  if (!keepDatabases) {
+    for (const name of ARCHIVE_DB_NAMES) {
+      if (await deleteDatabase(name)) databasesDeleted.push(name);
+    }
   }
 
   const storageKeysRemoved: string[] = [];
@@ -86,6 +117,10 @@ export async function purgeLocalArchive(
           key.startsWith("archive.audio.") ||
           key.startsWith("archive.fx.");
         if (keepPreferences && isPreference) continue;
+        // The registry belongs to the permanent accounts on this device — a
+        // guest session is never allowed to erase it.
+        if (keepAccounts && key === ACCOUNTS_REGISTRY_KEY) continue;
+        if (keepAccounts && key.startsWith("archive.ai.keys.")) continue;
         // Convex Auth's own tokens are removed too: after a wipe the refresh
         // token must not survive to resurrect a dead session.
         if (

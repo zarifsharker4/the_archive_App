@@ -1,3 +1,4 @@
+import { purgeGuestRegistryRows } from "./accounts";
 import { purgeLocalArchive, purgeServiceWorkerCaches } from "./purge";
 
 /**
@@ -120,13 +121,36 @@ export function isGuestSessionFromThisDocument(): boolean {
 /**
  * Vaporise every local trace of a guest session.
  *
- * `keepPreferences: false` is deliberate: a guest leaves nothing behind, not
- * even an appearance preference. sessionStorage is cleared wholesale rather
- * than swept, because "zero retention" is the point.
+ * The guest owns its tokens, its tab state and its guest registry rows — it
+ * does **not** own the permanent account tray or a real account's local vault.
+ * The teardown is therefore scoped:
+ *
+ *   - the guest's Convex Auth tokens are removed (the live session is the
+ *     guest, so the active token keys are theirs);
+ *   - `archive.*` account data is swept, guest rows are stripped from the
+ *     registry, and sessionStorage is cleared wholesale;
+ *   - the permanent registry, device preferences and saved device AI keys are
+ *     preserved, so switching into a guest never costs another account its
+ *     one-tap slot;
+ *   - the shared IndexedDB vaults are deleted only when this device holds no
+ *     permanent account that could own those bytes.
  */
 export async function purgeGuestLocalState(): Promise<void> {
+  // Count the permanent slots after the guest rows are gone: what remains is
+  // what the local vault still belongs to.
+  let permanentAccounts = 0;
   try {
-    await purgeLocalArchive({ keepPreferences: false });
+    permanentAccounts = purgeGuestRegistryRows();
+  } catch {
+    /* private mode — nothing persisted to clean */
+  }
+
+  try {
+    await purgeLocalArchive({
+      keepPreferences: false,
+      keepAccounts: true,
+      keepDatabases: permanentAccounts > 0,
+    });
   } catch {
     /* best effort */
   }
@@ -139,5 +163,34 @@ export async function purgeGuestLocalState(): Promise<void> {
     sessionStorage.clear();
   } catch {
     /* private mode */
+  }
+}
+
+/**
+ * End the live guest session everywhere.
+ *
+ * Order matters: the server sweep needs the session to still exist, so `leave`
+ * runs first; local state is then vaporised; signing out of Firebase happens
+ * last, when the Archive session may already be gone.
+ *
+ * Callers are the three explicit guest exits — Log Out while a guest, switching
+ * to another account, and starting a fresh Add Account flow. Every path is
+ * best-effort because the presence timeout in `convex/guestCleanup.ts` is the
+ * guaranteed server-side sweep.
+ */
+export async function endGuestSession(options: {
+  leave?: () => Promise<unknown>;
+  signOut?: () => Promise<unknown>;
+} = {}): Promise<void> {
+  try {
+    await options.leave?.();
+  } catch {
+    /* the presence timeout still sweeps it */
+  }
+  await purgeGuestLocalState();
+  try {
+    await options.signOut?.();
+  } catch {
+    /* the session is already unusable */
   }
 }

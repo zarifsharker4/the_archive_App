@@ -2,7 +2,6 @@ import { TagAvatar } from "@/components/archive/bits";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,11 +11,19 @@ import {
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { checkUnlocked, downloadRelayed, rememberUnlock } from "@/lib/drops";
-import { formatBytes, kindIconOf, timeAgo } from "@/lib/format";
+import { formatBytes, kindIconOf } from "@/lib/format";
+import {
+  formatChatTime,
+  formatClock,
+  formatDayLabel,
+  sameDay,
+} from "@/lib/chat-format";
+import { convertDraft, looksLikeMorse } from "@/lib/morse";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useMutation, useQuery } from "convex/react";
 import {
+  ArrowDown,
   ArrowLeft,
   Download,
   EllipsisVertical,
@@ -24,25 +31,49 @@ import {
   Lock,
   LockOpen,
   MessageSquarePlus,
+  MessagesSquare,
   Paperclip,
+  Radio,
   Search,
   Send,
   ShieldAlert,
   Users,
+  X,
 } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { useComposer } from "./composer-context";
-import { MorseTranslator, MorseTranslatorButton } from "./MorseConverter";
+import { MorseTranslator } from "./MorseConverter";
+import { GrammarFixerButton, GrammarFixerDialog } from "./GrammarFixer";
 
 type Message = Doc<"messages">;
+
+/** Consecutive messages from one sender inside this window form a group. */
+const GROUP_WINDOW_MS = 5 * 60 * 1000;
 
 /** A thread is either a 1:1 DM (keyed by @tag) or a Group DM (keyed by id). */
 export type ChatThread =
   | { kind: "dm"; tag: string }
   | { kind: "group"; groupId: Id<"dmGroups">; name: string };
 
+function threadKeyOf(thread: ChatThread): string {
+  return thread.kind === "dm" ? `dm:${thread.tag}` : `group:${thread.groupId}`;
+}
+
+/**
+ * The messaging surface.
+ *
+ * Layout is one component with two modes:
+ *
+ *   - `page` — a two-pane messenger on wide screens (conversation list on the
+ *     left, the active thread on the right) that collapses to one pane on
+ *     phones, where the thread slides in over the list with a back button.
+ *   - `rail`  — the persistent desktop side panel, single pane at all times.
+ *
+ * Everything visual is token-driven (`bg-card`, `border-border`, `text-primary`),
+ * so the dark/neon theme keeps working unchanged.
+ */
 export function ChatPanel({
   variant,
   initialTag,
@@ -54,61 +85,77 @@ export function ChatPanel({
     initialTag ? { kind: "dm", tag: initialTag } : null,
   );
   const [startingNew, setStartingNew] = useState(false);
+  const isPage = variant === "page";
 
-  // A deep link reload that resolves to no thread (deleted user, removed
-  // group) simply falls back to the list.
+  const openThread = (thread: ChatThread) => {
+    setActive(thread);
+    setStartingNew(false);
+  };
+
+  const closeThread = () => {
+    setActive(null);
+    setStartingNew(false);
+  };
+
+  const activeKey = active ? threadKeyOf(active) : null;
+
   return (
     <div
       className={cn(
-        "flex h-full flex-col",
-        variant === "rail" ? "" : "min-h-[calc(100dvh-9rem)]",
+        "flex h-full min-h-0 overflow-hidden",
+        isPage && "rounded-2xl border border-border/70 bg-background/40",
       )}
     >
-      {active ? (
-        active.kind === "dm" ? (
+      {/* ── Conversation list ─────────────────────────────────────────── */}
+      <aside
+        className={cn(
+          "flex h-full min-h-0 shrink-0 flex-col border-border/70 bg-sidebar/20",
+          isPage ? "w-full border-r lg:w-72 xl:w-80" : "w-full",
+          active && isPage && "hidden lg:flex",
+          active && !isPage && "hidden",
+        )}
+      >
+        <ThreadList
+          activeKey={activeKey}
+          startingNew={startingNew}
+          onToggleNew={() => setStartingNew((value) => !value)}
+          onOpenDm={(tag) => openThread({ kind: "dm", tag })}
+          onOpenGroup={(groupId, name) => openThread({ kind: "group", groupId, name })}
+        />
+      </aside>
+
+      {/* ── Active thread ────────────────────────────────────────────── */}
+      <section
+        className={cn(
+          "h-full min-h-0 min-w-0 flex-1 flex-col",
+          active ? "flex" : isPage ? "hidden lg:flex" : "hidden",
+        )}
+      >
+        {active ? (
           <ThreadView
-            key={`dm:${active.tag}`}
+            key={activeKey ?? "thread"}
             thread={active}
-            onBack={() => {
-              setActive(null);
-              setStartingNew(false);
-            }}
+            onBack={closeThread}
+            hideBackOnDesktop={isPage}
           />
         ) : (
-          <ThreadView
-            key={`group:${active.groupId}`}
-            thread={active}
-            onBack={() => {
-              setActive(null);
-              setStartingNew(false);
-            }}
-          />
-        )
-      ) : (
-        <ThreadList
-          startingNew={startingNew}
-          onToggleNew={() => setStartingNew((s) => !s)}
-          onOpenDm={(tag) => {
-            setActive({ kind: "dm", tag });
-            setStartingNew(false);
-          }}
-          onOpenGroup={(groupId: Id<"dmGroups">, name) => {
-            setActive({ kind: "group", groupId, name });
-            setStartingNew(false);
-          }}
-        />
-      )}
+          <ThreadPlaceholder />
+        )}
+      </section>
     </div>
   );
 }
 
-// ── Thread list ─────────────────────────────────────────────────────────────
+// ── Conversation list ───────────────────────────────────────────────────────
+
 function ThreadList({
+  activeKey,
   startingNew,
   onToggleNew,
   onOpenDm,
   onOpenGroup,
 }: {
+  activeKey: string | null;
   startingNew: boolean;
   onToggleNew: () => void;
   onOpenDm: (tag: string) => void;
@@ -116,85 +163,189 @@ function ThreadList({
 }) {
   const conversations = useQuery(api.messages.listConversations);
   const groups = useQuery(api.messages.listGroups);
+  const [query, setQuery] = useState("");
 
-  const main = (conversations ?? []).filter((c) => !c.filtered);
-  const filteredRequests = (conversations ?? []).filter((c) => c.filtered);
+  const needle = query.trim().toLowerCase().replace(/^@/, "");
+  const matches = (value: string | null | undefined) =>
+    !needle || (value ?? "").toLowerCase().includes(needle);
+
+  const main = (conversations ?? []).filter(
+    (c) => !c.filtered && (matches(c.otherTag) || matches(c.lastText)),
+  );
+  const filteredRequests = (conversations ?? []).filter(
+    (c) => c.filtered && (matches(c.otherTag) || matches(c.lastText)),
+  );
+  const visibleGroups = (groups ?? []).filter(
+    (g) => matches(g.name) || matches(g.ownerTag),
+  );
+
+  const totalUnread = (conversations ?? []).reduce(
+    (sum, c) => sum + (c.filtered ? 0 : c.unread),
+    0,
+  );
+  const loading = conversations === undefined || groups === undefined;
+  const empty =
+    !loading &&
+    main.length === 0 &&
+    filteredRequests.length === 0 &&
+    visibleGroups.length === 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-4 py-3">
-        <div>
-          <h2 className="text-sm font-bold tracking-tight">
+      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3.5 py-3">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-1.5 text-sm font-bold tracking-tight">
             Direct <span className="text-primary">Drops</span>
+            {totalUnread > 0 && (
+              <span className="rounded-full bg-primary px-1.5 font-mono text-[9px] font-bold text-primary-foreground">
+                {totalUnread > 99 ? "99+" : totalUnread}
+              </span>
+            )}
           </h2>
-          <p className="font-mono text-[10px] text-muted-foreground">
+          <p className="truncate font-mono text-[10px] text-muted-foreground">
             real-time · cloud storage
           </p>
         </div>
         <Button
           size="sm"
           variant={startingNew ? "secondary" : "outline"}
-          className="h-8 gap-1.5 text-xs"
+          className="h-8 shrink-0 gap-1.5 text-xs"
           onClick={onToggleNew}
+          aria-pressed={startingNew}
         >
-          <MessageSquarePlus className="size-3.5" />
-          New
+          {startingNew ? <X className="size-3.5" /> : <MessageSquarePlus className="size-3.5" />}
+          {startingNew ? "Close" : "New"}
         </Button>
       </div>
 
       {startingNew ? (
         <StartChat onPick={onOpenDm} onOpenGroup={onOpenGroup} />
       ) : (
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="p-2">
-            {conversations === undefined ? (
-              <div className="flex h-24 items-center justify-center text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
-              </div>
-            ) : main.length === 0 &&
-              filteredRequests.length === 0 &&
-              (groups ?? []).length === 0 ? (
-              <p className="px-3 py-8 text-center text-xs text-muted-foreground">
-                No conversations yet. Hit <span className="text-primary">New</span> to
-                start one.
-              </p>
-            ) : (
-              <>
-                {main.map((c) => (
-                  <ThreadRow key={c.otherId} conversation={c} onOpen={onOpenDm} />
-                ))}
-
-                {groups !== undefined && groups.length > 0 && (
-                  <>
-                    <p className="px-2 pt-3 pb-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                      Group chats
-                    </p>
-                    {groups.map((g) => (
-                      <GroupRow key={g._id} group={g} onOpen={onOpenGroup} />
-                    ))}
-                  </>
-                )}
-
-                {filteredRequests.length > 0 && (
-                  <details className="mt-2 rounded-lg border border-border bg-muted/20">
-                    <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-[11px] text-muted-foreground">
-                      <ShieldAlert className="size-3.5 text-[var(--neon-2)]" />
-                      Filtered requests ({filteredRequests.length})
-                      <span className="ml-auto font-mono text-[10px]">restricted
-                        senders</span>
-                    </summary>
-                    <div className="p-1">
-                      {filteredRequests.map((c) => (
-                        <ThreadRow key={c.otherId} conversation={c} onOpen={onOpenDm} />
-                      ))}
-                    </div>
-                  </details>
-                )}
-              </>
-            )}
+        <>
+          <div className="border-b border-border/60 px-2.5 py-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search conversations…"
+                aria-label="Search conversations"
+                className="h-8 bg-muted/30 pl-8 pr-8 text-xs"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQuery("")}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
           </div>
-        </ScrollArea>
+
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="p-2">
+              {loading ? (
+                <RowSkeleton count={5} />
+              ) : empty ? (
+                <div className="px-3 py-10 text-center">
+                  <MessagesSquare className="mx-auto mb-2 size-7 text-muted-foreground/50" />
+                  <p className="text-xs font-medium">
+                    {needle ? "No conversations match that search" : "No conversations yet"}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {needle ? (
+                      "Try a different @tag or keyword."
+                    ) : (
+                      <>
+                        Hit{" "}
+                        <button
+                          type="button"
+                          onClick={onToggleNew}
+                          className="font-semibold text-primary underline"
+                        >
+                          New
+                        </button>{" "}
+                        to start one.
+                      </>
+                    )}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {main.map((conversation) => (
+                    <ThreadRow
+                      key={conversation.otherId}
+                      conversation={conversation}
+                      active={activeKey === `dm:${conversation.otherTag}`}
+                      onOpen={onOpenDm}
+                    />
+                  ))}
+
+                  {visibleGroups.length > 0 && (
+                    <>
+                      <p className="px-2 pb-1 pt-3 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                        Group chats
+                      </p>
+                      {visibleGroups.map((group) => (
+                        <GroupRow
+                          key={group._id}
+                          group={group}
+                          active={activeKey === `group:${group._id}`}
+                          onOpen={onOpenGroup}
+                        />
+                      ))}
+                    </>
+                  )}
+
+                  {filteredRequests.length > 0 && (
+                    <details className="mt-2 rounded-lg border border-border bg-muted/20">
+                      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[11px] text-muted-foreground">
+                        <ShieldAlert className="size-3.5 text-[var(--neon-2)]" />
+                        Filtered requests ({filteredRequests.length})
+                        <span className="ml-auto font-mono text-[10px]">
+                          restricted
+                        </span>
+                      </summary>
+                      <div className="p-1">
+                        {filteredRequests.map((conversation) => (
+                          <ThreadRow
+                            key={conversation.otherId}
+                            conversation={conversation}
+                            active={activeKey === `dm:${conversation.otherTag}`}
+                            onOpen={onOpenDm}
+                          />
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </>
       )}
+    </div>
+  );
+}
+
+function RowSkeleton({ count }: { count: number }) {
+  return (
+    <div className="space-y-1.5" aria-hidden="true">
+      {Array.from({ length: count }).map((_, index) => (
+        <div
+          key={index}
+          className="flex items-center gap-3 rounded-lg px-2 py-2.5"
+        >
+          <span className="size-10 shrink-0 animate-pulse rounded-full bg-muted/60" />
+          <span className="min-w-0 flex-1 space-y-1.5">
+            <span className="block h-2.5 w-1/2 animate-pulse rounded bg-muted/60" />
+            <span className="block h-2 w-3/4 animate-pulse rounded bg-muted/40" />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -205,39 +356,66 @@ type Conversation = NonNullable<
 
 function ThreadRow({
   conversation: c,
+  active,
   onOpen,
 }: {
   conversation: Conversation;
+  active: boolean;
   onOpen: (tag: string) => void;
 }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(c.otherTag)}
-      className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-muted/60"
+      aria-current={active ? "true" : undefined}
+      className={cn(
+        "group flex w-full items-center gap-3 rounded-xl border px-2.5 py-2.5 text-left transition-colors",
+        active
+          ? "border-primary/40 bg-primary/10"
+          : "border-transparent hover:border-border hover:bg-muted/50",
+      )}
     >
-      <TagAvatar tag={c.otherTag} image={c.otherImage} className="size-9 text-[10px]" />
+      <span className="relative shrink-0">
+        <TagAvatar
+          tag={c.otherTag}
+          image={c.otherImage}
+          name={c.otherName}
+          className="size-10 text-[10px]"
+        />
+        {c.unread > 0 && !active && (
+          <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-sidebar bg-[var(--neon-2)]" />
+        )}
+      </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate font-mono text-xs font-semibold">
+        <span className="flex items-baseline gap-2">
+          <span
+            className={cn(
+              "truncate font-mono text-xs",
+              active ? "text-primary" : "text-foreground",
+              c.unread > 0 ? "font-bold" : "font-semibold",
+            )}
+          >
             {c.otherTag}
           </span>
           <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground">
-            {timeAgo(c.lastAt)}
+            {formatChatTime(c.lastAt)}
           </span>
         </span>
-        <span className="mt-0.5 flex items-center gap-2">
+        <span className="mt-0.5 flex items-center gap-1.5">
+          {c.lastFileName && <Paperclip className="size-3 shrink-0 text-muted-foreground" />}
           <span
             className={cn(
               "truncate text-[11px]",
-              c.unread > 0 ? "font-medium text-foreground" : "text-muted-foreground",
+              c.unread > 0 && !active
+                ? "font-medium text-foreground"
+                : "text-muted-foreground",
             )}
           >
             {c.lastMine && <span className="text-primary">You: </span>}
-            {c.lastFileName ? `📎 ${c.lastFileName}` : c.lastText || "—"}
+            {c.lastFileName ?? c.lastText ?? "No messages yet"}
           </span>
           {c.unread > 0 && (
-            <span className="ml-auto shrink-0 rounded-full bg-[var(--neon-2)] px-1.5 font-mono text-[9px] font-bold text-background">
+            <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 font-mono text-[9px] font-bold text-primary-foreground">
               {c.unread > 9 ? "9+" : c.unread}
             </span>
           )}
@@ -253,25 +431,40 @@ type DmGroup = NonNullable<
 
 function GroupRow({
   group,
+  active,
   onOpen,
 }: {
   group: DmGroup;
+  active: boolean;
   onOpen: (groupId: Id<"dmGroups">, name: string) => void;
 }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(group._id, group.name)}
-      className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-muted/60"
+      aria-current={active ? "true" : undefined}
+      className={cn(
+        "group flex w-full items-center gap-3 rounded-xl border px-2.5 py-2.5 text-left transition-colors",
+        active
+          ? "border-primary/40 bg-primary/10"
+          : "border-transparent hover:border-border hover:bg-muted/50",
+      )}
     >
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-primary/25 bg-primary/12 text-primary">
         <Users className="size-4" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="truncate text-xs font-bold">{group.name}</span>
+        <span className="flex items-baseline gap-2">
+          <span
+            className={cn(
+              "truncate text-xs font-bold",
+              active ? "text-primary" : "text-foreground",
+            )}
+          >
+            {group.name}
+          </span>
           <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground">
-            {timeAgo(group.lastAt)}
+            {formatChatTime(group.lastAt)}
           </span>
         </span>
         <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
@@ -293,11 +486,11 @@ function StartChat({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex gap-2 px-3 pt-3">
+      <div className="grid grid-cols-2 gap-1.5 border-b border-border/60 p-2.5">
         <Button
           size="sm"
           variant={mode === "dm" ? "default" : "outline"}
-          className="h-8 flex-1 text-xs"
+          className="h-8 text-xs"
           onClick={() => setMode("dm")}
         >
           Direct message
@@ -305,7 +498,7 @@ function StartChat({
         <Button
           size="sm"
           variant={mode === "group" ? "default" : "outline"}
-          className="h-8 flex-1 gap-1.5 text-xs"
+          className="h-8 gap-1.5 text-xs"
           onClick={() => setMode("group")}
         >
           <Users className="size-3.5" /> Group chat
@@ -346,6 +539,7 @@ function PickDm({ onPick }: { onPick: (tag: string) => void }) {
             if (e.target.value === "011") setFlashing(true);
           }}
           placeholder="Find a @tag…"
+          aria-label="Find a member by tag"
           className={cn("pl-9 font-mono text-xs", flashing && "neon-011-flicker")}
           autoFocus
         />
@@ -364,7 +558,7 @@ function PickDm({ onPick }: { onPick: (tag: string) => void }) {
             onClick={() => onPick(u.tag)}
             className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/60"
           >
-            <TagAvatar tag={u.tag} image={u.image} className="size-8 text-[9px]" />
+            <TagAvatar tag={u.tag} image={u.image} name={u.name} className="size-8 text-[9px]" />
             <span className="min-w-0">
               <span className="block truncate font-mono text-xs font-semibold">{u.tag}</span>
               {u.name && (
@@ -433,11 +627,12 @@ function CreateGroup({
         onChange={(e) => setName(e.target.value)}
         placeholder="Group name…"
         maxLength={60}
+        aria-label="Group name"
         className="mb-2 text-sm"
         autoFocus
       />
       <p className="mb-2 px-1 text-[11px] text-muted-foreground">
-        Pick members ({picked.size} selected) — you'll be the group owner.
+        Pick members ({picked.size} selected) — you&apos;ll be the group owner.
       </p>
       {(users ?? []).length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">
@@ -449,14 +644,15 @@ function CreateGroup({
             key={u._id}
             type="button"
             onClick={() => toggle(u._id)}
+            aria-pressed={picked.has(u._id)}
             className={cn(
               "flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors",
               picked.has(u._id) ? "bg-primary/10" : "hover:bg-muted/60",
             )}
           >
-            <TagAvatar tag={u.tag} image={u.image} className="size-8 text-[9px]" />
-            <span className="min-w-0">
-              <span className="block truncate font-mono text-xs font-semibold">{u.tag}</span>
+            <TagAvatar tag={u.tag} image={u.image} name={u.name} className="size-8 text-[9px]" />
+            <span className="min-w-0 truncate font-mono text-xs font-semibold">
+              {u.tag}
             </span>
             <span
               className={cn(
@@ -479,8 +675,34 @@ function CreateGroup({
   );
 }
 
+// ── Thread placeholder (wide layout, nothing selected) ─────────────────────
+
+function ThreadPlaceholder() {
+  return (
+    <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 p-8 text-center">
+      <span className="flex size-14 items-center justify-center rounded-2xl border border-border bg-card/60 text-muted-foreground">
+        <MessagesSquare className="size-6" />
+      </span>
+      <p className="text-sm font-semibold">Pick a conversation</p>
+      <p className="max-w-xs text-xs leading-5 text-muted-foreground">
+        Select a thread on the left, or start a new one. Messages sync through
+        cloud storage, so a conversation follows you across devices.
+      </p>
+    </div>
+  );
+}
+
 // ── Thread view ─────────────────────────────────────────────────────────────
-function ThreadView({ thread, onBack }: { thread: ChatThread; onBack: () => void }) {
+
+function ThreadView({
+  thread,
+  onBack,
+  hideBackOnDesktop,
+}: {
+  thread: ChatThread;
+  onBack: () => void;
+  hideBackOnDesktop: boolean;
+}) {
   const { user } = useAuth();
   const { openComposer } = useComposer();
   const sendMessage = useMutation(api.messages.sendMessage);
@@ -504,23 +726,59 @@ function ThreadView({ thread, onBack }: { thread: ChatThread; onBack: () => void
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [morseOpen, setMorseOpen] = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const myId = user?._id;
+  const [fixerOpen, setFixerOpen] = useState(false);
+  const [showJump, setShowJump] = useState(false);
 
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+  const markedCount = useRef(-1);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const myId = user?._id;
+  const roomName = isGroup ? thread.name : thread.tag;
+
+  const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  };
+
+  // Mark the thread read once per new batch of messages, not on every render.
   useEffect(() => {
     if (messages === undefined) return;
     if (thread.kind === "group") return; // groups have no per-tag read marker yet
-    // Failure here is not actionable for the user (the thread still renders)
-    // but an uncaught rejection would still surface as a runtime error.
+    if (markedCount.current === messages.length) return;
+    markedCount.current = messages.length;
+    // Failure here is not actionable for the user (the thread still renders).
     void markThreadRead({ otherTag: thread.tag }).catch(() => undefined);
   }, [messages, thread, markThreadRead]);
 
+  // Follow the conversation only when the reader is already at the bottom, so
+  // scrolling back through history is never yanked away by an incoming message.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages?.length]);
+    if (messages === undefined) return;
+    if (!stickToBottom.current) return;
+    const frame = requestAnimationFrame(() => scrollToBottom("auto"));
+    return () => cancelAnimationFrame(frame);
+  }, [messages]);
 
-  const send = async () => {
-    const body = text.trim();
+  // Auto-grow the composer up to a comfortable ceiling.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
+  }, [text]);
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stickToBottom.current = distance < 120;
+    setShowJump(distance > 240);
+  };
+
+  const send = async (override?: string) => {
+    const body = (override ?? text).trim();
     if (!body || sending) return;
     setSending(true);
     try {
@@ -530,6 +788,8 @@ function ThreadView({ thread, onBack }: { thread: ChatThread; onBack: () => void
         await sendMessage({ toTag: thread.tag, body });
       }
       setText("");
+      stickToBottom.current = true;
+      requestAnimationFrame(() => scrollToBottom("smooth"));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Send failed");
     } finally {
@@ -537,141 +797,315 @@ function ThreadView({ thread, onBack }: { thread: ChatThread; onBack: () => void
     }
   };
 
-  const roomName = isGroup ? thread.name : thread.tag;
+  /**
+   * Quick Morse toggle inside the composer.
+   *
+   * One press flips the draft between English and Morse (the direction is
+   * guessed from the text), so the translator is part of writing a message
+   * rather than a modal detour. The dialog is still available for pasting
+   * longer text and hearing the live output.
+   */
+  const quickMorse = () => {
+    if (!text.trim()) {
+      setMorseOpen(true);
+      return;
+    }
+    const converted = convertDraft(text);
+    setText(converted);
+    toast.success(
+      looksLikeMorse(text) ? "Decoded to English" : "Converted to Morse code",
+    );
+  };
+
+  const subtitle = isGroup
+    ? "group chat"
+    : other?.bio
+      ? other.bio.slice(0, 56)
+      : "view profile";
+
+  const ready = messages !== undefined;
+  const list = messages ?? [];
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-2 border-b border-border/70 px-3 py-2.5">
+      {/* ── Room header ─────────────────────────────────────────────── */}
+      <div className="flex items-center gap-2 border-b border-border/70 bg-background/60 px-2.5 py-2.5 backdrop-blur">
         <Button
           size="icon"
           variant="ghost"
-          className="size-8 shrink-0"
+          className={cn("size-8 shrink-0", hideBackOnDesktop && "lg:hidden")}
           onClick={onBack}
           aria-label="Back to conversations"
         >
           <ArrowLeft className="size-4" />
         </Button>
+
         {isGroup ? (
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-primary/25 bg-primary/12 text-primary">
               <Users className="size-4" />
             </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-bold text-primary">
-                {roomName}
-              </span>
-              <span className="block text-[10px] text-muted-foreground">
-                group chat
-              </span>
-            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold text-primary">{roomName}</p>
+              <p className="truncate text-[10px] text-muted-foreground">{subtitle}</p>
+            </div>
           </div>
         ) : (
           <Link
             to={`/dashboard/u/${encodeURIComponent(thread.tag)}`}
-            className="flex min-w-0 items-center gap-2.5"
+            className="flex min-w-0 items-center gap-2.5 rounded-lg px-0.5 py-0.5 transition-colors hover:bg-muted/40"
           >
-            <TagAvatar tag={thread.tag} image={other?.image} className="size-9 text-[10px]" />
-            <span className="min-w-0">
-              <span className="block truncate font-mono text-sm font-semibold text-primary">
+            <TagAvatar
+              tag={thread.tag}
+              image={other?.image}
+              name={other?.name}
+              className="size-9 text-[10px]"
+            />
+            <div className="min-w-0">
+              <p className="truncate font-mono text-sm font-semibold text-primary">
                 {thread.tag}
-              </span>
-              <span className="block text-[10px] text-muted-foreground">
-                {other?.bio ? other.bio.slice(0, 44) : "view profile"}
-              </span>
-            </span>
+              </p>
+              <p className="truncate text-[10px] text-muted-foreground">{subtitle}</p>
+            </div>
           </Link>
         )}
-        {/* The Morse translator lives here, in the room's top bar — never
-            inline with the messages. */}
+
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <MorseTranslatorButton onOpen={() => setMorseOpen(true)} />
+          <Button
+            size="icon"
+            variant="outline"
+            className="size-8 border-primary/40 text-primary hover:bg-primary/10"
+            onClick={() => setMorseOpen(true)}
+            aria-label="Open the Morse code translator"
+            title="Morse code translator"
+          >
+            <Radio className="size-4" />
+          </Button>
           <Button
             size="icon"
             variant="outline"
             className="size-8"
-            onClick={() => openComposer({ dmTag: thread.kind === "group" ? thread.name : thread.tag })}
+            onClick={() =>
+              openComposer({ dmTag: thread.kind === "group" ? thread.name : thread.tag })
+            }
             aria-label="Drop a file into this chat"
+            title="Attach a drop"
           >
             <Paperclip className="size-3.5" />
           </Button>
         </div>
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-2.5 p-3">
-          {messages === undefined ? (
-            <div className="flex h-24 items-center justify-center text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-            </div>
-          ) : messages.length === 0 ? (
-            <div className="py-10 text-center">
-              <p className="text-sm font-medium">
-                {isGroup ? `Say hi to the ${roomName} crew` : `Say hi to ${roomName}`}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Text, Morse, or drop a file — PIN-locked drops supported.
-              </p>
-            </div>
-          ) : (
-            messages.map((m) => (
-              <Bubble
-                key={m._id}
-                message={m}
-                mine={myId !== undefined && m.fromId === myId}
-                showSender={isGroup || !mineCheck(m, myId)}
-              />
-            ))
-          )}
-          <div ref={bottomRef} />
-        </div>
-      </ScrollArea>
+      {/* ── Feed ────────────────────────────────────────────────────── */}
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          className="h-full min-h-0 overflow-y-auto overscroll-contain scroll-smooth"
+          aria-live="polite"
+          aria-relevant="additions"
+        >
+          <div className="flex flex-col gap-1 px-3 py-3">
+            {!ready ? (
+              <MessageSkeleton />
+            ) : list.length === 0 ? (
+              <div className="py-12 text-center">
+                <span className="mx-auto mb-2 flex size-12 items-center justify-center rounded-2xl border border-border bg-card/60 text-muted-foreground">
+                  <MessagesSquare className="size-5" />
+                </span>
+                <p className="text-sm font-medium">
+                  {isGroup ? `Say hi to the ${roomName} crew` : `Say hi to ${roomName}`}
+                </p>
+                <p className="mx-auto mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
+                  Text, Morse or a file — PIN-locked drops are supported.
+                </p>
+              </div>
+            ) : (
+              list.map((message, index) => {
+                const previous = index > 0 ? list[index - 1] : undefined;
+                const next = index < list.length - 1 ? list[index + 1] : undefined;
+                const newDay =
+                  !previous || !sameDay(previous.createdAt, message.createdAt);
+                const mine = myId !== undefined && message.fromId === myId;
+                const grouped =
+                  !newDay &&
+                  !!previous &&
+                  previous.fromId === message.fromId &&
+                  message.createdAt - previous.createdAt < GROUP_WINDOW_MS;
+                const lastInGroup =
+                  newDay ||
+                  !next ||
+                  next.fromId !== message.fromId ||
+                  next.createdAt - message.createdAt >= GROUP_WINDOW_MS;
 
-      <div className="flex items-center gap-2 border-t border-border/70 p-2.5">
-        <Input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && void send()}
-          placeholder={`Message ${roomName}`}
-          className="flex-1 bg-muted/40 text-sm"
-        />
-        <Button
-          size="icon"
-          variant="outline"
-          className="size-10 shrink-0"
-          onClick={() => openComposer({ dmTag: thread.kind === "group" ? thread.name : thread.tag })}
-          aria-label="Attach a drop"
-        >
-          <Paperclip className="size-4" />
-        </Button>
-        <Button
-          size="icon"
-          className="size-10 shrink-0"
-          disabled={!text.trim() || sending}
-          onClick={() => void send()}
-          aria-label="Send"
-        >
-          {sending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-        </Button>
+                return (
+                  <div key={message._id} className="contents">
+                    {newDay && (
+                      <div className="sticky top-1 z-[1] my-2 flex justify-center">
+                        <span className="rounded-full border border-border/70 bg-background/90 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-widest text-muted-foreground backdrop-blur">
+                          {formatDayLabel(message.createdAt)}
+                        </span>
+                      </div>
+                    )}
+                    <Bubble
+                      message={message}
+                      mine={mine}
+                      showAuthor={isGroup && !mine && !grouped}
+                      grouped={grouped}
+                      tail={lastInGroup}
+                    />
+                  </div>
+                );
+              })
+            )}
+            <div className="h-1" />
+          </div>
+        </div>
+
+        {showJump && (
+          <button
+            type="button"
+            onClick={() => {
+              stickToBottom.current = true;
+              scrollToBottom("smooth");
+            }}
+            className="absolute bottom-3 right-3 z-[2] flex items-center gap-1.5 rounded-full border border-primary/40 bg-background/95 px-3 py-1.5 font-mono text-[10px] font-semibold text-primary shadow-lg backdrop-blur transition-colors hover:bg-primary/10"
+            aria-label="Jump to the latest message"
+          >
+            <ArrowDown className="size-3.5" /> Latest
+          </button>
+        )}
       </div>
 
-      {/* The dedicated Morse translator modal — isolated from the feed. */}
-      <MorseTranslator open={morseOpen} onOpenChange={setMorseOpen} />
+      {/* ── Composer ────────────────────────────────────────────────── */}
+      <div className="border-t border-border/70 bg-background/70 p-2.5">
+        <div className="flex items-end gap-1.5">
+          <div className="relative min-w-0 flex-1">
+            <textarea
+              ref={textareaRef}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey) return;
+                if (event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                void send();
+              }}
+              placeholder={`Message ${roomName}`}
+              aria-label={`Message ${roomName}`}
+              rows={1}
+              maxLength={4000}
+              className="block max-h-36 w-full resize-none rounded-xl border border-border bg-muted/30 px-3 py-2.5 pr-14 text-sm leading-5 outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus:bg-background"
+            />
+            {text.length > 3500 && (
+              <span className="pointer-events-none absolute bottom-1 right-2 font-mono text-[9px] text-muted-foreground">
+                {text.length}/4000
+              </span>
+            )}
+          </div>
+          <Button
+            size="icon"
+            variant="outline"
+            className="size-9 shrink-0"
+            onClick={quickMorse}
+            aria-label="Convert the draft to or from Morse code"
+            title="Convert draft ↔ Morse"
+          >
+            <Radio className="size-4" />
+          </Button>
+          <GrammarFixerButton
+            onOpen={() => setFixerOpen(true)}
+            disabled={!text.trim()}
+          />
+          <Button
+            size="icon"
+            variant="outline"
+            className="size-9 shrink-0"
+            onClick={() =>
+              openComposer({ dmTag: thread.kind === "group" ? thread.name : thread.tag })
+            }
+            aria-label="Attach a drop"
+            title="Attach a drop"
+          >
+            <Paperclip className="size-4" />
+          </Button>
+          <Button
+            size="icon"
+            className="size-9 shrink-0"
+            disabled={!text.trim() || sending}
+            onClick={() => void send()}
+            aria-label="Send message"
+          >
+            {sending ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <Send className="size-4" />
+            )}
+          </Button>
+        </div>
+        <p className="mt-1 px-1 font-mono text-[9px] text-muted-foreground">
+          Enter sends · Shift+Enter adds a line · the wand fixes grammar and tone
+        </p>
+      </div>
+
+      {/* Only rendered when opened — the translator is never part of the feed. */}
+      <MorseTranslator
+        // Remounted per open so it always starts from the live draft.
+        key={morseOpen ? "morse-open" : "morse-closed"}
+        open={morseOpen}
+        onOpenChange={setMorseOpen}
+        initialText={text}
+        onInsert={(value) => setText(value)}
+      />
+
+      <GrammarFixerDialog
+        open={fixerOpen}
+        onOpenChange={setFixerOpen}
+        draft={text}
+        context={`${isGroup ? "group chat" : "direct message"} to ${roomName}`}
+        onApply={(value) => setText(value)}
+        onSend={(value) => void send(value)}
+      />
     </div>
   );
 }
 
-function mineCheck(m: Message, myId: string | undefined): boolean {
-  return myId !== undefined && m.fromId === myId;
+function MessageSkeleton() {
+  return (
+    <div className="space-y-3 py-4" aria-hidden="true">
+      {[0, 1, 2, 3].map((index) => (
+        <div
+          key={index}
+          className={cn("flex", index % 2 === 0 ? "justify-start" : "justify-end")}
+        >
+          <span
+            className={cn(
+              "h-9 animate-pulse rounded-2xl bg-muted/50",
+              index % 2 === 0 ? "w-2/3" : "w-1/2",
+            )}
+          />
+        </div>
+      ))}
+    </div>
+  );
 }
+
+// ── Message bubble ─────────────────────────────────────────────────────────
 
 function Bubble({
   message: m,
   mine,
-  showSender,
+  showAuthor,
+  grouped,
+  tail,
 }: {
   message: Message;
   mine: boolean;
-  showSender: boolean;
+  showAuthor: boolean;
+  /** Part of a run of messages from the same sender within five minutes. */
+  grouped: boolean;
+  /** Last bubble in a run — the one that gets the tail radius. */
+  tail: boolean;
 }) {
   const verifyPin = useMutation(api.posts.verifyMessagePin);
   const deleteForMe = useMutation(api.messages.deleteMessageForMe);
@@ -712,10 +1146,7 @@ function Bubble({
   };
 
   const a = m.attachment;
-  const time = new Date(m.createdAt).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const time = formatClock(m.createdAt);
 
   const tryUnlock = async () => {
     setError(null);
@@ -746,74 +1177,91 @@ function Bubble({
   return (
     <div
       className={cn(
-        "group max-w-[88%] flex flex-col",
+        "group/bubble flex max-w-[88%] flex-col sm:max-w-[72%]",
         mine ? "self-end items-end" : "self-start items-start",
+        grouped ? "mt-0" : "mt-2",
       )}
     >
-      <div className="flex items-center gap-1.5 px-1">
-        {showSender && (
-          <span
-            className={cn(
-              "font-mono text-[10px]",
-              mine ? "text-primary" : "text-muted-foreground",
-            )}
-          >
-            {m.fromTag}
-          </span>
-        )}
-        <span className="text-[10px] text-muted-foreground/60">{time}</span>
-        {mine && (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              asChild
-              aria-label="Message actions"
-              className="opacity-60 transition-opacity hover:opacity-100 focus:outline-none"
-            >
-              <button
-                type="button"
+      {(showAuthor || !grouped) && (
+        <div
+          className={cn(
+            "flex items-center gap-1.5 px-1 pb-0.5",
+            mine ? "flex-row-reverse" : "flex-row",
+          )}
+        >
+          {showAuthor && (
+            <span className="font-mono text-[10px] text-muted-foreground">
+              {m.fromTag}
+            </span>
+          )}
+          {!grouped && (
+            <span className="font-mono text-[10px] text-muted-foreground/60">
+              {time}
+            </span>
+          )}
+          {mine && (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                asChild
                 aria-label="Message actions"
-                className="rounded p-0.5 text-muted-foreground outline-none hover:text-primary"
+                className="opacity-0 transition-opacity focus:opacity-100 group-hover/bubble:opacity-100"
               >
-                <EllipsisVertical className="size-3.5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align={mine ? "end" : "start"}>
-              <DropdownMenuItem onClick={() => void hideForMe()}>
-                Delete for me
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => void purgeForEveryone()}
-              >
-                Delete for everyone
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
+                <button
+                  type="button"
+                  aria-label="Message actions"
+                  className="rounded p-0.5 text-muted-foreground outline-none hover:text-primary"
+                >
+                  <EllipsisVertical className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => void hideForMe()}>
+                  Delete for me
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onClick={() => void purgeForEveryone()}
+                >
+                  Delete for everyone
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      )}
 
       {m.body && (
         <div
           className={cn(
-            "mt-1 rounded-2xl px-3.5 py-2 text-sm leading-6",
+            "whitespace-pre-wrap break-words rounded-2xl border px-3.5 py-2 text-sm leading-6 shadow-sm",
             mine
-              ? "rounded-br-md border border-primary/30 bg-primary/15"
-              : "rounded-bl-md border border-border bg-card",
+              ? "border-primary/30 bg-primary/15 text-foreground"
+              : "border-border bg-card text-foreground",
+            mine && tail && "rounded-br-md",
+            !mine && tail && "rounded-bl-md",
+            !tail && (mine ? "rounded-br-2xl" : "rounded-bl-2xl"),
           )}
         >
           {m.body}
+          {grouped && (
+            <span
+              className={cn(
+                "ml-1.5 inline-block translate-y-0.5 font-mono text-[9px] text-muted-foreground/60",
+              )}
+            >
+              {time}
+            </span>
+          )}
         </div>
       )}
 
       {a && (
-        <div className="mt-1 w-56 overflow-hidden rounded-2xl border border-border bg-card">
+        <div className="mt-1 w-60 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
           <div className="relative aspect-video bg-black/40">
             {a.thumb ? (
               <img src={a.thumb} alt={a.fileName} className="size-full object-cover" />
             ) : (
-              <div className="flex size-full items-center justify-center">
-                {iconEl}
-              </div>
+              <div className="flex size-full items-center justify-center">{iconEl}</div>
             )}
             {a.pinHash && (
               <span className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1 text-[var(--neon-2)]">
@@ -876,3 +1324,4 @@ function Bubble({
     </div>
   );
 }
+

@@ -15,6 +15,7 @@ import {
   updateAccountMeta,
   createAccountSlot,
   type SwitchAccount,
+  type SwitchResult,
 } from "@/lib/accounts";
 
 /**
@@ -45,7 +46,7 @@ interface AccountContextValue {
     id: string,
     /** Id of the signed-in account, snapshotted before the swap. */
     currentId?: string | null,
-  ) => "switched" | "needs-signin" | "missing";
+  ) => SwitchResult;
   /** "+ Add Account" modal visibility. */
   addOpen: boolean;
   setAddOpen: (open: boolean) => void;

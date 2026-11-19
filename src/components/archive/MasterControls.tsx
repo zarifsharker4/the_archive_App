@@ -13,6 +13,7 @@ import {
   Trash2,
   UserMinus,
   Users2,
+  Wand2,
 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -551,6 +552,9 @@ export function MasterKeySection() {
   const harringtonKey = useQuery(api.masterApiKey.getHarringtonKey);
   const setHarringtonKey = useMutation(api.masterApiKey.setHarringtonKey);
   const removeHarringtonKey = useMutation(api.masterApiKey.removeHarringtonKey);
+  const grammarFixerKey = useQuery(api.masterApiKey.getGrammarFixerKey);
+  const setGrammarFixerKey = useMutation(api.masterApiKey.setGrammarFixerKey);
+  const removeGrammarFixerKey = useMutation(api.masterApiKey.removeGrammarFixerKey);
   const keyOverview = useQuery(api.masterApiKey.getKeyOverview);
   const [apiSaving] = useState(false);
 
@@ -580,6 +584,28 @@ export function MasterKeySection() {
             setKey={setSystemOpenRouterKey}
             removeKey={removeSystemOpenRouterKey}
             saving={apiSaving}
+          />
+        </div>
+
+        <div className="border-t border-border pt-4">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
+            <Wand2 className="size-3.5 text-primary" />
+            Grammar &amp; Emotion Fixer Key
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Optional dedicated OpenRouter key for the DM composer&apos;s grammar
+            and tone fixer. Leave it empty to keep using the system-wide
+            OpenRouter key above — the fixer falls back automatically.
+          </p>
+          <SystemApiKeyManager
+            currentKey={grammarFixerKey}
+            setKey={setGrammarFixerKey}
+            removeKey={removeGrammarFixerKey}
+            saving={apiSaving}
+            title="Grammar & Emotion Fixer key"
+            placeholder="sk-or-v1-…"
+            hint="(dedicated OpenRouter key, optional)"
+            note="Used only by the messaging Grammar & Emotion Fixer. When empty, the fixer uses OPENROUTER_API_KEY or the system-wide key above. A dedicated key keeps that spend separable from the assistants."
           />
         </div>
 
@@ -627,6 +653,14 @@ export function MasterKeySection() {
                 ? "deployment key bound"
                 : keyOverview.harrington
                   ? "master key saved"
+                  : "no key configured"}
+            </p>
+            <p>
+              Grammar &amp; Emotion Fixer (OpenRouter):{" "}
+              {keyOverview.grammarFixer
+                ? "dedicated master key saved"
+                : keyOverview.deployment.grammarFixer
+                  ? "deployment key bound (fallback allowed)"
                   : "no key configured"}
             </p>
           </div>

@@ -135,6 +135,58 @@ export const readHarringtonKey = internalQuery({
 });
 
 /**
+ * The Grammar & Emotion Fixer's dedicated key (Dungeon Master only).
+ *
+ * Deliberately separate from `openrouterApiKey`: the fixer is an optional
+ * messaging utility, and an owner may want its spend on its own credential.
+ * When this is empty the fixer transparently uses the existing system key
+ * (see `convex/grammarFixer.ts`), so nothing needs configuring by default.
+ */
+export const setGrammarFixerKey = mutation({
+  args: { key: v.string() },
+  handler: async (ctx, args) => {
+    const userId = await requireMasterOwner(ctx);
+    const clean = args.key.trim();
+    if (clean.length < 16) {
+      throw new Error("That does not look like a full API key.");
+    }
+    await ctx.db.patch(userId, { grammarFixerApiKey: clean });
+    return { success: true };
+  },
+});
+
+export const removeGrammarFixerKey = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireMasterOwner(ctx);
+    await ctx.db.patch(userId, { grammarFixerApiKey: undefined });
+    return { success: true };
+  },
+});
+
+/** Read the dedicated fixer key (Dungeon Master only; null for everyone else). */
+export const getGrammarFixerKey = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const user = await ctx.db.get(userId);
+    if (!user || !isMaster(user)) return null;
+    return user.grammarFixerApiKey ?? null;
+  },
+});
+
+/** Server-only read of the dedicated fixer key, for `grammarFixer.fixMessage`. */
+export const readGrammarFixerKey = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<string | null> => {
+    const user = await findOwnerUser(ctx.db);
+    const key = (user?.grammarFixerApiKey ?? "").trim();
+    return key.length > 0 ? key : null;
+  },
+});
+
+/**
  * Which master keys exist, for the Dungeon Master's own key manager.
  *
  * Booleans and masked hints only — enough for the owner to see that all four
@@ -159,6 +211,7 @@ export const getKeyOverview = query({
     return {
       openrouter: mask(user.openrouterApiKey),
       harrington: mask(user.harringtonApiKey),
+      grammarFixer: mask(user.grammarFixerApiKey),
       // Deployment-bound keys are never readable by anyone; they are reported
       // as a presence flag so the owner can tell "bound" from "missing".
       deployment: {
@@ -179,6 +232,11 @@ export const getKeyOverview = query({
         ),
         harrington: Boolean(
           (process.env.HARRINGTON_AI_API_KEY ?? "").trim(),
+        ),
+        grammarFixer: Boolean(
+          (process.env.GRAMMAR_FIXER_OPENROUTER_KEY ??
+            process.env.OPENROUTER_API_KEY ??
+            "").trim(),
         ),
       },
     };

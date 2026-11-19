@@ -43,6 +43,7 @@ export const currentUser = query({
       ...user,
       openrouterApiKey: undefined,
       harringtonApiKey: undefined,
+      grammarFixerApiKey: undefined,
       aiKeys: undefined,
     };
   },

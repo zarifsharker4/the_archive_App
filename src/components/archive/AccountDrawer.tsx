@@ -10,7 +10,8 @@ import {
 import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useAccounts } from "@/lib/account-context";
-import { addAccount } from "@/lib/accounts";
+import { addAccount, clearAccountSwitchMarker, isGuestAccountTag } from "@/lib/accounts";
+import { endGuestSession, isGuestUser } from "@/lib/guest-session";
 import { RoleBadge, SlotAvatar, TagAvatar } from "./bits";
 import { AddAccountModal } from "./AddAccountModal";
 import { SelfDeleteCard } from "./AccountPurge";
@@ -248,6 +249,12 @@ export function AccountDrawer({
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const { accounts, remove, switchTo } = useAccounts();
+  const leaveGuest = useMutation(api.guestCleanup.leave);
+
+  // A guest session is temporary by definition. Every exit below treats it
+  // differently from a real account: the throwaway identity is deleted on the
+  // server and every local trace of it is wiped before anything else happens.
+  const guest = isGuestUser(user);
 
   // Bottom-sheet sizing: 80% of the screen initially, drag up to full screen.
   // The two snap points are fractions the vaul drawer understands natively —
@@ -256,6 +263,8 @@ export function AccountDrawer({
   // dragging up from 80% expands it full-screen.
   const [snap, setSnap] = useState<number | string | null>(ACCOUNT_SNAP_POINTS[0]);
   const [loggingOut, setLoggingOut] = useState(false);
+  // Which saved slot is currently being restored (one tap at a time).
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
   // Inline "Edit Account" panel (display name + profile picture).
   const [editing, setEditing] = useState(false);
 
@@ -266,7 +275,7 @@ export function AccountDrawer({
   // throwaways, so they never get a permanent slot.
   useEffect(() => {
     if (!user?._id || !user.tag) return;
-    if (/^@?guest_/i.test(user.tag)) return;
+    if (isGuestAccountTag(user.tag)) return;
     addAccount(String(user._id), user.tag, user.role ?? "free");
   }, [user?._id, user?.tag, user?.role]);
 
@@ -290,7 +299,24 @@ export function AccountDrawer({
     if (loggingOut) return;
     setLoggingOut(true);
     try {
+      if (guest) {
+        // Guests leave nothing behind: the server-side row and everything it
+        // created are swept, then the local session is destroyed.
+        await endGuestSession({
+          leave: () => leaveGuest({}),
+          signOut: () => signOut(),
+        });
+        clearAccountSwitchMarker();
+        toast.success("Guest session ended", {
+          description:
+            "The temporary account and everything it created were deleted.",
+        });
+        onOpenChange(false);
+        navigate("/", { replace: true });
+        return;
+      }
       await signOut();
+      clearAccountSwitchMarker();
       toast.success("Logged out", {
         description: "Your local vault and saved drops stay on this device.",
       });
@@ -304,6 +330,54 @@ export function AccountDrawer({
   };
 
   /**
+   * Restore a saved slot.
+   *
+   * A guest is torn down first (server sweep + local purge) so the switch can
+   * never inherit guest tokens or leave the throwaway row behind. The result is
+   * handled explicitly: `expired` / `needs-signin` route to the sign-in screen
+   * for that account, and no failure path falls back to a guest session.
+   */
+  const handleSwitch = async (accountId: string) => {
+    if (switchingId) return;
+    setSwitchingId(accountId);
+    try {
+      if (guest) {
+        await endGuestSession({
+          leave: () => leaveGuest({}),
+          signOut: () => signOut(),
+        });
+      }
+      const result = switchTo(accountId, guest ? null : user?._id);
+      if (result === "switched") return; // the page is reloading
+      if (result === "needs-signin" || result === "expired") {
+        handleClose(false);
+        navigate(
+          `/auth?flow=signIn&reason=${result}&returnTo=${encodeURIComponent("/dashboard")}`,
+        );
+        toast.info(
+          result === "expired"
+            ? "Sign in again for that account"
+            : "Sign in to finish adding this account",
+          {
+            description:
+              result === "expired"
+                ? "Its saved session on this device has expired. You are not being signed in as a guest."
+                : "This slot has no saved session on this device yet.",
+          },
+        );
+        return;
+      }
+      if (result === "current") {
+        toast.info("That account is already active");
+        return;
+      }
+      toast.error("That saved account is no longer on this device");
+    } finally {
+      setSwitchingId(null);
+    }
+  };
+
+  /**
    * "Add Account" → the standard auth chooser (Google, GitHub, Guest).
    *
    * The live session is snapshotted into its own slot *before* leaving: Convex
@@ -311,8 +385,19 @@ export function AccountDrawer({
    * would overwrite the only snapshot this device holds and the account being
    * left could never be switched back to.
    */
-  const startAddAccount = () => {
-    if (user?._id && user.tag) {
+  const startAddAccount = async () => {
+    if (guest) {
+      // Adding a real account replaces the guest session entirely, so the
+      // temporary identity is destroyed rather than left to expire server-side.
+      await endGuestSession({
+        leave: () => leaveGuest({}),
+        signOut: () => signOut(),
+      });
+      handleClose(false);
+      navigate("/auth?flow=signIn", { replace: false });
+      return;
+    }
+    if (user?._id && user.tag && !isGuestAccountTag(user.tag)) {
       try {
         addAccount(String(user._id), user.tag, user.role ?? "free");
       } catch {
@@ -373,12 +458,19 @@ export function AccountDrawer({
                   <span className="rounded-full bg-primary/15 px-1.5 py-px font-mono text-[9px] uppercase tracking-wider text-primary">
                     active
                   </span>
+                  {guest && (
+                    <span className="rounded-full bg-[var(--neon-2)]/15 px-1.5 py-px font-mono text-[9px] uppercase tracking-wider text-[var(--neon-2)]">
+                      temporary
+                    </span>
+                  )}
                 </p>
                 {user?.name && (
                   <p className="truncate text-xs text-foreground">{user.name}</p>
                 )}
                 <p className="truncate text-[11px] text-muted-foreground">
-                  {user?.email ?? "local session"}
+                  {guest
+                    ? "guest session · deleted when you leave"
+                    : (user?.email ?? "local session")}
                 </p>
               </div>
               {user && <RoleBadge user={user} />}
@@ -441,21 +533,14 @@ export function AccountDrawer({
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-7 shrink-0 text-[11px]"
-                            onClick={() => {
-                              const result = switchTo(acct.id, user?._id);
-                              if (result === "needs-signin") {
-                                // A placeholder slot (name + avatar, never signed
-                                // in here) is finished by signing in, not by a
-                                // silent sign-out of the current account.
-                                handleClose(false);
-                                navigate("/auth?flow=signIn", { replace: false });
-                                toast.info("Sign in to finish adding this account", {
-                                  description: `${acct.tag} has no saved session on this device yet.`,
-                                });
-                              }
-                            }}
+                            className="h-7 shrink-0 gap-1 text-[11px]"
+                            disabled={switchingId !== null}
+                            aria-label={`Switch to ${acct.tag}`}
+                            onClick={() => void handleSwitch(acct.id)}
                           >
+                            {switchingId === acct.id ? (
+                              <Loader2 className="size-3 animate-spin" />
+                            ) : null}
                             Switch
                           </Button>
                           <button
@@ -477,12 +562,13 @@ export function AccountDrawer({
 
           {/* ── Add Account → standard auth chooser ────────────────────── */}
           <div className="px-4 pt-3">
-            <Button className="w-full gap-2" onClick={startAddAccount}>
+            <Button className="w-full gap-2" onClick={() => void startAddAccount()}>
               <UserPlus className="size-4" /> Add Account
             </Button>
             <p className="mt-1 text-center text-[10px] text-muted-foreground">
-              Continue with Google, GitHub or Guest — the new account lands in
-              this tray, ready for one-tap switching.
+              {guest
+                ? "Signing in replaces this temporary session — the guest account is deleted first."
+                : "Continue with Google or GitHub — the new account lands in this tray, ready for one-tap switching."}
             </p>
           </div>
 
@@ -499,12 +585,14 @@ export function AccountDrawer({
               ) : (
                 <LogOut className="size-4" />
               )}
-              Log Out
+              {guest ? "End Guest Session" : "Log Out"}
             </Button>
             <p
               className="mt-1 text-center text-[10px] text-muted-foreground"
             >
-              Ends this session. Local vault, chats and drops are kept.
+              {guest
+                ? "Deletes the temporary account and everything it created, immediately and permanently."
+                : "Ends this session. Local vault, chats and drops are kept."}
             </p>
             {/* Delete My Account — the absolute purge, and now its only home.
                 It was removed from the standard Settings panel (redundant

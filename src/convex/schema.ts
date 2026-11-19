@@ -141,6 +141,11 @@ const schema = defineSchema(
       // separate field from `openrouterApiKey` because the two providers have
       // different endpoints, and surfaced only through Master-gated queries.
       harringtonApiKey: v.optional(v.string()),
+      // Dedicated key for the messaging Grammar & Emotion Fixer. Optional: when
+      // empty, the fixer falls back to the deployment's existing OpenRouter key
+      // (see `convex/grammarFixer.ts`). A dedicated key keeps the fixer's spend
+      // separable from the assistants without touching global configuration.
+      grammarFixerApiKey: v.optional(v.string()),
       // ── Bring-your-own AI keys (see `convex/aiUserKeys.ts`) ──────────
       // A member's own per-assistant keys. When one is present it *replaces*
       // the system-wide key for that member's requests only. Never returned to
