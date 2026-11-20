@@ -51,8 +51,8 @@ const FEATURES = [
   },
   {
     icon: Gauge,
-    title: "JSZip pipeline",
-    body: "Every drop compresses in-browser (DEFLATE L9) before commit. Watch the live 50–80% savings meter.",
+    title: "Native upload",
+    body: "Every drop is uploaded as a single file straight to cloud storage.",
     accent: "pink",
   },
   {
@@ -108,7 +108,7 @@ const STEPS = [
   {
     n: "02",
     title: "Drop any file",
-    body: "PDFs, docs, slides, media, archives. JSZip compresses in-browser, then the bytes go straight to cloud storage.",
+    body: "PDFs, docs, slides, media, archives. Every drop goes straight to cloud storage.",
   },
   {
     n: "03",
@@ -495,8 +495,7 @@ export default function Landing() {
             Send a drop <span className="text-gradient-neon">without an account</span>
           </h2>
           <p className="mx-auto mt-2 max-w-md text-center text-[13px] leading-6 text-muted-foreground">
-            Pick any @tag, attach a file and send it. No sign-up, no email, no
-            PIN required from the sender.
+            Pick any @tag, attach a file and send it. No sign-up, no email, no compression, no PIN required from the sender.
           </p>
           <div className="mt-6">
             <GuestTagDrop />
@@ -528,8 +527,8 @@ export default function Landing() {
           <div className="mb-2 flex items-center justify-between font-mono text-[11px] text-muted-foreground">
             <span>lecture_notes.pdf</span>
             <span>
-              <span className="line-through">24.1 MB</span>{" "}
-              <span className="text-primary">6.8 MB</span> · −72%
+              
+              
             </span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-muted">
@@ -542,7 +541,7 @@ export default function Landing() {
             />
           </div>
           <p className="mt-3 font-mono text-[10px] text-muted-foreground">
-            JSZip · DEFLATE level 9 · runs before state commit, in your browser
+            No compression — every drop uploads at full size.
           </p>
         </motion.div>
 
@@ -550,7 +549,7 @@ export default function Landing() {
         <div className="mx-auto mt-10 grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4">
           {[
             ["0", "cloud bytes stored"],
-            ["50–80%", "typical size cut"],
+            ["--", "size reduction"],
             ["4-digit", "drop PIN locks"],
             ["100%", "free stack"],
           ].map(([v, l]) => (
@@ -705,7 +704,7 @@ export default function Landing() {
             The Archive — local-first drops on pure OLED black
           </p>
           <p className="font-mono text-[11px] text-muted-foreground">
-            IndexedDB · JSZip · Convex relay · offline-ready
+            IndexedDB · Convex relay · offline-ready
           </p>
         </div>
         <div className="border-t border-border/40 px-5 py-7">

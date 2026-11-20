@@ -319,8 +319,7 @@ export function FeedPage() {
             </EmptyMedia>
             <EmptyTitle>The Grid is empty</EmptyTitle>
             <EmptyDescription>
-              Be the first to drop a file. Everything compresses in-browser and
-              is stored in the cloud so any device can retrieve it.
+              Be the first to drop a file. Every drop goes straight to cloud storage, so any device can retrieve it.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
