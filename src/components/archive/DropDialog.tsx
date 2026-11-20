@@ -26,13 +26,7 @@ import { useIsOnline } from "@/hooks/use-offline-queue";
 import { base64ToBytes } from "@/lib/codec";
 import { enqueue } from "@/lib/offline-queue";
 import { getVaultFileByPostId } from "@/lib/vault";
-import {
-  KIND_META,
-  formatBytes,
-  kindOf,
-  savingsPercent,
-  timeAgo,
-} from "@/lib/format";
+import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Download,
@@ -129,7 +123,6 @@ export function DropDialog({
   const kind = kindOf(post.mime, post.fileName);
   const meta = KIND_META[kind];
   const Icon = meta.icon;
-  const saved = savingsPercent(post.originalSize, post.compressedSize);
 
   // ── Open (view in place) ───────────────────────────────────────────────
   //
@@ -440,18 +433,10 @@ export function DropDialog({
             </p>
           )}
 
-          {/* Pipeline metrics */}
+          {/* File facts — the stored size is the real size, nothing is shrunk */}
           <div className="mb-4 flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/30 p-2.5">
-            <MetricChip icon={HardDrive}>
-              {formatBytes(post.originalSize)} → {formatBytes(post.compressedSize)}
-            </MetricChip>
-            <MetricChip tone={saved > 2 ? "cyan" : "muted"}>
-              −{saved}%
-            </MetricChip>
+            <MetricChip icon={HardDrive}>{formatBytes(post.originalSize)}</MetricChip>
             {post.reserved && <MetricChip tone="cyan">#pin reserved</MetricChip>}
-            <span className="ml-auto font-mono text-[10px] text-muted-foreground">
-              JSZip · L9
-            </span>
           </div>
 
           {/* Actions */}

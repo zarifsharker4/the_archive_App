@@ -100,6 +100,14 @@ const schema = defineSchema(
       // index hit; the salted `loginPinHash` still does the actual verification
       // and no secret is recovered from the digest alone.
       loginPinLookup: v.optional(v.string()),
+      // ── Email + PIN + Secret Word sign-in (see `convex/emailPinAuth.ts`) ──
+      // A single Secret Word (one word, never a sentence) that is required
+      // together with the 4-digit login PIN when an account signs in with its
+      // email address. Stored as `salt$sha256(salt+word)` exactly like
+      // `loginPinHash`; the plaintext word never leaves the device.
+      emailSecretHash: v.optional(v.string()),
+      // Epoch ms the Secret Word was last created or rotated.
+      emailSecretSetAt: v.optional(v.number()),
       // ── Daily rotating broadcast PIN (Section: Premium Access) ────────
       // The 4-digit PIN that rotates every 24h for mass sharing. Stored as
       // `salt$sha256(salt+pin)` — never plaintext at rest.
@@ -305,12 +313,19 @@ const schema = defineSchema(
       .index("by_to_time", ["toId", "createdAt"])
       .index("by_group_time", ["groupId", "createdAt"]),
 
-    // Group DM threads: named conversations with multiple participants.
+    // Hellfire groups: named conversations with multiple participants.
+    //
+    // Roles, in order: the Owner (creator) manages Admins and may hand the
+    // group over; an Admin moderates members and messages like a WhatsApp
+    // admin but can never appoint another Admin; everyone else is a member.
     dmGroups: defineTable({
       name: v.string(),
       ownerId: v.id("users"),
       ownerTag: v.string(),
       memberIds: v.array(v.id("users")),
+      // Admins appointed by the Owner. Absent on rows created before roles
+      // existed, which simply read as "owner plus members".
+      adminIds: v.optional(v.array(v.id("users"))),
       lastAt: v.number(),
     }).index("by_last_at", ["lastAt"]),
 

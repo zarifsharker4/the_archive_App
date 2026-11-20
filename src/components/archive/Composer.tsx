@@ -12,15 +12,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/convex/_generated/api";
 import { bufToBase64 } from "@/lib/codec";
 import { convexErrorMessage } from "@/lib/convex-wire";
-import { formatBytes, kindIconOf, savingsPercent } from "@/lib/format";
+import { formatBytes, kindIconOf } from "@/lib/format";
 import { isValidPin, makePinHash } from "@/lib/pin";
 import { makeThumb } from "@/lib/thumb";
 import { uploadToConvexStorage } from "@/lib/storage";
-import { compressFile } from "@/lib/zip";
+import { readFileBytes } from "@/lib/zip";
+import type { Id } from "@/convex/_generated/dataModel";
 import { useMutation } from "convex/react";
 import {
   FileUp,
-  HardDriveDownload,
   Hash,
   Loader2,
   Lock,
@@ -56,12 +56,11 @@ function parseTags(input: string): string[] {
 interface Prepared {
   id: string;
   file: File;
-  status: "compressing" | "ready" | "error";
-  originalSize: number;
-  compressedSize?: number;
-  ratio?: number;
+  status: "reading" | "ready" | "error";
+  /** Real byte length — the file itself, never a rewritten archive. */
+  size: number;
   thumb?: string;
-  zipData?: ArrayBuffer;
+  bytes?: ArrayBuffer;
   error?: string;
 }
 
@@ -71,6 +70,7 @@ export default function Composer({
   preloadFiles,
   initialCaption,
   dmTag,
+  dmGroupId,
   nonce,
 }: {
   open: boolean;
@@ -79,10 +79,13 @@ export default function Composer({
   preloadFiles?: File[];
   /** Caption to start the session with — never overwrites user typing. */
   initialCaption?: string;
+  /** Cerebro (1:1) recipient @tag. */
   dmTag?: string;
+  /** Hellfire (group) recipient. Sent by id, so a group name is never a tag. */
+  dmGroupId?: Id<"dmGroups">;
   nonce: number;
 }) {
-  const dmMode = Boolean(dmTag);
+  const dmMode = Boolean(dmTag) || Boolean(dmGroupId);
   const createDrop = useMutation(api.posts.createDrop);
   const sendMessage = useMutation(api.messages.sendMessage);
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
@@ -129,22 +132,22 @@ export default function Composer({
     for (const file of incoming) {
       if (file.size > SOFT_SIZE_WARN) {
         toast.warning("Large file", {
-          description: `${file.name} is ${formatBytes(file.size)} — compression may take a while on this device.`,
+          description: `${file.name} is ${formatBytes(file.size)} — uploading it may take a while on this device.`,
         });
       }
     }
     const items: Prepared[] = incoming.map((file) => ({
       id: crypto.randomUUID(),
       file,
-      status: "compressing",
-      originalSize: file.size,
+      status: "reading",
+      size: file.size,
     }));
     setQueue((q) => [...q, ...items]);
 
     for (const item of items) {
       try {
-        const [res, thumb] = await Promise.all([
-          compressFile(item.file),
+        const [raw, thumb] = await Promise.all([
+          readFileBytes(item.file),
           makeThumb(item.file),
         ]);
         setQueue((q) =>
@@ -153,9 +156,8 @@ export default function Composer({
               ? {
                   ...x,
                   status: "ready",
-                  compressedSize: res.compressedSize,
-                  ratio: res.ratio,
-                  zipData: res.data,
+                  size: raw.size,
+                  bytes: raw.data,
                   thumb,
                 }
               : x,
@@ -165,7 +167,7 @@ export default function Composer({
         setQueue((q) =>
           q.map((x) =>
             x.id === item.id
-              ? { ...x, status: "error", error: "Compression failed" }
+              ? { ...x, status: "error", error: "Could not read that file" }
               : x,
           ),
         );
@@ -173,10 +175,9 @@ export default function Composer({
     }
   }
 
-  const ready = queue.filter((f) => f.status === "ready" && f.zipData);
-  const totalOriginal = ready.reduce((s, f) => s + f.originalSize, 0);
-  const totalCompressed = ready.reduce((s, f) => s + (f.compressedSize ?? 0), 0);
-  const busy = queue.some((f) => f.status === "compressing");
+  const ready = queue.filter((f) => f.status === "ready" && f.bytes);
+  const totalSize = ready.reduce((s, f) => s + f.size, 0);
+  const busy = queue.some((f) => f.status === "reading");
   const pinValid = !pinOn || isValidPin(pin);
   const canPublish =
     ready.length > 0 && !busy && !publishing && pinValid && !dmMode
@@ -188,19 +189,19 @@ export default function Composer({
     setPublishing(true);
     try {
       for (const f of ready) {
-        const zipData = f.zipData!;
-        const relayable = zipData.byteLength <= RELAY_BYTE_CAP;
+        const bytes = f.bytes!;
+        const relayable = bytes.byteLength <= RELAY_BYTE_CAP;
         // Mandatory cloud copy: a published drop must be reachable from any
         // device. First attempt, then one clean retry (the upload URL is
         // one-shot and its failures can be transient); when neither lands and
         // the inline relay cannot carry the bytes (oversized file), the drop
         // is NOT published at all — a half-published, unopenable drop is
         // exactly the failure this guard exists to prevent.
-        let storageId = await uploadToConvexStorage(zipData, () =>
+        let storageId = await uploadToConvexStorage(bytes, () =>
           generateUploadUrl({}),
         );
         if (!storageId) {
-          storageId = await uploadToConvexStorage(zipData, () =>
+          storageId = await uploadToConvexStorage(bytes, () =>
             generateUploadUrl({}),
           );
         }
@@ -212,13 +213,15 @@ export default function Composer({
         const attachment = {
           fileName: f.file.name,
           mime: f.file.type || "application/octet-stream",
-          originalSize: f.originalSize,
-          compressedSize: zipData.byteLength,
+          originalSize: f.size,
+          // Retained for schema compatibility: the stored size IS the real
+          // size now, because nothing is compressed on the way in.
+          compressedSize: f.size,
           storageId,
           // With storage in place (or a relayable inline payload as a
           // smaller-file fallback) the drop always carries a reachable copy.
           payload:
-            storageId || !relayable ? undefined : bufToBase64(zipData),
+            storageId || !relayable ? undefined : bufToBase64(bytes),
           thumb: f.thumb,
           pinHash: pinOn ? makePinHash(pin) : undefined,
           // Not on-device-only anymore once the bytes live in Convex Storage.
@@ -227,7 +230,9 @@ export default function Composer({
 
         if (dmMode) {
           await sendMessage({
-            toTag: dmTag!,
+            // A Hellfire is addressed by id: its name is a label, never a @tag.
+            toTag: dmGroupId ? undefined : dmTag,
+            groupId: dmGroupId,
             body: caption.trim() || undefined,
             attachment,
           });
@@ -251,18 +256,14 @@ export default function Composer({
         }
       }
 
-      const savedPct = savingsPercent(totalOriginal, totalCompressed);
       toast.success(
         dmMode
-          ? `Dropped ${ready.length} file${ready.length > 1 ? "s" : ""} to ${dmTag}`
+          ? `Dropped ${ready.length} file${ready.length > 1 ? "s" : ""} to ${dmTag ?? "this Hellfire"}`
           : reserve
             ? `Shielded in your Personal Reserve (#pin)`
             : `${ready.length} drop${ready.length > 1 ? "s" : ""} published to the grid`,
         {
-          description:
-            savedPct > 0
-              ? `JSZip pipeline saved ${formatBytes(totalOriginal - totalCompressed)} (${savedPct}%)`
-              : `Compressed payload: ${formatBytes(totalCompressed)}`,
+          description: `${formatBytes(totalSize)} uploaded at full size`,
         },
       );
       onClose();
@@ -292,8 +293,8 @@ export default function Composer({
             )}
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            Files compress in-browser (JSZip · DEFLATE L9) and are uploaded to
-            universal cloud storage, so any device can download them. No
+            Files are uploaded at full size to universal cloud storage, so any
+            device can download them exactly as you attached them. No
             per-device vault, no device capacity limit.
           </DialogDescription>
         </DialogHeader>
@@ -340,14 +341,11 @@ export default function Composer({
           />
         </div>
 
-        {/* Compression pipeline queue */}
+        {/* Attachment queue */}
         {queue.length > 0 && (
           <div className="space-y-2">
             {queue.map((item) => {
               const Icon = kindIconOf(item.file.type, item.file.name);
-              const relayable =
-                item.zipData !== undefined &&
-                item.zipData.byteLength <= RELAY_BYTE_CAP;
               return (
                 <div
                   key={item.id}
@@ -368,40 +366,19 @@ export default function Composer({
                     <p className="truncate font-mono text-xs font-medium">
                       {item.file.name}
                     </p>
-                    {item.status === "compressing" && (
+                    {item.status === "reading" && (
                       <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                         <Loader2 className="size-3 animate-spin" />
-                        Compressing…
+                        Reading…
                       </p>
                     )}
                     {item.status === "error" && (
                       <p className="text-[11px] text-destructive">{item.error}</p>
                     )}
                     {item.status === "ready" && (
-                      <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-                        <span className="line-through">
-                          {formatBytes(item.originalSize)}
-                        </span>
-                        <span className="font-mono text-primary">
-                          {formatBytes(item.compressedSize ?? 0)}
-                        </span>
-                        <span
-                          className={cn(
-                            "rounded-full px-1.5 py-px font-mono text-[10px]",
-                            (item.ratio ?? 0) > 0.02
-                              ? "bg-primary/15 text-primary"
-                              : "bg-muted text-muted-foreground",
-                          )}
-                        >
-                          −{savingsPercent(item.originalSize, item.compressedSize ?? 0)}%
-                        </span>
-                        {!relayable && (
-                          <span className="flex items-center gap-1 rounded-full bg-accent px-1.5 py-px font-mono text-[10px] text-accent-foreground">
-                            <HardDriveDownload className="size-3" />
-                            cloud upload
-                          </span>
-                        )}
-                      </div>
+                      <p className="font-mono text-[11px] text-muted-foreground">
+                        {formatBytes(item.size)}
+                      </p>
                     )}
                   </div>
                   <button
@@ -421,8 +398,7 @@ export default function Composer({
 
             {ready.length > 1 && (
               <p className="px-1 text-right font-mono text-[11px] text-muted-foreground">
-                total {formatBytes(totalOriginal)} →{" "}
-                <span className="text-primary">{formatBytes(totalCompressed)}</span>
+                total {formatBytes(totalSize)}
               </p>
             )}
           </div>

@@ -44,6 +44,7 @@ import { createElement, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { useComposer } from "./composer-context";
+import { HellfireSettings } from "./HellfireSettings";
 import { MorseTranslator } from "./MorseConverter";
 import { GrammarFixerButton, GrammarFixerDialog } from "./GrammarFixer";
 
@@ -52,7 +53,10 @@ type Message = Doc<"messages">;
 /** Consecutive messages from one sender inside this window form a group. */
 const GROUP_WINDOW_MS = 5 * 60 * 1000;
 
-/** A thread is either a 1:1 DM (keyed by @tag) or a Group DM (keyed by id). */
+/**
+ * A thread is either a Cerebro conversation (1:1, keyed by @tag) or a Hellfire
+ * (group, keyed by its id — never by its name, which is a label and not a tag).
+ */
 export type ChatThread =
   | { kind: "dm"; tag: string }
   | { kind: "group"; groupId: Id<"dmGroups">; name: string };
@@ -195,7 +199,7 @@ function ThreadList({
       <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3.5 py-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 text-sm font-bold tracking-tight">
-            Direct <span className="text-primary">Drops</span>
+            Cerebro <span className="text-primary">Threads</span>
             {totalUnread > 0 && (
               <span className="rounded-full bg-primary px-1.5 font-mono text-[9px] font-bold text-primary-foreground">
                 {totalUnread > 99 ? "99+" : totalUnread}
@@ -287,7 +291,7 @@ function ThreadList({
                   {visibleGroups.length > 0 && (
                     <>
                       <p className="px-2 pb-1 pt-3 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                        Group chats
+                        Hellfire
                       </p>
                       {visibleGroups.map((group) => (
                         <GroupRow
@@ -468,7 +472,7 @@ function GroupRow({
           </span>
         </span>
         <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-          group · by @{group.ownerTag}
+          Hellfire · owner {group.ownerTag}
         </span>
       </span>
     </button>
@@ -493,7 +497,7 @@ function StartChat({
           className="h-8 text-xs"
           onClick={() => setMode("dm")}
         >
-          Direct message
+          Cerebro
         </Button>
         <Button
           size="sm"
@@ -501,7 +505,7 @@ function StartChat({
           className="h-8 gap-1.5 text-xs"
           onClick={() => setMode("group")}
         >
-          <Users className="size-3.5" /> Group chat
+          <Users className="size-3.5" /> Hellfire
         </Button>
       </div>
       {mode === "dm" ? <PickDm onPick={onPick} /> : <CreateGroup onDone={onOpenGroup} />}
@@ -590,7 +594,7 @@ function CreateGroup({
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else if (next.size < MAX_GROUP_MEMBERS) next.add(id);
-      else toast.error(`Group chats max out at ${MAX_GROUP_MEMBERS + 1} members`);
+      else toast.error(`Hellfires max out at ${MAX_GROUP_MEMBERS + 1} members`);
       return next;
     });
   };
@@ -598,7 +602,7 @@ function CreateGroup({
   const create = async () => {
     const clean = name.trim();
     if (!clean) {
-      toast.error("Give the group a name");
+      toast.error("Give the Hellfire a name");
       return;
     }
     if (picked.size < 2) {
@@ -611,10 +615,12 @@ function CreateGroup({
         .filter((u) => picked.has(u._id))
         .map((u) => u.tag ?? "");
       const groupId = await createGroup({ name: clean, memberTags });
-      toast.success("Group created", { description: clean });
+      toast.success("Hellfire created", { description: clean });
       onDone(groupId, clean);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not create the group");
+      toast.error(
+        err instanceof Error ? err.message : "Could not create the Hellfire",
+      );
     } finally {
       setCreating(false);
     }
@@ -625,14 +631,14 @@ function CreateGroup({
       <Input
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder="Group name…"
+        placeholder="Hellfire name…"
         maxLength={60}
-        aria-label="Group name"
+        aria-label="Hellfire name"
         className="mb-2 text-sm"
         autoFocus
       />
       <p className="mb-2 px-1 text-[11px] text-muted-foreground">
-        Pick members ({picked.size} selected) — you&apos;ll be the group owner.
+        Pick members ({picked.size} selected) — you&apos;ll own this Hellfire.
       </p>
       {(users ?? []).length === 0 ? (
         <p className="py-6 text-center text-xs text-muted-foreground">
@@ -669,7 +675,7 @@ function CreateGroup({
         onClick={() => void create()}
       >
         {creating ? <Loader2 className="size-4 animate-spin" /> : null}
-        Create group ({picked.size + 1})
+        Create Hellfire ({picked.size + 1})
       </Button>
     </div>
   );
@@ -708,6 +714,7 @@ function ThreadView({
   const sendMessage = useMutation(api.messages.sendMessage);
   const markThreadRead = useMutation(api.messages.markThreadRead);
   const isGroup = thread.kind === "group";
+  const [hellfireOpen, setHellfireOpen] = useState(false);
 
   const dmMessages = useQuery(
     api.messages.listMessages,
@@ -818,7 +825,7 @@ function ThreadView({
   };
 
   const subtitle = isGroup
-    ? "group chat"
+    ? "Hellfire · group thread"
     : other?.bio
       ? other.bio.slice(0, 56)
       : "view profile";
@@ -828,6 +835,14 @@ function ThreadView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {thread.kind === "group" && (
+        <HellfireSettings
+          groupId={thread.groupId}
+          open={hellfireOpen}
+          onClose={() => setHellfireOpen(false)}
+          onLeft={onBack}
+        />
+      )}
       {/* ── Room header ─────────────────────────────────────────────── */}
       <div className="flex items-center gap-2 border-b border-border/70 bg-background/60 px-2.5 py-2.5 backdrop-blur">
         <Button
@@ -871,6 +886,18 @@ function ThreadView({
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {thread.kind === "group" && (
+            <Button
+              size="icon"
+              variant="outline"
+              className="size-8"
+              onClick={() => setHellfireOpen(true)}
+              aria-label="Hellfire members and roles"
+              title="Hellfire members and roles"
+            >
+              <Users className="size-4" />
+            </Button>
+          )}
           <Button
             size="icon"
             variant="outline"
@@ -886,7 +913,11 @@ function ThreadView({
             variant="outline"
             className="size-8"
             onClick={() =>
-              openComposer({ dmTag: thread.kind === "group" ? thread.name : thread.tag })
+              openComposer(
+                thread.kind === "group"
+                  ? { dmGroupId: thread.groupId }
+                  : { dmTag: thread.tag },
+              )
             }
             aria-label="Drop a file into this chat"
             title="Attach a drop"
@@ -1022,7 +1053,11 @@ function ThreadView({
             variant="outline"
             className="size-9 shrink-0"
             onClick={() =>
-              openComposer({ dmTag: thread.kind === "group" ? thread.name : thread.tag })
+              openComposer(
+                thread.kind === "group"
+                  ? { dmGroupId: thread.groupId }
+                  : { dmTag: thread.tag },
+              )
             }
             aria-label="Attach a drop"
             title="Attach a drop"
@@ -1062,7 +1097,7 @@ function ThreadView({
         open={fixerOpen}
         onOpenChange={setFixerOpen}
         draft={text}
-        context={`${isGroup ? "group chat" : "direct message"} to ${roomName}`}
+        context={`${isGroup ? "Hellfire group thread" : "Cerebro message"} to ${roomName}`}
         onApply={(value) => setText(value)}
         onSend={(value) => void send(value)}
       />

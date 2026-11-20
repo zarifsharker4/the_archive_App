@@ -27,6 +27,10 @@ import {
   installSessionRelayListener,
 } from "@/lib/cross-domain-session";
 import { stageDocumentShareIntake, stagePwaIntake } from "@/lib/pwa-intake";
+import {
+  consumeSingleSessionCleared,
+  installSingleSessionOnLoad,
+} from "@/lib/single-session";
 import { initPlatformSync } from "@/lib/platform";
 import { initFirebaseAnalytics } from "@/lib/firebase";
 import { installNativeShell } from "@/lib/native-app";
@@ -451,6 +455,30 @@ try {
   /* a malformed or absent fragment is simply ignored */
 }
 
+// Single Session Mode, step 1 of 2.
+//
+// Same timing rule as the handoff above: this runs before `ConvexAuthProvider`
+// initialises, so a visitor who switched Single Session Mode on is signed out
+// of the stored token *before* anything reads it. The flag is consumed by
+// `SingleSessionExit` below, which sends them to the landing page.
+installSingleSessionOnLoad();
+
+/**
+ * Single Session Mode, step 2 of 2.
+ *
+ * When the load-time sweep dropped a session, route to the landing page once.
+ * Both the token removal and the route are needed: without the route the
+ * visitor would sit on a stale dashboard URL until the auth guard reacted.
+ */
+function SingleSessionExit() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!consumeSingleSessionCleared()) return;
+    navigate("/", { replace: true });
+  }, [navigate]);
+  return null;
+}
+
 // Fallback-aware: a Vercel deploy without VITE_CONVEX_URL still boots instead
 // of throwing on a `undefined` client URL (which blanks the whole preview).
 const convex = new ConvexReactClient(CONVEX_URL);
@@ -555,6 +583,7 @@ createRoot(document.getElementById("root")!).render(
         <AccountProvider>
         <BrowserRouter>
           <RouteSyncer />
+          <SingleSessionExit />
           <CrossDomainSessionBootstrap />
           <SessionHandoffBanner />
           {/* Section 1d: force-logout + local purge if this account was wiped. */}

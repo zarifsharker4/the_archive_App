@@ -1,57 +1,44 @@
-import JSZip from "jszip";
 import { bytesToBlob } from "./codec";
 import { saveExport } from "./native-save";
 
-export interface CompressionResult {
-  /** ZIP (DEFLATE L9) archive of the original file. */
+/**
+ * FILE BYTES — no compression anywhere.
+ *
+ * The Archive stores every attachment exactly as it was picked. There is no
+ * JSZip pass, no DEFLATE step and no size-reduction report: the bytes that
+ * reach cloud storage are the bytes of the original file, so the name, MIME
+ * type and download all match what the user attached.
+ *
+ * `unzipArchive` is kept for one reason only: drops created by older builds
+ * were stored as ZIP archives, and those files must still open. Nothing in the
+ * app writes an archive any more.
+ */
+
+export interface RawFileBytes {
+  /** The file's own bytes, untouched. */
   data: ArrayBuffer;
-  originalSize: number;
-  compressedSize: number;
-  ratio: number; // 0..1 space saved
+  /** Byte length of those bytes. */
+  size: number;
 }
 
 /**
- * Client-side compression engine: wraps the raw file into a JSZip archive
- * (DEFLATE, level 9) before any state commit, shrinking text/code/document
- * payloads by 50–80%.
+ * Read a picked file at its real size.
  *
- * STORAGE FIX — no artificial drain: for incompressible payloads (photos,
- * video, music, archives) the ZIP wrapper itself added its container overhead
- * on top of the file, which used to charge an extra ~1–2% of storage that the
- * file never occupied. Every stored drop must now cost strictly the file's
- * real byte size: when DEFLATE produces no win (result ≥ the original), the
- * raw original bytes are stored as-is and `compressedSize === originalSize`.
- * The restore path (`saveZipOrRaw`) already falls back to writing the raw
- * blob when the payload is not an archive, so raw-stored files unpack
- * exactly as before.
+ * This replaces the old compression pipeline: the read is the whole operation,
+ * so dropping or attaching a file can never fail on a compression step, can
+ * never change the file's MIME type to `application/zip`, and can never make a
+ * download differ from what was uploaded.
  */
-export async function compressFile(file: File): Promise<CompressionResult> {
-  const buf = await file.arrayBuffer();
-  const originalSize = buf.byteLength;
-  const zip = new JSZip();
-  zip.file(file.name, buf);
-  const zipped = await zip.generateAsync({
-    type: "arraybuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 9 },
-  });
-  if (zipped.byteLength >= originalSize) {
-    // No real win — keep the strictly-real raw bytes instead of paying the
-    // archive overhead (the old artificial 1–2% storage drain).
-    return { data: buf, originalSize, compressedSize: originalSize, ratio: 0 };
-  }
-  return {
-    data: zipped,
-    originalSize,
-    compressedSize: zipped.byteLength,
-    ratio: originalSize > 0 ? Math.max(0, 1 - zipped.byteLength / originalSize) : 0,
-  };
+export async function readFileBytes(file: File): Promise<RawFileBytes> {
+  const data = await file.arrayBuffer();
+  return { data, size: data.byteLength };
 }
 
-/** Restores original file(s) from a compressed drop archive. */
+/** Restores original file(s) from a legacy ZIP-stored drop. */
 export async function unzipArchive(
   data: ArrayBuffer | Uint8Array,
 ): Promise<{ name: string; blob: Blob }[]> {
+  const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(data);
   const out: { name: string; blob: Blob }[] = [];
   const entries = Object.values(zip.files).filter((e) => !e.dir);

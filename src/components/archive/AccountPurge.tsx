@@ -75,7 +75,7 @@ export function CoOwnerWipePanel() {
       </h2>
       <p className="mt-1 mb-4 text-xs text-muted-foreground">
         Quarantines a target: every session is terminated and they disappear from
-        all directories, DMs, feeds and follow graphs. <strong>Nothing is
+        all directories, Cerebro threads, feeds and follow graphs. <strong>Nothing is
         destroyed</strong> — the Dungeon Master can restore the account and its
         data from the Quarantined Accounts dashboard.
       </p>

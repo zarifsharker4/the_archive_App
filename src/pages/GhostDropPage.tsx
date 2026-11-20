@@ -12,9 +12,9 @@ import {
   toWireAttachment,
   type WireAttachment,
 } from "@/lib/convex-wire";
-import { formatBytes, kindIconOf, savingsPercent } from "@/lib/format";
+import { formatBytes, kindIconOf } from "@/lib/format";
 import { makeThumb } from "@/lib/thumb";
-import { compressFile } from "@/lib/zip";
+import { readFileBytes } from "@/lib/zip";
 import { uploadToConvexStorage } from "@/lib/storage";
 import { useMutation, useQuery } from "convex/react";
 import {
@@ -38,11 +38,10 @@ const MAX_ANON_BYTES = 25 * 1024 * 1024;
 
 type Prepared = {
   file: File;
-  status: "compressing" | "ready" | "error";
-  originalSize: number;
-  compressedSize?: number;
+  status: "reading" | "ready" | "error";
+  size: number;
   thumb?: string;
-  zipData?: ArrayBuffer;
+  bytes?: ArrayBuffer;
 };
 
 export default function GhostDropPage() {
@@ -67,15 +66,15 @@ export default function GhostDropPage() {
       toast.error("One file per ghost drop");
       return;
     }
-    setPrepared({ file, status: "compressing", originalSize: file.size });
+    setPrepared({ file, status: "reading", size: file.size });
     try {
-      const [res, thumb] = await Promise.all([
-        compressFile(file),
+      const [raw, thumb] = await Promise.all([
+        readFileBytes(file),
         makeThumb(file),
       ]);
-      if (res.compressedSize > MAX_ANON_BYTES) {
+      if (raw.size > MAX_ANON_BYTES) {
         toast.error("File too large for anonymous delivery", {
-          description: `Compresses to ${formatBytes(res.compressedSize)} — anonymous drops cap at ${formatBytes(MAX_ANON_BYTES)}.`,
+          description: `${formatBytes(raw.size)} — anonymous drops cap at ${formatBytes(MAX_ANON_BYTES)}.`,
         });
         setPrepared(null);
         return;
@@ -83,10 +82,9 @@ export default function GhostDropPage() {
       setPrepared({
         file,
         status: "ready",
-        originalSize: res.originalSize,
-        compressedSize: res.compressedSize,
+        size: raw.size,
         thumb,
-        zipData: res.data,
+        bytes: raw.data,
       });
     } catch {
       toast.error("Could not read that file");
@@ -103,16 +101,17 @@ export default function GhostDropPage() {
     setSending(true);
     try {
       let attachment: WireAttachment | undefined;
-      if (prepared?.status === "ready" && prepared.zipData) {
+      if (prepared?.status === "ready" && prepared.bytes) {
+        const bytes = prepared.bytes;
         // Cloud storage is the canonical copy so the receiver can fetch it from
         // any device; the inline relay is only the fallback.
         // This page is public and session-less by design, so the upload names
         // its recipient — the access check `files.generateUploadUrl` applies
         // to anonymous callers (see src/convex/files.ts).
-        const storageId = await uploadToConvexStorage(prepared.zipData, () =>
+        const storageId = await uploadToConvexStorage(bytes, () =>
           generateUploadUrl({ toTag: normalized }),
         );
-        const relayable = prepared.zipData.byteLength <= RELAY_BYTE_CAP;
+        const relayable = bytes.byteLength <= RELAY_BYTE_CAP;
         if (!storageId && !relayable) {
           throw new Error(
             "Upload failed — this file is too large for the fallback relay. Try again.",
@@ -121,11 +120,10 @@ export default function GhostDropPage() {
         attachment = toWireAttachment({
           fileName: prepared.file.name,
           mime: prepared.file.type || "application/octet-stream",
-          originalSize: prepared.originalSize,
-          compressedSize: prepared.compressedSize ?? 0,
+          originalSize: prepared.size,
+          compressedSize: prepared.size,
           storageId,
-          payload:
-            storageId || !relayable ? undefined : bufToBase64(prepared.zipData),
+          payload: storageId || !relayable ? undefined : bufToBase64(bytes),
           thumb: prepared.thumb,
           onDeviceOnly: !storageId && !relayable,
         });
@@ -270,20 +268,14 @@ export default function GhostDropPage() {
             )}
             <div className="min-w-0 flex-1">
               <p className="truncate font-mono text-xs font-medium">{prepared.file.name}</p>
-              {prepared.status === "compressing" && (
+              {prepared.status === "reading" && (
                 <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                  <Loader2 className="size-3 animate-spin" /> Compressing…
+                  <Loader2 className="size-3 animate-spin" /> Reading…
                 </p>
               )}
-              {ready && (
+              {prepared.status === "ready" && (
                 <p className="font-mono text-[11px] text-muted-foreground">
-                  <span className="line-through">{formatBytes(prepared.originalSize)}</span>{" "}
-                  <span className="text-primary">
-                    {formatBytes(prepared.compressedSize ?? 0)}
-                  </span>{" "}
-                  <span className="rounded-full bg-primary/15 px-1.5 py-px text-[10px] text-primary">
-                    −{savingsPercent(prepared.originalSize, prepared.compressedSize ?? 0)}%
-                  </span>
+                  {formatBytes(prepared.size)}
                 </p>
               )}
             </div>
@@ -334,7 +326,7 @@ export default function GhostDropPage() {
 
         <Button
           className="glow-cyan mt-5 w-full font-bold"
-          disabled={sending || (!body.trim() && !prepared) || prepared?.status === "compressing"}
+          disabled={sending || (!body.trim() && !prepared) || prepared?.status === "reading"}
           onClick={() => void send()}
         >
           {sending ? (

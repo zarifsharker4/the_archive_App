@@ -122,7 +122,7 @@ const SHORTCUTS: Array<{ keys: string[]; label: string }> = [
   { keys: [MOD, "B"], label: "Show / hide the navigation rail" },
   { keys: [MOD, "Shift", "B"], label: "Show / hide the chat rail" },
   { keys: [MOD, "1"], label: "The Grid" },
-  { keys: [MOD, "2"], label: "Direct messages" },
+  { keys: [MOD, "2"], label: "Cerebro" },
   { keys: [MOD, "3"], label: "Reserve" },
   { keys: [MOD, ","], label: "Settings" },
   { keys: [MOD, "+"], label: "Zoom in" },
@@ -351,7 +351,7 @@ export function DesktopMenubar({
               <MenubarShortcut>{modLabel("Mod+1")}</MenubarShortcut>
             </MenubarItem>
             <MenubarItem onSelect={() => navigate("/dashboard/messages")}>
-              Direct Messages
+              Cerebro
               <MenubarShortcut>{modLabel("Mod+2")}</MenubarShortcut>
             </MenubarItem>
             <MenubarItem onSelect={() => navigate("/dashboard/reserve")}>

@@ -1,10 +1,21 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
 import { useConvex, useMutation } from "convex/react";
-import { ArrowRight, Ghost, Github, Loader2, LogIn, UserPlus } from "lucide-react";
+import {
+  ArrowRight,
+  Ghost,
+  Github,
+  KeyRound,
+  Loader2,
+  LogIn,
+  Mail,
+  UserPlus,
+} from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
@@ -28,6 +39,12 @@ import {
   signOutFirebase,
   type OAuthProviderId,
 } from "@/lib/firebase-auth";
+import {
+  SINGLE_SESSION_EXPLANATION,
+  isSingleSessionEnabled,
+  markSingleSessionSignedIn,
+  setSingleSessionEnabled,
+} from "@/lib/single-session";
 import { toast } from "sonner";
 
 interface AuthProps {
@@ -42,9 +59,19 @@ function resolveRedirectAfterAuth(
   return fallback;
 }
 
-type Step = "landing" | "provider" | "newTag";
+/**
+ * Every screen this flow can show.
+ *
+ *   landing  — the four ways in (create, sign in, email, guest)
+ *   provider — Google / GitHub
+ *   email    — step 1 of email sign-in: the address
+ *   pin      — step 2: the 4-digit PIN
+ *   secret   — step 3: the single Secret Word
+ *   newTag   — claim a @tag for a brand-new account
+ */
+type Step = "landing" | "provider" | "email" | "pin" | "secret" | "newTag";
 type Flow = "signIn" | "signUp";
-type Busy = OAuthProviderId | "guest" | "firebase" | null;
+type Busy = OAuthProviderId | "guest" | "firebase" | "email-pin" | null;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -142,10 +169,34 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const [error, setError] = useState<string | null>(null);
   const [newTag, setNewTag] = useState("");
 
+  // ── Email + PIN + Secret Word state ──────────────────────────────────
+  const [email, setEmail] = useState("");
+  const [pin, setPin] = useState("");
+  const [secretWord, setSecretWord] = useState("");
+  const [emailMode, setEmailMode] = useState<Flow | null>(null);
+  const [accountState, setAccountState] = useState<{
+    exists: boolean;
+    hasPin: boolean;
+    hasSecretWord: boolean;
+  } | null>(null);
+
+  // ── Single Session Mode ──────────────────────────────────────────────
+  // Optional and off by default; the saved choice is what the switch shows.
+  const [singleSession, setSingleSession] = useState<boolean>(() =>
+    isSingleSessionEnabled(),
+  );
+
   const normalizedNewTag = normalizeTagInput(
     sanitizeTagInput(newTag),
   ).toLowerCase();
   const newTagValid = isValidTag(normalizedNewTag);
+
+  // An existing account whose PIN or Secret Word was never written cannot use
+  // this flow yet. The PIN step explains the one-time setup instead of letting
+  // the visitor guess at a credential that does not exist.
+  const credentialsMissing =
+    !!accountState?.exists &&
+    (!accountState.hasPin || !accountState.hasSecretWord);
 
   /**
    * Resolve the fresh session, promote a Dungeon Master address, and route.
@@ -155,6 +206,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
    * authorized master address opens Master Control instead.
    */
   const finish = async () => {
+    // With Single Session Mode on, this document is the only one allowed to
+    // hold the session: the marker makes the next page load drop it.
+    markSingleSessionSignedIn();
     let role = "free";
     let resolvedTag = "";
     // null = the session never resolved; "" = resolved with no claimed tag yet.
@@ -332,6 +386,79 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
+  /**
+   * Email sign-in, step 1: does this address already have an account?
+   *
+   * The check is a public query that returns exactly three booleans, and the
+   * answer decides which screen comes next — an existing account goes to its
+   * PIN, a new address sets one. Either way the visitor moves forward one step
+   * at a time instead of being dropped into a form that does not apply.
+   */
+  const lookupEmail = async () => {
+    if (busy) return;
+    const normalized = email.trim().toLowerCase();
+    if (!normalized.includes("@") || normalized.length < 3) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setBusy("firebase");
+    setError(null);
+    try {
+      const status = await convex.query(api.emailPinAuth.emailAccountStatus, {
+        email: normalized,
+      });
+      setAccountState(status);
+      setEmailMode(status.exists ? "signIn" : "signUp");
+      setPin("");
+      setSecretWord("");
+      setStep("pin");
+    } catch {
+      setError(
+        "Could not check that email. Check your connection and try again.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /**
+   * Email sign-in, step 3: exchange email + PIN + Secret Word for a session.
+   *
+   * Nothing is hashed client-side — the server owns the salt, the hash and the
+   * comparison — so the plaintext never becomes a stored credential anywhere.
+   */
+  const submitEmailAuth = async () => {
+    if (busy) return;
+    const normalized = email.trim().toLowerCase();
+    const cleanWord = secretWord.trim();
+    if (!/^\d{4}$/.test(pin)) {
+      setError("Your PIN is four digits.");
+      return;
+    }
+    if (!/^\S{2,32}$/.test(cleanWord)) {
+      setError("Your Secret Word is one word: 2–32 characters, no spaces.");
+      return;
+    }
+    setBusy("email-pin");
+    setError(null);
+    try {
+      await signIn("email-pin", {
+        email: normalized,
+        pin,
+        secretWord: cleanWord,
+      });
+      await finish();
+    } catch {
+      setError(
+        emailMode === "signUp"
+          ? "Could not create that account. Try again."
+          : "That email, PIN or Secret Word did not match. Try again.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const claimTag = async () => {
     if (busy || !newTagValid) return;
     setBusy("firebase");
@@ -419,6 +546,22 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </Button>
                     <Button
                       type="button"
+                      variant="outline"
+                      className="w-full justify-center gap-2"
+                      onClick={() => {
+                        setError(null);
+                        setEmailMode(null);
+                        setAccountState(null);
+                        setPin("");
+                        setSecretWord("");
+                        setStep("email");
+                      }}
+                    >
+                      <Mail className="h-4 w-4" />
+                      Sign in with Email
+                    </Button>
+                    <Button
+                      type="button"
                       variant="secondary"
                       className="w-full justify-center gap-2"
                       disabled={busy !== null}
@@ -434,9 +577,30 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </Button>
                   </div>
 
+                  {/* Single Session Mode — optional, with the trade-off spelled
+                      out rather than hidden behind a label. */}
+                  <div className="rounded-lg border border-border bg-muted/30 p-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold">Single Session Mode</p>
+                        <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                          {SINGLE_SESSION_EXPLANATION}
+                        </p>
+                      </div>
+                      <Switch
+                        checked={singleSession}
+                        onCheckedChange={(next) => {
+                          setSingleSession(next);
+                          setSingleSessionEnabled(next);
+                        }}
+                        aria-label="Single Session Mode"
+                      />
+                    </div>
+                  </div>
+
                   <p className="text-center text-xs text-muted-foreground">
-                    Accounts sign in with Google or GitHub. Guests leave nothing
-                    behind.
+                    Accounts sign in with Google, GitHub or an email + PIN +
+                    Secret Word. Guests leave nothing behind.
                   </p>
                 </div>
               )}
@@ -505,6 +669,21 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
                   <button
                     type="button"
+                    className="w-full text-center text-xs text-primary underline"
+                    onClick={() => {
+                      setError(null);
+                      setEmailMode(null);
+                      setAccountState(null);
+                      setPin("");
+                      setSecretWord("");
+                      setStep("email");
+                    }}
+                  >
+                    Use email + PIN + Secret Word instead
+                  </button>
+
+                  <button
+                    type="button"
                     className="w-full text-center text-xs text-muted-foreground underline hover:text-primary"
                     onClick={() => {
                       setError(null);
@@ -514,6 +693,205 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ← back to all options
                   </button>
                 </div>
+              )}
+
+              {/* ── Email sign-in · step 1 of 3: the address ── */}
+              {step === "email" && (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void lookupEmail();
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">Sign in with Email</p>
+                    <p className="text-sm text-muted-foreground">
+                      Enter the email address on your account. The Archive checks
+                      it first, then asks for your PIN and Secret Word.
+                    </p>
+                  </div>
+                  <Input
+                    type="email"
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    placeholder="you@example.com"
+                    autoFocus
+                    autoComplete="email"
+                    spellCheck={false}
+                    className="font-mono text-sm"
+                  />
+                  <Button
+                    type="submit"
+                    className="w-full justify-center gap-2"
+                    disabled={busy !== null || !email.trim()}
+                  >
+                    {busy === "firebase" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Mail className="h-4 w-4" />
+                    )}
+                    Continue
+                  </Button>
+                  <button
+                    type="button"
+                    className="w-full text-center text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setError(null);
+                      setStep("landing");
+                    }}
+                  >
+                    ← back to all options
+                  </button>
+                </form>
+              )}
+
+              {/* ── Email sign-in · step 2 of 3: the PIN ── */}
+              {step === "pin" && (
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">
+                      {emailMode === "signUp"
+                        ? "Choose your PIN"
+                        : "Enter your PIN"}
+                    </p>
+                    <p className="truncate text-sm text-muted-foreground">
+                      Step 1 of 2 ·{" "}
+                      <span className="font-mono">{email.trim().toLowerCase()}</span>
+                    </p>
+                  </div>
+
+                  {credentialsMissing && (
+                    <div className="rounded-lg border border-[var(--neon-2)]/40 bg-[color-mix(in_oklab,var(--neon-2)_8%,transparent)] px-3 py-2 text-xs leading-5">
+                      This account has not set a PIN and Secret Word yet. Sign in
+                      once with Google or GitHub, then set both under Settings →
+                      Email sign-in — after that this screen works.
+                    </div>
+                  )}
+
+                  <div className="flex justify-center">
+                    <InputOTP
+                      maxLength={4}
+                      value={pin}
+                      onChange={setPin}
+                      disabled={credentialsMissing}
+                    >
+                      <InputOTPGroup>
+                        <InputOTPSlot index={0} />
+                        <InputOTPSlot index={1} />
+                        <InputOTPSlot index={2} />
+                        <InputOTPSlot index={3} />
+                      </InputOTPGroup>
+                    </InputOTP>
+                  </div>
+
+                  {emailMode === "signUp" && (
+                    <p className="text-[11px] leading-5 text-muted-foreground">
+                      This email is new here — this PIN and the Secret Word in the
+                      next step become your sign-in.
+                    </p>
+                  )}
+
+                  <Button
+                    className="w-full justify-center gap-2"
+                    disabled={!/^\d{4}$/.test(pin) || credentialsMissing}
+                    onClick={() => {
+                      setError(null);
+                      setStep("secret");
+                    }}
+                  >
+                    Continue <ArrowRight className="h-4 w-4" />
+                  </Button>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <button
+                      type="button"
+                      className="text-muted-foreground underline hover:text-primary"
+                      onClick={() => {
+                        setError(null);
+                        setPin("");
+                        setStep("email");
+                      }}
+                    >
+                      ← change email
+                    </button>
+                    {credentialsMissing && (
+                      <button
+                        type="button"
+                        className="text-primary underline"
+                        onClick={() => {
+                          setError(null);
+                          setStep("provider");
+                        }}
+                      >
+                        use Google / GitHub
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* ── Email sign-in · step 3 of 3: the Secret Word ── */}
+              {step === "secret" && (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitEmailAuth();
+                  }}
+                  className="space-y-4"
+                >
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">
+                      {emailMode === "signUp"
+                        ? "Choose your Secret Word"
+                        : "Enter your Secret Word"}
+                    </p>
+                    <p className="truncate text-sm text-muted-foreground">
+                      Step 2 of 2 ·{" "}
+                      <span className="font-mono">{email.trim().toLowerCase()}</span>
+                    </p>
+                  </div>
+                  <Input
+                    value={secretWord}
+                    onChange={(event) => setSecretWord(event.target.value)}
+                    placeholder="one word"
+                    autoFocus
+                    maxLength={32}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="font-mono text-sm"
+                  />
+                  <p className="text-[11px] leading-5 text-muted-foreground">
+                    One word only — an existing word or any custom word you
+                    choose, never a sentence.
+                  </p>
+                  <Button
+                    type="submit"
+                    className="w-full justify-center gap-2"
+                    disabled={
+                      busy !== null || !/^\S{2,32}$/.test(secretWord.trim())
+                    }
+                  >
+                    {busy === "email-pin" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <KeyRound className="h-4 w-4" />
+                    )}
+                    {emailMode === "signUp" ? "Create account" : "Sign in"}
+                  </Button>
+                  <button
+                    type="button"
+                    className="w-full text-center text-xs text-muted-foreground underline hover:text-primary"
+                    onClick={() => {
+                      setError(null);
+                      setSecretWord("");
+                      setStep("pin");
+                    }}
+                  >
+                    ← back to PIN
+                  </button>
+                </form>
               )}
 
               {/* ── New account: tag picker ── */}

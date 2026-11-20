@@ -36,7 +36,7 @@ export function HellfirePanel() {
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Exclusive for Dungeon Master. Permanently erases an account: profile, drops, DMs,
+        Exclusive for Dungeon Master. Permanently erases an account: profile, drops, Cerebro threads,
         ghost messages, community files, burn notes, voice notes, the social
         graph and every active session. There is no recovery.
       </p>
@@ -194,7 +194,7 @@ export function HellfirePreview({ tag }: { tag: string }) {
 
   const rows = [
     ["Drops", report.posts],
-    ["Messages", report.messages],
+    ["Cerebro messages", report.messages],
     ["Ghost messages", report.ghostMessages],
     ["Community files", report.communityFiles],
     ["Burn notes", report.burnNotes],

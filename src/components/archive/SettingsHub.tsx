@@ -26,6 +26,7 @@ import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { isModuleHidden } from "@/lib/module-visibility";
 import { AudioSettings } from "@/components/archive/AudioSettings";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
+import { SignInCredentials } from "@/components/archive/SignInCredentials";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
@@ -157,6 +158,10 @@ export function SettingsHub() {
           );
         })}
       </section>
+
+      {/* Email sign-in credentials — the PIN and Secret Word that let this
+          account sign in without Google or GitHub. Editable at any time. */}
+      <SignInCredentials />
 
       {/* Vault — the PIN-locked, IndexedDB file store lives here in Settings.
           Device-local by design: nothing in this section is uploaded. */}

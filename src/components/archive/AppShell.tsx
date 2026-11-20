@@ -66,7 +66,7 @@ import { AppLogo } from "@/components/AppLogo";
 const NAV = (
   [
     { to: "/dashboard", label: "The Grid", icon: Grid3X3, end: true, moduleKey: "grid" },
-    { to: "/dashboard/messages", label: "DMs", icon: MessageSquare, end: true, moduleKey: "dms" },
+    { to: "/dashboard/messages", label: "Cerebro", icon: MessageSquare, end: true, moduleKey: "dms" },
     { to: "/dashboard/ai", label: "AI Studio", icon: Bot, end: true, moduleKey: "ai" },
     { to: "/dashboard/nina", label: "Nina Project", icon: Ghost, end: true, moduleKey: "nina" },
     { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true, moduleKey: "forums" },
@@ -111,7 +111,7 @@ const MODULE_NAV = (
 
 /**
  * The persistent mobile bottom bar — four primary destinations, in thumb
- * order: DMs · Create · The Grid · Settings.
+ * order: Cerebro · Create · The Grid · Settings.
  *
  * It replaced a ten-chip strip whose labels could not fit a phone's width, so
  * every label was clipped and the row bled past its container. Four targets at
@@ -309,7 +309,7 @@ function Shell() {
                   {!railCollapsed && (
                     <span className="min-w-0 truncate">{label}</span>
                   )}
-                  {label === "DMs" && unread > 0 && (
+                  {label === "Cerebro" && unread > 0 && (
                     <span
                       aria-hidden={railCollapsed}
                       className={cn(
@@ -455,7 +455,7 @@ function Shell() {
         >
           <Link
             to="/dashboard/messages"
-            aria-label="DMs"
+            aria-label="Cerebro"
             aria-current={
               location.pathname.startsWith("/dashboard/messages")
                 ? "page"
@@ -469,7 +469,7 @@ function Shell() {
             )}
           >
             <MessageSquare className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">DMs</span>
+            <span className="w-full truncate">Cerebro</span>
             {unread > 0 && (
               <span className="absolute top-0.5 right-1.5 rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[9px] font-bold text-background">
                 {unread > 9 ? "9+" : unread}
@@ -624,7 +624,7 @@ function NavigationDrawer({
                 >
                   <Icon className="size-4 shrink-0" />
                   <span className="min-w-0 truncate">{label}</span>
-                  {label === "DMs" && unread > 0 && (
+                  {label === "Cerebro" && unread > 0 && (
                     <span className="ml-auto rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[10px] font-bold text-background">
                       {unread > 9 ? "9+" : unread}
                     </span>

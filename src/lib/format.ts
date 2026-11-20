@@ -80,9 +80,3 @@ export const KIND_META: Record<FileKind, { icon: LucideIcon; from: string; to: s
 export function kindIconOf(mime: string, fileName: string): LucideIcon {
   return KIND_META[kindOf(mime, fileName)].icon ?? FileType2;
 }
-
-export function savingsPercent(original: number, compressed: number): number {
-  if (original <= 0) return 0;
-  const pct = Math.max(0, Math.round((1 - compressed / original) * 100));
-  return Math.min(100, pct);
-}

@@ -153,7 +153,7 @@ export function OnboardingTag() {
         ) : (
           <>
             <p className="mb-6 text-sm leading-6 text-muted-foreground">
-              Your tag is your handle across the global grid, DMs and every drop
+              Your tag is your handle across the global grid, Cerebro and every drop
               you publish. It starts with{" "}
               <span className="font-mono text-primary">@</span> and uses letters,
               digits and underscores only.

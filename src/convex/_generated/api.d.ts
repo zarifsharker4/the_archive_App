@@ -25,6 +25,7 @@ import type * as cerebroTemplates from "../cerebroTemplates.js";
 import type * as chat from "../chat.js";
 import type * as community from "../community.js";
 import type * as crons from "../crons.js";
+import type * as emailPinAuth from "../emailPinAuth.js";
 import type * as entitlements from "../entitlements.js";
 import type * as files from "../files.js";
 import type * as firebaseVerify from "../firebaseVerify.js";
@@ -84,6 +85,7 @@ declare const fullApi: ApiFromModules<{
   chat: typeof chat;
   community: typeof community;
   crons: typeof crons;
+  emailPinAuth: typeof emailPinAuth;
   entitlements: typeof entitlements;
   files: typeof files;
   firebaseVerify: typeof firebaseVerify;

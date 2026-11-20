@@ -7,7 +7,7 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { formatBytes, timeAgo } from "@/lib/format";
-import { compressFile, saveBlob } from "@/lib/zip";
+import { readFileBytes, saveBlob } from "@/lib/zip";
 import {
   deleteUdFile,
   eraseUd,
@@ -60,13 +60,13 @@ export function UpsideDownView() {
   const onPick = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const zipped = await compressFile(file);
+      const raw = await readFileBytes(file);
       await saveUdFile({
         name: file.name,
         mime: file.type || "application/octet-stream",
-        originalSize: file.size,
-        compressedSize: zipped.compressedSize,
-        data: zipped.data,
+        originalSize: raw.size,
+        compressedSize: raw.size,
+        data: raw.data,
       });
       setFiles(await listUdFiles());
       setBytes(await udStorageBytes());
@@ -161,8 +161,7 @@ export function UpsideDownView() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm">{f.name}</p>
                 <p className="font-mono text-[10px] text-muted-foreground">
-                  {formatBytes(f.originalSize)} →{" "}
-                  {formatBytes(f.compressedSize)} · {timeAgo(f.createdAt)}
+                  {formatBytes(f.originalSize)} · {timeAgo(f.createdAt)}
                 </p>
               </div>
               <button

@@ -213,7 +213,9 @@ ok(
     read("src/convex/auth/emailOtp.ts") === "" &&
     read("src/convex/authEmailOtp.ts") === "" &&
     !read("src/convex/auth.ts").includes("email-otp") &&
-    !read("src/pages/Auth.tsx").includes("InputOTP"),
+    !read("src/pages/Auth.tsx").includes("Send Code to Email") &&
+    // Email sign-in is a PIN + Secret Word credential now, not a mailed code.
+    read("src/pages/Auth.tsx").includes('signIn("email-pin"'),
 );
 ok("manifest no longer brands the app as a PWA artifact", manifest.includes('"name": "The Archive"'));
 

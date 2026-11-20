@@ -55,7 +55,7 @@ interface Tile {
 
 const TILES: Tile[] = [
   { label: "The Feed", tag: "drop", to: "/dashboard", accent: "cyan", icon: Droplets },
-  { label: "DMs", tag: "dms", to: "/dashboard/messages", accent: "cyan", icon: MessagesSquare },
+  { label: "Cerebro", tag: "dms", to: "/dashboard/messages", accent: "cyan", icon: MessagesSquare, subtitle: "Direct messages" },
   { label: "Henderson AI", tag: "henderson", to: "/dashboard/ai", accent: "cyan", icon: Pentagon },
   // Premium-only builder. The tile is visible so Pro members can find it; the
   // route itself is gated in the page and again server-side by /ai/stream.

@@ -150,11 +150,33 @@ ok(
     /emailVerified: true/.test(provider),
 );
 ok(
-  "only the three intended providers are registered",
-  /providers: \[firebaseAuth, masterHandoff, Anonymous\]/.test(providers),
+  "only the intended providers are registered",
+  /providers: \[firebaseAuth, emailPinAuth, masterHandoff, Anonymous\]/.test(
+    providers,
+  ),
+);
+ok(
+  "email sign-in asks for an address, then a PIN, then a Secret Word",
+  /step === "email"/.test(authPage) &&
+    /step === "pin"/.test(authPage) &&
+    /step === "secret"/.test(authPage) &&
+    /signIn\("email-pin"/.test(authPage) &&
+    /One word only/.test(authPage),
+);
+ok(
+  "the email credential is stored as a salted hash, never in plaintext",
+  read("src/convex/emailPinAuth.ts").includes("emailSecretHash") &&
+    read("src/convex/emailPinAuth.ts").includes("makePinHash") &&
+    !read("src/convex/emailPinAuth.ts").includes("secretWord: v.string(),\n      });\n      return"),
+);
+ok(
+  "Single Session Mode is an optional, explained switch",
+  /Single Session Mode/.test(authPage) &&
+    /setSingleSessionEnabled/.test(authPage) &&
+    read("src/lib/single-session.ts").includes("installSingleSessionOnLoad"),
 );
 
-console.log("\n[3] The screen keeps exactly three ways in");
+console.log("\n[3] The screen keeps every intended way in");
 
 ok("the screen opens on a chooser", /step === "landing"/.test(authPage));
 ok(

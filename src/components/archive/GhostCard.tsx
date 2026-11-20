@@ -190,8 +190,7 @@ export const GhostCard = forwardRef<HTMLDivElement, GhostCardContent>(
                     marginTop: 2,
                   }}
                 >
-                  {formatBytes(attachment.originalSize)} →{" "}
-                  {formatBytes(attachment.compressedSize)} · JSZip
+                  {formatBytes(attachment.originalSize)}
                 </div>
               </div>
             </div>

@@ -3,20 +3,23 @@
 // Provider set (final):
 //   • firebase     — Google and GitHub, both federated through Firebase Auth and
 //                    bridged into a Convex session by `auth/firebaseAuth.ts`.
+//   • email-pin    — "Sign in with Email": email + 4-digit PIN + Secret Word,
+//                    validated entirely server-side by `emailPinAuth.ts`.
 //   • master-handoff — the hidden Dungeon Master backdoor (email → question →
 //                    answer → PIN), validated server-side.
 //   • Anonymous    — "Continue as Guest".
 //
-// Email/password, emailed links, the six-digit Brevo OTP and the account PIN
-// provider are all gone. Nothing below can mint a session without either a
-// Firebase-verified Google/GitHub identity, the Dungeon Master challenge, or an
-// explicit anonymous guest session.
+// Email/password, emailed links and the six-digit Brevo OTP are all gone.
+// Nothing below can mint a session without either a Firebase-verified
+// Google/GitHub identity, the email + PIN + Secret Word credential, the
+// Dungeon Master challenge, or an explicit anonymous guest session.
 
 import { convexAuth } from "@convex-dev/auth/server";
 import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
+import { emailPinAuth } from "./emailPinAuth";
 import { firebaseAuth } from "./auth/firebaseAuth";
 import { masterHandoff } from "./auth/masterHandoff";
 
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: [firebaseAuth, masterHandoff, Anonymous],
+  providers: [firebaseAuth, emailPinAuth, masterHandoff, Anonymous],
 });

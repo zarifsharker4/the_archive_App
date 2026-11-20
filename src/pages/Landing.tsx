@@ -103,7 +103,7 @@ const STEPS = [
   {
     n: "01",
     title: "Claim your @tag",
-    body: "One handle across the grid, DMs and every drop. Letters and underscores only — pure keyboard identity.",
+    body: "One handle across the grid, Cerebro and every drop. Letters and underscores only — pure keyboard identity.",
   },
   {
     n: "02",

@@ -1,4 +1,5 @@
 import { PwaIntakeBridge } from "@/components/archive/PwaIntakeBridge";
+import type { Id } from "@/convex/_generated/dataModel";
 import {
   createContext,
   lazy,
@@ -20,8 +21,17 @@ export interface ComposerRequest {
   files?: File[];
   /** Prefill the caption (a shared link or the title of a shared page). */
   caption?: string;
-  /** When set, the drop is sent as a DM attachment instead of a feed post. */
+  /**
+   * When set, the drop is sent as a Cerebro (1:1) attachment instead of a feed
+   * post. This is always a real @tag.
+   */
   dmTag?: string;
+  /**
+   * When set, the drop is sent into a Hellfire (group) thread. A Hellfire is
+   * addressed by id because its name is a label, not a @tag — passing the name
+   * through `dmTag` is what used to produce "no inbox found for …" errors.
+   */
+  dmGroupId?: Id<"dmGroups">;
 }
 
 interface ComposerContextValue {
@@ -52,6 +62,7 @@ function ComposerHost(props: {
   preloadFiles: File[];
   initialCaption?: string;
   dmTag?: string;
+  dmGroupId?: Id<"dmGroups">;
   nonce: number;
 }) {
   if (!props.open) return null;
@@ -90,6 +101,7 @@ export function ComposerProvider({ children }: { children: ReactNode }) {
         preloadFiles={files}
         initialCaption={state.caption}
         dmTag={state.dmTag}
+        dmGroupId={state.dmGroupId}
         nonce={state.nonce}
       />
     </ComposerContext.Provider>

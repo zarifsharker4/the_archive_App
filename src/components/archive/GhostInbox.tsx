@@ -34,16 +34,16 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { bufToBase64 } from "@/lib/codec";
 import { convexErrorMessage, toWireAttachment } from "@/lib/convex-wire";
-import { compressFile } from "@/lib/zip";
+import { readFileBytes } from "@/lib/zip";
 import { TagPinReveal } from "@/components/archive/TagPins";
 
 /** Cap for the inline fallback when the storage upload fails. */
 const RELAY_BYTE_CAP = 630_000;
 
 /**
- * Compress a file and mirror the bytes to Convex Storage so the receiver can
- * download it from any device. Falls back to the inline base64 payload when the
- * upload fails and the file is small enough for the relay.
+ * Read a file at its real size and mirror the bytes to Convex Storage so the
+ * receiver can download it from any device. Falls back to the inline base64
+ * payload when the upload fails and the file is small enough for the relay.
  *
  * The result is normalised through `toWireAttachment` so the mutation receives
  * exactly the fields its validator declares — a stray key or a malformed
@@ -53,9 +53,9 @@ async function buildGhostAttachment(
   file: File,
   generateUploadUrl: () => Promise<string>,
 ) {
-  const compressed = await compressFile(file);
-  const storageId = await uploadToConvexStorage(compressed.data, generateUploadUrl);
-  const relayable = compressed.compressedSize <= RELAY_BYTE_CAP;
+  const raw = await readFileBytes(file);
+  const storageId = await uploadToConvexStorage(raw.data, generateUploadUrl);
+  const relayable = raw.size <= RELAY_BYTE_CAP;
   if (!storageId && !relayable) {
     throw new Error(
       "Upload failed — this file is too large for the fallback relay. Try again.",
@@ -63,11 +63,12 @@ async function buildGhostAttachment(
   }
   return toWireAttachment({
     fileName: file.name,
-    mime: compressed.ratio > 0 ? "application/zip" : file.type,
-    originalSize: compressed.originalSize,
-    compressedSize: compressed.compressedSize,
+    // The stored bytes are the picked bytes, so the MIME type is the file's own.
+    mime: file.type || "application/octet-stream",
+    originalSize: raw.size,
+    compressedSize: raw.size,
     storageId,
-    payload: storageId || !relayable ? undefined : bufToBase64(compressed.data),
+    payload: storageId || !relayable ? undefined : bufToBase64(raw.data),
     onDeviceOnly: !storageId && !relayable,
   });
 }
@@ -290,7 +291,7 @@ function GhostInboxBody({
           <Ghost className="mx-auto mb-3 size-8 text-muted-foreground/60" />
           <p className="text-sm font-medium">No messages yet</p>
           <p className="mx-auto mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
-            Direct messages and anonymous ghost drops addressed to you appear
+            Cerebro threads and anonymous ghost drops addressed to you appear
             here.
           </p>
         </div>

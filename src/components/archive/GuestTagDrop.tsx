@@ -1,9 +1,9 @@
 import { api } from "@/convex/_generated/api";
 import { bufToBase64 } from "@/lib/codec";
 import { convexErrorMessage, toWireAttachment } from "@/lib/convex-wire";
-import { formatBytes, savingsPercent } from "@/lib/format";
+import { formatBytes } from "@/lib/format";
 import { uploadToConvexStorage } from "@/lib/storage";
-import { compressFile } from "@/lib/zip";
+import { readFileBytes } from "@/lib/zip";
 import { stripImageMetadata } from "@/lib/thumb";
 import { useMutation, useQuery } from "convex/react";
 import { CloudOff, Ghost, Loader2, Paperclip, Send, X } from "lucide-react";
@@ -26,10 +26,9 @@ export function GuestTagDrop() {
   const [body, setBody] = useState("");
   const [prepared, setPrepared] = useState<{
     file: File;
-    status: "compressing" | "ready" | "error";
-    originalSize: number;
-    compressedSize?: number;
-    zipData?: ArrayBuffer;
+    status: "reading" | "ready" | "error";
+    size: number;
+    bytes?: ArrayBuffer;
   } | null>(null);
   const [sending, setSending] = useState(false);
   const [sentTag, setSentTag] = useState<string | null>(null);
@@ -50,12 +49,12 @@ export function GuestTagDrop() {
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
   const addFile = async (file: File) => {
-    setPrepared({ file, status: "compressing", originalSize: file.size });
+    setPrepared({ file, status: "reading", size: file.size });
     try {
-      const res = await compressFile(file);
-      if (res.compressedSize > RELAY_BYTE_CAP) {
+      const raw = await readFileBytes(file);
+      if (raw.size > RELAY_BYTE_CAP) {
         toast.error("File too large for anonymous delivery", {
-          description: `Compresses to ${formatBytes(res.compressedSize)} — anonymous drops cap at ${formatBytes(RELAY_BYTE_CAP)}. Larger files work once signed in, or over Radar P2P.`,
+          description: `${formatBytes(raw.size)} — anonymous drops cap at ${formatBytes(RELAY_BYTE_CAP)}. Larger files work once signed in, or over Radar P2P.`,
         });
         setPrepared(null);
         return;
@@ -63,9 +62,8 @@ export function GuestTagDrop() {
       setPrepared({
         file,
         status: "ready",
-        originalSize: res.originalSize,
-        compressedSize: res.compressedSize,
-        zipData: res.data,
+        size: raw.size,
+        bytes: raw.data,
       });
     } catch {
       toast.error("Could not read that file");
@@ -96,34 +94,36 @@ export function GuestTagDrop() {
       }
 
       const baseFile = strippedBlob ?? prepared?.file;
-      const compressed = baseFile
-        ? await compressFile(new File([baseFile], prepared?.file?.name ?? "drop", {
-            type: baseFile.type || "application/octet-stream",
-          }))
-        : null;
+      let bytes: ArrayBuffer | null = null;
+      if (baseFile) {
+        const wrapped = new File([baseFile], prepared?.file?.name ?? "drop", {
+          type: baseFile.type || "application/octet-stream",
+        });
+        bytes = (await readFileBytes(wrapped)).data;
+      }
 
       // Universal cross-device: push the guest's bytes to Convex Storage so
       // any device can download them (guests cannot rely on a local vault).
       // A guest has no session, so the upload must name the recipient: that is
       // the access check `files.generateUploadUrl` now applies to anonymous
       // callers (see src/convex/files.ts).
-      const storageId = compressed
-        ? await uploadToConvexStorage(compressed.data, () =>
+      const storageId = bytes
+        ? await uploadToConvexStorage(bytes, () =>
             generateUploadUrl({ toTag: normalized }),
           )
         : undefined;
-      const relayable =
-        compressed !== null && compressed.compressedSize <= RELAY_BYTE_CAP;
+      const relayable = bytes !== null && bytes.byteLength <= RELAY_BYTE_CAP;
       const attachment =
-        compressed && (storageId || relayable)
+        bytes && (storageId || relayable)
           ? toWireAttachment({
               fileName: prepared?.file?.name ?? "drop",
-              mime: compressed.ratio > 0 ? "application/zip" : (baseFile?.type ?? "application/octet-stream"),
-              // If we stripped metadata, the original size reflects the stripped blob.
-              originalSize: compressed.originalSize,
-              compressedSize: compressed.compressedSize,
+              // The stored bytes are exactly the attached bytes, so the MIME
+              // type is the file's own — never a rewritten `application/zip`.
+              mime: baseFile?.type ?? "application/octet-stream",
+              originalSize: bytes.byteLength,
+              compressedSize: bytes.byteLength,
               storageId,
-              payload: storageId ? undefined : bufToBase64(compressed.data),
+              payload: storageId ? undefined : bufToBase64(bytes),
               onDeviceOnly: false,
             })
           : undefined;
@@ -225,17 +225,13 @@ export function GuestTagDrop() {
         <div className="mt-2 flex items-center gap-3 rounded-xl border border-border bg-card/60 p-2.5">
           <div className="min-w-0 flex-1">
             <p className="truncate font-mono text-xs font-medium">{prepared.file.name}</p>
-            {prepared.status === "compressing" ? (
+            {prepared.status === "reading" ? (
               <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <Loader2 className="size-3 animate-spin" /> Compressing…
+                <Loader2 className="size-3 animate-spin" /> Reading…
               </p>
             ) : ready ? (
               <p className="font-mono text-[11px] text-muted-foreground">
-                <span className="line-through">{formatBytes(prepared.originalSize)}</span>{" "}
-                <span className="text-primary">{formatBytes(prepared.compressedSize ?? 0)}</span>{" "}
-                <span className="rounded-full bg-primary/15 px-1.5 py-px text-[10px] text-primary">
-                  −{savingsPercent(prepared.originalSize, prepared.compressedSize ?? 0)}%
-                </span>
+                {formatBytes(prepared.size)}
               </p>
             ) : (
               <p className="text-[11px] text-destructive">Could not read this file</p>
@@ -292,7 +288,7 @@ export function GuestTagDrop() {
           sending ||
           normalized.length < 3 ||
           (!body.trim() && !prepared) ||
-          (prepared !== null && prepared.status === "compressing")
+          (prepared !== null && prepared.status === "reading")
         }
         onClick={() => void send()}
         className="glow-cyan mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40"
