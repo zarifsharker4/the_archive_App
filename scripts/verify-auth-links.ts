@@ -1,11 +1,13 @@
 /**
- * Sign-in invariants for the Brevo 6-digit code flow.
+ * Sign-in invariants for the Google / GitHub flow.
  *
- * The credential is six digits mailed through Brevo and typed back into the app.
- * No password, no emailed link, no redirect URL and no Firebase auth anywhere.
- * These assertions pin the delivery path, the server-side code handling, the two
- * distinct flows, the PIN fallback, the Dungeon Master backdoor, the retained
- * Vault biometrics, silent Guest access and the hidden Voice Notebook.
+ * The Archive accepts exactly two account providers — Google and GitHub — both
+ * federated through Firebase Authentication and only then exchanged for a Convex
+ * session. No password, no emailed sign-in link and no one-time code exists
+ * anywhere in the path. These assertions pin the two providers, the server-side
+ * token verification, the three ways into the screen, the hidden Dungeon Master
+ * handoff, the retained Vault biometrics, silent Guest access and the hidden
+ * Voice Notebook.
  *
  * Run: bun run verify:auth
  */
@@ -33,163 +35,180 @@ const read = (file: string) => {
 };
 
 const authPage = read("src/pages/Auth.tsx");
-const clientOtp = read("src/lib/email-otp.ts");
-const mailer = read("src/convex/brevo.ts");
-const codes = read("src/convex/emailOtp.ts");
-const provider = read("src/convex/auth/emailOtpProvider.ts");
+const firebaseClient = read("src/lib/firebase.ts");
+const oauthClient = read("src/lib/firebase-auth.ts");
+const provider = read("src/convex/auth/firebaseAuth.ts");
+const verifier = read("src/convex/firebaseVerify.ts");
 const providers = read("src/convex/auth.ts");
 const schema = read("src/convex/schema.ts");
 const util = read("src/convex/util.ts");
 const ownerClient = read("src/lib/owner.ts");
 const handoff = read("src/convex/auth/masterHandoff.ts");
-const firebaseClient = read("src/lib/firebase.ts");
+const backdoor = read("src/components/archive/MasterBackdoor.tsx");
 const requireAuth = read("src/components/RequireAuth.tsx");
 const visibility = read("src/lib/module-visibility.ts");
 const settingsHub = read("src/components/archive/SettingsHub.tsx");
 const mainTsx = read("src/main.tsx");
 
-console.log("\n[1] Brevo owns delivery");
+console.log("\n[1] Only Google and GitHub are offered");
 
 ok(
-  "the code is mailed through the Brevo transactional endpoint",
-  mailer.includes("https://api.brevo.com/v3/smtp/email"),
-);
-ok("the sender name is the Hawkins Lab identity", /Hawkins Lab - The Archive/.test(mailer));
-ok(
-  "the sender and reply-to address are the support inbox",
-  /thearchiveapp\.hawkins@gmail\.com/.test(mailer) &&
-    /replyTo/.test(mailer) &&
-    /SUPPORT_EMAIL/.test(mailer),
+  "the client registers exactly the two federated providers",
+  /id: "google", label: "Google"/.test(oauthClient) &&
+    /id: "github", label: "GitHub"/.test(oauthClient),
 );
 ok(
-  "the template is the dark neon-red Stranger Things treatment",
-  /#09090b/.test(mailer) && /#ef4444/.test(mailer) && /Hellfire/i.test(mailer),
+  "Google uses GoogleAuthProvider with an explicit account chooser",
+  /new GoogleAuthProvider\(\)/.test(oauthClient) &&
+    /prompt: "select_account"/.test(oauthClient),
 );
 ok(
-  "the 6-digit code is the largest element of the email",
-  /spacedCode/.test(mailer) && /font-size:44px/.test(mailer) && /letter-spacing:12px/.test(mailer),
+  "GitHub uses GithubAuthProvider",
+  /new GithubAuthProvider\(\)/.test(oauthClient),
 );
 ok(
-  "the email states the expiry and single use",
-  /CODE_TTL_MINUTES/.test(mailer) && /minutes/i.test(mailer) && /single use/i.test(mailer),
+  "a popup is the primary sign-in path",
+  /signInWithPopup\(firebaseAuth, provider\)/.test(oauthClient),
 );
 ok(
-  "the API key is read from the deployment environment",
-  /process\.env\.BREVO_API_KEY/.test(mailer),
+  "a blocked popup falls back to a redirect",
+  /code === "auth\/popup-blocked"/.test(oauthClient) &&
+    /signInWithRedirect\(firebaseAuth, provider\)/.test(oauthClient),
 );
 ok(
-  "no API key is hard-coded anywhere in the auth path",
-  ![mailer, codes, provider, authPage, clientOtp].some((source) => /xkeysib-[A-Za-z0-9]/.test(source)),
-);
-ok("a missing key fails with an actionable sentence", /BREVO_API_KEY to this Convex deployment/.test(mailer));
-ok(
-  "the send action runs only after the code is stored",
-  /internal\.brevo\.sendOtpEmail/.test(codes) &&
-    codes.indexOf("issueCode") < codes.indexOf("sendOtpEmail"),
+  "the return trip finishes the redirect",
+  /getRedirectResult\(firebaseAuth\)/.test(oauthClient),
 );
 ok(
-  "a failed delivery retires the code instead of leaving it live",
-  /internal\.emailOtp\.discardCode/.test(codes),
+  "the ID token is refreshed before the exchange",
+  /getIdToken\(forceRefresh\)/.test(oauthClient),
 );
-
-console.log("\n[2] Nothing Firebase or link based remains");
-
-ok("the Firebase auth client module is gone", !existsSync("src/lib/firebase-auth.ts"));
-ok("the Firebase provider module is gone", !existsSync("src/convex/auth/firebaseAuth.ts"));
-ok("the Firebase token verifier is gone", !existsSync("src/convex/firebaseVerify.ts"));
 ok(
-  "no email-link SDK call survives anywhere in the auth path",
-  ![authPage, clientOtp, firebaseClient].some((source) =>
-    /sendSignInLinkToEmail|signInWithEmailLink|isSignInWithEmailLink/.test(source),
+  "a configuration failure names the Firebase screen to fix",
+  /case "auth\/unauthorized-domain"/.test(oauthClient) &&
+    /Authorized domains/.test(oauthClient),
+);
+ok(
+  "no password, emailed link or verification-email call survives",
+  ![
+    authPage,
+    oauthClient,
+    firebaseClient,
+    provider,
+    backdoor,
+  ].some((source) =>
+    /signInWithEmailAndPassword|createUserWithEmailAndPassword|sendSignInLinkToEmail|signInWithEmailLink|sendEmailVerification/.test(
+      source,
+    ),
   ),
 );
 ok(
-  "the firebase provider is no longer registered",
-  !/firebaseAuth/.test(providers) && /import \{ emailOtp \}/.test(providers),
-);
-ok("Firebase is analytics only", !/firebaseAuth|getAuth\(/.test(firebaseClient));
-ok(
-  "no password field or password flow exists",
-  !/type=["']password["']/.test(authPage) &&
-    !/signInWithEmailAndPassword|createUserWithEmailAndPassword/.test(authPage),
-);
-ok("the old link steps are gone from the screen", !/linkSent|completeLink|completingLink/.test(authPage));
-
-console.log("\n[3] The 6-digit code is verified server-side, once");
-
-ok(
-  "a cryptographic 6-digit code is generated",
-  /sixDigitCode/.test(codes) &&
-    /crypto\.getRandomValues/.test(codes) &&
-    /% 1_000_000/.test(codes),
-);
-ok("only a salted hash is stored", /makePinHash/.test(codes) && /codeHash: v\.string\(\)/.test(schema));
-ok("the code expires in ten minutes", /CODE_TTL_MS = 10 \* 60 \* 1000/.test(codes));
-ok("a code is single use", /consumedAt/.test(codes) && /consumedAt: v\.optional\(v\.number\(\)\)/.test(schema));
-ok("five wrong guesses retire the code", /MAX_ATTEMPTS = 5/.test(codes));
-ok(
-  "resends are throttled per address",
-  /RESEND_COOLDOWN_MS = 45 \* 1000/.test(codes) && /MAX_CODES_PER_HOUR = 6/.test(codes),
-);
-ok("a new code retires the previous one", /await ctx\.db\.patch\(row\._id, \{ consumedAt: now \}\)/.test(codes));
-ok(
-  "the provider re-verifies the typed code before minting a session",
-  /internal\.emailOtp\.consumeCode/.test(provider) &&
-    /ConvexCredentials/.test(provider) &&
-    /const PROVIDER = "email-otp"/.test(provider),
-);
-ok(
-  "a proven address links to the existing account",
-  /shouldLinkViaEmail: true/.test(provider) && /emailVerified: true/.test(provider),
-);
-ok("the provider is registered", /emailOtp,/.test(providers));
-ok(
-  "the table is keyed by address",
-  /emailOtpCodes: defineTable/.test(schema) && /\.index\("by_email", \["email"\]\)/.test(schema),
+  "the Brevo / OTP / PIN providers stay deleted",
+  !existsSync("src/convex/brevo.ts") &&
+    !existsSync("src/convex/emailOtp.ts") &&
+    !existsSync("src/convex/auth/emailOtp.ts") &&
+    !existsSync("src/convex/auth/emailOtpProvider.ts") &&
+    !existsSync("src/convex/auth/pinAuth.ts"),
 );
 
-console.log("\n[4] The screen asks for six digits");
+console.log("\n[2] The Firebase token is verified before a session exists");
 
-ok("a six-digit entry field exists", /maxLength=\{OTP_LENGTH\}/.test(authPage));
 ok(
-  "the field renders six slots",
-  /Array\.from\(\{ length: OTP_LENGTH \}\)/.test(authPage) && /OTP_LENGTH = 6/.test(clientOtp),
+  "the provider is registered under the firebase id",
+  /const PROVIDER = "firebase"/.test(provider) && /id: PROVIDER/.test(provider),
 );
 ok(
-  "the code is verified through the email-otp provider",
-  /signIn\("email-otp", \{ email: normalizedEmail, code \}\)/.test(authPage),
+  "the token is handed to the verifier action",
+  /internal\.firebaseVerify\.verifyIdToken/.test(provider),
 );
 ok(
-  "the screen mails a code instead of a link",
-  /requestCode\(\{ email: normalizedEmail, mode: authMode \}\)/.test(authPage),
+  "the signature is checked against Google's securetoken certificates",
+  /securetoken@system\.gserviceaccount\.com/.test(verifier) &&
+    /verifySignature\(/.test(verifier),
 );
-ok("a resend countdown is shown", /resendWait/.test(authPage) && /Resend in/.test(authPage));
+ok(
+  "the audience is pinned to this project",
+  /payload\.aud !== PROJECT_ID/.test(verifier),
+);
+ok(
+  "the issuer is pinned to the securetoken authority",
+  /payload\.iss !== ISSUER/.test(verifier) &&
+    /securetoken\.google\.com/.test(verifier),
+);
+ok("an expired token is refused", /payload\.exp < now/.test(verifier));
+ok(
+  "a missing token is refused with an actionable sentence",
+  /Missing Firebase session\. Sign in again\./.test(provider),
+);
+ok(
+  "a returning Firebase UID resolves the row it already owns",
+  /findLinkedUser/.test(provider) && /providerAndAccountId/.test(provider),
+);
+ok(
+  "a provider-verified address links to the existing Archive row",
+  /shouldLinkViaEmail: true/.test(provider) &&
+    /emailVerified: true/.test(provider),
+);
+ok(
+  "only the three intended providers are registered",
+  /providers: \[firebaseAuth, masterHandoff, Anonymous\]/.test(providers),
+);
+
+console.log("\n[3] The screen keeps exactly three ways in");
+
 ok("the screen opens on a chooser", /step === "landing"/.test(authPage));
 ok(
-  "Sign In and Create Account stay separate flows",
-  /beginFlow\("signIn"\)/.test(authPage) && /beginFlow\("signUp"\)/.test(authPage),
+  "Create Account and Sign In stay separate flows",
+  /setFlow\("signUp"\)/.test(authPage) && /setFlow\("signIn"\)/.test(authPage),
 );
 ok(
-  "sign-in refuses to register an unknown address",
-  /No Archive account is registered to that email yet/.test(authPage),
+  "both providers are offered on the chooser",
+  /Continue using Google/.test(authPage) &&
+    /Continue using GitHub/.test(authPage),
 );
 ok(
-  "registration refuses an address that already has an account",
-  /already has an Archive account/.test(authPage),
+  "the chooser is its own step",
+  /step === "provider"/.test(authPage),
 );
-ok("a new account still chooses a tag", /step === "newTag"/.test(authPage));
-
-console.log("\n[5] The 4-digit PIN remains a sign-in fallback");
-
-ok("the page offers PIN sign-in", /step === "signinPin"/.test(authPage));
 ok(
-  "PIN sign-in uses the existing pin-auth provider",
-  /signIn\("pin-auth", \{ pin/.test(authPage) && /id: "pin-auth"/.test(read("src/convex/auth/pinAuth.ts")),
+  "Guest access is offered beside the providers",
+  /Continue as Guest/.test(authPage) && /signIn\("anonymous"\)/.test(authPage),
 );
-ok("the PIN is entered as four digits", /Array\.from\(\{ length: 4 \}\)/.test(authPage));
+ok(
+  "the Firebase identity is exchanged for a Convex session",
+  /signIn\("firebase", \{ idToken \}\)/.test(authPage),
+);
+ok(
+  "a brand-new account still chooses a tag",
+  /step === "newTag"/.test(authPage),
+);
+ok(
+  "an owner lands in Master Control instead of a normal page",
+  /role === "master_owner" \|\| isOwnerTag\(resolvedTag\)/.test(authPage) &&
+    /navigate\("\/dashboard\/master"/.test(authPage),
+);
 
-console.log("\n[6] Dungeon Master emails and backdoor");
+console.log("\n[4] The Dungeon Master handoff stays hidden and server-checked");
 
+ok(
+  "the backdoor opens only after a ten-second hold",
+  /const HOLD_MS = 10_000/.test(backdoor) &&
+    /aria-label="The Archive"/.test(backdoor),
+);
+ok(
+  "it walks email → question → answer → PIN",
+  /const STEP_ORDER: BackdoorStep\[\] = \["email", "question", "answer", "pin"\]/.test(
+    backdoor,
+  ),
+);
+ok(
+  "it signs in through the master-handoff provider",
+  /signIn\("master-handoff", \{/.test(backdoor),
+);
+ok(
+  "it routes to the Master Control dashboard",
+  /navigate\("\/dashboard\/master"/.test(backdoor),
+);
 ok(
   "both Dungeon Master addresses are authorised on the client",
   /zarifsharker3@gmail\.com/.test(ownerClient) &&
@@ -197,11 +216,13 @@ ok(
 );
 ok(
   "both Dungeon Master addresses are authorised on the server",
-  /zarifsharker3@gmail\.com/.test(util) && /thearchiveapp\.hawkins@gmail\.com/.test(util),
+  /zarifsharker3@gmail\.com/.test(util) &&
+    /thearchiveapp\.hawkins@gmail\.com/.test(util),
 );
 ok(
   "the secret question is Max or El",
-  /MASTER_QUESTION = "Max or El"/.test(util) && /MASTER_QUESTION = "Max or El"/.test(ownerClient),
+  /MASTER_QUESTION = "Max or El"/.test(util) &&
+    /MASTER_QUESTION = "Max or El"/.test(ownerClient),
 );
 ok(
   "the secret answer is El",
@@ -215,19 +236,16 @@ ok("the handoff provider still exists", handoff.length > 0);
 ok("it is still registered", /masterHandoff,/.test(providers));
 ok(
   "question, answer and PIN are all re-checked server-side",
-  /MASTER_QUESTION/.test(handoff) && /MASTER_ANSWER/.test(handoff) && /MASTER_PIN/.test(handoff),
+  /MASTER_QUESTION/.test(handoff) &&
+    /MASTER_ANSWER/.test(handoff) &&
+    /MASTER_PIN/.test(handoff),
 );
 ok(
-  "the page still walks the three challenge screens",
-  /masterQuestion/.test(authPage) && /masterAnswer/.test(authPage) && /masterPin/.test(authPage),
-);
-ok("the owner address still gets a choice screen", /step === "masterMethod"/.test(authPage));
-ok(
-  "an owner code is routed to the Master Control dashboard",
-  /master: isOwnerEmail\(normalizedEmail\)/.test(authPage),
+  "the handoff refuses a non-owner address",
+  /isOwnerEmail/.test(handoff),
 );
 
-console.log("\n[7] Biometric and PIN device unlock are retained");
+console.log("\n[5] Biometric and PIN device unlock are retained");
 
 const deviceUnlock = read("src/lib/device-unlock.ts");
 const unlockPanel = read("src/components/archive/DeviceUnlock.tsx");
@@ -256,7 +274,7 @@ ok(
   /DeviceUnlockPanel/.test(localVault) && /DeviceUnlockEnrollment/.test(localVault),
 );
 
-console.log("\n[8] Guest access never detours through /auth");
+console.log("\n[6] Guest access never detours through /auth");
 
 ok(
   "the guard mints a guest session instead of redirecting",
@@ -270,7 +288,7 @@ ok(
 );
 ok("the landing page still offers Guest Account", /handleGuestClick/.test(read("src/pages/Landing.tsx")));
 
-console.log("\n[9] Voice Notebook is hidden but intact");
+console.log("\n[7] Voice Notebook is hidden but intact");
 
 ok("the module registry hides voice", /"voice"/.test(visibility) && /HIDDEN_MODULES/.test(visibility));
 ok(

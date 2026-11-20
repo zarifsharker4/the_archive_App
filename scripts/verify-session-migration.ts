@@ -181,7 +181,7 @@ ok(
 );
 ok("landing labels the feature \"Nina Project\"", landing.includes("Nina Project"));
 
-console.log("\n[6] Firebase Email/Password auth and verification links");
+console.log("\n[6] Firebase Google/GitHub auth");
 
 ok(
   "the app initialises Firebase with the project configuration",
@@ -190,15 +190,16 @@ ok(
     read("src/lib/firebase.ts").includes("getAnalytics(firebaseApp)"),
 );
 ok(
-  "sign-up uses Firebase Email/Password and its verification link",
-  read("src/lib/firebase-auth.ts").includes("createUserWithEmailAndPassword") &&
-    read("src/lib/firebase-auth.ts").includes("sendEmailVerification"),
+  "sign-in and sign-up use the Google and GitHub providers",
+  read("src/lib/firebase-auth.ts").includes("GoogleAuthProvider") &&
+    read("src/lib/firebase-auth.ts").includes("GithubAuthProvider") &&
+    read("src/lib/firebase-auth.ts").includes("signInWithPopup"),
 );
 ok(
-  "an unverified address never becomes an Archive session",
-  read("src/lib/firebase-auth.ts").includes("class EmailNotVerifiedError") &&
-    read("src/convex/auth/firebaseAuth.ts").includes("identity.emailVerified") &&
-    read("src/pages/Auth.tsx").includes("checkVerification"),
+  "only a provider-verified address links to an existing Archive row",
+  read("src/convex/auth/firebaseAuth.ts").includes("shouldLinkViaEmail: true") &&
+    read("src/convex/auth/firebaseAuth.ts").includes("emailVerified: true") &&
+    read("src/pages/Auth.tsx").includes('signIn("firebase", { idToken })'),
 );
 ok(
   "the Convex session is minted from a verified Firebase token",

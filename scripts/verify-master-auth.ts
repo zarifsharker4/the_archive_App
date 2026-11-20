@@ -18,8 +18,9 @@
  *      into the "claim a @tag" gate instead of Master Control, or into an
  *      empty twin of their real account.
  *   3. **No explicit choice.** An owner email used to jump straight into the
- *      hidden challenge; the sign-in screen must now offer "Send Code to
- *      Email" and "Use Dungeon Master Backdoor System" side by side.
+ *      hidden challenge. The sign-in screen must now offer Google, GitHub and
+ *      Guest side by side, and the Dungeon Master backdoor must stay behind a
+ *      ten-second hold on the Archive mark rather than a visible button.
  *
  * Sections 1–3 exercise the mutation/authorize logic directly against an
  * in-memory stand-in for the Convex database; section 4 checks the screen
@@ -365,25 +366,29 @@ console.log("\n[4] authorize — the credential gate");
   }
 }
 
-console.log("\n[5] Screen wiring — the choice prompt and the handoff call");
+console.log("\n[5] Screen wiring — the provider chooser and the hidden handoff call");
 {
   const auth = read("src/pages/Auth.tsx");
+  const backdoor = read("src/components/archive/MasterBackdoor.tsx");
   ok(
-    "an owner email routes to a choice screen, not straight into the challenge",
-    auth.includes('setStep("masterMethod")') &&
-      auth.includes('step === "masterMethod"'),
+    "an owner who signs in through Google/GitHub lands in Master Control",
+    auth.includes('role === "master_owner"') &&
+      auth.includes('navigate("/dashboard/master"'),
   );
   ok(
-    'the screen offers to email an owner a Firebase sign-in link',
-    auth.includes("Send Link to Email") && auth.includes("sendLink"),
+    "the screen offers no emailed-link or password path",
+    !auth.includes("Send Link to Email") &&
+      !auth.includes("sendSignInLinkToEmail") &&
+      !auth.includes('type="password"'),
   );
   ok(
-    'no password field is offered anywhere on the screen',
+    "no password field is offered anywhere on the screen",
     !auth.includes('type="password"'),
   );
   ok(
-    'the screen offers "Use Dungeon Master Backdoor System"',
-    auth.includes("Use Dungeon Master Backdoor System"),
+    "the backdoor is reached by holding the Archive mark for ten seconds",
+    backdoor.includes("const HOLD_MS = 10_000") &&
+      backdoor.includes('aria-label="The Archive"'),
   );
   ok(
     "both authorized Dungeon Master addresses are recognized",
@@ -399,13 +404,13 @@ console.log("\n[5] Screen wiring — the choice prompt and the handoff call");
       read("src/convex/referrals.ts").includes("ensureMasterOwner"),
   );
   ok(
-    "the password path for an owner routes straight to Master Control",
-    auth.includes("finish({ master: isOwnerEmail("),
+    "an owner tag alone also routes straight to Master Control",
+    auth.includes("isOwnerTag(resolvedTag)"),
   );
   ok(
     "the backdoor still signs in through the master-handoff provider",
-    auth.includes('signIn("master-handoff"') &&
-      auth.includes("finish({ master: true })"),
+    backdoor.includes('signIn("master-handoff"') &&
+      backdoor.includes('navigate("/dashboard/master"'),
   );
 
   const provider = read("src/convex/auth/masterHandoff.ts");
