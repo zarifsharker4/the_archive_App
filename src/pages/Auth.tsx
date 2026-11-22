@@ -19,7 +19,14 @@ import {
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useAccounts } from "@/lib/account-context";
-import { addAccount, clearAccountSwitchMarker } from "@/lib/accounts";
+import {
+  addAccount,
+  clearAccountSwitchMarker,
+  clearSessionReplacement,
+  currentJwt,
+  hasSessionReplacement,
+  markSessionReplaced,
+} from "@/lib/accounts";
 import { isOwnerTag } from "@/lib/owner";
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { AppLogo } from "@/components/AppLogo";
@@ -41,6 +48,7 @@ import {
 } from "@/lib/firebase-auth";
 import {
   SINGLE_SESSION_EXPLANATION,
+  clearSingleSessionMarker,
   isSingleSessionEnabled,
   markSingleSessionSignedIn,
   setSingleSessionEnabled,
@@ -68,8 +76,16 @@ function resolveRedirectAfterAuth(
  *   pin      — step 2: the 4-digit PIN
  *   secret   — step 3: the single Secret Word
  *   newTag   — claim a @tag for a brand-new account
+ *   resume   — finishing an "Add Account" session swap after its reload
  */
-type Step = "landing" | "provider" | "email" | "pin" | "secret" | "newTag";
+type Step =
+  | "landing"
+  | "provider"
+  | "email"
+  | "pin"
+  | "secret"
+  | "newTag"
+  | "resume";
 type Flow = "signIn" | "signUp";
 type Busy = OAuthProviderId | "guest" | "firebase" | "email-pin" | null;
 
@@ -117,7 +133,7 @@ function GoogleMark() {
  * challenge.
  */
 function Auth({ redirectAfterAuth }: AuthProps = {}) {
-  const { signIn, user: currentUser } = useAuth();
+  const { signIn, user: currentUser, isAuthenticated } = useAuth();
   const convex = useConvex();
 
   const updateProfile = useMutation(api.profile.updateProfile);
@@ -156,8 +172,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
   const flowParam = searchParams.get("flow") ?? searchParams.get("mode");
   const initialFlow: Flow = flowParam === "signUp" ? "signUp" : "signIn";
-  const initialStep: Step =
-    searchParams.get("step") === "newTag"
+  // A load that follows an "Add Account" session swap opens on the resume
+  // screen and finishes that swap once the fresh session is live (see the two
+  // effects below `finish`).
+  const initialStep: Step = hasSessionReplacement()
+    ? "resume"
+    : searchParams.get("step") === "newTag"
       ? "newTag"
       : flowParam === "signUp" || flowParam === "signIn"
         ? "provider"
@@ -277,13 +297,102 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     navigate(redirect, { replace: true });
   };
 
+  /**
+   * Reload into the session that was just minted for a different account.
+   *
+   * Convex Auth writes the new token pair into storage as soon as `signIn`
+   * resolves, but the already-mounted Convex client keeps the identity it
+   * initialised with — its token fetcher is only re-registered when the
+   * "authenticated" flag flips, and adding an account keeps that flag `true`.
+   * Every query (including `users.currentUser`) therefore kept answering as the
+   * account that was active before "Add Account", which is why the new profile
+   * could never be saved and the previous account stayed active.
+   *
+   * Reloading is what makes the client boot on the token that is now in storage —
+   * the same mechanism saved-profile switching already relies on. The marker set
+   * here tells this screen that the reload belongs to an Add Account flow, so
+   * `finish()` runs on the next load with the *new* identity: it registers the
+   * profile in "Profiles on this device" (keeping every existing slot), claims a
+   * tag when the account is brand new, and routes into the dashboard.
+   */
+  const reloadIntoNewSession = () => {
+    markSessionReplaced();
+    // This reload belongs to the sign-in that just happened, not to a later
+    // visit: drop Single Session Mode's "already signed in once" marker so the
+    // load that settles the swap keeps the fresh session. `finish()` re-arms it
+    // on that load, so the mode's promise (the next real visit starts signed
+    // out) still holds.
+    clearSingleSessionMarker();
+    window.location.replace(
+      `/auth?flow=signIn&returnTo=${encodeURIComponent(redirect)}`,
+    );
+  };
+
+  // Settle an Add Account swap on the load that follows it. The new account's
+  // tokens are already in storage here, so `finish()` resolves the newly
+  // signed-in identity instead of the previous one.
+  const swapSettled = useRef(false);
+  useEffect(() => {
+    if (step !== "resume" || !isAuthenticated) return;
+    if (swapSettled.current) return;
+    swapSettled.current = true;
+    clearSessionReplacement();
+    let cancelled = false;
+    void (async () => {
+      setBusy("firebase");
+      try {
+        await finish();
+        if (!cancelled) {
+          // finish() either navigated away or moved on to the tag picker.
+          setStep((current) => (current === "resume" ? "provider" : current));
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(oauthErrorMessage(err));
+          setStep("provider");
+        }
+      } finally {
+        if (!cancelled) setBusy(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Runs when the reloaded document's session lands. `finish` is re-created on
+    // every render, so it is deliberately not a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, isAuthenticated]);
+
+  // A swap that cannot resume (the stored token was dropped, for example) must
+  // not leave the visitor stuck on the resume screen.
+  useEffect(() => {
+    if (step !== "resume" || isAuthenticated) return;
+    const timer = window.setTimeout(() => {
+      clearSessionReplacement();
+      setError(
+        "That new session could not be resumed on this device. Sign in again to finish adding the account.",
+      );
+      setStep("provider");
+    }, 12000);
+    return () => window.clearTimeout(timer);
+  }, [step, isAuthenticated]);
+
   /** Exchange a Firebase user for the Archive session. */
   const exchangeFirebaseUser = async (
     user: Awaited<ReturnType<typeof signInWithOAuth>>,
   ) => {
     if (!user) return false;
     const idToken = await firebaseIdToken(user);
+    // Read the stored session *before* the exchange. A live token here means the
+    // visitor already held an account on this device, so completing this
+    // sign-in is an addition (or a switch) rather than a signed-out entry — the
+    // one case where the mounted Convex client would keep the old identity.
+    const hadLiveSession = currentJwt() !== null;
     await signIn("firebase", { idToken });
+    if (hadLiveSession) {
+      reloadIntoNewSession();
+      return true;
+    }
     await finish();
     return true;
   };
@@ -442,11 +551,19 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setBusy("email-pin");
     setError(null);
     try {
+      // Same rule as the Google/GitHub flow: completing an email + PIN sign-in
+      // while another session is already live adds that account instead of
+      // re-reading the one already mounted in the Convex client.
+      const hadLiveSession = currentJwt() !== null;
       await signIn("email-pin", {
         email: normalized,
         pin,
         secretWord: cleanWord,
       });
+      if (hadLiveSession) {
+        reloadIntoNewSession();
+        return;
+      }
       await finish();
     } catch {
       setError(
@@ -504,6 +621,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
               {error && (
                 <div className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {error}
+                </div>
+              )}
+
+              {/* ── Add Account: settling the just-minted session ── */}
+              {step === "resume" && (
+                <div className="flex flex-col items-center gap-3 py-8 text-center">
+                  <Loader2 className="size-6 animate-spin text-primary" />
+                  <p className="text-sm font-semibold">
+                    Opening your new account…
+                  </p>
+                  <p className="max-w-[18rem] text-xs leading-5 text-muted-foreground">
+                    The session on this device just changed. Saving the profile
+                    to this device and switching you into it.
+                  </p>
                 </div>
               )}
 

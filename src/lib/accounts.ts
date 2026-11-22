@@ -202,6 +202,53 @@ export function clearAccountSwitchMarker(): void {
 }
 
 /**
+ * sessionStorage key recording that this document reloaded because the live
+ * Convex Auth session was just *replaced* by a different account.
+ *
+ * Why this marker has to exist
+ * ----------------------------
+ * Convex Auth holds one token pair per origin. `signIn(...)` writes the new
+ * tokens into that pair, but the already-mounted Convex client only registers a
+ * fresh token fetcher when the "is authenticated" flag *changes* — and adding a
+ * second account keeps it `true`. Every query therefore kept resolving as the
+ * account that was active before "Add Account" (`users.currentUser` included),
+ * so the new profile could never be registered and the previous account stayed
+ * active. Reloading makes the client boot on the token that is now in storage
+ * (the same mechanism profile switching already relies on); this marker tells
+ * the auth screen that the reload belongs to an Add Account flow and must be
+ * finished — register the profile, claim a tag if the account is brand new, and
+ * route into the dashboard.
+ */
+export const ACCOUNT_SESSION_REPLACED_KEY = "archive.account.replaced";
+
+/** Record that the next document load must settle an Add Account session swap. */
+export function markSessionReplaced(): void {
+  try {
+    sessionStorage.setItem(ACCOUNT_SESSION_REPLACED_KEY, String(Date.now()));
+  } catch {
+    /* private mode — the swap still lands, only the resume hint is lost */
+  }
+}
+
+/** Is this load the one that follows an Add Account session swap? */
+export function hasSessionReplacement(): boolean {
+  try {
+    return sessionStorage.getItem(ACCOUNT_SESSION_REPLACED_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The swap was settled (or abandoned) — stop resuming it. */
+export function clearSessionReplacement(): void {
+  try {
+    sessionStorage.removeItem(ACCOUNT_SESSION_REPLACED_KEY);
+  } catch {
+    /* nothing to clear */
+  }
+}
+
+/**
  * Is a saved JWT already past its `exp` claim?
  *
  * Convex Auth JWTs are short-lived, so a slot saved weeks ago carries an
