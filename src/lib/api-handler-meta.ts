@@ -268,7 +268,7 @@ export function nextAttemptableId<
   return next?.id;
 }
 
-/** `sk-or-v1-846e66…5579f` — safe to render in a dashboard row. */
+/** `sk-or-v1-abcd…wxyz` — safe to render in a dashboard row. */
 export function maskKey(value: string): string {
   const key = (value ?? "").trim();
   if (!key) return "—";
@@ -310,7 +310,7 @@ export function parseKeyList(raw: string): string[] {
   return out;
 }
 
-const MODEL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,120}$/;
+const MODEL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,120}$/;
 
 /** Parse a pasted model batch (`openai/gpt-4o-mini`, one per line or comma). */
 export function parseModelList(raw: string): string[] {

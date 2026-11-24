@@ -23,3 +23,7 @@ scripts/install-deps.sh
 
 # verification screenshots (not shipped)
 artifacts/
+
+# dotenvx private decryption keys — never commit (they unlock .env.local)
+.env.keys
+.env.*.keys
