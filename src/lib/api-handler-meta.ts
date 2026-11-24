@@ -1,0 +1,361 @@
+/**
+ * Master Owner API Handler — shared metadata and pure helpers.
+ *
+ * This module is the single source of truth for the five handler options, for
+ * how each one is described to the owner, and for the list parsing/masking
+ * helpers the UI and the Convex backend both need. It deliberately has **no**
+ * imports at all, so it can be bundled into the browser (Master Controls UI),
+ * the Convex backend (`convex/aiHandlerConfig.ts`) and plain verification
+ * scripts without dragging a runtime in with it.
+ *
+ * Keys themselves never live here. This file only describes shape and policy;
+ * the values are stored server-side in Convex.
+ */
+
+export const HANDLER_OPTIONS = [
+  "henderson",
+  "harrington",
+  "archive",
+  "game404",
+  "system",
+] as const;
+
+export type HandlerOption = (typeof HANDLER_OPTIONS)[number];
+
+/** Rotation state of one key or one model. */
+export type HandlerEntryStatus =
+  | "active"
+  | "rate_limited"
+  | "invalid"
+  | "exhausted";
+
+export interface HandlerKeyEntry {
+  /** Stable id for edit/remove/activate operations. */
+  id: string;
+  /** The credential itself — server-side only, never sent to a member. */
+  value: string;
+  /** Optional owner note ("main", "backup batch 3", …). */
+  label?: string;
+  status: HandlerEntryStatus;
+  addedAt: number;
+  lastUsedAt?: number;
+  lastError?: string;
+  /** Successful calls attributed to this key. */
+  uses: number;
+  /** Failed calls attributed to this key. */
+  failures: number;
+}
+
+export interface HandlerModelEntry {
+  id: string;
+  /** Provider model slug, e.g. `openai/gpt-4o-mini`. */
+  value: string;
+  status: HandlerEntryStatus;
+  addedAt: number;
+  lastUsedAt?: number;
+  lastError?: string;
+  uses: number;
+  failures: number;
+}
+
+/** One of the five options inside the single API Handler. */
+export interface HandlerOptionConfig {
+  keys: HandlerKeyEntry[];
+  models: HandlerModelEntry[];
+  /** Key the option currently routes through (rotation cursor). */
+  activeKeyId?: string;
+  /** Model the option currently prefers (rotation cursor). */
+  activeModelId?: string;
+  updatedAt: number;
+}
+
+export interface ApiHandlerConfig {
+  henderson: HandlerOptionConfig;
+  harrington: HandlerOptionConfig;
+  archive: HandlerOptionConfig;
+  game404: HandlerOptionConfig;
+  system: HandlerOptionConfig;
+}
+
+export interface HandlerOptionMeta {
+  label: string;
+  /** Short badge under the tab. */
+  badge: string;
+  /** One-line routing policy shown under the option header. */
+  routing: string;
+  /** Longer explanation of keys/models/fallback behaviour. */
+  detail: string;
+  /** Henderson runs one key/model at a time; Harrington runs models together. */
+  execution: "sequential" | "concurrent";
+  /** Falls back to System-Wide AI when this option's own keys/models fail. */
+  systemFallback: boolean;
+  /** Placeholder hint for the key textarea. */
+  keyHint: string;
+  /** Default models used when the owner has not assigned any. */
+  defaultModels: readonly string[];
+}
+
+/**
+ * The five options, exactly as the Master Owner sees them.
+ *
+ * `henderson` and `harrington` describe the assistants' execution model;
+ * `archive` and `game404` are product surfaces with their own credentials and a
+ * System-Wide fallback; `system` is the universal fallback every option can
+ * borrow from.
+ */
+export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
+  henderson: {
+    label: "Henderson AI",
+    badge: "sequential",
+    routing:
+      "One key and one model at a time, in the order you list them. A rejected, expired or rate-limited key advances the cursor to the next assigned key automatically.",
+    detail:
+      "Henderson AI is the general reasoning/coding/study assistant. It walks its key list sequentially: active key → its models in order → next key. Keys marked invalid or exhausted are skipped until you reactivate them.",
+    execution: "sequential",
+    systemFallback: false,
+    keyHint: "sk-or-v1-… (OpenRouter). Paste one per line to add a batch.",
+    defaultModels: [
+      "openai/gpt-4o-mini",
+      "meta-llama/llama-3.3-70b-instruct",
+      "google/gemini-2.0-flash-001",
+    ],
+  },
+  harrington: {
+    label: "Harrington AI",
+    badge: "concurrent",
+    routing:
+      "Every assigned model is fired at the same time with the active key; the first successful reply is used and the rest are cancelled. A failing key advances to the next key.",
+    detail:
+      "Harrington AI is the premium builder. Concurrency keeps latency low when several models are assigned: they race, the fastest healthy one wins, and a rejected key rotates on to the next. Set the order here; the active model is tried first.",
+    execution: "concurrent",
+    systemFallback: true,
+    keyHint: "AQ.… / AIza… (Google AI Studio) or sk-or-v1-… — one per line.",
+    defaultModels: [
+      "gemini-flash-latest",
+      "gemini-3.1-pro-preview",
+      "gemini-2.5-flash",
+    ],
+  },
+  archive: {
+    label: "Archive AI",
+    badge: "own keys → system fallback",
+    routing:
+      "Uses its own keys and models first. If they are missing, refused or exhausted, the request continues on System-Wide AI instead of failing.",
+    detail:
+      "Archive AI is the in-app assistant. Give it dedicated credentials to keep its spend separate; leave it empty and it borrows System-Wide AI directly.",
+    execution: "sequential",
+    systemFallback: true,
+    keyHint: "sk-or-v1-… (OpenRouter). One per line for a batch.",
+    defaultModels: [
+      "openai/gpt-4o-mini",
+      "google/gemini-2.0-flash-001",
+      "meta-llama/llama-3.3-70b-instruct",
+    ],
+  },
+  game404: {
+    label: "404 Game",
+    badge: "own keys → system fallback",
+    routing:
+      "Powers the Hard opponent on the 404 page. Its own key/model list is tried first; when it is missing or failing, the game falls back to System-Wide AI and then to the offline tactician.",
+    detail:
+      "Paste the OpenRouter key for the 404 Game AI here to enable model-driven play. The key is stored server-side only — the browser never receives it. Without a key the Hard opponent still plays perfectly using the built-in tactician.",
+    execution: "sequential",
+    systemFallback: true,
+    keyHint: "sk-or-v1-… (OpenRouter 404 Game key). One per line.",
+    defaultModels: [
+      "openai/gpt-4o-mini",
+      "google/gemini-2.0-flash-001",
+      "meta-llama/llama-3.3-70b-instruct",
+    ],
+  },
+  system: {
+    label: "System-Wide AI",
+    badge: "universal fallback",
+    routing:
+      "The global pool: used anywhere a feature has no working key of its own, and appended as the final transport for Archive AI and the 404 Game.",
+    detail:
+      "System-Wide AI is the app-wide safety net. Keys and models assigned here are available to every feature that can borrow a fallback, and the first active key is mirrored into the legacy system key slot so older assistants keep working.",
+    execution: "sequential",
+    systemFallback: false,
+    keyHint: "sk-or-v1-… (OpenRouter). One per line — 3, 50 or 60+ are fine.",
+    defaultModels: [
+      "openai/gpt-4o-mini",
+      "meta-llama/llama-3.3-70b-instruct",
+      "google/gemini-2.0-flash-001",
+    ],
+  },
+};
+
+/** Human labels for the rotation chips. */
+export const STATUS_LABEL: Record<HandlerEntryStatus, string> = {
+  active: "active",
+  rate_limited: "rate limited",
+  invalid: "invalid",
+  exhausted: "out of credit",
+};
+
+/** A status that should still be attempted during rotation. */
+export function isAttemptable(status: HandlerEntryStatus): boolean {
+  return status === "active" || status === "rate_limited";
+}
+
+/** Build an empty option seeded with the option's default models. */
+export function createDefaultOption(
+  option: HandlerOption,
+  now = 0,
+): HandlerOptionConfig {
+  const models = OPTION_META[option].defaultModels.map((value, index) => ({
+    id: `default-model-${option}-${index}`,
+    value,
+    status: "active" as HandlerEntryStatus,
+    addedAt: now,
+    uses: 0,
+    failures: 0,
+  }));
+  return {
+    keys: [],
+    models,
+    activeModelId: models[0]?.id,
+    updatedAt: now,
+  };
+}
+
+/** The handler as it exists before the Master saves anything. */
+export function defaultHandlerConfig(now = 0): ApiHandlerConfig {
+  return {
+    henderson: createDefaultOption("henderson", now),
+    harrington: createDefaultOption("harrington", now),
+    archive: createDefaultOption("archive", now),
+    game404: createDefaultOption("game404", now),
+    system: createDefaultOption("system", now),
+  };
+}
+
+/**
+ * Rotation order: the active entry first, then the list in the order the owner
+ * added it (wrapping around). Invalid/exhausted entries keep their place in the
+ * list but are filtered out by `attemptableEntries` before a request runs.
+ */
+export function orderedEntries<
+  T extends { id: string; status: HandlerEntryStatus },
+>(entries: readonly T[], activeId?: string): T[] {
+  if (entries.length === 0) return [];
+  const index = activeId ? entries.findIndex((entry) => entry.id === activeId) : -1;
+  if (index <= 0) return [...entries];
+  return [...entries.slice(index), ...entries.slice(0, index)];
+}
+
+/** Rotation order with dead entries removed. */
+export function attemptableEntries<
+  T extends { id: string; status: HandlerEntryStatus },
+>(entries: readonly T[], activeId?: string): T[] {
+  return orderedEntries(entries, activeId).filter((entry) =>
+    isAttemptable(entry.status),
+  );
+}
+
+/** The next entry after the active one, skipping dead entries (wraps). */
+export function nextAttemptableId<
+  T extends { id: string; status: HandlerEntryStatus },
+>(entries: readonly T[], activeId?: string): string | undefined {
+  const usable = entries.filter((entry) => isAttemptable(entry.status));
+  if (usable.length === 0) return undefined;
+  const ordered = orderedEntries(usable, activeId);
+  const current = ordered.find((entry) => entry.id === activeId);
+  const next = current
+    ? ordered[(ordered.indexOf(current) + 1) % ordered.length]
+    : ordered[0];
+  return next?.id;
+}
+
+/** `sk-or-v1-846e66…5579f` — safe to render in a dashboard row. */
+export function maskKey(value: string): string {
+  const key = (value ?? "").trim();
+  if (!key) return "—";
+  if (key.length <= 12) return `${key.slice(0, 2)}••••`;
+  return `${key.slice(0, 10)}…${key.slice(-4)}`;
+}
+
+function cleanCredential(raw: string): string {
+  let value = raw.trim();
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1);
+  }
+  value = value.replace(/^bearer\s+/i, "");
+  return value.replace(/\s+/g, "");
+}
+
+/**
+ * Parse a pasted key batch.
+ *
+ * Owners import keys by pasting a column out of a spreadsheet or a text file, so
+ * newlines, commas, semicolons and stray spaces all separate entries. Quotes and
+ * a copied `Bearer ` prefix are stripped because either one makes `fetch` reject
+ * the `Authorization` header outright. Duplicates collapse, so pasting the same
+ * batch twice cannot double-bill a key.
+ */
+export function parseKeyList(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const piece of (raw ?? "").split(/[\s,;]+/)) {
+    const key = cleanCredential(piece);
+    if (key.length < 8 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+const MODEL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,120}$/;
+
+/** Parse a pasted model batch (`openai/gpt-4o-mini`, one per line or comma). */
+export function parseModelList(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const piece of (raw ?? "").split(/[\s,;]+/)) {
+    const model = piece.trim();
+    if (!MODEL_SLUG_RE.test(model) || seen.has(model)) continue;
+    seen.add(model);
+    out.push(model);
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+
+/** Shape used by the verification script and the server-side plan builder. */
+export interface HandlerPlan {
+  keys: HandlerKeyEntry[];
+  models: HandlerModelEntry[];
+  execution: "sequential" | "concurrent";
+}
+
+/**
+ * Everything a request needs from one option: usable keys in rotation order and
+ * models in preference order (falling back to the option defaults).
+ */
+export function handlerPlanFor(
+  option: HandlerOption,
+  config: HandlerOptionConfig,
+): HandlerPlan {
+  const models = attemptableEntries(config.models, config.activeModelId);
+  const fallbackModels = OPTION_META[option].defaultModels;
+  return {
+    keys: attemptableEntries(config.keys, config.activeKeyId),
+    models:
+      models.length > 0
+        ? models
+        : fallbackModels.map((value, index) => ({
+            id: `fallback-model-${option}-${index}`,
+            value,
+            status: "active" as HandlerEntryStatus,
+            addedAt: 0,
+            uses: 0,
+            failures: 0,
+          })),
+    execution: OPTION_META[option].execution,
+  };
+}

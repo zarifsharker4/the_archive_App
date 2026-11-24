@@ -1,6 +1,7 @@
 import { authTables } from "@convex-dev/auth/server";
 import { defineSchema, defineTable } from "convex/server";
 import { Infer, v } from "convex/values";
+import { apiHandlerConfigValidator } from "./aiHandlerConfig";
 
 // default user roles. can add / remove based on the project as needed
 export const ROLES = {
@@ -739,6 +740,18 @@ const schema = defineSchema(
       consumedAt: v.optional(v.number()),
     }).index("by_email", ["email"]),
 
+    // ── Master Owner API Handler (see `aiApiHandler.ts`) ────────────────
+    // ONE row holds the five consolidated AI options — Henderson AI, Harrington
+    // AI, Archive AI, 404 Game and System-Wide AI — each with an arbitrarily
+    // long key list, a model list and its rotation cursors. `scope` is the
+    // constant "global"; the index keeps the singleton lookup cheap.
+    aiApiHandler: defineTable({
+      scope: v.string(),
+      options: apiHandlerConfigValidator,
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_scope", ["scope"]),
+
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as
     // the number of distinct subjects hitting a limited endpoint.
@@ -749,6 +762,7 @@ const schema = defineSchema(
       /** Requests seen in the current window. */
       count: v.number(),
     }).index("by_key", ["key"]),
+
   },
   {
     schemaValidation: false,

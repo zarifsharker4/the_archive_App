@@ -7,19 +7,17 @@ import {
   Copy,
   KeyRound,
   Link2,
-  Lock,
   Plus,
   Sparkles,
   Trash2,
   UserMinus,
   Users2,
-  Wand2,
 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { SystemApiKeyManager } from "./SystemApiKeyManager";
+import { MasterApiHandler } from "./MasterApiHandler";
 
 /**
  * Master Controls internals — the restricted, Dungeon Master-only toolbelt,
@@ -542,132 +540,16 @@ export function DeploymentResetCard() {
 }
 
 /**
- * Key management block (system-wide OpenRouter + Harrington AI master key),
- * plus the deployment-vs-saved overview rendered under it.
+ * The consolidated API Handler.
+ *
+ * This used to be a stack of separate key panels (system-wide OpenRouter,
+ * grammar fixer, Harrington master). They are now one unified surface with five
+ * options — Henderson AI, Harrington AI, Archive AI, 404 Game and System-Wide AI
+ * — and the old components were removed so there is exactly one place to manage
+ * every AI credential.
  */
 export function MasterKeySection() {
-  const systemOpenRouterKey = useQuery(api.masterApiKey.getOpenRouterKey);
-  const setSystemOpenRouterKey = useMutation(api.masterApiKey.setOpenRouterKey);
-  const removeSystemOpenRouterKey = useMutation(api.masterApiKey.removeOpenRouterKey);
-  const harringtonKey = useQuery(api.masterApiKey.getHarringtonKey);
-  const setHarringtonKey = useMutation(api.masterApiKey.setHarringtonKey);
-  const removeHarringtonKey = useMutation(api.masterApiKey.removeHarringtonKey);
-  const grammarFixerKey = useQuery(api.masterApiKey.getGrammarFixerKey);
-  const setGrammarFixerKey = useMutation(api.masterApiKey.setGrammarFixerKey);
-  const removeGrammarFixerKey = useMutation(api.masterApiKey.removeGrammarFixerKey);
-  const keyOverview = useQuery(api.masterApiKey.getKeyOverview);
-  const [apiSaving] = useState(false);
-
-  return (
-    <section className="glass rounded-2xl border-primary/30 p-4 sm:p-5">
-      <h2 className="flex items-center gap-2 text-base font-semibold">
-        <KeyRound className="size-4 text-primary" />
-        API Key Management
-      </h2>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Keys live server-side in Convex, reserved for @Zarif_Sarker. Regular
-        members and Co-Owners can only ever see whether each assistant is ready.
-      </p>
-
-      <div className="mt-3 space-y-5">
-        <div>
-          <p className="flex items-center gap-1.5 text-xs font-semibold">
-            <Lock className="size-3.5 text-primary" />
-            System-Wide OpenRouter Key
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            The global key all users and guest sessions route through for the
-            Archive AI / Henderson assistants.
-          </p>
-          <SystemApiKeyManager
-            currentKey={systemOpenRouterKey}
-            setKey={setSystemOpenRouterKey}
-            removeKey={removeSystemOpenRouterKey}
-            saving={apiSaving}
-          />
-        </div>
-
-        <div className="border-t border-border pt-4">
-          <p className="flex items-center gap-1.5 text-xs font-semibold">
-            <Wand2 className="size-3.5 text-primary" />
-            Grammar &amp; Emotion Fixer Key
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Optional dedicated OpenRouter key for the DM composer&apos;s grammar
-            and tone fixer. Leave it empty to keep using the system-wide
-            OpenRouter key above — the fixer falls back automatically.
-          </p>
-          <SystemApiKeyManager
-            currentKey={grammarFixerKey}
-            setKey={setGrammarFixerKey}
-            removeKey={removeGrammarFixerKey}
-            saving={apiSaving}
-            title="Grammar & Emotion Fixer key"
-            placeholder="sk-or-v1-…"
-            hint="(dedicated OpenRouter key, optional)"
-            note="Used only by the messaging Grammar & Emotion Fixer. When empty, the fixer uses OPENROUTER_API_KEY or the system-wide key above. A dedicated key keeps that spend separable from the assistants."
-          />
-        </div>
-
-        <div className="border-t border-border pt-4">
-          <p className="flex items-center gap-1.5 text-xs font-semibold">
-            <Sparkles className="size-3.5 text-amber-400" />
-            Harrington AI Master Key
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            The default key every Pro account's Harrington AI inherits. A member
-            can still paste their own key, which then wins for their requests.
-          </p>
-          <SystemApiKeyManager
-            currentKey={harringtonKey}
-            setKey={setHarringtonKey}
-            removeKey={removeHarringtonKey}
-            saving={apiSaving}
-            title="Harrington AI key"
-            placeholder="AQ.… or AIza…"
-            hint="(Google AI Studio key)"
-            note="Used by Harrington AI for every Pro account. Members can still paste their own key in API Integrations, which replaces this one for their requests only."
-          />
-        </div>
-
-        {keyOverview && (
-          <div className="space-y-1 rounded-xl border border-border bg-background/60 p-3 font-mono text-[10px] text-muted-foreground">
-            <p className="text-[10px] uppercase tracking-widest">
-              key visibility — master only
-            </p>
-            <p>
-              Cerebro AI (Gemini):{" "}
-              {keyOverview.deployment.gemini ? "deployment key bound" : "no deployment key"}
-            </p>
-            <p>
-              Henderson AI (OpenRouter):{" "}
-              {keyOverview.deployment.henderson ? "deployment key bound" : "falls back to the saved OpenRouter key"}
-            </p>
-            <p>
-              Archive AI (OpenRouter):{" "}
-              {keyOverview.deployment.archive ? "deployment key bound" : "falls back to the saved OpenRouter key"}
-            </p>
-            <p>
-              Harrington AI (Gemini):{" "}
-              {keyOverview.deployment.harrington
-                ? "deployment key bound"
-                : keyOverview.harrington
-                  ? "master key saved"
-                  : "no key configured"}
-            </p>
-            <p>
-              Grammar &amp; Emotion Fixer (OpenRouter):{" "}
-              {keyOverview.grammarFixer
-                ? "dedicated master key saved"
-                : keyOverview.deployment.grammarFixer
-                  ? "deployment key bound (fallback allowed)"
-                  : "no key configured"}
-            </p>
-          </div>
-        )}
-      </div>
-    </section>
-  );
+  return <MasterApiHandler />;
 }
 
 /**

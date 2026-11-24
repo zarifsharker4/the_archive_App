@@ -8,6 +8,8 @@
  * @module
  */
 
+import type * as aiApiHandler from "../aiApiHandler.js";
+import type * as aiHandlerConfig from "../aiHandlerConfig.js";
 import type * as aiKeys from "../aiKeys.js";
 import type * as aiProviders from "../aiProviders.js";
 import type * as aiStudio from "../aiStudio.js";
@@ -30,6 +32,7 @@ import type * as entitlements from "../entitlements.js";
 import type * as files from "../files.js";
 import type * as firebaseVerify from "../firebaseVerify.js";
 import type * as forums from "../forums.js";
+import type * as game404 from "../game404.js";
 import type * as ghost from "../ghost.js";
 import type * as grammarFixer from "../grammarFixer.js";
 import type * as guestCleanup from "../guestCleanup.js";
@@ -68,6 +71,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  aiApiHandler: typeof aiApiHandler;
+  aiHandlerConfig: typeof aiHandlerConfig;
   aiKeys: typeof aiKeys;
   aiProviders: typeof aiProviders;
   aiStudio: typeof aiStudio;
@@ -90,6 +95,7 @@ declare const fullApi: ApiFromModules<{
   files: typeof files;
   firebaseVerify: typeof firebaseVerify;
   forums: typeof forums;
+  game404: typeof game404;
   ghost: typeof ghost;
   grammarFixer: typeof grammarFixer;
   guestCleanup: typeof guestCleanup;

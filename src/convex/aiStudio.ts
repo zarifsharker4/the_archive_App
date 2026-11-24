@@ -3,6 +3,8 @@ import { api, internal } from "./_generated/api";
 import { httpAction, query } from "./_generated/server";
 import { isOwnerTag } from "./util";
 import { aiFailureMessage, keyCandidates } from "./aiKeys";
+import { keysForOption, modelsForOption } from "./aiHandlerConfig";
+import type { HandlerOption } from "../lib/api-handler-meta";
 import {
   PROVIDERS,
   hasProviderKey,
@@ -277,21 +279,103 @@ export const streamAi = httpAction(async (ctx, request) => {
     harringtonKey = saved ? sanitizeKey(saved) || null : null;
   }
 
+  /**
+   * The consolidated Master Owner API Handler.
+   *
+   * Its five options feed this endpoint directly: Henderson/Archive/Harrington
+   * contribute their own keys and models, and System-Wide AI contributes an
+   * extra OpenRouter transport for every provider except Cerebro (which is
+   * Gemini-only by design). Existing personal, deployment and master keys stay
+   * in the chain, so nothing that worked before stops working.
+   */
+  const handlerConfig = await ctx
+    .runQuery(internal.aiApiHandler.readHandlerConfigInternal, {})
+    .catch(() => null);
+
+  type AttemptKey = {
+    key: string;
+    source: "handler" | "deployment" | "master" | "personal";
+    keyId?: string;
+  };
+
+  interface AttemptPlan {
+    option: HandlerOption | null;
+    url: string;
+    models: string[];
+    keys: AttemptKey[];
+    /** Harrington fires its assigned models together; the rest run in order. */
+    concurrent: boolean;
+  }
+
+  const handlerOptionFor: Partial<Record<Provider, HandlerOption>> = {
+    henderson: "henderson",
+    archive: "archive",
+    harrington: "harrington",
+  };
+
+  const handlerSeeds = (
+    p: Provider,
+  ): { keys: AttemptKey[]; models: string[] } => {
+    const option = handlerOptionFor[p];
+    if (!handlerConfig || !option) return { keys: [], models: [] };
+    return {
+      keys: keysForOption(option, handlerConfig[option]).map((entry) => ({
+        key: entry.key,
+        source: "handler" as const,
+        ...(entry.keyId ? { keyId: entry.keyId } : {}),
+      })),
+      models: modelsForOption(option, handlerConfig[option]),
+    };
+  };
+
   // One plan per transport in the chain (assistant first, its fallback after),
   // each carrying the keys that may serve it.
-  const plans = chain.map((p) => ({
-    url: PROVIDERS[p].url,
-    models: PROVIDERS[p].models,
-    keys: keyCandidates(
-      resolveProviderKey(p),
-      p === "harrington"
-        ? harringtonKey
-        : PROVIDERS[p].allowMasterFallback
-          ? masterKey
-          : null,
-      personal[p],
-    ),
-  }));
+  const plans: AttemptPlan[] = chain.map((p) => {
+    const seeded = handlerSeeds(p);
+    return {
+      option: handlerOptionFor[p] ?? null,
+      url: PROVIDERS[p].url,
+      models: [...seeded.models, ...PROVIDERS[p].models],
+      keys: [
+        ...seeded.keys,
+        ...keyCandidates(
+          resolveProviderKey(p),
+          p === "harrington"
+            ? harringtonKey
+            : PROVIDERS[p].allowMasterFallback
+              ? masterKey
+              : null,
+          personal[p],
+        ).map((candidate) => ({
+          key: candidate.key,
+          source: candidate.source as AttemptKey["source"],
+        })),
+      ],
+      concurrent: p === "harrington",
+    };
+  });
+
+  // System-Wide AI: the universal fallback transport. Appended last so an
+  // assistant's own credentials are always preferred.
+  if (handlerConfig && provider !== "cerebro") {
+    const systemKeys = keysForOption("system", handlerConfig.system).map(
+      (entry) => ({
+        key: entry.key,
+        source: "handler" as const,
+        ...(entry.keyId ? { keyId: entry.keyId } : {}),
+      }),
+    );
+    if (systemKeys.length > 0) {
+      plans.push({
+        option: "system",
+        url: "https://openrouter.ai/api/v1/chat/completions",
+        models: modelsForOption("system", handlerConfig.system),
+        keys: systemKeys,
+        concurrent: false,
+      });
+    }
+  }
+
   const usable = plans.filter((plan) => plan.keys.length > 0);
 
   if (usable.length === 0) {
@@ -328,51 +412,209 @@ export const streamAi = httpAction(async (ctx, request) => {
         let upstream: Response | null = null;
         let lastStatus = 0;
         let attempts = 0;
-        let lastSource: "personal" | "deployment" | "master" = "deployment";
+        let lastSource: AttemptKey["source"] = "deployment";
+
+        /**
+         * Report one attempt back to the API Handler so its rotation state is
+         * real: a rejected key is marked invalid and the cursor moves on, a 429
+         * is marked rate-limited, a 402 is marked out of credit. A failed
+         * bookkeeping write must never fail the user's request.
+         */
+        const recordHandlerOutcome = (
+          option: HandlerOption | null,
+          keyId: string | undefined,
+          model: string,
+          ok: boolean,
+          status: number,
+          error: string,
+        ) => {
+          if (!option || !keyId) return;
+          const modelId = handlerConfig?.[option].models.find(
+            (entry) => entry.value === model,
+          )?.id;
+          void ctx
+            .runMutation(internal.aiApiHandler.markKeyResult, {
+              option,
+              keyId,
+              ...(modelId ? { modelId } : {}),
+              ok,
+              ...(status ? { status } : {}),
+              ...(error ? { error } : {}),
+            })
+            .catch(() => undefined);
+        };
+
+        /** One streaming attempt against one model with one key. */
+        const sendAttempt = async (
+          url: string,
+          key: string,
+          model: string,
+          controller: AbortController,
+        ): Promise<{
+          ok: boolean;
+          response: Response | null;
+          status: number;
+          detail: string;
+        }> => {
+          try {
+            const response = await fetch(url, {
+              method: "POST",
+              signal: controller.signal,
+              headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                model,
+                stream: true,
+                messages: [
+                  { role: "system", content: system },
+                  { role: "user", content: userContent },
+                ],
+              }),
+            });
+
+            if (response.ok && response.body) {
+              return { ok: true, response, status: response.status, detail: "" };
+            }
+
+            // Read the failure body once: it is the only way to tell a rejected
+            // key (Google's 400) from a retired model (404).
+            const detail =
+              response.status >= 400
+                ? await response
+                    .text()
+                    .catch(() => "")
+                    .then((text) => text.slice(0, 600))
+                : "";
+            return { ok: false, response: null, status: response.status, detail };
+          } catch (error) {
+            return {
+              ok: false,
+              response: null,
+              status: 0,
+              detail:
+                error instanceof Error ? error.message : "network error",
+            };
+          }
+        };
 
         // Plan (transport) → key → model. A refused credential (401/403, or
         // Google's 400 "API key not valid") retires that key immediately,
         // because it would refuse every model; any other failure advances the
         // model list, since a renamed or retired slug is what usually causes it.
+        //
+        // Harrington is concurrent: every assigned model is fired with the
+        // active key at the same time, the first healthy reply wins, and the
+        // rest are aborted so the owner is billed for one generation, not
+        // several. All other options stay strictly sequential.
         keyLoop: for (const plan of usable) {
           for (const candidate of plan.keys) {
-            for (const model of plan.models) {
-              attempts += 1;
-              const attempt = await fetch(plan.url, {
-                method: "POST",
-                signal: abort.signal,
-                headers: {
-                  Authorization: `Bearer ${candidate.key}`,
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                  model,
-                  stream: true,
-                  messages: [
-                    { role: "system", content: system },
-                    { role: "user", content: userContent },
-                  ],
-                }),
+            if (plan.concurrent) {
+              const controllers = plan.models.map(() => new AbortController());
+              const listeners = controllers.map((child) => {
+                const onAbort = () => child.abort();
+                abort.signal.addEventListener("abort", onAbort);
+                return onAbort;
+              });
+              let settled = 0;
+              let decided = false;
+
+              const winner = await new Promise<{
+                response: Response;
+                model: string;
+              } | null>((resolve) => {
+                plan.models.forEach((model, index) => {
+                  void (async () => {
+                    const outcome = await sendAttempt(
+                      plan.url,
+                      candidate.key,
+                      model,
+                      controllers[index],
+                    );
+                    attempts += 1;
+                    if (decided) return;
+                    if (outcome.ok && outcome.response) {
+                      decided = true;
+                      controllers.forEach((child, childIndex) => {
+                        if (childIndex !== index) child.abort();
+                      });
+                      resolve({ response: outcome.response, model });
+                      return;
+                    }
+                    lastStatus = outcome.status;
+                    lastSource = candidate.source;
+                    recordHandlerOutcome(
+                      plan.option,
+                      candidate.keyId,
+                      model,
+                      false,
+                      outcome.status,
+                      outcome.detail,
+                    );
+                    settled += 1;
+                    if (settled === plan.models.length) {
+                      decided = true;
+                      resolve(null);
+                    }
+                  })();
+                });
               });
 
-              if (attempt.ok && attempt.body) {
-                upstream = attempt;
+              controllers.forEach((_child, index) =>
+                abort.signal.removeEventListener("abort", listeners[index]),
+              );
+
+              if (winner) {
+                upstream = winner.response;
+                recordHandlerOutcome(
+                  plan.option,
+                  candidate.keyId,
+                  winner.model,
+                  true,
+                  200,
+                  "",
+                );
+                break keyLoop;
+              }
+              // Every model failed on this key — advance to the next key.
+              continue;
+            }
+
+            for (const model of plan.models) {
+              attempts += 1;
+              const outcome = await sendAttempt(
+                plan.url,
+                candidate.key,
+                model,
+                abort,
+              );
+
+              if (outcome.ok && outcome.response) {
+                upstream = outcome.response;
+                recordHandlerOutcome(
+                  plan.option,
+                  candidate.keyId,
+                  model,
+                  true,
+                  200,
+                  "",
+                );
                 break keyLoop;
               }
 
-              lastStatus = attempt.status;
+              lastStatus = outcome.status;
               lastSource = candidate.source;
-              // Read the failure body once: it is the only way to tell a
-              // rejected key (Google's 400) from a retired model (404).
-              const detail =
-                attempt.status >= 400
-                  ? await attempt
-                      .text()
-                      .catch(() => "")
-                      .then((text) => text.slice(0, 600))
-                  : "";
-              if (looksLikeKeyRejection(attempt.status, detail)) break;
-              if (attempt.status === 402) break;
+              recordHandlerOutcome(
+                plan.option,
+                candidate.keyId,
+                model,
+                false,
+                outcome.status,
+                outcome.detail,
+              );
+              if (looksLikeKeyRejection(outcome.status, outcome.detail)) break;
+              if (outcome.status === 402) break;
             }
           }
         }

@@ -2,13 +2,15 @@ import { ArrowLeft, Ghost } from "lucide-react";
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
+import { TicTacToe404 } from "@/components/archive/TicTacToe404";
 
 /**
- * The minimalist 404 — the Upside Down, without the mini-game.
+ * The 404 — the Upside Down, with the AI Tic-Tac-Toe mini-game.
  *
- * Every unknown public route lands here. The page is deliberately quiet: a
- * crimson vignette, a faint scanline, the error number, and one wide horizontal
- * button back into the product.
+ * Every unknown public route lands here. The page keeps its quiet crimson
+ * vignette, faint scanline, error number and one wide horizontal button back
+ * into the product; the game sits beneath the button as a self-contained card, so
+ * the page layout itself is unchanged.
  *
  * The button's destination follows the session:
  *   • signed in  → the dashboard / account area
@@ -100,6 +102,15 @@ export default function NotFound() {
           />
           Back to The Archive
         </motion.button>
+
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2, duration: 0.45, ease: "easeOut" }}
+          className="w-full"
+        >
+          <TicTacToe404 />
+        </motion.div>
 
         <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-muted-foreground/60">
           Hawkins Lab — The Archive

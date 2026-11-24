@@ -1,5 +1,6 @@
 import { httpRouter } from "convex/server";
 import { streamAi, streamPreflight } from "./aiStudio";
+import { gameMove, gameMovePreflight } from "./game404";
 import { auth } from "./auth";
 
 const http = httpRouter();
@@ -23,6 +24,26 @@ http.route({
   path: "/ai/stream",
   method: "POST",
   handler: streamAi,
+});
+
+/**
+ * 404 Game opponent endpoint.
+ *
+ * The 404 page is public, so this route is anonymous on purpose: it spends the
+ * 404 Game key (or the System-Wide fallback) and never returns a credential.
+ * The board is validated server-side and the local tactician answers when the
+ * provider does not.
+ */
+http.route({
+  path: "/ai/game-404",
+  method: "OPTIONS",
+  handler: gameMovePreflight,
+});
+
+http.route({
+  path: "/ai/game-404",
+  method: "POST",
+  handler: gameMove,
 });
 
 export default http;
