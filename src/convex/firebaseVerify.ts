@@ -15,10 +15,11 @@ import { internalAction } from "./_generated/server";
  *  - `aud` = this Firebase project, `iss` = its securetoken issuer;
  *  - `exp` / `iat` / `sub` presence and clock sanity.
  *
- * Google and GitHub are both federated through Firebase Authentication, so the
- * token's `firebase.sign_in_provider` is `google.com` or `github.com`; either
- * way the signature proves the identity, and the email claim is what binds the
- * account to its Archive row (including the Dungeon Master addresses).
+ * The token's `firebase.sign_in_provider` records which method produced it:
+ * `google.com` / `github.com` for OAuth, `password` for email/password and
+ * `phone` for SMS. The signature proves the identity either way; the verified
+ * email claim is what may bind the account to an existing Archive row, and a
+ * phone-only identity is accepted because it carries a verified phone number.
  *
  * No service account or admin SDK is involved, so nothing secret has to be
  * provisioned on the deployment. Google's certificates are cached in the
@@ -78,6 +79,7 @@ export const verifyIdToken = internalAction({
     email: string;
     emailVerified: boolean;
     name: string;
+    phone: string;
     provider: string;
   }> => {
     const parts = idToken.split(".");
@@ -136,9 +138,11 @@ export const verifyIdToken = internalAction({
 
     const email =
       typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
-    if (!email) {
+    const phone =
+      typeof payload.phone_number === "string" ? payload.phone_number.trim() : "";
+    if (!email && !phone) {
       throw new Error(
-        "That account has no email address on file. Use a Google or GitHub account with a verified email.",
+        "That account has neither an email address nor a phone number on file. Use a Google, GitHub, email or phone account.",
       );
     }
 
@@ -147,6 +151,7 @@ export const verifyIdToken = internalAction({
       email,
       emailVerified: payload.email_verified === true,
       name: typeof payload.name === "string" ? payload.name : "",
+      phone,
       provider,
     };
   },

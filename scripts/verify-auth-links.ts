@@ -1,13 +1,13 @@
 /**
- * Sign-in invariants for the Google / GitHub flow.
+ * Sign-in invariants for the four guest/account methods.
  *
- * The Archive accepts exactly two account providers — Google and GitHub — both
- * federated through Firebase Authentication and only then exchanged for a Convex
- * session. No password, no emailed sign-in link and no one-time code exists
- * anywhere in the path. These assertions pin the two providers, the server-side
- * token verification, the three ways into the screen, the hidden Dungeon Master
- * handoff, the retained Vault biometrics, silent Guest access and the hidden
- * Voice Notebook.
+ * The Archive accepts Google, GitHub, email/password and phone (SMS) identities
+ * through Firebase Authentication, and only then exchanges a verified Firebase
+ * ID token for a Convex session. The Archive's own email + PIN + Secret Word
+ * credential remains a separate provider. These assertions pin all four
+ * methods, the countdown and fallback notes, the server-side token
+ * verification, the hidden Dungeon Master handoff, the retained Vault
+ * biometrics, silent Guest access and the hidden Voice Notebook.
  *
  * Run: bun run verify:auth
  */
@@ -50,7 +50,7 @@ const visibility = read("src/lib/module-visibility.ts");
 const settingsHub = read("src/components/archive/SettingsHub.tsx");
 const mainTsx = read("src/main.tsx");
 
-console.log("\n[1] Only Google and GitHub are offered");
+console.log("\n[1] All four sign-in methods are offered");
 
 ok(
   "the client registers exactly the two federated providers",
@@ -89,18 +89,42 @@ ok(
     /Authorized domains/.test(oauthClient),
 );
 ok(
-  "no password, emailed link or verification-email call survives",
-  ![
-    authPage,
-    oauthClient,
-    firebaseClient,
-    provider,
-    backdoor,
-  ].some((source) =>
-    /signInWithEmailAndPassword|createUserWithEmailAndPassword|sendSignInLinkToEmail|signInWithEmailLink|sendEmailVerification/.test(
-      source,
-    ),
-  ),
+  "email/password sign-in and registration are both implemented",
+  /signInWithEmailAndPassword\(/.test(oauthClient) &&
+    /createUserWithEmailAndPassword\(/.test(oauthClient) &&
+    /sendEmailVerification\(/.test(oauthClient),
+);
+ok(
+  "phone (SMS) verification is implemented with a cleared reCAPTCHA",
+  /signInWithPhoneNumber\(/.test(oauthClient) &&
+    /new RecaptchaVerifier\(/.test(oauthClient) &&
+    /export function resetPhoneSignIn/.test(oauthClient) &&
+    /verifier\.clear\(\)/.test(oauthClient),
+);
+ok(
+  "email & password and phone are reachable from the sign-in screen",
+  /Email &amp; Password/.test(authPage) &&
+    /Phone \(SMS\)/.test(authPage) &&
+    /signInWithEmailPassword/.test(authPage) &&
+    /signUpWithEmailPassword/.test(authPage) &&
+    /startPhoneSignIn/.test(authPage) &&
+    /confirmPhoneCode/.test(authPage),
+);
+ok(
+  "a visible 30-second countdown backs both flows",
+  read("src/hooks/use-auth-countdown.ts").includes(
+    "AUTH_COUNTDOWN_SECONDS = 30",
+  ) &&
+    /countdown\.start\(\)/.test(authPage) &&
+    /countdown\.stop\(\)/.test(authPage) &&
+    /secondsLeft/.test(authPage),
+);
+ok(
+  "each flow shows its own fallback note after the countdown",
+  /FallbackNote kind="phone"/.test(authPage) &&
+    /FallbackNote kind="email"/.test(authPage) &&
+    /daily SMS quota/.test(authPage) &&
+    /3–4 minutes/.test(authPage),
 );
 ok(
   "the Brevo / OTP / PIN providers stay deleted",
@@ -145,9 +169,15 @@ ok(
   /findLinkedUser/.test(provider) && /providerAndAccountId/.test(provider),
 );
 ok(
-  "a provider-verified address links to the existing Archive row",
-  /shouldLinkViaEmail: true/.test(provider) &&
-    /emailVerified: true/.test(provider),
+  "only a provider-verified address links to the existing Archive row",
+  /shouldLinkViaEmail: trustedEmail/.test(provider) &&
+    /providerVerifiesEmail/.test(provider) &&
+    /identity\.emailVerified \|\| providerVerifiesEmail/.test(provider),
+);
+ok(
+  "a phone-only identity is accepted without inventing an email",
+  /payload\.phone_number/.test(verifier) &&
+    /if \(!email && !phone\)/.test(verifier),
 );
 ok(
   "only the intended providers are registered",

@@ -197,8 +197,10 @@ ok(
 );
 ok(
   "only a provider-verified address links to an existing Archive row",
-  read("src/convex/auth/firebaseAuth.ts").includes("shouldLinkViaEmail: true") &&
-    read("src/convex/auth/firebaseAuth.ts").includes("emailVerified: true") &&
+  read("src/convex/auth/firebaseAuth.ts").includes(
+    "shouldLinkViaEmail: trustedEmail",
+  ) &&
+    read("src/convex/auth/firebaseAuth.ts").includes("providerVerifiesEmail") &&
     read("src/pages/Auth.tsx").includes('signIn("firebase", { idToken })'),
 );
 ok(

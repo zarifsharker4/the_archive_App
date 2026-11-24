@@ -8,12 +8,16 @@ import { api } from "@/convex/_generated/api";
 import { useConvex, useMutation } from "convex/react";
 import {
   ArrowRight,
+  Eye,
+  EyeOff,
   Ghost,
   Github,
   KeyRound,
   Loader2,
+  Lock,
   LogIn,
   Mail,
+  Phone,
   UserPlus,
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -39,13 +43,31 @@ import {
   markGuestSessionActive,
 } from "@/lib/guest-session";
 import {
+  confirmPhoneCode,
   completeRedirectSignIn,
+  emailAuthErrorMessage,
   firebaseIdToken,
   oauthErrorMessage,
+  phoneAuthErrorMessage,
+  resetPhoneSignIn,
+  signInWithEmailPassword,
   signInWithOAuth,
   signOutFirebase,
+  signUpWithEmailPassword,
+  startPhoneSignIn,
   type OAuthProviderId,
 } from "@/lib/firebase-auth";
+import {
+  MIN_PASSWORD_LENGTH,
+  PHONE_COUNTRIES,
+  emailPasswordProblem,
+  isValidEmailAddress,
+  toE164,
+} from "@/lib/auth-validation";
+import {
+  AUTH_COUNTDOWN_SECONDS,
+  useAuthCountdown,
+} from "@/hooks/use-auth-countdown";
 import {
   SINGLE_SESSION_EXPLANATION,
   clearSingleSessionMarker,
@@ -70,9 +92,11 @@ function resolveRedirectAfterAuth(
 /**
  * Every screen this flow can show.
  *
- *   landing  — the four ways in (create, sign in, email, guest)
- *   provider — Google / GitHub
- *   email    — step 1 of email sign-in: the address
+ *   landing  — the ways in (create, sign in, email, phone, guest)
+ *   provider — Google / GitHub, Email & password, Phone (SMS)
+ *   password — Firebase email/password sign-in or registration
+ *   phone    — Firebase phone (SMS) verification
+ *   email    — step 1 of the email + PIN sign-in: the address
  *   pin      — step 2: the 4-digit PIN
  *   secret   — step 3: the single Secret Word
  *   newTag   — claim a @tag for a brand-new account
@@ -81,13 +105,110 @@ function resolveRedirectAfterAuth(
 type Step =
   | "landing"
   | "provider"
+  | "password"
+  | "phone"
   | "email"
   | "pin"
   | "secret"
   | "newTag"
   | "resume";
 type Flow = "signIn" | "signUp";
-type Busy = OAuthProviderId | "guest" | "firebase" | "email-pin" | null;
+type Busy =
+  | OAuthProviderId
+  | "guest"
+  | "firebase"
+  | "email-pin"
+  | "password"
+  | "phone"
+  | null;
+
+/** The visible 30-second wait clock shared by the email and SMS flows. */
+function AuthCountdownBar({
+  secondsLeft,
+  label,
+}: {
+  secondsLeft: number | null;
+  label: string;
+}) {
+  if (secondsLeft === null) return null;
+  const elapsed = AUTH_COUNTDOWN_SECONDS - secondsLeft;
+  const percent = Math.min(
+    100,
+    Math.max(0, (elapsed / AUTH_COUNTDOWN_SECONDS) * 100),
+  );
+  return (
+    <div
+      role="timer"
+      aria-live="off"
+      aria-label={`${label}: ${secondsLeft} seconds remaining`}
+      className="space-y-1.5 rounded-lg border border-border bg-muted/30 px-3 py-2"
+    >
+      <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="tabular-nums text-primary">{secondsLeft}s</span>
+      </div>
+      <div
+        className="h-1 overflow-hidden rounded-full bg-border"
+        aria-hidden="true"
+      >
+        <div
+          className="h-full rounded-full bg-primary transition-[width] duration-1000 ease-linear"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The note shown only after a full 30-second wait with no completed sign-in.
+ *
+ * Phone and email get different advice because the failure modes differ: SMS is
+ * capped by Firebase's daily quota and carrier delivery, while email sign-in or
+ * mail delivery can be delayed. Both point at the providers that do not depend
+ * on either channel.
+ */
+function FallbackNote({ kind }: { kind: "phone" | "email" }) {
+  const phone = kind === "phone";
+  return (
+    <div
+      role="status"
+      className="space-y-1.5 rounded-lg border border-[var(--neon-2)]/40 bg-[color-mix(in_oklab,var(--neon-2)_8%,transparent)] px-3 py-2.5 text-xs leading-5"
+    >
+      <p className="font-semibold text-foreground">
+        {phone
+          ? "Still waiting on the SMS?"
+          : "Email sign-in is taking longer than usual"}
+      </p>
+      <p className="text-muted-foreground">
+        {phone ? (
+          <>
+            Firebase has a daily SMS quota, and carrier delivery can stall. If
+            the code has not arrived within{" "}
+            <strong className="font-semibold text-foreground">
+              3–4 minutes
+            </strong>
+            , stop waiting on SMS and use{" "}
+            <strong className="font-semibold text-foreground">
+              Email &amp; password
+            </strong>
+            , <strong className="font-semibold text-foreground">Google</strong>{" "}
+            or <strong className="font-semibold text-foreground">GitHub</strong>{" "}
+            instead.
+          </>
+        ) : (
+          <>
+            Email sign-in or email delivery might be delayed right now. If this
+            does not complete, cancel this attempt and continue with{" "}
+            <strong className="font-semibold text-foreground">Google</strong> or{" "}
+            <strong className="font-semibold text-foreground">GitHub</strong>{" "}
+            instead.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -118,15 +239,15 @@ function GoogleMark() {
 /**
  * The Archive sign-in screen.
  *
- * Exactly three ways in:
- *   • Create Account — then "Continue using Google" / "Continue using GitHub".
- *   • Sign In        — the same two providers for an existing account.
- *   • Continue as Guest — a throwaway `@guest_N` session, no account created.
+ * Four account methods share one chooser:
+ *   • Google / GitHub — federated OAuth through Firebase.
+ *   • Email/password — Firebase email/password sign-in and registration.
+ *   • Phone (SMS)    — Firebase phone verification with an invisible reCAPTCHA.
  *
- * Email/password, emailed links, six-digit codes and account PINs have all been
- * removed. Google and GitHub are federated through Firebase Authentication
- * (`src/lib/firebase-auth.ts`) and exchanged for a Convex session, so roles,
- * tags and Dungeon Master privileges resolve exactly as before.
+ * The Archive's existing email + PIN + Secret Word credential keeps its own
+ * flow, and Guest access is still a throwaway `@guest_N` session. Every method
+ * ends in the same Firebase-to-Convex session exchange, so roles, tags and
+ * Dungeon Master privileges resolve exactly as before.
  *
  * The hidden fourth way in is the small Archive mark at the bottom of the page:
  * hold it for ten seconds (`MasterBackdoor`) to open the Dungeon Master
@@ -199,6 +320,26 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     hasPin: boolean;
     hasSecretWord: boolean;
   } | null>(null);
+
+  // ── Firebase email/password state ────────────────────────────────────
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{
+    email?: string;
+    password?: string;
+  }>({});
+
+  // ── Phone (SMS) state ────────────────────────────────────────────────
+  const [phoneCountry, setPhoneCountry] = useState("+880");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [smsStage, setSmsStage] = useState<"number" | "code">("number");
+  const [smsCode, setSmsCode] = useState("");
+  const [smsTarget, setSmsTarget] = useState("");
+  const recaptchaRef = useRef<HTMLDivElement | null>(null);
+
+  // The 30-second wait clock, shared by the email and SMS flows. It is stopped
+  // by every terminal outcome and never outlives the screen.
+  const countdown = useAuthCountdown();
 
   // ── Single Session Mode ──────────────────────────────────────────────
   // Optional and off by default; the saved choice is what the switch shows.
@@ -576,6 +717,152 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     }
   };
 
+  /**
+   * Move between methods, dropping every pending wait state with the step.
+   *
+   * Cancelling an SMS challenge or a 30-second clock here is what keeps a
+   * switched-away method from leaving a timer or reCAPTCHA widget behind.
+   */
+  const goToStep = (next: Step) => {
+    countdown.stop();
+    resetPhoneSignIn();
+    setError(null);
+    setFieldErrors({});
+    setSmsStage("number");
+    setSmsCode("");
+    setSmsTarget("");
+    setStep(next);
+  };
+
+  /** Open the Firebase email/password step in sign-in or registration mode. */
+  const openPasswordStep = (mode: Flow) => {
+    setFlow(mode);
+    setPassword("");
+    setShowPassword(false);
+    goToStep("password");
+  };
+
+  /** Open the Phone (SMS) step with a fresh challenge. */
+  const openPhoneStep = () => {
+    setSmsStage("number");
+    setSmsCode("");
+    setSmsTarget("");
+    goToStep("phone");
+  };
+
+  // The reCAPTCHA verifier belongs to this screen. Unmounting it (navigation,
+  // a completed session, a route change) destroys the widget and any pending
+  // challenge; every method switch also calls `resetPhoneSignIn()` directly.
+  useEffect(() => {
+    return () => {
+      resetPhoneSignIn();
+    };
+  }, []);
+
+  /**
+   * Firebase email/password sign-in or registration.
+   *
+   * Validation runs before the request so a malformed pair never costs a round
+   * trip, and the countdown starts only once a request is actually in flight.
+   */
+  const submitPassword = async () => {
+    if (busy) return;
+    const cleanEmail = email.trim().toLowerCase();
+    const emailProblem = isValidEmailAddress(cleanEmail)
+      ? undefined
+      : "Enter a valid email address, like you@example.com.";
+    const passwordProblem =
+      password.length === 0
+        ? "Enter your password."
+        : flow === "signUp" && password.length < MIN_PASSWORD_LENGTH
+          ? `Use at least ${MIN_PASSWORD_LENGTH} characters.`
+          : undefined;
+
+    setFieldErrors({ email: emailProblem, password: passwordProblem });
+    const problem = emailPasswordProblem(cleanEmail, password, flow);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+
+    setBusy("password");
+    setError(null);
+    countdown.start();
+    try {
+      const user =
+        flow === "signUp"
+          ? await signUpWithEmailPassword(cleanEmail, password)
+          : await signInWithEmailPassword(cleanEmail, password);
+      // Authentication completed: hide the clock before the session exchange.
+      countdown.stop();
+      await exchangeFirebaseUser(user);
+    } catch (err) {
+      countdown.stop();
+      setError(emailAuthErrorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Send (or resend) the SMS code for the number in the form. */
+  const sendSmsCode = async () => {
+    if (busy) return;
+    const target = toE164(phoneCountry, phoneNumber);
+    if (!target) {
+      setError(
+        "Enter a valid phone number, including the country code (8–15 digits).",
+      );
+      return;
+    }
+    const container = recaptchaRef.current;
+    if (!container) {
+      setError(
+        "The verification widget is not ready yet. Wait a moment and try again.",
+      );
+      return;
+    }
+
+    setBusy("phone");
+    setError(null);
+    countdown.start();
+    try {
+      await startPhoneSignIn(target, container);
+      setSmsTarget(target);
+      setSmsCode("");
+      setSmsStage("code");
+    } catch (err) {
+      countdown.stop();
+      setError(phoneAuthErrorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Submit the six-digit SMS code and exchange the verified user. */
+  const verifySmsCode = async () => {
+    if (busy) return;
+    const code = smsCode.replace(/\D/g, "");
+    if (code.length !== 6) {
+      setError("Enter the 6-digit code from the SMS.");
+      return;
+    }
+
+    setBusy("phone");
+    setError(null);
+    countdown.start();
+    try {
+      const user = await confirmPhoneCode(code);
+      countdown.stop();
+      resetPhoneSignIn();
+      await exchangeFirebaseUser(user);
+    } catch (err) {
+      countdown.stop();
+      setError(phoneAuthErrorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const claimTag = async () => {
     if (busy || !newTagValid) return;
     setBusy("firebase");
@@ -679,18 +966,36 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       type="button"
                       variant="outline"
                       className="w-full justify-center gap-2"
+                      disabled={busy !== null}
+                      onClick={() => openPasswordStep("signIn")}
+                    >
+                      <Mail className="h-4 w-4" />
+                      Email &amp; Password
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-center gap-2"
+                      disabled={busy !== null}
+                      onClick={openPhoneStep}
+                    >
+                      <Phone className="h-4 w-4" />
+                      Phone (SMS)
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      className="w-full text-center text-xs text-muted-foreground underline hover:text-primary disabled:opacity-50"
                       onClick={() => {
-                        setError(null);
                         setEmailMode(null);
                         setAccountState(null);
                         setPin("");
                         setSecretWord("");
-                        setStep("email");
+                        goToStep("email");
                       }}
                     >
-                      <Mail className="h-4 w-4" />
-                      Sign in with Email
-                    </Button>
+                      Email + PIN + Secret Word
+                    </button>
                     <Button
                       type="button"
                       variant="secondary"
@@ -730,8 +1035,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   </div>
 
                   <p className="text-center text-xs text-muted-foreground">
-                    Accounts sign in with Google, GitHub or an email + PIN +
-                    Secret Word. Guests leave nothing behind.
+                    Accounts sign in with Google, GitHub, email &amp; password,
+                    phone (SMS) or an email + PIN + Secret Word. Guests leave
+                    nothing behind.
                   </p>
                 </div>
               )}
@@ -745,8 +1051,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {flow === "signUp"
-                        ? "Continue with Google or GitHub to create your Archive account, then claim your tag."
-                        : "Continue with the Google or GitHub account you signed up with — or look around as a guest."}
+                        ? "Choose how to create your Archive account. You will claim a @tag next."
+                        : "Choose how to get back into the Archive. Every method keeps your @tag, role and data."}
                     </p>
                   </div>
 
@@ -779,8 +1085,38 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       )}
                       Continue using GitHub
                     </Button>
+
+                    <div className="flex items-center gap-2 py-0.5" aria-hidden="true">
+                      <span className="h-px flex-1 bg-border" />
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                        or
+                      </span>
+                      <span className="h-px flex-1 bg-border" />
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-center gap-2"
+                      disabled={busy !== null}
+                      onClick={() => openPasswordStep(flow)}
+                    >
+                      <Mail className="h-4 w-4" />
+                      Email &amp; Password
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-center gap-2"
+                      disabled={busy !== null}
+                      onClick={openPhoneStep}
+                    >
+                      <Phone className="h-4 w-4" />
+                      Phone (SMS)
+                    </Button>
+
                     {/* Guest sits beside the providers so the chooser has all
-                        three ways in — this is the screen "Add Account" opens. */}
+                        the ways in — this is the screen "Add Account" opens. */}
                     <Button
                       type="button"
                       variant="secondary"
@@ -802,12 +1138,11 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     type="button"
                     className="w-full text-center text-xs text-primary underline"
                     onClick={() => {
-                      setError(null);
                       setEmailMode(null);
                       setAccountState(null);
                       setPin("");
                       setSecretWord("");
-                      setStep("email");
+                      goToStep("email");
                     }}
                   >
                     Use email + PIN + Secret Word instead
@@ -823,6 +1158,432 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   >
                     ← back to all options
                   </button>
+                </div>
+              )}
+
+              {/* ── Email & password · Firebase sign-in / registration ── */}
+              {step === "password" && (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitPassword();
+                  }}
+                  className="space-y-4"
+                  noValidate
+                >
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">
+                      {flow === "signUp"
+                        ? "Create an account"
+                        : "Sign in with email"}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {flow === "signUp"
+                        ? "Register with an email address and password, then claim your @tag."
+                        : "Enter the email address and password on your Archive account."}
+                    </p>
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="Email sign-in mode"
+                    className="grid grid-cols-2 gap-1 rounded-lg border border-border p-1"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={flow === "signIn"}
+                      onClick={() => {
+                        setFlow("signIn");
+                        setError(null);
+                        setFieldErrors({});
+                        countdown.stop();
+                      }}
+                      className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+                        flow === "signIn"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Sign in
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={flow === "signUp"}
+                      onClick={() => {
+                        setFlow("signUp");
+                        setError(null);
+                        setFieldErrors({});
+                        countdown.stop();
+                      }}
+                      className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+                        flow === "signUp"
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Create account
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-password-email"
+                      className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+                    >
+                      email
+                    </label>
+                    <Input
+                      id="auth-password-email"
+                      type="email"
+                      value={email}
+                      onChange={(event) => {
+                        setEmail(event.target.value);
+                        setFieldErrors((current) => ({
+                          ...current,
+                          email: undefined,
+                        }));
+                      }}
+                      placeholder="you@example.com"
+                      autoFocus
+                      autoComplete="email"
+                      spellCheck={false}
+                      aria-invalid={Boolean(fieldErrors.email)}
+                      aria-describedby={
+                        fieldErrors.email ? "auth-password-email-error" : undefined
+                      }
+                      className="font-mono text-sm"
+                    />
+                    {fieldErrors.email && (
+                      <p
+                        id="auth-password-email-error"
+                        className="text-[11px] text-destructive"
+                      >
+                        {fieldErrors.email}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="auth-password"
+                      className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+                    >
+                      password
+                    </label>
+                    <div className="relative">
+                      <Input
+                        id="auth-password"
+                        type={showPassword ? "text" : "password"}
+                        value={password}
+                        onChange={(event) => {
+                          setPassword(event.target.value);
+                          setFieldErrors((current) => ({
+                            ...current,
+                            password: undefined,
+                          }));
+                        }}
+                        placeholder={
+                          flow === "signUp"
+                            ? `at least ${MIN_PASSWORD_LENGTH} characters`
+                            : "your password"
+                        }
+                        autoComplete={
+                          flow === "signUp" ? "new-password" : "current-password"
+                        }
+                        spellCheck={false}
+                        aria-invalid={Boolean(fieldErrors.password)}
+                        aria-describedby={
+                          fieldErrors.password
+                            ? "auth-password-error"
+                            : flow === "signUp"
+                              ? "auth-password-hint"
+                              : undefined
+                        }
+                        className="pr-10 font-mono text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((value) => !value)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="size-4" />
+                        ) : (
+                          <Eye className="size-4" />
+                        )}
+                      </button>
+                    </div>
+                    {fieldErrors.password ? (
+                      <p
+                        id="auth-password-error"
+                        className="text-[11px] text-destructive"
+                      >
+                        {fieldErrors.password}
+                      </p>
+                    ) : flow === "signUp" ? (
+                      <p
+                        id="auth-password-hint"
+                        className="text-[11px] leading-5 text-muted-foreground"
+                      >
+                        At least {MIN_PASSWORD_LENGTH} characters — Firebase's
+                        minimum. A longer passphrase is stronger.
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <Button
+                    type="submit"
+                    className="w-full justify-center gap-2"
+                    disabled={busy !== null}
+                    aria-busy={busy === "password" || undefined}
+                  >
+                    {busy === "password" ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Lock className="h-4 w-4" />
+                    )}
+                    {flow === "signUp" ? "Create account" : "Sign in"}
+                  </Button>
+
+                  <AuthCountdownBar
+                    secondsLeft={countdown.secondsLeft}
+                    label={
+                      flow === "signUp"
+                        ? "Creating your account"
+                        : "Waiting for email sign-in"
+                    }
+                  />
+                  {countdown.expired && <FallbackNote kind="email" />}
+
+                  <div className="grid gap-1.5 text-center text-xs">
+                    <button
+                      type="button"
+                      className="text-primary underline"
+                      onClick={openPhoneStep}
+                    >
+                      Use phone (SMS) instead
+                    </button>
+                    <button
+                      type="button"
+                      className="text-muted-foreground underline hover:text-primary"
+                      onClick={() => goToStep("provider")}
+                    >
+                      Use Google or GitHub instead
+                    </button>
+                    <button
+                      type="button"
+                      className="text-muted-foreground underline hover:text-primary"
+                      onClick={() => goToStep("landing")}
+                    >
+                      ← back to all options
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* ── Phone (SMS) · Firebase phone verification ── */}
+              {step === "phone" && (
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">Continue with phone (SMS)</p>
+                    <p className="text-sm text-muted-foreground">
+                      We will text a 6-digit code. Pick the country code and
+                      enter the number — +880 is selected by default.
+                    </p>
+                  </div>
+
+                  {/* reCAPTCHA renders into this node. It never holds React
+                      children, so clearing it between attempts is safe. */}
+                  <div
+                    ref={recaptchaRef}
+                    id="archive-phone-recaptcha"
+                    aria-hidden="true"
+                  />
+
+                  {smsStage === "number" ? (
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void sendSmsCode();
+                      }}
+                      className="space-y-3"
+                      noValidate
+                    >
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="auth-phone-number"
+                          className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+                        >
+                          phone number
+                        </label>
+                        <div className="flex gap-2">
+                          <select
+                            aria-label="Country code"
+                            value={phoneCountry}
+                            onChange={(event) => {
+                              setPhoneCountry(event.target.value);
+                              setError(null);
+                            }}
+                            disabled={busy !== null}
+                            className="h-9 w-[9.5rem] shrink-0 rounded-md border border-input bg-background px-2 font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+                          >
+                            {PHONE_COUNTRIES.map((country) => (
+                              <option key={country.code} value={country.code}>
+                                {country.label}
+                              </option>
+                            ))}
+                          </select>
+                          <Input
+                            id="auth-phone-number"
+                            type="tel"
+                            inputMode="tel"
+                            autoComplete="tel-national"
+                            value={phoneNumber}
+                            onChange={(event) => {
+                              setPhoneNumber(event.target.value);
+                              setError(null);
+                            }}
+                            placeholder={
+                              PHONE_COUNTRIES.find(
+                                (country) => country.code === phoneCountry,
+                              )?.placeholder ?? "phone number"
+                            }
+                            className="min-w-0 flex-1 font-mono text-sm"
+                          />
+                        </div>
+                        <p className="text-[11px] leading-5 text-muted-foreground">
+                          A leading national 0 is dropped automatically. You can
+                          also paste a full number starting with +.
+                        </p>
+                      </div>
+
+                      <Button
+                        type="submit"
+                        className="w-full justify-center gap-2"
+                        disabled={busy !== null}
+                        aria-busy={busy === "phone" || undefined}
+                      >
+                        {busy === "phone" ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Phone className="h-4 w-4" />
+                        )}
+                        Send SMS code
+                      </Button>
+                    </form>
+                  ) : (
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void verifySmsCode();
+                      }}
+                      className="space-y-3"
+                      noValidate
+                    >
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        Code sent to{" "}
+                        <span className="font-mono text-foreground">
+                          {smsTarget}
+                        </span>
+                        .
+                      </p>
+                      <div
+                        role="group"
+                        aria-label="SMS verification code"
+                        className="flex justify-center"
+                      >
+                        <InputOTP
+                          maxLength={6}
+                          value={smsCode}
+                          onChange={(value) =>
+                            setSmsCode(value.replace(/\D/g, ""))
+                          }
+                          disabled={busy !== null}
+                        >
+                          <InputOTPGroup>
+                            {[0, 1, 2, 3, 4, 5].map((index) => (
+                              <InputOTPSlot key={index} index={index} />
+                            ))}
+                          </InputOTPGroup>
+                        </InputOTP>
+                      </div>
+                      <Button
+                        type="submit"
+                        className="w-full justify-center gap-2"
+                        disabled={
+                          busy !== null ||
+                          smsCode.replace(/\D/g, "").length !== 6
+                        }
+                        aria-busy={busy === "phone" || undefined}
+                      >
+                        {busy === "phone" ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <KeyRound className="h-4 w-4" />
+                        )}
+                        Verify code
+                      </Button>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <button
+                          type="button"
+                          className="text-muted-foreground underline hover:text-primary"
+                          onClick={() => {
+                            resetPhoneSignIn();
+                            countdown.stop();
+                            setError(null);
+                            setSmsCode("");
+                            setSmsTarget("");
+                            setSmsStage("number");
+                          }}
+                        >
+                          ← change number
+                        </button>
+                        <button
+                          type="button"
+                          className="text-primary underline disabled:opacity-50"
+                          disabled={busy !== null}
+                          onClick={() => void sendSmsCode()}
+                        >
+                          Resend code
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <AuthCountdownBar
+                    secondsLeft={countdown.secondsLeft}
+                    label={
+                      smsStage === "code"
+                        ? "Waiting for the SMS code"
+                        : "Sending your SMS code"
+                    }
+                  />
+                  {countdown.expired && <FallbackNote kind="phone" />}
+
+                  <div className="grid gap-1.5 text-center text-xs">
+                    <button
+                      type="button"
+                      className="text-primary underline"
+                      onClick={() => openPasswordStep("signIn")}
+                    >
+                      Use email &amp; password instead
+                    </button>
+                    <button
+                      type="button"
+                      className="text-muted-foreground underline hover:text-primary"
+                      onClick={() => goToStep("provider")}
+                    >
+                      Use Google or GitHub instead
+                    </button>
+                    <button
+                      type="button"
+                      className="text-muted-foreground underline hover:text-primary"
+                      onClick={() => goToStep("landing")}
+                    >
+                      ← back to all options
+                    </button>
+                  </div>
                 </div>
               )}
 
