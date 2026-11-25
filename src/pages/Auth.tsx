@@ -644,9 +644,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
    * PIN, a new address sets one. Either way the visitor moves forward one step
    * at a time instead of being dropped into a form that does not apply.
    */
-  const lookupEmail = async () => {
+  const lookupEmail = async (typedEmail?: string) => {
     if (busy) return;
-    const normalized = email.trim().toLowerCase();
+    // Same autofill guard as the password form: submit what is actually in the
+    // field, not only what React remembers from onChange.
+    const value = typedEmail ?? email;
+    if (value !== email) setEmail(value);
+    const normalized = value.trim().toLowerCase();
     if (!normalized.includes("@") || normalized.length < 3) {
       setError("Enter a valid email address.");
       return;
@@ -737,8 +741,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   /** Open the Firebase email/password step in sign-in or registration mode. */
   const openPasswordStep = (mode: Flow) => {
     setFlow(mode);
+    // A fresh credential form: no address or password is carried over from the
+    // email + PIN step (or from a previous visit to this screen). Fields start
+    // genuinely empty, with placeholders as hints only.
+    setEmail("");
     setPassword("");
     setShowPassword(false);
+    setFieldErrors({});
     goToStep("password");
   };
 
@@ -765,21 +774,29 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
    * Validation runs before the request so a malformed pair never costs a round
    * trip, and the countdown starts only once a request is actually in flight.
    */
-  const submitPassword = async () => {
+  const submitPassword = async (values?: { email: string; password: string }) => {
     if (busy) return;
-    const cleanEmail = email.trim().toLowerCase();
+    // Browser autofill and password managers can write into the DOM without
+    // firing React's onChange, leaving state empty while the field looks
+    // filled. The form reads its real values on submit and passes them here,
+    // so genuine autofilled credentials are never rejected as "empty".
+    const typedEmail = values?.email ?? email;
+    const typedPassword = values?.password ?? password;
+    if (typedEmail !== email) setEmail(typedEmail);
+    if (typedPassword !== password) setPassword(typedPassword);
+    const cleanEmail = typedEmail.trim().toLowerCase();
     const emailProblem = isValidEmailAddress(cleanEmail)
       ? undefined
       : "Enter a valid email address, like you@example.com.";
     const passwordProblem =
-      password.length === 0
+      typedPassword.length === 0
         ? "Enter your password."
-        : flow === "signUp" && password.length < MIN_PASSWORD_LENGTH
+        : flow === "signUp" && typedPassword.length < MIN_PASSWORD_LENGTH
           ? `Use at least ${MIN_PASSWORD_LENGTH} characters.`
           : undefined;
 
     setFieldErrors({ email: emailProblem, password: passwordProblem });
-    const problem = emailPasswordProblem(cleanEmail, password, flow);
+    const problem = emailPasswordProblem(cleanEmail, typedPassword, flow);
     if (problem) {
       setError(problem);
       return;
@@ -791,8 +808,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     try {
       const user =
         flow === "signUp"
-          ? await signUpWithEmailPassword(cleanEmail, password)
-          : await signInWithEmailPassword(cleanEmail, password);
+          ? await signUpWithEmailPassword(cleanEmail, typedPassword)
+          : await signInWithEmailPassword(cleanEmail, typedPassword);
       // Authentication completed: hide the clock before the session exchange.
       countdown.stop();
       await exchangeFirebaseUser(user);
@@ -882,14 +899,14 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   const providerLabel = busy === "google" || busy === "github" ? busy : null;
 
   return (
-    <div className="relative flex min-h-dvh flex-col overflow-hidden bg-background">
+    <div className="relative flex min-h-dvh flex-col overflow-x-hidden bg-background">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-60" />
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[46rem] -translate-x-1/2 rounded-full bg-primary/12 blur-[130px]" />
+      <div className="pointer-events-none absolute -top-40 left-1/2 h-96 w-[46rem] max-w-none -translate-x-1/2 rounded-full bg-primary/12 blur-[130px]" />
 
-      <div className="relative flex flex-1 items-center justify-center p-5">
-        <div className="flex h-full flex-col items-center justify-center">
-          <Card className="glass scanlines w-[min(92vw,400px)] rounded-2xl border">
-            <CardHeader className="flex flex-row items-center gap-3 border-b px-5 py-4">
+      <div className="relative flex w-full min-w-0 flex-1 items-center justify-center px-4 py-6 sm:p-5">
+        <div className="flex w-full min-w-0 flex-col items-center justify-center">
+          <Card className="glass scanlines w-full max-w-[400px] min-w-0 rounded-2xl border">
+            <CardHeader className="flex min-w-0 flex-row items-center gap-3 border-b px-4 py-4 sm:px-5">
               <AppLogo
                 alt="The Archive"
                 decorative={false}
@@ -899,14 +916,14 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 The Archive
               </CardTitle>
             </CardHeader>
-            <CardContent className="px-5 py-6">
+            <CardContent className="min-w-0 px-4 py-6 sm:px-5">
               {switchNotice && (
-                <div className="mb-4 rounded-lg border border-[var(--neon-2)]/40 bg-[color-mix(in_oklab,var(--neon-2)_8%,transparent)] px-3 py-2 text-xs leading-5 text-foreground">
+                <div className="mb-4 break-words rounded-lg border border-[var(--neon-2)]/40 bg-[color-mix(in_oklab,var(--neon-2)_8%,transparent)] px-3 py-2 text-xs leading-5 text-foreground">
                   {switchNotice}
                 </div>
               )}
               {error && (
-                <div className="mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                <div className="mb-4 break-words rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
                   {error}
                 </div>
               )}
@@ -1166,9 +1183,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
-                    void submitPassword();
+                    // Autofill can populate the DOM without firing onChange;
+                    // submit what is actually on screen.
+                    const data = new FormData(event.currentTarget);
+                    void submitPassword({
+                      email: String(data.get("email") ?? ""),
+                      password: String(data.get("password") ?? ""),
+                    });
                   }}
-                  className="space-y-4"
+                  className="min-w-0 space-y-4"
                   noValidate
                 >
                   <div className="space-y-1">
@@ -1187,7 +1210,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   <div
                     role="group"
                     aria-label="Email sign-in mode"
-                    className="grid grid-cols-2 gap-1 rounded-lg border border-border p-1"
+                    className="grid w-full min-w-0 grid-cols-2 gap-1 rounded-lg border border-border p-1"
                   >
                     <button
                       type="button"
@@ -1198,7 +1221,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                         setFieldErrors({});
                         countdown.stop();
                       }}
-                      className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`min-w-0 truncate rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
                         flow === "signIn"
                           ? "bg-primary text-primary-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -1215,7 +1238,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                         setFieldErrors({});
                         countdown.stop();
                       }}
-                      className={`rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
+                      className={`min-w-0 truncate rounded-md px-2 py-1.5 text-xs font-semibold transition-colors ${
                         flow === "signUp"
                           ? "bg-primary text-primary-foreground"
                           : "text-muted-foreground hover:text-foreground"
@@ -1234,6 +1257,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </label>
                     <Input
                       id="auth-password-email"
+                      name="email"
                       type="email"
                       value={email}
                       onChange={(event) => {
@@ -1246,12 +1270,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       placeholder="you@example.com"
                       autoFocus
                       autoComplete="email"
+                      inputMode="email"
+                      autoCapitalize="none"
+                      autoCorrect="off"
                       spellCheck={false}
                       aria-invalid={Boolean(fieldErrors.email)}
                       aria-describedby={
                         fieldErrors.email ? "auth-password-email-error" : undefined
                       }
-                      className="font-mono text-sm"
+                      className="min-w-0 font-mono text-sm"
                     />
                     {fieldErrors.email && (
                       <p
@@ -1270,9 +1297,10 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     >
                       password
                     </label>
-                    <div className="relative">
+                    <div className="relative min-w-0">
                       <Input
                         id="auth-password"
+                        name="password"
                         type={showPassword ? "text" : "password"}
                         value={password}
                         onChange={(event) => {
@@ -1299,7 +1327,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                               ? "auth-password-hint"
                               : undefined
                         }
-                        className="pr-10 font-mono text-sm"
+                        className="min-w-0 pr-10 font-mono text-sm"
                       />
                       <button
                         type="button"
@@ -1592,9 +1620,10 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 <form
                   onSubmit={(event) => {
                     event.preventDefault();
-                    void lookupEmail();
+                    const data = new FormData(event.currentTarget);
+                    void lookupEmail(String(data.get("email") ?? ""));
                   }}
-                  className="space-y-4"
+                  className="min-w-0 space-y-4"
                 >
                   <div className="space-y-1">
                     <p className="text-sm font-semibold">Sign in with Email</p>
@@ -1604,14 +1633,18 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </p>
                   </div>
                   <Input
+                    name="email"
                     type="email"
                     value={email}
                     onChange={(event) => setEmail(event.target.value)}
                     placeholder="you@example.com"
                     autoFocus
                     autoComplete="email"
+                    inputMode="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
                     spellCheck={false}
-                    className="font-mono text-sm"
+                    className="min-w-0 font-mono text-sm"
                   />
                   <Button
                     type="submit"
@@ -1798,12 +1831,12 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   <p className="text-sm text-muted-foreground">
                     Pick a tag for your new account.
                   </p>
-                  <div className="flex gap-2">
+                  <div className="flex min-w-0 gap-2">
                     <Input
                       value={newTag}
                       onChange={(event) => setNewTag(event.target.value)}
                       placeholder="@your-tag"
-                      className="flex-1 font-mono"
+                      className="min-w-0 flex-1 font-mono"
                       autoFocus
                       autoComplete="off"
                       spellCheck={false}

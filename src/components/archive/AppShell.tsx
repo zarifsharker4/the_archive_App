@@ -13,6 +13,7 @@ import {
   BarChart3,
   Bot,
   CloudOff,
+  Droplets,
   Fingerprint,
   Flame,
   Ghost,
@@ -66,6 +67,9 @@ import { AppLogo } from "@/components/AppLogo";
 const NAV = (
   [
     { to: "/dashboard", label: "The Grid", icon: Grid3X3, end: true, moduleKey: "grid" },
+    // The Feed is its own view (posts, notes and uploads), so it gets a primary
+    // entry in the rail and the mobile drawer instead of being buried in a tile.
+    { to: "/dashboard/feed", label: "Feed", icon: Droplets, end: true, moduleKey: "feed" },
     { to: "/dashboard/messages", label: "Cerebro", icon: MessageSquare, end: true, moduleKey: "dms" },
     { to: "/dashboard/ai", label: "AI Studio", icon: Bot, end: true, moduleKey: "ai" },
     { to: "/dashboard/nina", label: "Nina Project", icon: Ghost, end: true, moduleKey: "nina" },
@@ -110,20 +114,20 @@ const MODULE_NAV = (
 ).filter(({ moduleKey }) => !isModuleHidden(moduleKey));
 
 /**
- * The persistent mobile bottom bar — four primary destinations, in thumb
- * order: Cerebro · Create · The Grid · Settings.
+ * The persistent mobile bottom bar — five primary destinations, in thumb
+ * order: Cerebro · Feed · Create · The Grid · Account.
  *
  * It replaced a ten-chip strip whose labels could not fit a phone's width, so
- * every label was clipped and the row bled past its container. Four targets at
- * a readable size is what a reachable bottom bar actually holds; the remaining
- * destinations (AI Studio, Themes, Music, UI & Scaling Presets, Forums, Community,
- * Reserve, Cerebro, Studio, Radar, Shield, Nina) stay reachable from the
- * desktop rail and the module console, and "Create" is not a route at all —
- * it opens the composer, exactly
- * like the desktop rail's "New Drop".
+ * every label was clipped and the row bled past its container. Five compact
+ * targets at a readable size is what a reachable bottom bar actually holds;
+ * the remaining destinations (AI Studio, Themes, Music, UI & Scaling Presets,
+ * Forums, Community, Reserve, Cerebro, Studio, Radar, Shield, Nina) stay
+ * reachable from the desktop rail and the module console, and "Create" is not
+ * a route at all — it opens the composer, exactly like the desktop rail's
+ * "New Drop".
  *
  * One class string for every tap target guarantees the same overflow
- * constraints on all four: `min-w-0` so a flex/grid child may shrink, and a
+ * constraints on all five: `min-w-0` so a flex/grid child may shrink, and a
  * `truncate` label so nothing can push the bar wider than the device.
  */
 /* `min-h-12` (48px) keeps every tab a comfortable touch target even at the
@@ -450,7 +454,7 @@ function Shell() {
         {/* Mobile bottom nav — part of the shell on every dashboard screen, in
             every state (signed in, guest, deep link). */}
         <nav
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
           aria-label="Mobile primary"
         >
           <Link
@@ -475,6 +479,25 @@ function Shell() {
                 {unread > 9 ? "9+" : unread}
               </span>
             )}
+          </Link>
+
+          <Link
+            to="/dashboard/feed"
+            aria-label="Feed"
+            aria-current={
+              location.pathname.startsWith("/dashboard/feed")
+                ? "page"
+                : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/feed")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Droplets className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">Feed</span>
           </Link>
 
           <button
@@ -548,7 +571,7 @@ function Shell() {
  * The mobile sidebar: every destination the desktop rail has, behind a
  * thumb-reachable hamburger and a swipe gesture.
  *
- * It exists because the bottom bar can only carry four targets — AI Studio,
+ * It exists because the bottom bar can only carry five targets — AI Studio,
  * Forums, Community, Reserve, Cerebro, Studio, Radar, Shield, Themes and Nina
  * were otherwise reachable only on a wide screen.
  */
