@@ -26,6 +26,8 @@ export function RoleBadge({
     isSecondaryOwner?: boolean | null;
     role?: string | null;
     proUnlocked?: boolean | null;
+    proExpiresAt?: number | null;
+    premiumRevokedAt?: number | null;
   } | null | undefined;
   className?: string;
 }) {

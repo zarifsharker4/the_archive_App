@@ -25,12 +25,24 @@ export function uiTierOf(user: {
   isSecondaryOwner?: boolean | null;
   role?: string | null;
   proUnlocked?: boolean | null;
+  proExpiresAt?: number | null;
+  premiumRevokedAt?: number | null;
 }): UiTier {
   // Master is keyed on the tag, exactly as the server does — and compared
   // case-insensitively through the shared helper, so a row stored as
   // `@zarif_sarker` still renders the Dungeon Master badge.
   if (isOwnerTag(user.tag)) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
-  if (user.proUnlocked) return "pro";
+  // A revoked grant and a lapsed day-scoped PIN both read as free: the badge
+  // must never advertise Premium after the entitlement has ended.
+  if (user.premiumRevokedAt) return "free";
+  if (
+    user.proUnlocked &&
+    (user.proExpiresAt === undefined ||
+      user.proExpiresAt === null ||
+      user.proExpiresAt > Date.now())
+  ) {
+    return "pro";
+  }
   return "free";
 }
