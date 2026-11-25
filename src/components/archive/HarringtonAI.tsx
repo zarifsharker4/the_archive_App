@@ -32,6 +32,7 @@ import {
 } from "@/lib/harrington-projects";
 import type { AiAttachment } from "@/lib/ai-stream";
 import { cn } from "@/lib/utils";
+import { ProjectSecretsCard } from "./HarringtonSecrets";
 import {
   ArrowUpRight,
   Bug,
@@ -50,6 +51,7 @@ import {
   Sparkles,
   Split,
   Trash2,
+  Volume2,
   X,
 } from "lucide-react";
 import {
@@ -199,11 +201,11 @@ export function HarringtonAI() {
   if (!entitlement.isPro) {
     return (
       <div className="mx-auto w-full max-w-xl px-4 py-16 text-center">
-        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-400">
+        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-primary/40 bg-primary/10 text-primary">
           <Sparkles className="size-6" />
         </span>
         <h1 className="mt-4 text-2xl font-black tracking-tight">
-          Harrington <span className="text-amber-400">AI</span>
+          Harrington <span className="text-primary">AI</span>
         </h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Harrington AI is a Premium module. It builds, previews and ships whole
@@ -393,6 +395,26 @@ function HarringtonWorkspace() {
   const activateBuilder = async () => {
     await newProject();
     setTab("chats");
+  };
+
+  /**
+   * Live-preview proof: a complete, real Text-to-Speech reader project.
+   *
+   * It is plain HTML/CSS/JS that calls the browser's own speech synthesis, so
+   * the sandboxed preview genuinely speaks typed text instead of showing a
+   * mock. Generating it proves the preview pipeline end to end and gives the
+   * user a working starting point they can iterate on in Chat.
+   */
+  const launchVoiceReader = async () => {
+    try {
+      await persistGeneration(voiceReaderProject(), "Text-to-speech reader");
+      setTab("files");
+      toast.success("Live preview ready", {
+        description: "Type text in the preview and press Speak.",
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not create the demo project");
+    }
   };
 
   /** Upload Files tab: import staged text attachments into the project. */
@@ -840,7 +862,7 @@ function HarringtonWorkspace() {
         className={cn(
           "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-colors",
           tab === entry.id
-            ? "bg-amber-500/15 text-amber-300"
+            ? "bg-primary/15 text-primary"
             : "text-muted-foreground hover:text-foreground",
         )}
       >
@@ -860,12 +882,12 @@ function HarringtonWorkspace() {
       {/* ── Top bar (Gemini style) ─────────────────────────────────────── */}
       <header className="sticky top-0 z-20 rounded-2xl border border-border bg-background/90 backdrop-blur-xl">
         <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary">
             <Sparkles className="size-4" />
           </span>
           <div className="min-w-0">
             <p className="truncate text-sm font-bold tracking-tight">
-              Harrington <span className="text-amber-400">AI</span>
+              Harrington <span className="text-primary">AI</span>
             </p>
             <p className="truncate font-mono text-[10px] text-muted-foreground">
               multimodal builder · local projects · GitHub
@@ -873,7 +895,7 @@ function HarringtonWorkspace() {
           </div>
           <Badge
             variant="outline"
-            className="ml-1 shrink-0 border-amber-500/40 bg-amber-500/10 font-mono text-[9px] uppercase text-amber-400"
+            className="ml-1 shrink-0 border-primary/40 bg-primary/10 font-mono text-[9px] uppercase text-primary"
           >
             PRO
           </Badge>
@@ -883,7 +905,7 @@ function HarringtonWorkspace() {
           <button
             type="button"
             onClick={() => void activateBuilder()}
-            className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-black transition-colors hover:bg-amber-400"
+            className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-black transition-colors hover:bg-primary"
             title="Start a new Harrington builder session"
           >
             <Play className="size-3.5" />
@@ -925,6 +947,13 @@ function HarringtonWorkspace() {
                     result to GitHub. Paste a GitHub token (ghp_…) in the chat
                     to connect a repository.
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => void launchVoiceReader()}
+                    className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-2.5 py-1.5 font-mono text-[10px] font-semibold text-primary transition-colors hover:bg-primary/20"
+                  >
+                    <Volume2 className="size-3" /> Try the live voice reader demo
+                  </button>
                 </div>
               )}
 
@@ -949,7 +978,7 @@ function HarringtonWorkspace() {
                       <button
                         type="button"
                         onClick={() => setTab("files")}
-                        className="mt-2 flex w-full items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-left font-mono text-[10px] text-amber-300"
+                        className="mt-2 flex w-full items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2 py-1.5 text-left font-mono text-[10px] text-primary"
                       >
                         <Code2 className="size-3 shrink-0" />
                         <span className="min-w-0 flex-1 truncate">
@@ -968,11 +997,11 @@ function HarringtonWorkspace() {
                     {stream.text ? (
                       <>
                         {stream.text}
-                        <span className="text-amber-400">▍</span>
+                        <span className="text-primary">▍</span>
                       </>
                     ) : (
                       <span className="flex items-center gap-2 text-muted-foreground">
-                        <Loader2 className="size-3.5 animate-spin text-amber-400" />
+                        <Loader2 className="size-3.5 animate-spin text-primary" />
                         Still Working…
                       </span>
                     )}
@@ -1038,7 +1067,7 @@ function HarringtonWorkspace() {
                 rows={2}
                 disabled={busy}
                 placeholder="Ask Harrington to build something, or paste a GitHub token…"
-                className="w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-amber-500/60"
+                className="w-full resize-y rounded-xl border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary/60"
               />
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <input
@@ -1082,7 +1111,7 @@ function HarringtonWorkspace() {
                     type="checkbox"
                     checked={pipelineMode}
                     onChange={(event) => setPipelineMode(event.target.checked)}
-                    className="size-3.5 accent-amber-400"
+                    className="size-3.5 accent-primary"
                   />
                   pipeline
                 </label>
@@ -1090,7 +1119,7 @@ function HarringtonWorkspace() {
                   type="submit"
                   size="sm"
                   disabled={!input.trim() || busy}
-                  className="bg-amber-500 text-black hover:bg-amber-400"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
                 >
                   {busy ? (
                     <Loader2 className="size-3.5 animate-spin" />
@@ -1159,6 +1188,9 @@ function HarringtonWorkspace() {
               ? "No project files yet — generate something in Chats or import staged files in Upload Files first."
               : `Ready to push ${files.length} file(s) from “${activeProject?.name ?? "the active project"}” to ${target.repo || "your repository"}.`}
           </p>
+          <div className="mt-3">
+            <ProjectSecretsCard />
+          </div>
         </div>
       )}
 
@@ -1183,7 +1215,7 @@ function HarringtonWorkspace() {
                         className={cn(
                           "flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left font-mono text-[11px]",
                           (selectedFile?.path ?? "") === file.path
-                            ? "bg-amber-500/15 text-amber-300"
+                            ? "bg-primary/15 text-primary"
                             : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                         )}
                       >
@@ -1202,10 +1234,10 @@ function HarringtonWorkspace() {
             <div className="overflow-hidden rounded-2xl border border-border bg-card/40">
               <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2">
                 <span className="flex items-center gap-1.5 text-xs font-semibold">
-                  <Play className="size-3.5 text-amber-400" /> Live preview
+                  <Play className="size-3.5 text-primary" /> Live preview
                 </span>
                 {busy ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary">
                     <Loader2 className="size-3 animate-spin" /> Still Working…
                   </span>
                 ) : files.length > 0 ? (
@@ -1231,8 +1263,8 @@ function HarringtonWorkspace() {
 
               {busy ? (
                 <div className="flex h-64 flex-col items-center justify-center gap-2 bg-black/40 text-center">
-                  <Loader2 className="size-6 animate-spin text-amber-400" />
-                  <p className="font-mono text-xs text-amber-300">
+                  <Loader2 className="size-6 animate-spin text-primary" />
+                  <p className="font-mono text-xs text-primary">
                     Still Working… generating the codebase
                   </p>
                   <p className="max-w-xs text-[11px] text-muted-foreground">
@@ -1366,11 +1398,11 @@ function UploadsPanel({
         className={cn(
           "flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center transition-colors",
           dropHover
-            ? "border-amber-500/70 bg-amber-500/10"
+            ? "border-primary/70 bg-primary/10"
             : "border-border bg-card/30",
         )}
       >
-        <span className="flex size-12 items-center justify-center rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-400">
+        <span className="flex size-12 items-center justify-center rounded-2xl border border-primary/40 bg-primary/10 text-primary">
           <Paperclip className="size-5" />
         </span>
         <p className="text-sm font-semibold">Stage files for Harrington</p>
@@ -1383,14 +1415,14 @@ function UploadsPanel({
           <button
             type="button"
             onClick={onPickImage}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-amber-500/50 hover:text-foreground"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
           >
             <ImagePlus className="size-3.5" /> Upload image
           </button>
           <button
             type="button"
             onClick={onPickFile}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-amber-500/50 hover:text-foreground"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
           >
             <Paperclip className="size-3.5" /> Upload file
           </button>
@@ -1407,7 +1439,7 @@ function UploadsPanel({
               className={cn(
                 "rounded-full px-2 py-0.5 font-mono text-[10px]",
                 stagedIntoChat
-                  ? "bg-amber-500/15 text-amber-300"
+                  ? "bg-primary/15 text-primary"
                   : "bg-muted text-muted-foreground",
               )}
             >
@@ -1425,7 +1457,7 @@ function UploadsPanel({
                 type="button"
                 onClick={onImport}
                 disabled={importBusy}
-                className="cursor-pointer rounded-lg border border-amber-500/50 bg-amber-500/10 px-2.5 py-1 font-mono text-[10px] font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-40"
+                className="cursor-pointer rounded-lg border border-primary/50 bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
               >
                 {importBusy ? "Importing…" : "Import text into project"}
               </button>
@@ -1474,10 +1506,10 @@ function SectorGrid({
   return (
     <div
       role="status"
-      className="mt-2 mx-3 mb-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3"
+      className="mt-2 mx-3 mb-2 rounded-xl border border-primary/30 bg-primary/5 p-3"
     >
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <span className="text-xs font-bold text-amber-300">
+        <span className="text-xs font-bold text-primary">
           Sector pipeline — running
         </span>
         <span className="font-mono text-[10px] text-muted-foreground">
@@ -1498,7 +1530,7 @@ function SectorGrid({
                 sector.stage === "done"
                   ? "border-emerald-500/40 bg-emerald-500/5"
                   : sector.stage === "running"
-                    ? "border-amber-500/50 bg-amber-500/10"
+                    ? "border-primary/50 bg-primary/10"
                     : sector.stage === "failed"
                       ? "border-destructive/40 bg-destructive/5"
                       : "border-border bg-card/40",
@@ -1508,7 +1540,7 @@ function SectorGrid({
                 className={cn(
                   "mt-0.5 size-3.5 shrink-0",
                   sector.stage === "running"
-                    ? "animate-pulse text-amber-400"
+                    ? "animate-pulse text-primary"
                     : "",
                 )}
               />
@@ -1584,7 +1616,7 @@ function RecentProjects({
                 className={cn(
                   "min-w-0 flex-1 truncate rounded-lg px-2 py-1.5 text-left text-[11px]",
                   activeId === project.id
-                    ? "bg-amber-500/15 text-amber-300"
+                    ? "bg-primary/15 text-primary"
                     : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                 )}
                 title={project.summary ?? project.name}
@@ -1646,7 +1678,7 @@ function GitHubPanel({
           value={target.repo}
           onChange={(event) => update({ repo: event.target.value })}
           placeholder="octocat/my-app"
-          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-amber-500/60"
+          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-primary/60"
         />
       </label>
 
@@ -1659,7 +1691,7 @@ function GitHubPanel({
             value={target.branch}
             onChange={(event) => update({ branch: event.target.value })}
             placeholder="main"
-            className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-amber-500/60"
+            className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-primary/60"
           />
         </label>
         <label className="block">
@@ -1673,7 +1705,7 @@ function GitHubPanel({
             autoComplete="off"
             spellCheck={false}
             placeholder="ghp_…"
-            className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-amber-500/60"
+            className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-[11px] outline-none focus:border-primary/60"
           />
         </label>
       </div>
@@ -1683,7 +1715,7 @@ function GitHubPanel({
           type="checkbox"
           checked={autoPush}
           onChange={(event) => onAutoPush(event.target.checked)}
-          className="size-3.5 accent-amber-400"
+          className="size-3.5 accent-primary"
         />
         Auto-push every finished build
       </label>
@@ -1692,7 +1724,7 @@ function GitHubPanel({
         size="sm"
         onClick={onPush}
         disabled={pushing || disabled || !target.token || !target.repo}
-        className="mt-2 w-full bg-amber-500 text-black hover:bg-amber-400"
+        className="mt-2 w-full bg-primary text-primary-foreground hover:bg-primary/90"
       >
         {pushing ? (
           <Loader2 className="size-3.5 animate-spin" />
@@ -1709,4 +1741,215 @@ function GitHubPanel({
       </p>
     </div>
   );
+}
+
+/**
+ * The built-in live-preview proof project: a working Text-to-Speech reader.
+ *
+ * Plain HTML, CSS and browser JavaScript with no dependencies. It calls the
+ * device's own `speechSynthesis` engine, so typed text is actually spoken
+ * inside the sandboxed preview — a real interactive app rather than a mock.
+ */
+function voiceReaderProject(): { path: string; content: string }[] {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Loud Reader — Text to Speech</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <header class="head">
+      <h1>Loud Reader</h1>
+      <p class="sub">Type or paste anything, then press Speak. Your device reads it aloud.</p>
+    </header>
+
+    <textarea id="text" rows="6" placeholder="Paste the text you want read aloud here…"></textarea>
+
+    <div class="row">
+      <label class="field">Voice
+        <select id="voice"></select>
+      </label>
+      <label class="field">Rate
+        <input id="rate" type="range" min="0.5" max="1.6" step="0.1" value="1" />
+      </label>
+      <label class="field">Pitch
+        <input id="pitch" type="range" min="0" max="2" step="0.1" value="1" />
+      </label>
+    </div>
+
+    <div class="row actions">
+      <button id="speak">Speak</button>
+      <button id="pause" class="ghost">Pause</button>
+      <button id="resume" class="ghost">Resume</button>
+      <button id="stop" class="ghost">Stop</button>
+    </div>
+
+    <p id="status" role="status" aria-live="polite">Ready.</p>
+    <p class="hint">Uses the browser's built-in speech engine — no key, no upload, works offline.</p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>`;
+
+  const css = `:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #05070b;
+  color: #e8eef6;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.app { width: 100%; max-width: 640px; }
+.head h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+.head .sub { margin: 4px 0 18px; color: #93a4b8; font-size: 13px; }
+textarea {
+  width: 100%;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #22303f;
+  background: #0b1119;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+textarea:focus { outline: none; border-color: #6f7f92; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
+.field { flex: 1 1 160px; display: flex; flex-direction: column; gap: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #93a4b8; }
+select, input[type="range"] { width: 100%; }
+select {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #22303f;
+  background: #0b1119;
+  color: #e8eef6;
+  font: 13px/1.4 inherit;
+}
+.actions { gap: 8px; }
+button {
+  flex: 1 1 auto;
+  padding: 11px 16px;
+  border-radius: 10px;
+  border: 1px solid #e8eef6;
+  background: #e8eef6;
+  color: #05070b;
+  font: 600 14px/1 inherit;
+  cursor: pointer;
+}
+button:hover { opacity: 0.9; }
+button.ghost { background: transparent; color: #e8eef6; border-color: #2a3949; }
+button.ghost:hover { border-color: #6f7f92; }
+#status { margin-top: 16px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: #9fb2c6; }
+.hint { color: #5f7183; font-size: 11px; }
+`;
+
+  const js = `(function () {
+  var synth = window.speechSynthesis;
+  var text = document.getElementById("text");
+  var voiceSelect = document.getElementById("voice");
+  var rate = document.getElementById("rate");
+  var pitch = document.getElementById("pitch");
+  var status = document.getElementById("status");
+  var voices = [];
+
+  function setStatus(message) {
+    status.textContent = message;
+  }
+
+  function loadVoices() {
+    if (!synth) {
+      setStatus("This browser has no speech synthesis engine.");
+      return;
+    }
+    voices = synth.getVoices();
+    voiceSelect.innerHTML = "";
+    voices.forEach(function (voice, index) {
+      var option = document.createElement("option");
+      option.value = String(index);
+      option.textContent = voice.name + " (" + voice.lang + ")";
+      voiceSelect.appendChild(option);
+    });
+    if (voices.length === 0) {
+      setStatus("No installed voices were listed yet — Speak still uses the browser default.");
+    }
+  }
+
+  function speak() {
+    if (!synth) {
+      setStatus("This browser has no speech synthesis engine.");
+      return;
+    }
+    var value = text.value.trim();
+    if (!value) {
+      setStatus("Type something to read first.");
+      text.focus();
+      return;
+    }
+    synth.cancel();
+    var utterance = new SpeechSynthesisUtterance(value);
+    var chosen = voices[Number(voiceSelect.value)];
+    if (chosen) {
+      utterance.voice = chosen;
+      utterance.lang = chosen.lang;
+    }
+    utterance.rate = Number(rate.value) || 1;
+    utterance.pitch = Number(pitch.value) || 1;
+    utterance.onstart = function () {
+      setStatus("Speaking…");
+    };
+    utterance.onend = function () {
+      setStatus("Finished.");
+    };
+    utterance.onerror = function (event) {
+      setStatus(
+        event.error === "not-allowed"
+          ? "The browser blocked speech — press Speak again."
+          : "Speech failed: " + event.error
+      );
+    };
+    synth.speak(utterance);
+    setStatus("Speaking…");
+  }
+
+  document.getElementById("speak").addEventListener("click", speak);
+  document.getElementById("pause").addEventListener("click", function () {
+    if (!synth) return;
+    synth.pause();
+    setStatus("Paused.");
+  });
+  document.getElementById("resume").addEventListener("click", function () {
+    if (!synth) return;
+    synth.resume();
+    setStatus("Speaking…");
+  });
+  document.getElementById("stop").addEventListener("click", function () {
+    if (!synth) return;
+    synth.cancel();
+    setStatus("Stopped.");
+  });
+  window.addEventListener("beforeunload", function () {
+    if (synth) synth.cancel();
+  });
+
+  if (synth) {
+    loadVoices();
+    if (typeof synth.onvoiceschanged !== "undefined") {
+      synth.onvoiceschanged = loadVoices;
+    }
+  }
+})();
+`;
+
+  return [
+    { path: "index.html", content: html },
+    { path: "styles.css", content: css },
+    { path: "app.js", content: js },
+  ];
 }

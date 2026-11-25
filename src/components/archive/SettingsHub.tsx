@@ -20,7 +20,6 @@ import { toast } from "sonner";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
 import { NotesEngine } from "@/components/archive/NotesEngine";
 import { Vault } from "@/components/archive/Vault";
-import { LocalVault } from "@/components/archive/LocalVault";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { isModuleHidden } from "@/lib/module-visibility";
@@ -162,10 +161,6 @@ export function SettingsHub() {
       {/* Email sign-in credentials — the PIN and Secret Word that let this
           account sign in without Google or GitHub. Editable at any time. */}
       <SignInCredentials />
-
-      {/* Vault — the PIN-locked, IndexedDB file store lives here in Settings.
-          Device-local by design: nothing in this section is uploaded. */}
-      <LocalVault />
 
       {/* Dungeon Master tools live on their own route; this is the only door to
           them from Settings, and it renders for the owner only. */}

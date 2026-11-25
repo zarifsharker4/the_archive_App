@@ -445,6 +445,20 @@ const schema = defineSchema(
       updatedBy: v.optional(v.string()),
     }).index("by_key", ["key"]),
 
+    // ── Beyond The Gate music master (Master Controls) ─────────────────
+    // One optional row, keyed `beyond-the-gate.music`. The Dungeon Master
+    // uploads the manifesto's background track here and the public
+    // `/beyond-the-gate` page streams it from Convex Storage.
+    gateMusic: defineTable({
+      key: v.string(),
+      storageId: v.id("_storage"),
+      fileName: v.string(),
+      mime: v.string(),
+      bytes: v.number(),
+      uploadedAt: v.number(),
+      uploadedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
     // ── Footer credits (Master Controls) ────────────────────────────────
     // The four author names printed at the bottom of the landing page. One
     // row, keyed `footer.credits`; only the Dungeon Master can write it.

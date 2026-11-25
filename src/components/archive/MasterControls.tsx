@@ -1,5 +1,6 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import {
   AlertTriangle,
   BadgeCheck,
@@ -7,13 +8,16 @@ import {
   Copy,
   KeyRound,
   Link2,
+  Loader2,
+  Music4,
   Plus,
   Sparkles,
   Trash2,
+  Upload,
   UserMinus,
   Users2,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -578,6 +582,187 @@ export function StandardUserModeSwitch() {
         <BadgeCheck className="size-3.5" />
         Switch to standard user mode
       </button>
+    </section>
+  );
+}
+
+/**
+ * "Beyond The Gate Music File" — the manifesto's audio master.
+ *
+ * One audio file, uploaded here and stored in Convex Storage, so
+ * `/beyond-the-gate` plays it on every device without a rebuild. Supports
+ * select → upload (with progress), replace, and remove. When nothing is
+ * uploaded the manifesto falls back to the packaged
+ * `public/audio/golden-brown.mp3` (if present).
+ */
+export function BeyondGateMusicCard() {
+  const current = useQuery(api.gateMusic.get);
+  const generateUploadUrl = useMutation(api.gateMusic.uploadUrl);
+  const attach = useMutation(api.gateMusic.attach);
+  const remove = useMutation(api.gateMusic.remove);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [percent, setPercent] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+
+  const uploadFile = async (file: File) => {
+    if (busy) return;
+    if (!/^audio\//i.test(file.type) && !/\.(mp3|ogg|wav|m4a|aac|flac)$/i.test(file.name)) {
+      setError("Pick an audio file: MP3, OGG, WAV, M4A or AAC.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setPercent(0);
+    try {
+      const postUrl = await generateUploadUrl({});
+      const storageId = await new Promise<string>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", postUrl, true);
+        xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            setPercent(Math.round((event.loaded / event.total) * 100));
+          }
+        };
+        xhr.onload = () => {
+          if (xhr.status < 200 || xhr.status >= 300) {
+            reject(new Error(`Upload failed (HTTP ${xhr.status}).`));
+            return;
+          }
+          try {
+            const json = JSON.parse(xhr.responseText) as { storageId?: string };
+            if (json.storageId) resolve(json.storageId);
+            else reject(new Error("The upload did not return a storage id."));
+          } catch {
+            reject(new Error("The upload response was not valid JSON."));
+          }
+        };
+        xhr.onerror = () => reject(new Error("Upload failed — check your connection."));
+        xhr.ontimeout = () => reject(new Error("Upload timed out."));
+        xhr.send(file);
+      });
+      setPercent(100);
+      const saved = await attach({
+        storageId: storageId as Id<"_storage">,
+        fileName: file.name,
+      });
+      toast.success(`${saved.fileName} is now the Beyond The Gate track`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not upload that file.");
+    } finally {
+      setBusy(false);
+      setPercent(null);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+
+  const removeFile = async () => {
+    if (removing || busy) return;
+    setRemoving(true);
+    setError(null);
+    try {
+      const result = await remove({});
+      toast.success(result.removed ? "Beyond The Gate track removed" : "Nothing was uploaded");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not remove that file.");
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  return (
+    <section className="glass rounded-2xl border-primary/30 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Music4 className="size-4 text-primary" />
+        Beyond The Gate Music File
+        <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] uppercase text-primary">
+          manifesto audio
+        </span>
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Upload the ambient track that plays behind the BEYOND THE GATE
+        manifesto. Any supported audio file works (MP3, OGG, WAV, M4A, AAC) and
+        is stored in Convex Storage, so every device streams the same master.
+        With nothing uploaded, the page falls back to the packaged
+        <span className="font-mono"> /audio/golden-brown.mp3</span>.
+      </p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-background/60 p-3">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary">
+          <Music4 className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-mono text-[11px] text-foreground">
+            {current === undefined
+              ? "checking the current master…"
+              : current
+                ? current.fileName
+                : "no file uploaded — packaged fallback in use"}
+          </p>
+          <p className="font-mono text-[10px] text-muted-foreground">
+            {current
+              ? `${(current.bytes / (1024 * 1024)).toFixed(2)} MB · ${current.mime} · uploaded ${new Date(current.uploadedAt).toLocaleString()}`
+              : "select an audio file below to set the track"}
+          </p>
+        </div>
+      </div>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept="audio/*,.mp3,.ogg,.wav,.m4a,.aac,.flac"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void uploadFile(file);
+        }}
+      />
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          disabled={busy || removing}
+          onClick={() => inputRef.current?.click()}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+        >
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+          {busy ? "Uploading…" : current ? "Replace audio file" : "Select audio file"}
+        </button>
+        {current && (
+          <button
+            type="button"
+            disabled={busy || removing}
+            onClick={() => void removeFile()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 font-mono text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40"
+          >
+            {removing ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+            {removing ? "Removing…" : "Remove file"}
+          </button>
+        )}
+      </div>
+
+      {percent !== null && (
+        <div className="mt-3">
+          <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+            <span>uploading…</span>
+            <span>{percent}%</span>
+          </div>
+          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-primary transition-[width]"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <p className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 font-mono text-[11px] text-destructive">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

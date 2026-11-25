@@ -1,125 +1,241 @@
-import { Archive, ArrowUpRight, Sparkles } from "lucide-react";
+import {
+  Archive,
+  ArrowUpRight,
+  Code2,
+  Crown,
+  Eye,
+  Github,
+  KeyRound,
+  Layers,
+  Lock,
+  Sparkles,
+  Terminal,
+} from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { Archive_ai, Henderson } from "./Chatbots";
+import { useAuth } from "@/hooks/use-auth";
+import { entitlementOf } from "@/lib/entitlements";
 import { cn } from "@/lib/utils";
 
 /**
- * AI STUDIO — the core AI engine, mounted in one place.
+ * AI HUB — three first-class assistants, one balanced console.
  *
- *  - Henderson AI — General conversational & reasoning assistant (dialogue,
- *    coding, homework, general queries).
- *  - Archive AI   — Platform knowledge & support for The Archive itself.
+ *   Harrington — the Pro builder: chat, code generation, live preview,
+ *                GitHub delivery and project secrets.
+ *   Henderson  — general conversation, reasoning, code and homework help.
+ *   Archive    — platform knowledge and support for The Archive itself.
  *
- * Both stream token-by-token from the deployment's `/ai/stream` endpoint (see
- * `src/convex/aiStudio.ts`), which is also the engine behind Cerebro Studio's
- * AI Copilot. The panels themselves live in `Chatbots.tsx`; this module only
- * chooses between them, so the definitions stay single-sourced.
- *
- * The Grid now advertises this page as the single "AI Hub" tile. The extra AI
- * surfaces below keep Harrington AI, Cerebro Studio and Cerebro messaging one
- * click away, so consolidating the tiles never orphaned a route.
+ * The three top controls are deliberately compact, square-ish buttons in a
+ * single `grid-cols-3` row (icon above a short label) instead of the old wide
+ * bars: they stay tappable on a phone, fit one row on desktop, and make all
+ * three pillars equally reachable. All three used to be scattered across the
+ * Grid and Harrington was only reachable as a small chip — it is now a pillar.
  */
-const MORE_SURFACES: { to: string; label: string }[] = [
-  { to: "/dashboard/tools/harrington", label: "Harrington AI" },
-  { to: "/dashboard/tools/cerebro", label: "Cerebro Studio" },
-  { to: "/dashboard/messages", label: "Cerebro messages" },
-];
-export type AiBotId = "henderson" | "archive";
+export type AiBotId = "harrington" | "henderson" | "archive";
 
-const BOTS: {
+const PILLARS: {
   id: AiBotId;
   label: string;
+  title: string;
   blurb: string;
   icon: typeof Sparkles;
-  accent: "cyan" | "pink";
 }[] = [
   {
+    id: "harrington",
+    label: "Harrington",
+    title: "Harrington AI",
+    blurb: "Pro builder — chat, code, live preview, GitHub.",
+    icon: Layers,
+  },
+  {
     id: "henderson",
-    label: "Henderson AI",
-    blurb: "General conversation, reasoning, code and homework help — streamed live.",
+    label: "Henderson",
+    title: "Henderson AI",
+    blurb: "General conversation, reasoning and coding help.",
     icon: Sparkles,
-    accent: "cyan",
   },
   {
     id: "archive",
-    label: "Archive AI",
-    blurb: "Everything about The Archive: features, docs and support — streamed live.",
+    label: "Archive",
+    title: "Archive AI",
+    blurb: "Everything about The Archive: features and support.",
     icon: Archive,
-    accent: "cyan",
   },
 ];
+
+const HARRINGTON_CAPABILITIES = [
+  { icon: Terminal, label: "Chat" },
+  { icon: Code2, label: "Code" },
+  { icon: Eye, label: "Live preview" },
+  { icon: Github, label: "GitHub" },
+  { icon: KeyRound, label: "Secrets" },
+] as const;
 
 export function AIHub({ initial }: { initial?: AiBotId }) {
   const [active, setActive] = useState<AiBotId>(initial ?? "henderson");
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5 px-3 pb-8 pt-4">
+    <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-8 pt-4">
       <header>
         <h1 className="text-2xl font-bold tracking-tight">AI Hub</h1>
         <p className="font-mono text-xs text-muted-foreground">
-          Henderson · Archive · Harrington · Cerebro — one console
+          Harrington · Henderson · Archive — one console
         </p>
       </header>
 
-      {/* Module picker — same responsive grid language as The Grid. */}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {BOTS.map((bot) => {
-          const Icon = bot.icon;
-          const isActive = bot.id === active;
+      {/* The three top controls — compact, equal, one row on every screen. */}
+      <div
+        role="tablist"
+        aria-label="AI Hub assistants"
+        className="grid grid-cols-3 gap-2"
+      >
+        {PILLARS.map((pillar) => {
+          const Icon = pillar.icon;
+          const isActive = pillar.id === active;
           return (
             <button
-              key={bot.id}
+              key={pillar.id}
               type="button"
-              onClick={() => setActive(bot.id)}
-              aria-pressed={isActive}
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActive(pillar.id)}
+              title={pillar.title}
               className={cn(
-                "flex flex-col items-start gap-2 rounded-2xl border p-4 text-left transition-all",
+                "flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-center transition-all sm:aspect-auto sm:h-20 sm:gap-1.5",
                 isActive
-                  ? bot.accent === "cyan"
-                    ? "border-primary/70 bg-primary/10"
-                    : "border-[var(--neon-2)]/70 bg-[var(--neon-2)]/10"
-                  : "border-border bg-card/50 hover:border-primary/40",
+                  ? "border-primary/70 bg-primary/10 text-primary"
+                  : "border-border bg-card/50 text-muted-foreground hover:border-primary/40 hover:text-foreground",
               )}
             >
-              <span
-                className={cn(
-                  "flex size-9 items-center justify-center rounded-lg border",
-                  bot.accent === "cyan"
-                    ? "border-primary/40 bg-primary/10 text-primary"
-                    : "border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]",
-                )}
-              >
-                <Icon className="size-4" />
-              </span>
-              <span className="text-sm font-semibold">{bot.label}</span>
-              <span className="text-[11px] leading-4 text-muted-foreground">
-                {bot.blurb}
+              <Icon className="size-4 shrink-0" aria-hidden />
+              <span className="text-[11px] font-semibold leading-none sm:text-xs">
+                {pillar.label}
               </span>
             </button>
           );
         })}
       </div>
 
-      {/* Every other AI surface consolidated into this Hub. */}
-      <div className="flex flex-wrap gap-2">
-        {MORE_SURFACES.map((surface) => (
-          <Link
-            key={surface.to}
-            to={surface.to}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/50 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
-          >
-            {surface.label}
-            <ArrowUpRight className="size-3" aria-hidden />
-          </Link>
-        ))}
-      </div>
+      {active === "harrington" ? (
+        <HarringtonPanel />
+      ) : (
+        /* The active assistant. `key` remounts so each bot keeps its own thread. */
+        <div className="h-[62dvh] min-h-80">
+          {active === "henderson" && <Henderson key="henderson" />}
+          {active === "archive" && <Archive_ai key="archive" />}
+        </div>
+      )}
 
-      {/* The active assistant. `key` remounts so each bot keeps its own thread. */}
-      <div className="h-[62dvh] min-h-80">
-        {active === "henderson" && <Henderson key="henderson" />}
-        {active === "archive" && <Archive_ai key="archive" />}
+      {/* The remaining AI surfaces stay one click away from the hub. */}
+      <div className="flex flex-wrap gap-2">
+        <Link
+          to="/dashboard/tools/cerebro"
+          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/50 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+        >
+          Cerebro Studio
+          <ArrowUpRight className="size-3" aria-hidden />
+        </Link>
+        <Link
+          to="/dashboard/messages"
+          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/50 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+        >
+          Cerebro messages
+          <ArrowUpRight className="size-3" aria-hidden />
+        </Link>
       </div>
     </div>
+  );
+}
+
+/**
+ * Harrington's hub panel.
+ *
+ * The full workspace (chat, project files, live preview, GitHub delivery,
+ * project secrets) lives at `/dashboard/tools/harrington`. This panel states
+ * the Pro gate honestly and gives one clear way in: locked accounts are told
+ * where Pro is unlocked, and Pro accounts launch the workspace. Nothing here
+ * runs a Harrington action while Pro is locked — and the backend actions
+ * refuse non-Pro callers again, so the gate is not UI-only.
+ */
+function HarringtonPanel() {
+  const { user, isLoading } = useAuth();
+  const isPro = entitlementOf(user).isPro;
+
+  return (
+    <section className="glass space-y-4 rounded-2xl p-4 sm:p-5">
+      <div className="flex items-start gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
+          <Layers className="size-5" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="flex flex-wrap items-center gap-2 text-base font-semibold">
+            Harrington AI
+            <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-primary">
+              Pro
+            </span>
+          </h2>
+          <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+            The multimodal builder: describe what you want and Harrington writes
+            a complete local codebase, opens a live preview, keeps every file in
+            this browser and can push the result to GitHub.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+        {HARRINGTON_CAPABILITIES.map((capability) => {
+          const Icon = capability.icon;
+          return (
+            <span
+              key={capability.label}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-border bg-card/50 px-2 py-1.5 font-mono text-[10px] text-muted-foreground"
+            >
+              <Icon className="size-3 shrink-0" aria-hidden />
+              {capability.label}
+            </span>
+          );
+        })}
+      </div>
+
+      {isLoading ? (
+        <p className="font-mono text-[11px] text-muted-foreground">
+          Checking your Pro entitlement…
+        </p>
+      ) : isPro ? (
+        <div className="space-y-2">
+          <p className="rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 font-mono text-[11px] text-primary">
+            Pro unlocked — Harrington AI is fully available on this account.
+          </p>
+          <Link
+            to="/dashboard/tools/harrington"
+            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2.5 text-sm font-bold text-primary-foreground transition-opacity hover:opacity-90"
+          >
+            <Layers className="size-4" aria-hidden /> Open Harrington AI
+          </Link>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground">
+            <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <span>
+              Harrington AI is locked until Pro is unlocked on this account. It
+              will not run any request while locked — not in this hub and not on
+              the backend.
+            </span>
+          </p>
+          <Link
+            to="/dashboard/settings"
+            className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2.5 text-sm font-bold text-primary transition-colors hover:bg-primary/20"
+          >
+            <Crown className="size-4" aria-hidden /> Unlock Pro in Settings
+          </Link>
+          <p className="font-mono text-[10px] text-muted-foreground">
+            Settings → Lifetime Premium → redeem a referral link or a 4-digit Pro
+            PIN.
+          </p>
+        </div>
+      )}
+    </section>
   );
 }

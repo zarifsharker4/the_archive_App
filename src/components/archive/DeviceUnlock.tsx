@@ -18,6 +18,7 @@ import {
   platformAuthenticatorAvailable,
   runFaceScan,
   verifyBiometric,
+  verifyFace,
   type FaceScanProgress,
   type FaceScanResult,
 } from "@/lib/device-unlock";
@@ -35,6 +36,7 @@ import {
 export function DeviceUnlockPanel({ onVerified }: { onVerified: () => void }) {
   const [bioEnrolled, setBioEnrolled] = useState(false);
   const [faceEnrolled, setFaceEnrolled] = useState(false);
+  const [facePasskey, setFacePasskey] = useState(false);
   const [platformReady, setPlatformReady] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [busy, setBusy] = useState<"fingerprint" | "face" | null>(null);
@@ -44,13 +46,21 @@ export function DeviceUnlockPanel({ onVerified }: { onVerified: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    setBioEnrolled(!!biometricState());
-    setFaceEnrolled(!!faceState());
-    setCameraReady(faceScanSupported());
+    // Reading localStorage / capability probes is an external-system read, so
+    // the resulting state updates are queued rather than applied synchronously
+    // inside the effect body.
+    const timer = window.setTimeout(() => {
+      const face = faceState();
+      setBioEnrolled(!!biometricState());
+      setFaceEnrolled(!!face);
+      setFacePasskey(!!face?.credentialId);
+      setCameraReady(faceScanSupported());
+    }, 0);
     void platformAuthenticatorAvailable().then(setPlatformReady);
+    return () => window.clearTimeout(timer);
   }, []);
 
-  const useFingerprint = async () => {
+  const runFingerprint = async () => {
     if (busy) return;
     setBusy("fingerprint");
     setError(null);
@@ -65,14 +75,28 @@ export function DeviceUnlockPanel({ onVerified }: { onVerified: () => void }) {
     }
   };
 
-  const useFace = async () => {
+  const runFaceCheck = async () => {
     if (busy) return;
-    const video = videoRef.current;
-    if (!video) return;
     setBusy("face");
     setError(null);
     setResult(null);
     try {
+      // Platform passkey first (Face ID / Windows Hello face). This is real
+      // hardware verification, handled entirely by the OS.
+      const mode = await verifyFace();
+      if (mode === "webauthn") {
+        toast.success("Face verified");
+        onVerified();
+        return;
+      }
+
+      // Camera-enrolled device: let the video element mount, then scan.
+      await new Promise((resolve) => window.setTimeout(resolve, 80));
+      const video = videoRef.current;
+      if (!video) {
+        setError("The camera preview is not ready yet. Try again.");
+        return;
+      }
       const outcome = await runFaceScan(video, setScan);
       setResult(outcome);
       if (!outcome.ok) {
@@ -88,7 +112,9 @@ export function DeviceUnlockPanel({ onVerified }: { onVerified: () => void }) {
       toast.success("Face verified");
       onVerified();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The camera could not start.");
+      setError(
+        err instanceof Error ? err.message : "The face check could not start.",
+      );
     } finally {
       setBusy(null);
       setScan(null);
@@ -107,7 +133,8 @@ export function DeviceUnlockPanel({ onVerified }: { onVerified: () => void }) {
         <p className="text-xs leading-5 text-muted-foreground">
           Unlock with your 4-digit PIN below. To add fingerprint or face unlock,
           open the Vault with the PIN once and enable them there — enrolment is
-          only offered from inside an unlocked Vault.
+          only offered from inside an unlocked Vault. If this device has no
+          built-in biometric sensor, the PIN always works.
         </p>
       ) : (
         <>
@@ -116,7 +143,7 @@ export function DeviceUnlockPanel({ onVerified }: { onVerified: () => void }) {
               <button
                 type="button"
                 disabled={busy !== null || !platformReady}
-                onClick={() => void useFingerprint()}
+                onClick={() => void runFingerprint()}
                 className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
               >
                 {busy === "fingerprint" ? (
@@ -130,8 +157,8 @@ export function DeviceUnlockPanel({ onVerified }: { onVerified: () => void }) {
             {faceEnrolled && (
               <button
                 type="button"
-                disabled={busy !== null || !cameraReady}
-                onClick={() => void useFace()}
+                disabled={busy !== null || (!cameraReady && !facePasskey)}
+                onClick={() => void runFaceCheck()}
                 className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2.5 text-sm font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
               >
                 {busy === "face" ? (
@@ -222,15 +249,26 @@ export function DeviceUnlockEnrollment() {
     }
   };
 
-  const addFace = () => {
+  const addFace = async () => {
+    if (busy) return;
+    setBusy("face");
+    setError(null);
     try {
-      enrollFace();
+      const enrollment = await enrollFace();
       setFace(true);
       toast.success("Face unlock enabled", {
-        description: "Unlocking will ask for a live camera scan.",
+        description: enrollment.credentialId
+          ? "Unlocking will ask the device to verify your face."
+          : "Unlocking will ask for a live camera scan.",
       });
-    } catch {
-      setError("Could not enable face unlock on this device.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not enable face unlock on this device.",
+      );
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -262,12 +300,16 @@ export function DeviceUnlockEnrollment() {
 
         <button
           type="button"
-          disabled={face}
-          onClick={addFace}
+          disabled={face || busy !== null}
+          onClick={() => void addFace()}
           className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
         >
-          <ScanFace className="size-3.5" />
-          {face ? "Face scan enabled" : "Enable face scan"}
+          {busy === "face" ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <ScanFace className="size-3.5" />
+          )}
+          {face ? "Face unlock enabled" : "Enable face unlock"}
         </button>
 
         {bio && (

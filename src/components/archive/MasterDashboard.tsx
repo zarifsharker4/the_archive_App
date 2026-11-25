@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { HellfirePanel } from "@/components/archive/HellfirePanel";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import {
+  BeyondGateMusicCard,
   DeploymentResetCard,
   FooterCreditsCard,
   MasterKeySection,
@@ -126,6 +127,7 @@ export function MasterDashboard() {
       <MasterKeySection />
       <LogoManager />
       <FooterCreditsCard />
+      <BeyondGateMusicCard />
       <DeploymentResetCard />
       <HellfirePanel />
       <LighthouseBeacon />

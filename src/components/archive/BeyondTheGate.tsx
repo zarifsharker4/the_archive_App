@@ -1,16 +1,25 @@
+import { useQuery } from "convex/react";
 import { ArrowLeft, AudioLines, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
+import { api } from "@/convex/_generated/api";
 import { cn } from "@/lib/utils";
 
 /**
- * "Golden Brown" is packaged with the build — `public/audio/golden-brown.mp3`
- * is served from `/audio/golden-brown.mp3` on web, and resolves inside the
- * Capacitor / Electron bundle without a network request.
+ * The packaged fallback. `public/audio/golden-brown.mp3` is served from
+ * `/audio/golden-brown.mp3` on web and resolves inside the Capacitor /
+ * Electron bundle without a network request. When neither the uploaded master
+ * nor this file exists, the page says so — it never throws.
  */
-const TRACK_SRC = "/audio/golden-brown.mp3";
+const FALLBACK_SRC = "/audio/golden-brown.mp3";
 
-type PlaybackState = "loading" | "playing" | "paused" | "blocked" | "error";
+type PlaybackState =
+  | "loading"
+  | "playing"
+  | "paused"
+  | "blocked"
+  | "missing"
+  | "error";
 
 /**
  * The slim launcher that sits at the very bottom of The Grid.
@@ -34,44 +43,59 @@ export function BeyondTheGateButton({ className }: { className?: string }) {
 }
 
 /**
- * BEYOND THE GATE — the brand manifesto, read with "Golden Brown" playing
- * underneath it.
+ * BEYOND THE GATE — the brand manifesto, read with the owner's music file
+ * playing underneath it.
  *
- * Audio rules, in order:
- *   1. Try to start on mount (ambient loop, quiet volume).
- *   2. If the browser blocks autoplay, arm one-shot gesture listeners
- *      (click / tap / key / wheel / scroll) and start on the first real
- *      interaction. Every `play()` promise is caught, so a refusal is a state
- *      change, never an unhandled rejection.
- *   3. On unmount — leaving the view for any reason — stop the track, rewind it
- *      and detach the source, so the manifesto can never keep playing on
- *      another screen.
+ * Audio resolution, in order:
+ *   1. The master uploaded from Master Controls → "Beyond The Gate Music File"
+ *      (Convex Storage, public read, so guests hear it too).
+ *   2. The packaged `/audio/golden-brown.mp3`, when that file is present.
+ *   3. Nothing — the page states plainly that no track is available.
+ *
+ * Playback rules:
+ *   - Try to start on mount (ambient loop, quiet volume).
+ *   - If the browser blocks autoplay, arm one-shot gesture listeners (click /
+ *     tap / key / wheel / scroll) and start on the first real interaction.
+ *     Every `play()` promise is caught, so a refusal is a state change, never
+ *     an unhandled rejection.
+ *   - On unmount — leaving the view for any reason — stop the track, rewind it
+ *     and detach the source, so the manifesto can never keep playing on
+ *     another screen.
  */
 export function BeyondTheGatePage() {
+  const cloud = useQuery(api.gateMusic.get);
+  const remoteUrl = cloud?.url ?? null;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [state, setState] = useState<PlaybackState>("loading");
   const [muted, setMuted] = useState(false);
+  const [usingFallback, setUsingFallback] = useState(true);
 
   useEffect(() => {
-    const audio = new Audio(TRACK_SRC);
+    const candidates = [remoteUrl, FALLBACK_SRC].filter(
+      (value): value is string => typeof value === "string" && value.length > 0,
+    );
+
+    const audio = new Audio();
     audio.loop = true;
     audio.preload = "auto";
     audio.volume = 0.3;
     audioRef.current = audio;
 
     let disposed = false;
+    let index = 0;
+
     const onPlaying = () => {
       if (!disposed) setState("playing");
     };
     const onPause = () => {
-      if (!disposed) setState((prev) => (prev === "error" ? prev : "paused"));
+      if (!disposed) setState((prev) => (prev === "error" || prev === "missing" ? prev : "paused"));
     };
     const onError = () => {
-      if (!disposed) setState("error");
+      if (disposed) return;
+      // This candidate cannot be decoded or fetched — move to the next one.
+      index += 1;
+      void startCandidate(index);
     };
-    audio.addEventListener("playing", onPlaying);
-    audio.addEventListener("pause", onPause);
-    audio.addEventListener("error", onError);
 
     const gestureEvents = [
       "pointerdown",
@@ -87,30 +111,59 @@ export function BeyondTheGatePage() {
       }
     };
 
-    const attempt = async (): Promise<boolean> => {
-      try {
-        await audio.play();
-        return true;
-      } catch {
-        // Autoplay policy (or a decode failure). `error` is reported by the
-        // element's own event; here only the gesture fallback matters.
-        if (!disposed && !audio.error) setState("blocked");
-        return false;
-      }
-    };
-
     function onGesture() {
       void attempt().then((started) => {
         if (started) removeGestureListeners();
       });
     }
 
-    void attempt().then((started) => {
-      if (started) removeGestureListeners();
-    });
-    for (const event of gestureEvents) {
-      window.addEventListener(event, onGesture, { passive: true });
+    async function attempt(): Promise<boolean> {
+      if (disposed || index >= candidates.length) return false;
+      try {
+        await audio.play();
+        if (!disposed) setState("playing");
+        return true;
+      } catch {
+        if (disposed) return false;
+        // A decode/fetch failure is reported by the element's own error event;
+        // a blocked autoplay policy leaves `audio.error` null.
+        if (audio.error) {
+          index += 1;
+          void startCandidate(index);
+        } else {
+          setState("blocked");
+        }
+        return false;
+      }
     }
+
+    async function startCandidate(nextIndex: number) {
+      if (disposed) return;
+      if (nextIndex >= candidates.length) {
+        setState("missing");
+        removeGestureListeners();
+        return;
+      }
+      index = nextIndex;
+      setUsingFallback(nextIndex > 0);
+      audio.src = candidates[nextIndex];
+      audio.load();
+      const started = await attempt();
+      if (!started) armGestureListeners();
+    }
+
+    function armGestureListeners() {
+      for (const event of gestureEvents) {
+        window.addEventListener(event, onGesture, { passive: true });
+      }
+    }
+
+    audio.addEventListener("playing", onPlaying);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("error", onError);
+
+    void startCandidate(0);
+    armGestureListeners();
 
     return () => {
       disposed = true;
@@ -118,13 +171,18 @@ export function BeyondTheGatePage() {
       audio.removeEventListener("playing", onPlaying);
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("error", onError);
-      audio.pause();
-      audio.currentTime = 0;
-      audio.removeAttribute("src");
-      audio.load();
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+        audio.removeAttribute("src");
+        audio.load();
+      } catch {
+        /* the element may already be detached — nothing to release */
+      }
+      audio.srcObject = null;
       audioRef.current = null;
     };
-  }, []);
+  }, [remoteUrl]);
 
   const togglePlayback = useCallback(() => {
     const audio = audioRef.current;
@@ -147,16 +205,27 @@ export function BeyondTheGatePage() {
     setMuted(next);
   }, []);
 
+  const trackLabel =
+    remoteUrl && !usingFallback
+      ? (cloud?.fileName ?? "Beyond The Gate track")
+      : "Golden Brown";
+
   const status =
     state === "playing"
-      ? "Golden Brown · ambient loop"
+      ? `${trackLabel} · ambient loop`
       : state === "paused"
-        ? "Golden Brown · paused"
+        ? `${trackLabel} · paused`
         : state === "blocked"
-          ? "Tap anywhere to start Golden Brown"
-          : state === "error"
-            ? "Track missing — add public/audio/golden-brown.mp3"
-            : "Loading Golden Brown…";
+          ? `Tap anywhere to start ${trackLabel}`
+          : state === "missing"
+            ? cloud === undefined
+              ? "Locating the manifesto track…"
+              : "No music file yet — upload one in Master Controls → Beyond The Gate Music File"
+            : state === "error"
+              ? "The track could not be played — check the uploaded audio file"
+              : "Loading the manifesto track…";
+
+  const missing = state === "missing" || state === "error";
 
   return (
     <div className="min-h-dvh bg-background text-foreground">
@@ -174,8 +243,9 @@ export function BeyondTheGatePage() {
           <button
             type="button"
             onClick={togglePlayback}
-            aria-label={state === "playing" ? "Pause Golden Brown" : "Play Golden Brown"}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-card/60 text-foreground transition-colors hover:border-primary/60 hover:text-primary"
+            disabled={missing}
+            aria-label={state === "playing" ? "Pause the manifesto track" : "Play the manifesto track"}
+            className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-card/60 text-foreground transition-colors hover:border-primary/60 hover:text-primary disabled:opacity-40"
           >
             {state === "playing" ? (
               <Pause className="size-3.5" aria-hidden />
@@ -186,10 +256,11 @@ export function BeyondTheGatePage() {
           <button
             type="button"
             onClick={toggleMute}
-            aria-label={muted ? "Unmute Golden Brown" : "Mute Golden Brown"}
+            disabled={missing}
+            aria-label={muted ? "Unmute the manifesto track" : "Mute the manifesto track"}
             aria-pressed={muted}
             className={cn(
-              "flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-card/60 transition-colors hover:border-primary/60 hover:text-primary",
+              "flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-card/60 transition-colors hover:border-primary/60 hover:text-primary disabled:opacity-40",
               muted ? "text-muted-foreground" : "text-foreground",
             )}
           >
@@ -205,6 +276,7 @@ export function BeyondTheGatePage() {
             aria-live="polite"
           >
             {status}
+            {!remoteUrl && !missing && usingFallback ? " · packaged track" : ""}
           </p>
         </div>
       </div>

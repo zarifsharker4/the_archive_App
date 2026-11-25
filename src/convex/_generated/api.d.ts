@@ -33,6 +33,7 @@ import type * as files from "../files.js";
 import type * as firebaseVerify from "../firebaseVerify.js";
 import type * as forums from "../forums.js";
 import type * as game404 from "../game404.js";
+import type * as gateMusic from "../gateMusic.js";
 import type * as ghost from "../ghost.js";
 import type * as grammarFixer from "../grammarFixer.js";
 import type * as guestCleanup from "../guestCleanup.js";
@@ -96,6 +97,7 @@ declare const fullApi: ApiFromModules<{
   firebaseVerify: typeof firebaseVerify;
   forums: typeof forums;
   game404: typeof game404;
+  gateMusic: typeof gateMusic;
   ghost: typeof ghost;
   grammarFixer: typeof grammarFixer;
   guestCleanup: typeof guestCleanup;

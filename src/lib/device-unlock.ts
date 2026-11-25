@@ -4,22 +4,27 @@
  * Three ways to open a device-local secure surface (the Vault today):
  *
  *   1. **Fingerprint / Face ID** — a real WebAuthn platform-authenticator
- *      credential. The private key never leaves the device's secure element; the
- *      browser only returns an assertion after the OS verifies the user with the
- *      sensor it already trusts (Touch ID, Windows Hello, Android biometrics).
- *      This module never sees a fingerprint.
- *   2. **Face scan** — a live front-camera scan. Frames are analysed for a
+ *      credential (`navigator.credentials.create` + `.get`,
+ *      `authenticatorAttachment: "platform"`, `userVerification: "required"`).
+ *      The private key never leaves the device's secure element; the browser
+ *      only returns an assertion after the OS verifies the user with the sensor
+ *      it already trusts (Touch ID, Windows Hello, Android biometrics). This
+ *      module never sees a fingerprint or a face image.
+ *   2. **Face scan** — when the browser exposes no platform authenticator, a
+ *      live front-camera scan is used instead. Frames are analysed for a
  *      present, moving face using the browser's own detection where it exists
- *      (`FaceDetector`), and a liveness challenge rejects a still photo. Nothing
- *      is recorded, uploaded or kept: the scan itself is the proof.
+ *      (`FaceDetector`), and a liveness challenge rejects a still photo.
+ *      Nothing is recorded, uploaded or kept: the scan itself is the proof.
  *   3. **PIN** — the Vault's own 4-digit PIN remains the authoritative fallback
  *      (see `secure-vault.ts`), so a device with no sensor is never locked out.
  *
  * Enrolment always happens from inside an already-unlocked surface, so adding a
- * sensor can never be used to bypass the PIN.
+ * sensor can never be used to bypass the PIN. Every browser API call is caught
+ * and turned into a readable message — nothing here can surface as an unhandled
+ * promise rejection.
  */
 
-const BIOMETRIC_KEY = "archive.device.biometric";
+const FINGERPRINT_KEY = "archive.device.biometric";
 const FACE_KEY = "archive.device.face";
 
 export interface BiometricEnrollment {
@@ -31,6 +36,12 @@ export interface BiometricEnrollment {
 
 export interface FaceEnrollment {
   createdAt: number;
+  /**
+   * Present when face unlock was enrolled through a platform passkey
+   * (Face ID / Windows Hello face). Absent means the camera liveness scan is
+   * the verification method on this device.
+   */
+  credentialId?: string;
 }
 
 function readJson<T>(key: string): T | null {
@@ -80,17 +91,48 @@ function fromBase64Url(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-// ── Fingerprint / platform biometric (WebAuthn) ────────────────────────────
+// ── Shared WebAuthn plumbing ───────────────────────────────────────────────
 
-export function biometricState(): BiometricEnrollment | null {
-  return readJson<BiometricEnrollment>(BIOMETRIC_KEY);
+function errorName(err: unknown): string {
+  return (err as { name?: string } | null)?.name ?? "";
+}
+
+/** Human message for a WebAuthn failure, in enrolment or verification. */
+function describeWebAuthnError(err: unknown, phase: "enrol" | "verify"): string {
+  const name = errorName(err);
+  const fallback =
+    phase === "enrol"
+      ? "Could not enable device unlock. Use the 4-digit PIN instead."
+      : "Device unlock failed. Use the 4-digit PIN instead.";
+
+  switch (name) {
+    case "NotAllowedError":
+      return phase === "enrol"
+        ? "The device prompt was cancelled or timed out. Try again, or use the PIN."
+        : "The biometric check was cancelled or did not match. Try again, or use the PIN.";
+    case "InvalidStateError":
+      return "This device already holds a passkey for The Archive. Remove the existing one first, then enrol again.";
+    case "NotSupportedError":
+      return "This device reports no built-in fingerprint or face sensor for the browser. Use the PIN or the camera face scan.";
+    case "SecurityError":
+      return "Biometrics need the site's real https origin. Open The Archive on its https address and try again.";
+    case "ConstraintError":
+      return "The device could not satisfy the biometric requirement. Try again or use the PIN.";
+    case "AbortError":
+      return "The biometric prompt was interrupted. Try again.";
+    case "UnknownError":
+      return "The device authenticator refused the request. Use the 4-digit PIN instead.";
+    default:
+      return fallback;
+  }
 }
 
 export function webAuthnSupported(): boolean {
   return (
     typeof window !== "undefined" &&
     typeof window.PublicKeyCredential !== "undefined" &&
-    typeof navigator.credentials?.create === "function"
+    typeof navigator.credentials?.create === "function" &&
+    typeof navigator.credentials?.get === "function"
   );
 }
 
@@ -98,7 +140,7 @@ export function webAuthnSupported(): boolean {
  * Does this device have a built-in, user-verifying authenticator?
  *
  * False on a desktop without a fingerprint reader or Windows Hello, which is
- * exactly when the UI offers the face scan and the PIN instead.
+ * exactly when the UI offers the face scan / PIN instead.
  */
 export async function platformAuthenticatorAvailable(): Promise<boolean> {
   if (!webAuthnSupported()) return false;
@@ -115,61 +157,72 @@ export async function platformAuthenticatorAvailable(): Promise<boolean> {
  * Create a platform credential. Must be called while the surface is unlocked.
  *
  * `userVerification: "required"` makes the OS ask for the fingerprint (or the
- * device passcode) before the credential is minted, so the enrolment itself
- * proves the sensor works.
+ * device passcode / face) before the credential is minted, so the enrolment
+ * itself proves the sensor works. `rp.id` is intentionally omitted: the browser
+ * then uses the page's effective domain, which avoids an invalid-rp-id failure
+ * on IP hosts and local development.
  */
-export async function enrollBiometric(label: string): Promise<BiometricEnrollment> {
+async function createPlatformCredential(
+  label: string,
+): Promise<BiometricEnrollment> {
   if (!webAuthnSupported()) {
-    throw new Error("This browser cannot use fingerprint sign-in.");
+    throw new Error("This browser cannot use fingerprint or face sign-in.");
   }
-  const credential = (await navigator.credentials.create({
-    publicKey: {
-      challenge: randomChallenge(),
-      rp: { name: "The Archive", id: window.location.hostname },
-      user: {
-        id: randomChallenge(16),
-        name: label,
-        displayName: label,
-      },
-      pubKeyCredParams: [
-        { type: "public-key", alg: -7 }, // ES256
-        { type: "public-key", alg: -257 }, // RS256
-      ],
-      authenticatorSelection: {
-        authenticatorAttachment: "platform",
-        userVerification: "required",
-        residentKey: "preferred",
-      },
-      timeout: 60_000,
-      attestation: "none",
-    },
-  })) as PublicKeyCredential | null;
+  if (typeof window.isSecureContext === "boolean" && !window.isSecureContext) {
+    throw new Error("Biometrics need a secure (https) page.");
+  }
 
-  if (!credential) throw new Error("Fingerprint enrolment was cancelled.");
+  let credential: PublicKeyCredential | null = null;
+  try {
+    credential = (await navigator.credentials.create({
+      publicKey: {
+        challenge: randomChallenge(),
+        rp: { name: "The Archive" },
+        user: {
+          id: randomChallenge(16),
+          name: label,
+          displayName: label,
+        },
+        pubKeyCredParams: [
+          { type: "public-key", alg: -7 }, // ES256
+          { type: "public-key", alg: -257 }, // RS256
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: "platform",
+          userVerification: "required",
+          residentKey: "preferred",
+        },
+        timeout: 60_000,
+        attestation: "none",
+      },
+    })) as PublicKeyCredential | null;
+  } catch (err) {
+    throw new Error(describeWebAuthnError(err, "enrol"));
+  }
+
+  if (!credential) throw new Error("Device enrolment was cancelled.");
   const rawId = new Uint8Array(credential.rawId);
-  const enrollment: BiometricEnrollment = {
+  return {
     credentialId: toBase64Url(rawId),
     createdAt: Date.now(),
     label,
   };
-  writeJson(BIOMETRIC_KEY, enrollment);
-  return enrollment;
 }
 
 /** Ask the platform authenticator for a fresh assertion. */
-export async function verifyBiometric(): Promise<boolean> {
-  const enrollment = biometricState();
-  if (!enrollment) throw new Error("Fingerprint unlock is not set up on this device.");
-  if (!webAuthnSupported()) throw new Error("This browser cannot use fingerprint sign-in.");
-
+async function assertPlatformCredential(
+  credentialId: string,
+): Promise<boolean> {
+  if (!webAuthnSupported()) {
+    throw new Error("This browser cannot use device biometrics.");
+  }
   try {
     const assertion = (await navigator.credentials.get({
       publicKey: {
         challenge: randomChallenge(),
-        rpId: window.location.hostname,
         allowCredentials: [
           {
-            id: fromBase64Url(enrollment.credentialId),
+            id: fromBase64Url(credentialId),
             type: "public-key",
             transports: ["internal"],
           },
@@ -178,21 +231,40 @@ export async function verifyBiometric(): Promise<boolean> {
         timeout: 60_000,
       },
     })) as PublicKeyCredential | null;
-    return !!assertion?.id;
+    if (!assertion?.id) throw new Error("The device returned no credential.");
+    return true;
   } catch (err) {
-    const name = (err as { name?: string } | null)?.name ?? "";
-    if (name === "NotAllowedError") {
-      throw new Error("Fingerprint check was cancelled or did not match.");
-    }
-    throw new Error("Fingerprint check failed. Use the PIN instead.");
+    throw new Error(describeWebAuthnError(err, "verify"));
   }
 }
 
-export function disableBiometric(): void {
-  removeKey(BIOMETRIC_KEY);
+// ── Fingerprint / platform biometric (WebAuthn) ────────────────────────────
+
+export function biometricState(): BiometricEnrollment | null {
+  return readJson<BiometricEnrollment>(FINGERPRINT_KEY);
 }
 
-// ── Face scan (front camera + liveness) ────────────────────────────────────
+export async function enrollBiometric(
+  label: string,
+): Promise<BiometricEnrollment> {
+  const enrollment = await createPlatformCredential(label);
+  writeJson(FINGERPRINT_KEY, enrollment);
+  return enrollment;
+}
+
+export async function verifyBiometric(): Promise<boolean> {
+  const enrollment = biometricState();
+  if (!enrollment) {
+    throw new Error("Fingerprint unlock is not set up on this device.");
+  }
+  return await assertPlatformCredential(enrollment.credentialId);
+}
+
+export function disableBiometric(): void {
+  removeKey(FINGERPRINT_KEY);
+}
+
+// ── Face unlock (platform passkey first, live camera fallback) ─────────────
 
 export function faceState(): FaceEnrollment | null {
   return readJson<FaceEnrollment>(FACE_KEY);
@@ -202,11 +274,37 @@ export function faceScanSupported(): boolean {
   return (
     typeof navigator !== "undefined" &&
     typeof navigator.mediaDevices?.getUserMedia === "function" &&
+    typeof window !== "undefined" &&
     window.isSecureContext
   );
 }
 
-export function enrollFace(): FaceEnrollment {
+/**
+ * Enrol face unlock.
+ *
+ * Prefers a platform passkey — on an iPhone that is Face ID, on Windows Hello a
+ * compatible face camera — because the OS then performs the match in secure
+ * hardware. When the browser exposes no platform authenticator, a camera
+ * enrollment is stored instead and verification runs the live liveness scan.
+ */
+export async function enrollFace(
+  label = `archive-vault@${typeof window === "undefined" ? "device" : window.location.hostname}`,
+): Promise<FaceEnrollment> {
+  if (webAuthnSupported() && (await platformAuthenticatorAvailable())) {
+    const credential = await createPlatformCredential(label);
+    const enrollment: FaceEnrollment = {
+      credentialId: credential.credentialId,
+      createdAt: Date.now(),
+    };
+    writeJson(FACE_KEY, enrollment);
+    return enrollment;
+  }
+
+  if (!faceScanSupported()) {
+    throw new Error(
+      "This device offers no face sensor to the browser and no camera for a face scan. Use the 4-digit PIN.",
+    );
+  }
   const enrollment: FaceEnrollment = { createdAt: Date.now() };
   writeJson(FACE_KEY, enrollment);
   return enrollment;
@@ -215,6 +313,25 @@ export function enrollFace(): FaceEnrollment {
 export function disableFace(): void {
   removeKey(FACE_KEY);
 }
+
+/**
+ * Verify face unlock.
+ *
+ * Returns `"webauthn"` when the platform passkey verified the user, or
+ * `"camera"` when this device was enrolled for the live camera scan and the
+ * caller must run `runFaceScan` on a `<video>` element.
+ */
+export async function verifyFace(): Promise<"webauthn" | "camera"> {
+  const enrollment = faceState();
+  if (!enrollment) throw new Error("Face unlock is not set up on this device.");
+  if (enrollment.credentialId) {
+    await assertPlatformCredential(enrollment.credentialId);
+    return "webauthn";
+  }
+  return "camera";
+}
+
+// ── Camera face scan (liveness fallback) ───────────────────────────────────
 
 export interface FaceScanProgress {
   elapsedMs: number;

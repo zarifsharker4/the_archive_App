@@ -15,6 +15,7 @@ import { endGuestSession, isGuestUser } from "@/lib/guest-session";
 import { RoleBadge, SlotAvatar, TagAvatar } from "./bits";
 import { AddAccountModal } from "./AddAccountModal";
 import { SelfDeleteCard } from "./AccountPurge";
+import { VaultLauncher } from "./VaultLauncher";
 import { cn } from "@/lib/utils";
 import { useMutation } from "convex/react";
 import {
@@ -560,11 +561,18 @@ export function AccountDrawer({
             </div>
           )}
 
-          {/* ── Add Account → standard auth chooser ────────────────────── */}
+          {/* ── Add Account → standard auth chooser + compact Vault ────── */}
           <div className="px-4 pt-3">
             <Button className="w-full gap-2" onClick={() => void startAddAccount()}>
               <UserPlus className="size-4" /> Add Account
             </Button>
+            {/* The Vault used to be a full Settings section, which forced a
+                PIN prompt on anyone opening Settings. It lives here now, as a
+                compact button beside the account actions; it reads the real
+                IndexedDB state and says Create or Open accordingly. */}
+            <div className="mt-2">
+              <VaultLauncher />
+            </div>
             <p className="mt-1 text-center text-[10px] text-muted-foreground">
               {guest
                 ? "Signing in replaces this temporary session — the guest account is deleted first."
