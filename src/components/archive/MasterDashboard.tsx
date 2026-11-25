@@ -25,6 +25,7 @@ import {
   FooterCreditsCard,
   MasterKeySection,
   ProAccessPinCard,
+  ProIssuanceGuide,
   ProReferralLinkCard,
   StandardUserModeSwitch,
 } from "@/components/archive/MasterControls";
@@ -121,6 +122,7 @@ export function MasterDashboard() {
 
       {/* ── Dungeon Master toolbelt (moved out of Settings exclusively) ─────── */}
       <StandardUserModeSwitch />
+      <ProIssuanceGuide />
       <ProAccessPinCard />
       <ProReferralLinkCard />
       <MasterMemberAdmin />

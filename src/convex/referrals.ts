@@ -611,6 +611,25 @@ export const masterResetUserPins = mutation({
   },
 });
 
+// ── Pro issuance: permanent One-Time Links vs day-scoped PINs ─────────────
+//
+// The Pro model has exactly two issuance workflows and they never share a
+// mutation, a row shape or a rule:
+//
+//   1. **Permanent One-Time Link** — `generateReferral` (and the Co-Owner
+//      variant in `secondary.ts`). One opaque 48-hex token, single use, grants
+//      lifetime Premium and is dead the instant it is redeemed.
+//   2. **Day-scoped One-Time / Daily PIN** — `generateProPin`,
+//      `generateDailyPin`. Four digits, redeemable inside its own window, and
+//      every redemption grants Pro only until the end of that recipient's UTC
+//      day (`endOfUtcDay`), guest sessions included.
+//
+// There is deliberately **no monthly quota, cap or period counter** anywhere in
+// this file. Generation and redemption are limited only by the rules above
+// (single use for a link, expiry window for a PIN, one live grant per
+// account). Any message shown to a member must describe those rules — never a
+// monthly allowance, because none exists.
+
 // ── Singular Referral Link (one-on-one sharing) ────────────────────────────
 
 /** Owner-only: generate the next single-use referral token. */
@@ -643,13 +662,17 @@ export const listReferrals = query({
       .withIndex("by_creator", (q) => q.eq("createdBy", user._id))
       .order("desc")
       .take(30);
-    return rows.map((r) => ({
-      _id: r._id,
-      redeemed: !!r.redeemedAt,
-      redeemedTag: r.redeemedTag ?? null,
-      createdAt: r.createdAt,
-      redeemedAt: r.redeemedAt ?? null,
-    }));
+    // Permanent links only: the table also holds 4-digit PIN rows, and mixing
+    // them into the link history is exactly the ambiguity this split removes.
+    return rows
+      .filter((r) => r.isDailyPin !== true && r.isBatchCode !== true)
+      .map((r) => ({
+        _id: r._id,
+        redeemed: !!r.redeemedAt,
+        redeemedTag: r.redeemedTag ?? null,
+        createdAt: r.createdAt,
+        redeemedAt: r.redeemedAt ?? null,
+      }));
   },
 });
 
@@ -933,6 +956,31 @@ async function redeemIssuedPin(
 }
 
 /**
+ * Normalise whatever a member pasted into a redeemable code.
+ *
+ * The single most common failure was never a cap or a quota: people copied the
+ * whole `https://…/unlock?token=…` link out of the message the Dungeon Master
+ * sent, pasted it into the token field, and the backend rejected it as an
+ * invalid format. Accepting the link, the `?token=`/`?code=` query value and the
+ * bare 48-hex token makes every sensible paste work while leaving validation
+ * (single use, dead rows, guest rules) untouched.
+ */
+export function normalizeRedeemCode(raw: string): string {
+  const value = raw.trim();
+  if (!value) return "";
+  // A 4-digit PIN is already the canonical form.
+  if (/^\d{4}$/.test(value)) return value;
+  const query = value.match(/(?:token|code)=([0-9a-fA-F]{48})/);
+  if (query) return query[1].toLowerCase();
+  const plain = value.split(/[?#]/)[0];
+  if (/^[0-9a-f]{48}$/i.test(plain)) return plain.toLowerCase();
+  // Trailing path segment: https://host/unlock/<token>
+  const tail = plain.split("/").filter(Boolean).pop() ?? "";
+  if (/^[0-9a-f]{48}$/i.test(tail)) return tail.toLowerCase();
+  return value;
+}
+
+/**
  * Redeem a referral token OR the daily broadcast PIN.
  *
  * Bulletproof by contract: every validation failure — wrong PIN format, wrong
@@ -947,8 +995,15 @@ export const redeemPremium = mutation({
   handler: async (ctx, { code }): Promise<RedeemResult> => {
     try {
       const { userId, user } = await requireUser(ctx);
-      const clean = code.trim();
+      const clean = normalizeRedeemCode(code);
       const isPin = /^\d{4}$/.test(clean);
+
+      if (!clean) {
+        return {
+          ok: false,
+          error: "Enter a One-Time Link or today's 4-digit One-Time / Daily PIN.",
+        };
+      }
 
       // Guests may redeem a day-scoped PIN so a group can share temporary Pro
       // with a guest session. A permanent One-Time Link is deliberately not
@@ -960,17 +1015,25 @@ export const redeemPremium = mutation({
             "A permanent One-Time Link needs a full account. Guest sessions can redeem today's 4-digit One-Time / Daily PIN for temporary Pro.",
         };
       }
-      // A lapsed or stale grant must be able to redeem again, so the guard is
-      // about *live* entitlement only (a permanent flag on a guest row is not
-      // a live entitlement and is overwritten by the next PIN).
-      if (entitlementOf(user).isEntitled) {
+      // Only a *permanent* grant blocks a new redemption. A member holding a
+      // day-scoped PIN may still burn a One-Time Link to make the access
+      // lifetime: the link is consumed once and the grant is upgraded, which is
+      // exactly what a permanent link is for. A lapsed or stale grant never
+      // blocks anything.
+      const entitlement = entitlementOf(user);
+      const holdsPermanentGrant =
+        entitlement.isEntitled && !entitlement.isTemporary;
+      if (holdsPermanentGrant) {
+        return {
+          ok: false,
+          error: "This account already holds permanent Premium access.",
+        };
+      }
+      if (isPin && entitlement.isEntitled) {
         return {
           ok: false,
           error:
-            typeof user.proExpiresAt === "number" &&
-            user.proExpiresAt > Date.now()
-              ? "This account already has temporary Pro for today"
-              : "This account already has Premium access",
+            "This account already has temporary Pro for today — it ends at midnight UTC.",
         };
       }
 
@@ -1007,6 +1070,9 @@ export const generateProPin = mutation({
     if (!isOwner(user)) {
       throw new Error(`Only the Dungeon Master (${OWNER_TAG}) can generate a Pro PIN`);
     }
+    // `validHours` is how long the PIN stays *redeemable* — it is never a
+    // monthly allowance and no counter limits how many PINs can be minted. The
+    // ceiling simply keeps a shareable code from living longer than a month.
     const hours = Math.max(1, Math.min(24 * 30, Math.floor(validHours ?? 24)));
     const now = Date.now();
     const expiresAt = now + hours * 60 * 60 * 1000;

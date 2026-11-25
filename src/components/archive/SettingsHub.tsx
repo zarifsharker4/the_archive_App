@@ -736,16 +736,28 @@ export function ProPanel({
         <div className="glass rounded-2xl p-4 sm:p-5">
           <h3 className="text-sm font-semibold">Redeem Pro access</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            Enter today&apos;s 4-digit PIN, or paste a permanent One-Time Link
-            token. Both are validated and consumed by the backend.
+            Two separate grants, two separate inputs. A permanent One-Time Link
+            is lifetime and dies on first use; a One-Time / Daily PIN lasts only
+            until the end of today (UTC). Both are validated and consumed by the
+            backend.
           </p>
 
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 space-y-3">
             {/* One-Time / Daily PIN — guests and full accounts. */}
             <div className="rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
-              <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
-                <Shield className="size-3.5" /> ONE-TIME / DAILY PIN
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
+                  <Shield className="size-3.5" /> ONE-TIME / DAILY PIN
+                </p>
+                <span className="rounded-full border border-[var(--neon-2)]/50 px-2 py-0.5 font-mono text-[9px] uppercase tracking-widest text-[var(--neon-2)]">
+                  day-scoped · guest ok
+                </span>
+              </div>
+              <ul className="mt-1.5 space-y-0.5 text-[10px] leading-4 text-muted-foreground">
+                <li>· Four digits from the Dungeon Master — one redemption per account.</li>
+                <li>· Works on guest sessions and full accounts.</li>
+                <li>· Pro ends at midnight UTC, then the account returns to Standard.</li>
+              </ul>
               <div className="mt-2 flex gap-2">
                 <input
                   value={pin}
@@ -774,15 +786,25 @@ export function ProPanel({
                 </button>
               </div>
               <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-                Day-scoped · expires at midnight UTC · no permanent change.
+                Temporary: nothing here outlives today (UTC).
               </p>
             </div>
 
             {/* Permanent One-Time Link — full accounts only. */}
             <div className="rounded-xl border border-border bg-muted/20 p-3">
-              <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary">
-                <Link2 className="size-3.5" /> ONE-TIME LINK · LIFETIME
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary">
+                  <Link2 className="size-3.5" /> ONE-TIME LINK · LIFETIME
+                </p>
+                <span className="rounded-full border border-primary/50 px-2 py-0.5 font-mono text-[9px] uppercase tracking-widest text-primary">
+                  permanent · single use
+                </span>
+              </div>
+              <ul className="mt-1.5 space-y-0.5 text-[10px] leading-4 text-muted-foreground">
+                <li>· Lifetime Pro on the redeeming account, until Premium is revoked.</li>
+                <li>· Dies on first redemption — it can never be reused on another account.</li>
+                <li>· Full accounts only; guest sessions must use today&apos;s PIN.</li>
+              </ul>
               <div className="mt-2 flex gap-2">
                 <input
                   value={link}
@@ -793,7 +815,11 @@ export function ProPanel({
                       void submit("link");
                     }
                   }}
-                  placeholder={me?.isGuest ? "Full account required" : "Paste link token"}
+                  placeholder={
+                    me?.isGuest
+                      ? "Full account required"
+                      : "Paste the One-Time Link or its token"
+                  }
                   aria-label="One-Time Link token"
                   disabled={!!me?.isGuest}
                   className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-50"
@@ -810,7 +836,7 @@ export function ProPanel({
                 </button>
               </div>
               <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-                Single use · grants permanent Premium to the redeeming account.
+                Permanent · the grant stays after redeeming; Standard mode only parks it.
               </p>
             </div>
           </div>

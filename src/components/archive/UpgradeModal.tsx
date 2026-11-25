@@ -136,6 +136,12 @@ export function UpgradeModal({
               ))}
             </div>
 
+            <p className="rounded-lg border border-border bg-muted/20 px-3 py-2 font-mono text-[10px] leading-4 text-muted-foreground">
+              {mode === "pin"
+                ? "Day-scoped PIN · one redemption per account · guest sessions allowed · Pro ends at midnight UTC."
+                : "Permanent One-Time Link · single use · lifetime Pro · full accounts only."}
+            </p>
+
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
                 value={code}

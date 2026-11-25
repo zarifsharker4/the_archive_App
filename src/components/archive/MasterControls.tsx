@@ -93,11 +93,17 @@ export function ProAccessPinCard() {
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Mint one four-digit PIN for a single person or a whole group. The PIN
-        itself stays live for 24 hours; every redemption grants Pro only until
-        the end of that recipient&apos;s UTC day, then the account reverts to
-        Standard automatically. Guest sessions can redeem it too.
+        The <strong className="text-foreground">day-scoped</strong> workflow —
+        not the permanent One-Time Link below. Mint one four-digit PIN for a
+        single person or a whole group; the PIN stays redeemable for 24 hours
+        and every redemption grants Pro only until the end of that
+        recipient&apos;s UTC day.
       </p>
+      <ul className="mt-2 space-y-1 font-mono text-[10px] leading-4 text-muted-foreground">
+        <li>· Works on guest sessions and full accounts.</li>
+        <li>· One redemption per account, then the account returns to Standard at midnight UTC.</li>
+        <li>· No monthly quota — mint as many PINs as the day needs.</li>
+      </ul>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
@@ -188,6 +194,7 @@ export function ProAccessPinCard() {
  */
 export function ProReferralLinkCard() {
   const generate = useMutation(api.referrals.generateReferral);
+  const history = useQuery(api.referrals.listReferrals);
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -220,11 +227,17 @@ export function ProReferralLinkCard() {
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Mint one private link per invite. Redeeming it grants permanent /
-        lifetime Pro to that account and consumes the link immediately, so it
-        can never be reused across arbitrary accounts. Guest sessions cannot
-        claim a lifetime link.
+        The <strong className="text-foreground">permanent</strong> workflow —
+        not the day-scoped PIN above. Mint one private link per invite;
+        redeeming it grants lifetime Pro to that account and consumes the link
+        immediately, so it can never be reused across arbitrary accounts. Guest
+        sessions cannot claim a lifetime link.
       </p>
+      <ul className="mt-2 space-y-1 font-mono text-[10px] leading-4 text-muted-foreground">
+        <li>· 48-character single-use token; it dies on first redemption.</li>
+        <li>· Full accounts only — never grants access to a guest session.</li>
+        <li>· No monthly quota — create one link per person, whenever needed.</li>
+      </ul>
 
       <button
         type="button"
@@ -258,6 +271,86 @@ export function ProReferralLinkCard() {
           </button>
         </div>
       )}
+
+      {history && history.length > 0 && (
+        <div className="mt-4">
+          <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+            recent links
+          </p>
+          <ul className="mt-1.5 space-y-1">
+            {history.slice(0, 5).map((row) => (
+              <li
+                key={row._id}
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-1.5 font-mono text-[11px]"
+              >
+                <span
+                  className={
+                    row.redeemed ? "text-muted-foreground" : "text-emerald-400"
+                  }
+                >
+                  {row.redeemed ? "consumed" : "unused"}
+                </span>
+                {row.redeemedTag && (
+                  <span className="truncate text-muted-foreground">
+                    · {row.redeemedTag}
+                  </span>
+                )}
+                <span className="ml-auto text-muted-foreground">
+                  {new Date(row.createdAt).toLocaleString()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The two Pro issuance workflows, spelled out side by side.
+ *
+ * Master Controls renders this once above the two generators so the Dungeon
+ * Master never has to remember which card does what: a permanent link is
+ * lifetime and single-use, a PIN is day-scoped and may be shared with a group.
+ * Neither workflow has a monthly quota — only the rules listed here apply.
+ */
+export function ProIssuanceGuide() {
+  return (
+    <section className="glass rounded-2xl p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Sparkles className="size-4 text-primary" />
+        Pro issuance · two separate workflows
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Both grants unlock the same Pro toolset, but they are issued, tracked
+        and expired differently. There is no monthly limit on either — mint as
+        many as you need.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-border bg-card/40 p-3">
+          <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary">
+            <Link2 className="size-3.5" /> PERMANENT ONE-TIME LINK
+          </p>
+          <ul className="mt-1.5 space-y-1 text-[11px] leading-4 text-muted-foreground">
+            <li>· 48-character single-use token, minted per invite.</li>
+            <li>· Grants lifetime Pro; Standard mode only parks the toolset.</li>
+            <li>· Consumed on first redemption — never reusable across accounts.</li>
+            <li>· Full accounts only; guest sessions are refused.</li>
+          </ul>
+        </div>
+        <div className="rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
+          <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
+            <KeyRound className="size-3.5" /> DAY-SCOPED ONE-TIME / DAILY PIN
+          </p>
+          <ul className="mt-1.5 space-y-1 text-[11px] leading-4 text-muted-foreground">
+            <li>· Four digits, redeemable inside a 24-hour window.</li>
+            <li>· Grants Pro only until the end of the redeemer&apos;s UTC day.</li>
+            <li>· Works on guest sessions and full accounts.</li>
+            <li>· Reverts to Standard automatically — nothing to revoke.</li>
+          </ul>
+        </div>
+      </div>
     </section>
   );
 }
