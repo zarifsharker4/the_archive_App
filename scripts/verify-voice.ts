@@ -170,13 +170,14 @@ const themes = read("src/components/archive/ThemesTab.tsx");
 const player = read("src/lib/music-player.ts");
 
 ok(
-  "the Grid exposes a Master Controls tile pointing at /dashboard/master",
-  /label: "Master Controls"/.test(grid) &&
-    /to: "\/dashboard\/master"/.test(grid),
+  "the Grid keeps its single top Master Controls bar pointing at /dashboard/master",
+  /to="\/dashboard\/master"/.test(grid) &&
+    /Master Controls/.test(grid) &&
+    /isMaster && \(/.test(grid),
 );
 ok(
-  "the Master Controls tile stays hidden from non-master accounts",
-  /tile\.tag !== "master"/.test(grid),
+  "no duplicate Master Controls tile sits inside the grid",
+  !/label: "Master Controls"/.test(grid),
 );
 
 const order = ['id: "themes"', 'id: "music"', 'id: "ui"', 'id: "scaling"'].map(

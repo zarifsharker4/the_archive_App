@@ -179,17 +179,54 @@ export default function Composer({
   const totalSize = ready.reduce((s, f) => s + f.size, 0);
   const busy = queue.some((f) => f.status === "reading");
   const pinValid = !pinOn || isValidPin(pin);
+  // A feed post can be text alone. With no attachment, the caption is written
+  // into a small .txt drop so it is stored and downloadable exactly like any
+  // other file — no schema change, and the Feed stays one posting surface.
+  const noteOnly = !dmMode && ready.length === 0 && caption.trim().length > 0;
   const canPublish =
-    ready.length > 0 && !busy && !publishing && pinValid && !dmMode
-      ? true
-      : dmMode && ready.length > 0 && !busy && !publishing && pinValid;
+    (ready.length > 0 || noteOnly) && !busy && !publishing && pinValid;
 
   async function publish() {
-    if (!canPublish || ready.length === 0) return;
+    if (!canPublish) return;
+    if (ready.length === 0 && !noteOnly) return;
     setPublishing(true);
     try {
-      for (const f of ready) {
-        const bytes = f.bytes!;
+      const targets: Array<{
+        fileName: string;
+        mime: string;
+        size: number;
+        bytes: ArrayBuffer;
+        thumb?: string;
+      }> = noteOnly
+        ? [
+            (() => {
+              const text = caption.trim();
+              const encoded = new TextEncoder().encode(text);
+              const stamp = new Date()
+                .toISOString()
+                .slice(0, 16)
+                .replace(/[:T]/g, "-");
+              return {
+                fileName: `note-${stamp}.txt`,
+                mime: "text/plain",
+                size: encoded.byteLength,
+                bytes: encoded.buffer as ArrayBuffer,
+                thumb: undefined,
+              };
+            })(),
+          ]
+        : ready.map((f) => ({
+            fileName: f.file.name,
+            mime: f.file.type || "application/octet-stream",
+            size: f.size,
+            bytes: f.bytes!,
+            thumb: f.thumb,
+          }));
+      const count = targets.length;
+      const totalTargetSize = targets.reduce((sum, f) => sum + f.size, 0);
+
+      for (const f of targets) {
+        const bytes = f.bytes;
         const relayable = bytes.byteLength <= RELAY_BYTE_CAP;
         // Mandatory cloud copy: a published drop must be reachable from any
         // device. First attempt, then one clean retry (the upload URL is
@@ -207,12 +244,12 @@ export default function Composer({
         }
         if (!storageId && !relayable) {
           throw new Error(
-            `Cloud upload failed for ${f.file.name} — nothing was published. Check your connection and try again; the file would otherwise be unreachable from any other device.`,
+            `Cloud upload failed for ${f.fileName} — nothing was published. Check your connection and try again; the file would otherwise be unreachable from any other device.`,
           );
         }
         const attachment = {
-          fileName: f.file.name,
-          mime: f.file.type || "application/octet-stream",
+          fileName: f.fileName,
+          mime: f.mime,
           originalSize: f.size,
           // Retained for schema compatibility: the stored size IS the real
           // size now, because nothing is compressed on the way in.
@@ -258,12 +295,14 @@ export default function Composer({
 
       toast.success(
         dmMode
-          ? `Dropped ${ready.length} file${ready.length > 1 ? "s" : ""} to ${dmTag ?? "this Hellfire"}`
+          ? `Dropped ${count} file${count > 1 ? "s" : ""} to ${dmTag ?? "this Hellfire"}`
           : reserve
             ? `Shielded in your Personal Reserve (#pin)`
-            : `${ready.length} drop${ready.length > 1 ? "s" : ""} published to the grid`,
+            : noteOnly
+              ? "Note posted to The Feed"
+              : `${count} drop${count > 1 ? "s" : ""} published to The Feed`,
         {
-          description: `${formatBytes(totalSize)} uploaded at full size`,
+          description: `${formatBytes(totalTargetSize)} uploaded at full size`,
         },
       );
       onClose();
@@ -327,7 +366,7 @@ export default function Composer({
             {dragging ? "Release to ingest" : "Drag files or click to browse"}
           </p>
           <p className="text-[11px] text-muted-foreground">
-            Any format — PDF, JPG, DOCX, XLSX, MP4, MP3, ZIP, RAR…
+            Any format — APK, OBB, ZIP, RAR, PDF, JPG, DOCX, XLSX, MP4, MP3…
           </p>
           <input
             ref={inputRef}
@@ -409,7 +448,9 @@ export default function Composer({
           value={caption}
           onChange={(e) => setCaption(e.target.value)}
           placeholder={
-            dmMode ? "Add a message…" : "Caption your drop (optional)"
+            dmMode
+              ? "Add a message…"
+              : "Write a note, or caption your drop (optional)"
           }
           className="min-h-16 resize-none bg-muted/40"
           maxLength={1000}
@@ -513,7 +554,9 @@ export default function Composer({
           ) : (
             <>
               <Sparkles className="size-4" />
-              Publish {ready.length > 1 ? `${ready.length} drops` : "drop"}
+              {noteOnly
+                ? "Publish note"
+                : `Publish ${ready.length > 1 ? `${ready.length} drops` : "drop"}`}
             </>
           )}
         </Button>

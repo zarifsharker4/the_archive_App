@@ -5,24 +5,14 @@ import { isModuleHidden } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 import {
   BarChart3,
-  Briefcase,
   ChevronRight,
   Crown,
-  Disc,
   Droplets,
   Fingerprint,
   Flame,
-  Ghost,
   HardDrive,
-  KeyRound,
-  Lock,
-  MessagesSquare,
   MessageSquare,
-  Mic,
-  Pentagon,
   Radar,
-  Radio,
-  Settings,
   Sparkles,
   Users,
   Wand2,
@@ -31,10 +21,17 @@ import {
 /**
  * The Grid — every module, one console.
  *
- * This hub is for product modules only. Themes, Music, UI and Scaling Presets
- * are intentionally NOT a tile here: each one has its own dedicated button in
- * Settings, and keeping a combined tile made The Grid cluttered and duplicated
- * that navigation.
+ * This hub is for product modules only. Settings, Vault, NINA, the PIN hub and
+ * the API key manager are deliberately absent: each one already has its own
+ * permanent entry point (the shell header, the navigation rail, the landing
+ * page), and repeating them here made The Grid a duplicate map instead of a
+ * launcher.
+ *
+ * AI is one tile. Henderson AI, Archive AI, Harrington AI and Cerebro used to
+ * be separate squares; they now resolve through the single "AI Hub" tile, and
+ * every underlying route (/dashboard/ai, /dashboard/tools/harrington,
+ * /dashboard/tools/cerebro, /dashboard/messages) stays mounted and is linked
+ * from the AI Hub itself.
  *
  * Every tile points at a route that actually exists: page routes render full
  * pages, and the tool modules resolve through the single
@@ -47,41 +44,31 @@ interface Tile {
   to: string;
   accent: "cyan" | "pink" | "emerald" | "amber" | "neutral";
   icon: typeof Droplets;
-  /** Rendered as a small badge — administrative tiles mark themselves. */
+  /** Rendered as small supporting text under the label. */
   subtitle?: string;
   /** Checked against the hidden-module registry (src/lib/module-visibility). */
   moduleKey?: string;
 }
 
 const TILES: Tile[] = [
-  { label: "The Feed", tag: "drop", to: "/dashboard", accent: "cyan", icon: Droplets },
-  { label: "Cerebro", tag: "dms", to: "/dashboard/messages", accent: "cyan", icon: MessagesSquare, subtitle: "Direct messages" },
-  { label: "Henderson AI", tag: "henderson", to: "/dashboard/ai", accent: "cyan", icon: Pentagon },
-  // Premium-only builder. The tile is visible so Pro members can find it; the
-  // route itself is gated in the page and again server-side by /ai/stream.
-  { label: "Harrington AI", tag: "harrington", to: "/dashboard/tools/harrington", accent: "amber", icon: Sparkles, subtitle: "Premium" },
-  // Cerebro Studio absorbed the old VFX Studio module: the full CapCut-class
-  // editing suite now runs from one console, and every Pro feature on it is
-  // unlocked for free.
-  { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "pink", icon: Disc, subtitle: "All Pro · Free", moduleKey: "cerebro" },
-  { label: "Voice Notebook", tag: "voice", to: "/dashboard/tools/voice", accent: "amber", icon: Mic, subtitle: "Premium", moduleKey: "voice" },
-  { label: "Vault Drop", tag: "vault", to: "/dashboard/reserve", accent: "emerald", icon: Briefcase },
-  { label: "Audio Command", tag: "audio", to: "/dashboard/modules/audio", accent: "pink", icon: Radio, moduleKey: "audio" },
-  { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
-  { label: "Security PIN Hub", tag: "pin", to: "/dashboard/modules/pin", accent: "emerald", icon: Lock },
-  { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
-  { label: "API Integrations", tag: "api", to: "/dashboard/modules/api", accent: "cyan", icon: KeyRound },
-  { label: "Nina Project", tag: "nina", to: "/dashboard/nina", accent: "cyan", icon: Ghost },
+  // The dedicated Feed view: posts (text and every file type) live there, not
+  // under the launcher, so raw files never pile up below The Grid again.
+  { label: "Feed", tag: "feed", to: "/dashboard/feed", accent: "cyan", icon: Droplets, subtitle: "Posts · notes · any file type" },
+  // One AI entry for every assistant. The AI Hub page links Harrington AI,
+  // Cerebro Studio and Cerebro messages so no route is orphaned.
+  { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Harrington · Cerebro" },
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
-  { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
-  { label: "Settings & Master Controls", tag: "settings", to: "/dashboard/settings", accent: "emerald", icon: Settings },
-  // Dedicated administrative tile. /dashboard/settings is per-user only; every
-  // master-privilege surface (Hellfire, Lighthouse, Tag Pins, bulk Pro codes,
-  // system API keys) lives behind this route and is owner-gated server-side.
-  { label: "Master Controls", tag: "master", to: "/dashboard/master", accent: "pink", icon: Crown, subtitle: "Exclusive for Dungeon Master" },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
-  { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },
+  { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },
+  // Hidden by the module-visibility registry today. Kept in the list so
+  // restoring a module is a one-line change there, not a rewrite here.
+  { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "pink", icon: Sparkles, subtitle: "All Pro · Free", moduleKey: "cerebro" },
+  { label: "Voice Notebook", tag: "voice", to: "/dashboard/tools/voice", accent: "amber", icon: Sparkles, subtitle: "Premium", moduleKey: "voice" },
+  { label: "Audio Command", tag: "audio", to: "/dashboard/modules/audio", accent: "pink", icon: Droplets, moduleKey: "audio" },
+  { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
+  { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
+  { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },
   // The two administrative tiles are pinned to the very bottom of The Grid and
   // rendered for the Dungeon Master only — never for members or Co-Owners.
   { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3, subtitle: "Exclusive for Dungeon Master" },
@@ -104,17 +91,7 @@ const ICON_ACCENTS = {
   neutral: "border-border/60 bg-muted/40 text-muted-foreground",
 } as const;
 
-interface GridHubProps {
-  /**
-   * Wired up on The Grid page itself, where navigating to `/dashboard` would
-   * be a no-op (the tile's own route). With this handler the square "The Feed"
-   * tile becomes a real button that opens the upload / sharing hub instead of
-   * silently doing nothing under the user's cursor.
-   */
-  onFeedClick?: () => void;
-}
-
-export function GridHub({ onFeedClick }: GridHubProps = {}) {
+export function GridHub() {
   const { user } = useAuth();
   // The two administrative tiles (Trash & Quarantine, Analytics & Performance)
   // are rendered for the Dungeon Master only. Regular members and Co-Owners
@@ -130,7 +107,7 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
   );
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-0 pb-12 pt-2">
+    <div className="mx-auto w-full max-w-5xl px-0 pb-4 pt-2">
       <header className="mb-6 text-center">
         <h2 className="text-2xl font-black tracking-tight sm:text-3xl">
           The <span className="neon-cyan text-primary">Grid</span>
@@ -168,61 +145,37 @@ export function GridHub({ onFeedClick }: GridHubProps = {}) {
         </Link>
       )}
 
-      {/* Capped at four columns: five tiles in one straight line read as a
-          single cramped strip on desktop. */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {/* Icon first, label after: a compact left-aligned row reads faster than
+          a tall square and fits the whole catalogue in fewer rows. */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {tiles.map((tile) => {
           const Icon = tile.icon;
-          // "The Feed" tile on the live Grid page: a real event handler that
-          // triggers state (the composer opens) rather than a link to the page
-          // already on screen.
-          const asButton = tile.tag === "drop" && !!onFeedClick;
-          const classes = cn(
-            "group relative flex w-full flex-col items-center gap-2 rounded-2xl border p-4 text-center transition-all hover:border-primary/60",
-            "cursor-pointer",
-            ACCENTS[tile.accent],
-          );
-          const inner = (
-            <>
+          return (
+            <Link
+              key={`${tile.tag}-${tile.to}`}
+              to={tile.to}
+              className={cn(
+                "group flex items-center gap-3 rounded-2xl border p-3 transition-all hover:border-primary/60",
+                ACCENTS[tile.accent],
+              )}
+            >
               <span
                 className={cn(
-                  "flex size-10 items-center justify-center rounded-xl border",
+                  "flex size-9 shrink-0 items-center justify-center rounded-xl border",
                   ICON_ACCENTS[tile.accent],
                 )}
               >
                 <Icon className="size-4" />
               </span>
-              <span className="text-[13px] font-semibold leading-tight text-foreground">
-                {tile.label}
-              </span>
-              <span className="font-mono text-[10px] text-muted-foreground">
-                {tile.tag}
-              </span>
-              {"subtitle" in tile && tile.subtitle && (
-                <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-px font-mono text-[9px] font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  {tile.subtitle}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-semibold leading-tight text-foreground">
+                  {tile.label}
                 </span>
-              )}
-            </>
-          );
-
-          if (asButton) {
-            return (
-              <button
-                key={tile.to}
-                type="button"
-                onClick={onFeedClick}
-                aria-label="Open the upload and sharing hub"
-                className={classes}
-              >
-                {inner}
-              </button>
-            );
-          }
-
-          return (
-            <Link key={tile.to} to={tile.to} className={classes}>
-              {inner}
+                <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">
+                  {tile.subtitle ?? tile.tag}
+                </span>
+              </span>
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" />
             </Link>
           );
         })}

@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/archive/AppShell";
+import { BeyondTheGateButton } from "@/components/archive/BeyondTheGate";
 import { DropDialog } from "@/components/archive/DropDialog";
 import { GridHub } from "@/components/archive/GridHub";
 import {
@@ -48,7 +49,21 @@ export function AppDashboard() {
   return <AppShell />;
 }
 
-// ── The Grid (formerly The Feed) ────────────────────────────────────────────
+// ── The Grid (the module launcher) ─────────────────────────────────────────
+//
+// The dashboard index is the launcher and nothing else: no drop listing, no raw
+// files stacked under the tiles. Everything that used to be dumped below The
+// Grid now lives in the dedicated Feed view (`/dashboard/feed`).
+export function GridPage() {
+  return (
+    <div className="px-4 pt-6 sm:px-6">
+      <GridHub />
+      <BeyondTheGateButton className="mx-auto mt-3 w-full max-w-5xl" />
+    </div>
+  );
+}
+
+// ── The Feed (posts live here) ─────────────────────────────────────────────
 
 const VIEW_KEY = "archive.view";
 
@@ -173,12 +188,12 @@ export function FeedPage() {
       <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-black tracking-tight sm:text-2xl">
-            The <span className="neon-cyan text-primary">Grid</span>
+            The <span className="neon-cyan text-primary">Feed</span>
           </h1>
           <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
             {feed === undefined
               ? "syncing…"
-              : `${filtered.length}/${feed.length} drop${feed.length === 1 ? "" : "s"} · universal cloud storage`}
+              : `${filtered.length}/${feed.length} post${feed.length === 1 ? "" : "s"} · text notes & any file type`}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -301,11 +316,6 @@ export function FeedPage() {
           )}
         </div>
       )}
-
-      {/* Every top-level action as a responsive grid button. "The Feed" is a
-          real button here (it opens the upload / sharing hub); elsewhere it is
-          a link back to this page. */}
-      <GridHub onFeedClick={() => openComposer()} />
 
       {feed === undefined ? (
         <div className="flex h-64 items-center justify-center text-muted-foreground">

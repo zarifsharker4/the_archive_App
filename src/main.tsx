@@ -66,7 +66,13 @@ installNativeShell();
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
 const AppDashboard = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.AppDashboard })));
+const GridPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GridPage })));
 const FeedPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.FeedPage })));
+// BEYOND THE GATE — public manifesto view. Its "Golden Brown" bed stops and
+// rewinds on unmount, so leaving the page never leaks audio elsewhere.
+const BeyondTheGatePage = lazy(() =>
+  import("./components/archive/BeyondTheGate").then((m) => ({ default: m.BeyondTheGatePage })),
+);
 const MessagesPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.MessagesPage })));
 const ProfilePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ProfilePage })));
 const ReservePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ReservePage })));
@@ -615,6 +621,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="/share" element={<ShareTargetPage />} />
               {/* web+archive:// deep links (see protocol_handlers). */}
               <Route path="/open" element={<PwaOpenPage />} />
+              <Route path="/beyond-the-gate" element={<BeyondTheGatePage />} />
               <Route
                 path="/dashboard"
                 element={
@@ -623,7 +630,9 @@ createRoot(document.getElementById("root")!).render(
                   </RequireAuth>
                 }
               >
-                <Route index element={<FeedPage />} />
+                <Route index element={<GridPage />} />
+                {/* The Feed is its own view: posts, text notes and any file. */}
+                <Route path="feed" element={<FeedPage />} />
                 <Route path="messages" element={<MessagesPage />} />
                 <Route path="messages/:tag" element={<MessagesPage />} />
                 <Route path="reserve" element={<ReservePage />} />

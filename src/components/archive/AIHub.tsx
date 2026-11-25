@@ -1,5 +1,6 @@
-import { Archive, Sparkles } from "lucide-react";
+import { Archive, ArrowUpRight, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 import { Archive_ai, Henderson } from "./Chatbots";
 import { cn } from "@/lib/utils";
 
@@ -14,7 +15,16 @@ import { cn } from "@/lib/utils";
  * `src/convex/aiStudio.ts`), which is also the engine behind Cerebro Studio's
  * AI Copilot. The panels themselves live in `Chatbots.tsx`; this module only
  * chooses between them, so the definitions stay single-sourced.
+ *
+ * The Grid now advertises this page as the single "AI Hub" tile. The extra AI
+ * surfaces below keep Harrington AI, Cerebro Studio and Cerebro messaging one
+ * click away, so consolidating the tiles never orphaned a route.
  */
+const MORE_SURFACES: { to: string; label: string }[] = [
+  { to: "/dashboard/tools/harrington", label: "Harrington AI" },
+  { to: "/dashboard/tools/cerebro", label: "Cerebro Studio" },
+  { to: "/dashboard/messages", label: "Cerebro messages" },
+];
 export type AiBotId = "henderson" | "archive";
 
 const BOTS: {
@@ -46,9 +56,9 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
   return (
     <div className="mx-auto w-full max-w-3xl space-y-5 px-3 pb-8 pt-4">
       <header>
-        <h1 className="text-2xl font-bold tracking-tight">AI Studio</h1>
+        <h1 className="text-2xl font-bold tracking-tight">AI Hub</h1>
         <p className="font-mono text-xs text-muted-foreground">
-          Henderson · Archive — live streaming · one console
+          Henderson · Archive · Harrington · Cerebro — one console
         </p>
       </header>
 
@@ -89,6 +99,20 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
             </button>
           );
         })}
+      </div>
+
+      {/* Every other AI surface consolidated into this Hub. */}
+      <div className="flex flex-wrap gap-2">
+        {MORE_SURFACES.map((surface) => (
+          <Link
+            key={surface.to}
+            to={surface.to}
+            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/50 px-3 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+          >
+            {surface.label}
+            <ArrowUpRight className="size-3" aria-hidden />
+          </Link>
+        ))}
       </div>
 
       {/* The active assistant. `key` remounts so each bot keeps its own thread. */}
