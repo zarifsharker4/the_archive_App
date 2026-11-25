@@ -6,11 +6,15 @@ import {
   BadgeCheck,
   Check,
   Copy,
+  FileText,
   KeyRound,
   Link2,
   Loader2,
+  Megaphone,
   Music4,
   Plus,
+  RotateCcw,
+  Save,
   Sparkles,
   Trash2,
   Upload,
@@ -21,6 +25,11 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import {
+  DEFAULT_GATE_MANIFESTO,
+  GATE_MANIFESTO_LIMITS,
+  type GateManifestoConfig,
+} from "@/lib/gate-manifesto";
 import { MasterApiHandler } from "./MasterApiHandler";
 
 /**
@@ -49,7 +58,6 @@ import { MasterApiHandler } from "./MasterApiHandler";
 export function ProAccessPinCard() {
   const generate = useMutation(api.referrals.generateProPin);
   const recent = useQuery(api.referrals.listProPins);
-  const [hours, setHours] = useState(24);
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState<{ pin: string; expiresAt: number } | null>(
     null,
@@ -58,7 +66,9 @@ export function ProAccessPinCard() {
   const mint = async () => {
     setBusy(true);
     try {
-      const res = await generate({ validHours: hours });
+      // The PIN stays live for 24 hours so it can be shared ahead of time.
+      // Redemption always grants only the remainder of that recipient's UTC day.
+      const res = await generate({ validHours: 24 });
       setFresh({ pin: res.pin, expiresAt: res.expiresAt });
       try {
         await navigator.clipboard.writeText(res.pin);
@@ -77,31 +87,19 @@ export function ProAccessPinCard() {
     <section className="glass rounded-2xl border-primary/30 p-4 sm:p-5">
       <h2 className="flex items-center gap-2 text-base font-semibold">
         <KeyRound className="size-4 text-primary" />
-        Pro PIN
+        One-Time / Daily PIN
         <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] uppercase text-primary">
-          instant access
+          today only
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Generate one four-digit PIN and send it to a single person. Redeeming it
-        grants Premium immediately for the window below, and the PIN dies on
-        first use.
+        Mint one four-digit PIN for a single person or a whole group. The PIN
+        itself stays live for 24 hours; every redemption grants Pro only until
+        the end of that recipient&apos;s UTC day, then the account reverts to
+        Standard automatically. Guest sessions can redeem it too.
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-          <span className="font-mono uppercase tracking-widest">premium for</span>
-          <select
-            value={hours}
-            onChange={(event) => setHours(Number(event.target.value))}
-            className="rounded-lg border border-border bg-background px-2 py-1.5 font-mono text-xs text-foreground outline-none focus:border-primary"
-          >
-            <option value={24}>1 day</option>
-            <option value={72}>3 days</option>
-            <option value={168}>7 days</option>
-            <option value={720}>30 days</option>
-          </select>
-        </label>
         <button
           type="button"
           disabled={busy}
@@ -132,7 +130,8 @@ export function ProAccessPinCard() {
             </button>
           </div>
           <p className="mt-1 font-mono text-[10px] text-muted-foreground">
-            live until {new Date(fresh.expiresAt).toLocaleString()}
+            PIN redeemable until {new Date(fresh.expiresAt).toLocaleString()} ·
+            access ends at midnight UTC on the redemption day
           </p>
         </div>
       )}
@@ -215,15 +214,16 @@ export function ProReferralLinkCard() {
     <section className="glass rounded-2xl border-primary/30 p-4 sm:p-5">
       <h2 className="flex items-center gap-2 text-base font-semibold">
         <Link2 className="size-4 text-primary" />
-        Pro Referral Links
+        One-Time Link · Lifetime Pro
         <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] uppercase text-primary">
           single use
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Mint one private link per invite. Each link unlocks Lifetime Premium the
-        moment it is redeemed and dies immediately after — it can never be
-        reused or forwarded twice.
+        Mint one private link per invite. Redeeming it grants permanent /
+        lifetime Pro to that account and consumes the link immediately, so it
+        can never be reused across arbitrary accounts. Guest sessions cannot
+        claim a lifetime link.
       </p>
 
       <button
@@ -233,7 +233,7 @@ export function ProReferralLinkCard() {
         className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
       >
         <Link2 className="size-3.5" />
-        {busy ? "Minting…" : "Create Pro referral link"}
+        {busy ? "Minting…" : "Create One-Time Link"}
       </button>
 
       {link && (
@@ -763,6 +763,319 @@ export function BeyondGateMusicCard() {
           {error}
         </p>
       )}
+    </section>
+  );
+}
+
+/**
+ * BEYOND THE GATE — editable manifesto copy and bottom slot.
+ *
+ * One save publishes every field: the page copy (eyebrow, title, subtitle,
+ * body paragraphs, closing lines), the slim manifesto button and the optional
+ * Featured Ad that can replace that button on The Grid. Clearing a copy field
+ * restores its shipped default server-side, and "Reset to default" deletes the
+ * saved row entirely.
+ */
+export function BeyondGateManifestoCard() {
+  const saved = useQuery(api.gateManifesto.get);
+  const save = useMutation(api.gateManifesto.set);
+  const reset = useMutation(api.gateManifesto.reset);
+  // Only edited fields live in the draft; everything else is derived from the
+  // saved row (or the shipped defaults). No effect is needed to hydrate the
+  // editor, so loading the row can never trigger a cascading render.
+  const [draft, setDraft] = useState<Partial<GateManifestoConfig> | null>(null);
+  const [busy, setBusy] = useState<"save" | "reset" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const base: GateManifestoConfig = saved
+    ? {
+        eyebrow: saved.eyebrow,
+        title: saved.title,
+        subtitle: saved.subtitle,
+        body: saved.body,
+        closingLabel: saved.closingLabel,
+        signature: saved.signature,
+        buttonEnabled: saved.buttonEnabled,
+        buttonLabel: saved.buttonLabel,
+        buttonHref: saved.buttonHref,
+        featuredAdEnabled: saved.featuredAdEnabled,
+        adBadge: saved.adBadge,
+        adTitle: saved.adTitle,
+        adCopy: saved.adCopy,
+        adHref: saved.adHref,
+        adCtaLabel: saved.adCtaLabel,
+      }
+    : DEFAULT_GATE_MANIFESTO;
+  const value: GateManifestoConfig = { ...base, ...(draft ?? {}) };
+
+  const setField = <K extends keyof GateManifestoConfig>(
+    key: K,
+    next: GateManifestoConfig[K],
+  ) => {
+    setDraft((prev) => ({ ...(prev ?? {}), [key]: next }));
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    setBusy("save");
+    setError(null);
+    try {
+      await save(value);
+      setDraft(null);
+      toast.success("Brand manifesto published — live visitors see it immediately");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the manifesto");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const restoreDefaults = async () => {
+    if (busy) return;
+    setBusy("reset");
+    setError(null);
+    try {
+      await reset({});
+      setDraft(null);
+      toast.success("Manifesto reset to the shipped default copy");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reset the manifesto");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const inputClass =
+    "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
+  const monoLabel =
+    "font-mono text-[10px] uppercase tracking-widest text-muted-foreground";
+
+  return (
+    <section className="glass rounded-2xl border-primary/30 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <FileText className="size-4 text-primary" />
+        Beyond The Gate · Manifesto
+        <span className="rounded-full bg-primary/15 px-2 py-0.5 font-mono text-[10px] uppercase text-primary">
+          live copy
+        </span>
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Edit the BEYOND THE GATE page copy and the bottom slot on The Grid.
+        Saving writes the backend row every visitor reads; clearing a field
+        restores its shipped default. Paragraphs in the body are separated by a
+        blank line.
+      </p>
+      <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+        status:{" "}
+        {saved === undefined
+          ? "loading…"
+          : saved.isCustom
+            ? `custom · saved ${saved.updatedAt ? new Date(saved.updatedAt).toLocaleString() : "just now"}`
+            : "shipped default copy"}
+      </p>
+
+      <div className="mt-4 space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className={monoLabel}>Eyebrow</span>
+            <input
+              value={value.eyebrow}
+              maxLength={GATE_MANIFESTO_LIMITS.eyebrow}
+              onChange={(e) => setField("eyebrow", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Title</span>
+            <input
+              value={value.title}
+              maxLength={GATE_MANIFESTO_LIMITS.title}
+              onChange={(e) => setField("title", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+        </div>
+
+        <label className="block">
+          <span className={monoLabel}>Subtitle</span>
+          <input
+            value={value.subtitle}
+            maxLength={GATE_MANIFESTO_LIMITS.subtitle}
+            onChange={(e) => setField("subtitle", e.target.value)}
+            className={inputClass}
+          />
+        </label>
+
+        <label className="block">
+          <span className={monoLabel}>Body copy (blank line = new paragraph)</span>
+          <textarea
+            value={value.body}
+            maxLength={GATE_MANIFESTO_LIMITS.body}
+            onChange={(e) => setField("body", e.target.value)}
+            rows={12}
+            className={cn(inputClass, "font-sans leading-6")}
+          />
+        </label>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className={monoLabel}>Closing line</span>
+            <input
+              value={value.closingLabel}
+              maxLength={GATE_MANIFESTO_LIMITS.closingLabel}
+              onChange={(e) => setField("closingLabel", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Signature</span>
+            <input
+              value={value.signature}
+              maxLength={GATE_MANIFESTO_LIMITS.signature}
+              onChange={(e) => setField("signature", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Bottom slot — slim manifesto button */}
+      <div className="mt-5 rounded-xl border border-border bg-card/40 p-3">
+        <label className="flex items-center gap-2 text-xs font-semibold">
+          <input
+            type="checkbox"
+            checked={value.buttonEnabled}
+            onChange={(e) => setField("buttonEnabled", e.target.checked)}
+            className="size-4 accent-[var(--primary)]"
+          />
+          Show the bottom manifesto button
+        </label>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className={monoLabel}>Button label</span>
+            <input
+              value={value.buttonLabel}
+              maxLength={GATE_MANIFESTO_LIMITS.buttonLabel}
+              onChange={(e) => setField("buttonLabel", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Button destination</span>
+            <input
+              value={value.buttonHref}
+              maxLength={GATE_MANIFESTO_LIMITS.href}
+              placeholder="/beyond-the-gate or https://…"
+              onChange={(e) => setField("buttonHref", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Featured Ad — replaces the slim button when enabled. */}
+      <div className="mt-3 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
+        <label className="flex items-center gap-2 text-xs font-semibold">
+          <input
+            type="checkbox"
+            checked={value.featuredAdEnabled}
+            onChange={(e) => setField("featuredAdEnabled", e.target.checked)}
+            className="size-4 accent-[var(--neon-2)]"
+          />
+          <Megaphone className="size-3.5 text-[var(--neon-2)]" />
+          Featured Ad in the bottom slot
+        </label>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          When enabled, this replaces the slim BEYOND THE GATE button on The
+          Grid. Leave the ad destination empty to show it without a link.
+        </p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className={monoLabel}>Ad badge</span>
+            <input
+              value={value.adBadge}
+              maxLength={GATE_MANIFESTO_LIMITS.adBadge}
+              onChange={(e) => setField("adBadge", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Ad title</span>
+            <input
+              value={value.adTitle}
+              maxLength={GATE_MANIFESTO_LIMITS.adTitle}
+              onChange={(e) => setField("adTitle", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+        </div>
+        <label className="mt-3 block">
+          <span className={monoLabel}>Ad copy</span>
+          <textarea
+            value={value.adCopy}
+            maxLength={GATE_MANIFESTO_LIMITS.adCopy}
+            rows={2}
+            onChange={(e) => setField("adCopy", e.target.value)}
+            className={inputClass}
+          />
+        </label>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className={monoLabel}>Ad destination</span>
+            <input
+              value={value.adHref}
+              maxLength={GATE_MANIFESTO_LIMITS.href}
+              placeholder="https://… (optional)"
+              onChange={(e) => setField("adHref", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Ad button label</span>
+            <input
+              value={value.adCtaLabel}
+              maxLength={GATE_MANIFESTO_LIMITS.adCtaLabel}
+              onChange={(e) => setField("adCtaLabel", e.target.value)}
+              className={inputClass}
+            />
+          </label>
+        </div>
+      </div>
+
+      {error && (
+        <p className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 font-mono text-[11px] text-destructive">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() => void submit()}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+        >
+          {busy === "save" ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <Save className="size-3.5" />
+          )}
+          {busy === "save" ? "Publishing…" : "Publish manifesto"}
+        </button>
+        <button
+          type="button"
+          disabled={busy !== null}
+          onClick={() => void restoreDefaults()}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 font-mono text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-40"
+        >
+          {busy === "reset" ? (
+            <Loader2 className="size-3.5 animate-spin" />
+          ) : (
+            <RotateCcw className="size-3.5" />
+          )}
+          Reset to default
+        </button>
+      </div>
     </section>
   );
 }

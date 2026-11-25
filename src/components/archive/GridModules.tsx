@@ -1,11 +1,7 @@
-import { AudioSettings } from "@/components/archive/AudioSettings";
 import { GridHub } from "@/components/archive/GridHub";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
-import {
-  DailyPinRedeem,
-  ProPanel,
-} from "@/components/archive/SettingsHub";
+import { ProPanel } from "@/components/archive/SettingsHub";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
 import { useMutation, useQuery } from "convex/react";
@@ -16,7 +12,6 @@ import {
   KeyRound,
   Link2,
   Loader2,
-  Radio,
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
@@ -31,10 +26,6 @@ import { toast } from "sonner";
  * new tile can never fall through to the 404 sector page.
  */
 const MODULE_TITLES: Record<string, { title: string; blurb: string }> = {
-  audio: {
-    title: "Audio Command",
-    blurb: "Background ambience, interface FX and per-surface mixing.",
-  },
   logs: {
     title: "System Logs",
     blurb: "Notification delivery and broadcast beacon status.",
@@ -90,12 +81,6 @@ export function GridModulePage() {
         <p className="font-mono text-xs text-muted-foreground">{meta.blurb}</p>
       </header>
 
-      {key === "audio" && (
-        <>
-          <MaxRadio />
-          <AudioSettings />
-        </>
-      )}
       {key === "logs" && (
         <>
           <NotificationEngine />
@@ -106,23 +91,6 @@ export function GridModulePage() {
       {key === "analytics" && <AnalyticsPanel />}
       {key === "api" && <ApiIntegrationPanel />}
     </div>
-  );
-}
-
-/** Audio Command: the shared-broadcast panel from the sound system. */
-function MaxRadio() {
-  return (
-    <section className="glass rounded-2xl p-4">
-      <div className="mb-1 flex items-center gap-2">
-        <Radio className="size-4 text-primary" />
-        <h2 className="text-base font-semibold">Broadcast routing</h2>
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Ambience and interface FX are mixed per surface (desktop grid, rails,
-        mobile). Toggle them below — changes apply immediately and survive a
-        refresh.
-      </p>
-    </section>
   );
 }
 
@@ -149,8 +117,7 @@ function PinHub() {
           PIN.
         </p>
       </section>
-      <ProPanel unlocked={!!me.proUnlocked} />
-      <DailyPinRedeem isPremium={!!me.isPremium} />
+      <ProPanel unlocked={!!me.isProActive} />
     </>
   );
 }

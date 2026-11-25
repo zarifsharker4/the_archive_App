@@ -81,9 +81,20 @@ const schema = defineSchema(
       // Set the moment a single-use referral token is redeemed; the PIN is
       // then required before the Upside Down opens.
       proUnlocked: v.optional(v.boolean()),
-      // End of a time-limited Premium grant (a Pro PIN for 1 day, 3 days, …).
-      // Absent means the grant never lapses.
+      // End of a time-limited Premium grant. A Daily / One-Time PIN sets this
+      // to the end of the UTC day it was redeemed on. Absent on a permanent
+      // One-Time Link grant, which never lapses.
       proExpiresAt: v.optional(v.number()),
+      // Persisted Standard <-> Premium switch. Absent means Premium, so every
+      // legacy Pro row keeps its access. A member who chooses Standard keeps
+      // the grant but parks the Pro toolset until Premium is selected again.
+      proMode: v.optional(v.union(v.literal("standard"), v.literal("premium"))),
+      // What granted the live entitlement: a permanent link, a day-scoped PIN,
+      // or Dungeon Master ownership. Presentation + audit only; every gate
+      // reads `proUnlocked` / `proExpiresAt` / `proMode`.
+      proSource: v.optional(v.string()),
+      // Epoch ms the current grant was applied (distinct from row creation).
+      proGrantedAt: v.optional(v.number()),
 
       // ── Dual authentication: account login PIN ───────────────────────
       // A 4-digit PIN that is a full sign-in credential for this account
@@ -457,6 +468,32 @@ const schema = defineSchema(
       bytes: v.number(),
       uploadedAt: v.number(),
       uploadedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
+    // ── Beyond The Gate manifesto master (Master Controls) ─────────────
+    // One optional row, keyed `beyond-the-gate.manifesto`. It holds the
+    // editable manifesto copy plus the bottom slot's button/featured-ad
+    // configuration. The public `/beyond-the-gate` page and The Grid's bottom
+    // slot read it without a session; only a Dungeon Master can write it.
+    gateManifesto: defineTable({
+      key: v.string(),
+      eyebrow: v.string(),
+      title: v.string(),
+      subtitle: v.string(),
+      body: v.string(),
+      closingLabel: v.string(),
+      signature: v.string(),
+      buttonEnabled: v.boolean(),
+      buttonLabel: v.string(),
+      buttonHref: v.string(),
+      featuredAdEnabled: v.boolean(),
+      adBadge: v.string(),
+      adTitle: v.string(),
+      adCopy: v.string(),
+      adHref: v.string(),
+      adCtaLabel: v.string(),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
     }).index("by_key", ["key"]),
 
     // ── Footer credits (Master Controls) ────────────────────────────────

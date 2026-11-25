@@ -18,7 +18,6 @@
 export const HIDDEN_MODULES: readonly string[] = [
   "cerebro", // Cerebro Studio
   "voice", // Voice Notebook
-  "audio", // Audio Command
   "users", // User Directory
   "community", // Community (Forums remains the public board)
   "radar", // Radar Drop

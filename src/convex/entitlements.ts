@@ -1,17 +1,23 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { query } from "./_generated/server";
-import { entitlementOf } from "../lib/entitlements";
+import {
+  entitlementOf,
+  type EntitlementTier,
+  type ProMode,
+  type ProSource,
+} from "../lib/entitlements";
 import { isQuarantined, requireUser, type AuthedCtx } from "./util";
 
 /**
- * Server-side Pro entitlement.
+ * Server-side Pro entitlement — the authority for the whole Pro tier.
  *
- * Pro tools (3D Studio, the Voice Notebook, Harrington AI) must
- * never be opened by flipping a client-side flag. Two things enforce that:
+ * Pro tools (Cerebro Studio, Voice Notebook, Harrington AI) must never be
+ * opened by flipping a client-side flag. Two things enforce that:
  *
- *   - `proStatus` is the only tier the UI is allowed to trust. It is computed
- *     from the users row on every read, so a guest session, a revoked account
- *     or a row without `proUnlocked` all resolve to `isPro: false`.
+ *   - `proStatus` is the only tier shape the UI is allowed to trust. It is
+ *     computed from the users row on every read, so a guest without a PIN, a
+ *     revoked account, a lapsed day-scoped grant or an account parked in
+ *     Standard mode all resolve to `isPro: false`.
  *   - `requirePro` is the gate every Pro-only backend function calls. A client
  *     that renders the studio anyway still cannot read or write Pro data.
  */
@@ -20,24 +26,39 @@ export type ProLockReason =
   | "signed_out"
   | "guest"
   | "revoked"
+  | "expired"
+  | "standard"
   | "locked"
   | "pro"
   | "owner";
 
 export interface ProStatus {
   signedIn: boolean;
+  /** The live grant exists (permanent link, active PIN window or owner). */
+  isEntitled: boolean;
+  /** Pro tools may run: entitled and currently in Premium mode. */
   isPro: boolean;
+  /** Alias kept for older components: the live grant itself. */
   isPremium: boolean;
   isGuest: boolean;
-  tier: "free" | "pro" | "co-owner" | "master";
+  isTemporary: boolean;
+  expiresAt: number | null;
+  proMode: ProMode;
+  source: ProSource;
+  tier: EntitlementTier;
   reason: ProLockReason;
 }
 
 const SIGNED_OUT: ProStatus = {
   signedIn: false,
+  isEntitled: false,
   isPro: false,
   isPremium: false,
   isGuest: false,
+  isTemporary: false,
+  expiresAt: null,
+  proMode: "standard",
+  source: "none",
   tier: "free",
   reason: "signed_out",
 };
@@ -57,21 +78,37 @@ export const proStatus = query({
     if (!user || isQuarantined(user)) return SIGNED_OUT;
 
     const entitlement = entitlementOf(user);
+    const now = Date.now();
+    const expired =
+      !!user.proUnlocked &&
+      !user.premiumRevokedAt &&
+      typeof user.proExpiresAt === "number" &&
+      user.proExpiresAt <= now;
+
     const reason: ProLockReason = entitlement.isPro
       ? entitlement.tier === "master"
         ? "owner"
         : "pro"
-      : entitlement.isGuest
-        ? "guest"
-        : user.premiumRevokedAt
-          ? "revoked"
-          : "locked";
+      : entitlement.isEntitled && entitlement.proMode === "standard"
+        ? "standard"
+        : expired
+          ? "expired"
+          : entitlement.isGuest
+            ? "guest"
+            : user.premiumRevokedAt
+              ? "revoked"
+              : "locked";
 
     return {
       signedIn: true,
+      isEntitled: entitlement.isEntitled,
       isPro: entitlement.isPro,
       isPremium: entitlement.isPremium,
       isGuest: entitlement.isGuest,
+      isTemporary: entitlement.isTemporary,
+      expiresAt: entitlement.expiresAt,
+      proMode: entitlement.proMode,
+      source: entitlement.source,
       tier: entitlement.tier,
       reason,
     };
@@ -86,10 +123,25 @@ export async function requirePro(ctx: AuthedCtx) {
   const { userId, user } = await requireUser(ctx);
   const entitlement = entitlementOf(user);
   if (!entitlement.isPro) {
+    if (entitlement.isEntitled && entitlement.proMode === "standard") {
+      throw new Error(
+        "Pro is entitled on this account but Standard mode is selected. Switch to Premium in Settings to use Pro tools.",
+      );
+    }
+    if (
+      user.proUnlocked &&
+      !user.premiumRevokedAt &&
+      typeof user.proExpiresAt === "number" &&
+      user.proExpiresAt <= Date.now()
+    ) {
+      throw new Error(
+        "Today's temporary Pro access has ended. Redeem a fresh One-Time / Daily PIN or a permanent One-Time Link to use Pro tools again.",
+      );
+    }
     throw new Error(
       entitlement.isGuest
-        ? "Pro tools require a registered account with an active Premium entitlement. Guest sessions cannot unlock them."
-        : "Pro access required. Unlock Premium with a referral link or today's daily PIN first.",
+        ? "Pro tools require an active Premium entitlement. Guests can redeem today's One-Time / Daily PIN for temporary access, or create a full account for a permanent One-Time Link."
+        : "Pro access required. Redeem a permanent One-Time Link or today's One-Time / Daily PIN first.",
     );
   }
   return { userId, user, entitlement };

@@ -1,17 +1,33 @@
 import { useQuery } from "convex/react";
-import { ArrowLeft, AudioLines, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  AudioLines,
+  Megaphone,
+  Pause,
+  Play,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api } from "@/convex/_generated/api";
+import {
+  DEFAULT_GATE_MANIFESTO,
+  isExternalHref,
+  type GateManifestoConfig,
+} from "@/lib/gate-manifesto";
 import { cn } from "@/lib/utils";
 
 /**
- * The packaged fallback. `public/audio/golden-brown.mp3` is served from
- * `/audio/golden-brown.mp3` on web and resolves inside the Capacitor /
- * Electron bundle without a network request. When neither the uploaded master
- * nor this file exists, the page says so — it never throws.
+ * Packaged fallbacks, in order. `golden-brown.mp3` is the preferred master when
+ * an operator drops it into `public/audio`; `ambient-drone.mp3` ships with the
+ * repo, so the page always has a playable track even before a Master upload.
  */
-const FALLBACK_SRC = "/audio/golden-brown.mp3";
+const FALLBACK_SOURCES = [
+  "/audio/golden-brown.mp3",
+  "/audio/ambient-drone.mp3",
+] as const;
 
 type PlaybackState =
   | "loading"
@@ -21,35 +37,128 @@ type PlaybackState =
   | "missing"
   | "error";
 
+type ManifestoConfig = GateManifestoConfig & {
+  isCustom?: boolean;
+  updatedAt?: number | null;
+};
+
+/** A safe destination renderer: internal routes use the router, external URLs
+ *  open in a new tab with `noopener`, and an empty href renders nothing. */
+function SlotLink({
+  href,
+  className,
+  children,
+}: {
+  href: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  if (!href) return <span className={className}>{children}</span>;
+  if (isExternalHref(href)) {
+    return (
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={className}
+      >
+        {children}
+      </a>
+    );
+  }
+  return (
+    <Link to={href} className={className}>
+      {children}
+    </Link>
+  );
+}
+
 /**
- * The slim launcher that sits at the very bottom of The Grid.
+ * The bottom slot under The Grid.
  *
- * Deliberately low: one short row of tracking-out mono type, not a card — the
- * manifesto is the destination, this is only the door.
+ * Default: the slim `BEYOND THE GATE` manifesto button. When the Dungeon
+ * Master enables a Featured Ad in Master Controls, that ad replaces the button
+ * in the same slot. Both layouts collapse to a single column on phones, use
+ * `min-w-0` and truncation, and can never overflow their container.
  */
 export function BeyondTheGateButton({ className }: { className?: string }) {
+  const query = useQuery(api.gateManifesto.get);
+  const config: ManifestoConfig = query ?? DEFAULT_GATE_MANIFESTO;
+
+  if (config.featuredAdEnabled) {
+    return (
+      <div
+        className={cn(
+          "flex w-full min-w-0 flex-col gap-3 rounded-xl border border-[var(--neon-2)]/40 bg-gradient-to-r from-[var(--neon-2)]/10 via-card/60 to-card/40 p-3 sm:flex-row sm:items-center",
+          className,
+        )}
+        aria-label="Featured slot"
+      >
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-[var(--neon-2)]/50 bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
+            <Megaphone className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              {config.adBadge && (
+                <span className="rounded-full bg-[var(--neon-2)]/15 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--neon-2)]">
+                  {config.adBadge}
+                </span>
+              )}
+              <p className="min-w-0 truncate text-sm font-semibold">
+                {config.adTitle}
+              </p>
+            </div>
+            {config.adCopy && (
+              <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                {config.adCopy}
+              </p>
+            )}
+          </div>
+        </div>
+        {config.adHref && (
+          <SlotLink
+            href={config.adHref}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--neon-2)]/50 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20"
+          >
+            {config.adCtaLabel || "Open"}
+            <ArrowUpRight className="size-3.5" aria-hidden />
+          </SlotLink>
+        )}
+      </div>
+    );
+  }
+
+  if (!config.buttonEnabled) return null;
+
   return (
-    <Link
-      to="/beyond-the-gate"
+    <SlotLink
+      href={config.buttonHref || DEFAULT_GATE_MANIFESTO.buttonHref}
       className={cn(
         "flex h-9 items-center justify-center gap-2 rounded-lg border border-border/80 bg-card/40 px-4 font-mono text-[10px] font-bold uppercase tracking-[0.35em] text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary",
         className,
       )}
     >
       <AudioLines className="size-3.5 shrink-0" aria-hidden />
-      Beyond the Gate
-    </Link>
+      <span className="truncate">
+        {config.buttonLabel || DEFAULT_GATE_MANIFESTO.buttonLabel}
+      </span>
+    </SlotLink>
   );
 }
 
 /**
- * BEYOND THE GATE — the brand manifesto, read with the owner's music file
- * playing underneath it.
+ * BEYOND THE GATE — the editable brand manifesto, read with the owner's music
+ * file playing underneath it.
+ *
+ * Copy resolution: the `gateManifesto` row saved in Master Controls wins; with
+ * no row (or before it loads) the shipped defaults render, so the page is never
+ * blank.
  *
  * Audio resolution, in order:
  *   1. The master uploaded from Master Controls → "Beyond The Gate Music File"
  *      (Convex Storage, public read, so guests hear it too).
- *   2. The packaged `/audio/golden-brown.mp3`, when that file is present.
+ *   2. Packaged `/audio/golden-brown.mp3`, then `/audio/ambient-drone.mp3`.
  *   3. Nothing — the page states plainly that no track is available.
  *
  * Playback rules:
@@ -64,6 +173,9 @@ export function BeyondTheGateButton({ className }: { className?: string }) {
  */
 export function BeyondTheGatePage() {
   const cloud = useQuery(api.gateMusic.get);
+  const manifestoQuery = useQuery(api.gateManifesto.get);
+  const config: ManifestoConfig = manifestoQuery ?? DEFAULT_GATE_MANIFESTO;
+
   const remoteUrl = cloud?.url ?? null;
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [state, setState] = useState<PlaybackState>("loading");
@@ -71,7 +183,7 @@ export function BeyondTheGatePage() {
   const [usingFallback, setUsingFallback] = useState(true);
 
   useEffect(() => {
-    const candidates = [remoteUrl, FALLBACK_SRC].filter(
+    const candidates = [remoteUrl, ...FALLBACK_SOURCES].filter(
       (value): value is string => typeof value === "string" && value.length > 0,
     );
 
@@ -83,19 +195,29 @@ export function BeyondTheGatePage() {
 
     let disposed = false;
     let index = 0;
+    // Guards the error-event / play() race so a 404 on the preferred packaged
+    // track advances exactly once and never skips the playable fallback.
+    let errorIndexHandled = -1;
 
     const onPlaying = () => {
       if (!disposed) setState("playing");
     };
     const onPause = () => {
-      if (!disposed) setState((prev) => (prev === "error" || prev === "missing" ? prev : "paused"));
+      if (!disposed) {
+        setState((prev) =>
+          prev === "error" || prev === "missing" ? prev : "paused",
+        );
+      }
     };
-    const onError = () => {
-      if (disposed) return;
+    const failCandidate = () => {
+      if (disposed || errorIndexHandled === index) return;
+      errorIndexHandled = index;
       // This candidate cannot be decoded or fetched — move to the next one.
       index += 1;
       void startCandidate(index);
     };
+
+    const onError = () => failCandidate();
 
     const gestureEvents = [
       "pointerdown",
@@ -128,8 +250,7 @@ export function BeyondTheGatePage() {
         // A decode/fetch failure is reported by the element's own error event;
         // a blocked autoplay policy leaves `audio.error` null.
         if (audio.error) {
-          index += 1;
-          void startCandidate(index);
+          failCandidate();
         } else {
           setState("blocked");
         }
@@ -208,7 +329,7 @@ export function BeyondTheGatePage() {
   const trackLabel =
     remoteUrl && !usingFallback
       ? (cloud?.fileName ?? "Beyond The Gate track")
-      : "Golden Brown";
+      : "Ambient Drone";
 
   const status =
     state === "playing"
@@ -227,6 +348,11 @@ export function BeyondTheGatePage() {
 
   const missing = state === "missing" || state === "error";
 
+  const paragraphs = (config.body || DEFAULT_GATE_MANIFESTO.body)
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+
   return (
     <div className="min-h-dvh bg-background text-foreground">
       {/* Minimal audio control bar — play / pause / mute plus the live status. */}
@@ -244,7 +370,11 @@ export function BeyondTheGatePage() {
             type="button"
             onClick={togglePlayback}
             disabled={missing}
-            aria-label={state === "playing" ? "Pause the manifesto track" : "Play the manifesto track"}
+            aria-label={
+              state === "playing"
+                ? "Pause the manifesto track"
+                : "Play the manifesto track"
+            }
             className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-card/60 text-foreground transition-colors hover:border-primary/60 hover:text-primary disabled:opacity-40"
           >
             {state === "playing" ? (
@@ -257,7 +387,9 @@ export function BeyondTheGatePage() {
             type="button"
             onClick={toggleMute}
             disabled={missing}
-            aria-label={muted ? "Unmute the manifesto track" : "Mute the manifesto track"}
+            aria-label={
+              muted ? "Unmute the manifesto track" : "Mute the manifesto track"
+            }
             aria-pressed={muted}
             className={cn(
               "flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-card/60 transition-colors hover:border-primary/60 hover:text-primary disabled:opacity-40",
@@ -283,71 +415,26 @@ export function BeyondTheGatePage() {
 
       <article className="mx-auto w-full max-w-2xl px-5 pb-24 pt-10 sm:px-8">
         <p className="font-mono text-[10px] uppercase tracking-[0.4em] text-primary/80">
-          The Archive
+          {config.eyebrow}
         </p>
         <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
-          BEYOND THE GATE
+          {config.title}
         </h1>
         <p className="mt-2 font-mono text-[11px] leading-5 text-muted-foreground">
-          At the ICT lab / when the gates were shut and nothing could cross
+          {config.subtitle}
         </p>
 
         <div className="mt-8 space-y-5 text-[15px] leading-7 text-foreground/85">
-          <p>Dear reader,</p>
+          {paragraphs.map((paragraph, index) => (
+            <p key={`${index}-${paragraph.slice(0, 24)}`}>{paragraph}</p>
+          ))}
 
-          <p>
-            I started building The Archive because of a situation that
-            frustrated me more than almost anything else. I was sitting in an
-            ICT lab—or at a computer that was not mine—with work I had made
-            right in front of me. I just wanted to send that file or useful
-            thing over to my own device. To do it cleanly, I needed a social
-            media account or chat app I usually use. Yet on that machine, inside
-            that lab, those sites were blocked, signed out, or out of reach when
-            I needed them most.
-          </p>
-
-          <p>
-            Being stuck like that is exhausting. Your own work is sitting right
-            there on the screen, you know it belongs to you, and still you
-            cannot easily bring it to your own device because an outside
-            platform is in the way. A blocked network, a missing login, or an
-            awkward step stops something simple before it even starts.
-          </p>
-
-          <p>
-            One day, hitting that same wall again, I thought about building an
-            archive. Not a noisy social feed full of distractions, and not
-            another place where useful work gets buried. I wanted a space I
-            could reach and shape myself, keep my files and notes in order,
-            connect the tools I actually use, and get things done without
-            depending on a blocked site first.
-          </p>
-
-          <p>
-            At first it was only an idea born out of annoyance. Then came the
-            late nights—testing things on my own, fixing bugs, changing what did
-            not work, and pushing updates step by step until it was actually
-            live and usable.
-          </p>
-
-          <p>
-            I did not build this to chase crowds or copy loud websites. I wanted
-            something calmer, more direct, and built around real utility rather
-            than empty polish. Every time a rough idea turned into something I
-            could actually open and use, that old lab wall felt a little less
-            heavy.
-          </p>
-
-          <p>
-            Whenever you find yourself blocked by a restricted network or a
-            broken transfer while trying to move your own work forward, you will
-            already understand why this exists.
-          </p>
-
-          <p>And that&apos;s why The Archive came live.</p>
-
-          <p className="pt-2">Yours,</p>
-          <p className="font-semibold text-foreground">The Archive</p>
+          {config.closingLabel && (
+            <p className="pt-2">{config.closingLabel}</p>
+          )}
+          {config.signature && (
+            <p className="font-semibold text-foreground">{config.signature}</p>
+          )}
         </div>
 
         <div className="mt-10 border-t border-border/60 pt-5">

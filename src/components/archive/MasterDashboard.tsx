@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { HellfirePanel } from "@/components/archive/HellfirePanel";
 import { LighthouseBeacon } from "@/components/archive/LighthouseBeacon";
 import {
+  BeyondGateManifestoCard,
   BeyondGateMusicCard,
   DeploymentResetCard,
   FooterCreditsCard,
@@ -127,6 +128,7 @@ export function MasterDashboard() {
       <MasterKeySection />
       <LogoManager />
       <FooterCreditsCard />
+      <BeyondGateManifestoCard />
       <BeyondGateMusicCard />
       <DeploymentResetCard />
       <HellfirePanel />
@@ -271,9 +273,9 @@ export function MasterDashboard() {
           </h2>
         </div>
         <p className="mb-4 text-xs text-muted-foreground">
-          Lifetime Premium members who redeemed either a singular referral link or the
-          daily rotating 4-digit PIN. Use \"Revoke\" to instantly cancel their membership
-          and demote them back to @guest status.
+          Active Premium members: lifetime One-Time Link grants and today&apos;s
+          temporary PIN grants. A PIN grant expires on its own at the end of
+          the UTC day; use &quot;Revoke&quot; to cancel a lifetime grant immediately.
         </p>
 
         {error && (
@@ -361,18 +363,20 @@ export function MasterDashboard() {
         </div>
         <ul className="mt-2 space-y-1.5 text-xs text-muted-foreground">
           <li>
-            • <strong className="text-foreground">Singular Referral Link</strong> →
-            One-on-one sharing. Single-use token. Each link dies the moment it is redeemed.
+            • <strong className="text-foreground">One-Time Link</strong> →
+            One-on-one sharing. Single-use token that grants permanent /
+            lifetime Pro and dies the moment it is redeemed.
           </li>
           <li>
-            • <strong className="text-foreground">4-Digit Daily PIN</strong> →
-            Broadcast for mass sharing. Rotates automatically every 24 hours. Easy to
-            remember and enter for fast verification.
+            • <strong className="text-foreground">One-Time / Daily PIN</strong> →
+            Batch / group sharing. The PIN lives for 24 hours; each redemption
+            grants Pro only for that recipient&apos;s UTC day and then reverts
+            to Standard automatically. Guest sessions can redeem it.
           </li>
           <li>
-            • <strong className="text-foreground">Lifetime Premium</strong> →
-            Both methods instantly unlock Lifetime Premium Status (isPremium: true).
-            Revoke anytime from this dashboard.
+            • <strong className="text-foreground">Standard / Premium switch</strong> →
+            Members park or resume the Pro toolset from Settings without losing
+            their entitlement. Day-scoped grants still expire on schedule.
           </li>
         </ul>
       </section>

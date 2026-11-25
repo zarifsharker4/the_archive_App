@@ -638,6 +638,12 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="reserve" element={<ReservePage />} />
                 {/* Nina Project — the module's permanent home. */}
                 <Route path="nina" element={<GhostInboxPage />} />
+                {/* The retired Audio Command module has no surface anymore;
+                    a stale bookmark lands back on The Grid cleanly. */}
+                <Route
+                  path="modules/audio"
+                  element={<Navigate to="/dashboard" replace />}
+                />
                 {/* Every Grid tile resolves to a mounted view. */}
                 <Route path="modules/:module" element={<GridModulePage />} />
                 <Route path="users" element={<UserDirectoryPage />} />
@@ -646,7 +652,6 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="ghost-inbox" element={<Navigate to="/dashboard/nina" replace />} />
                 <Route path="cerebro" element={<Navigate to="/dashboard/tools/cerebro" replace />} />
                 <Route path="vfx" element={<Navigate to="/dashboard/tools/cerebro" replace />} />
-                <Route path="audio" element={<Navigate to="/dashboard/modules/audio" replace />} />
                 <Route path="logs" element={<Navigate to="/dashboard/modules/logs" replace />} />
                 <Route path="pin" element={<Navigate to="/dashboard/modules/pin" replace />} />
                 <Route path="analytics" element={<Navigate to="/dashboard/modules/analytics" replace />} />

@@ -7,6 +7,7 @@ import {
   query,
   type MutationCtx,
 } from "./_generated/server";
+import { entitlementOf, type ProMode } from "../lib/entitlements";
 import {
   OWNER_EMAIL,
   OWNER_EMAILS,
@@ -435,6 +436,25 @@ export function proActive(
   return proExpiresAt === undefined || proExpiresAt > now;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * End of the current UTC day, exclusive (midnight UTC next day).
+ *
+ * Temporary Pro from a One-Time / Daily PIN is day-scoped: it never rolls into
+ * tomorrow, so an expired grant automatically resolves back to Standard the
+ * moment the server reads the row after midnight UTC. Convex queries do not
+ * fire on the clock, so the client also ticks locally at `proExpiresAt`.
+ */
+export function endOfUtcDay(now = Date.now()): number {
+  const date = new Date(now);
+  return Date.UTC(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate() + 1,
+  );
+}
+
 export function tierOf(user: {
   tag?: string;
   isAnonymous?: boolean;
@@ -444,8 +464,16 @@ export function tierOf(user: {
   premiumRevokedAt?: number;
   proExpiresAt?: number;
 }): AccountTier {
-  // A guest session is a throwaway identity: it never holds a paid tier.
-  if (isGuestUser(user)) return "free";
+  // A guest session may hold a day-scoped PIN grant, but never a permanent
+  // One-Time Link grant (redemption enforces that server-side).
+  if (isGuestUser(user)) {
+    const temporaryGuestPro =
+      !!user.proUnlocked &&
+      !user.premiumRevokedAt &&
+      typeof user.proExpiresAt === "number" &&
+      proActive(user.proExpiresAt);
+    return temporaryGuestPro ? "pro" : "free";
+  }
   if (isOwnerTag(user.tag)) return "master";
   if (user.isSecondaryOwner || user.role === "secondary_owner") return "co-owner";
   if (user.premiumRevokedAt) return "free";
@@ -467,13 +495,11 @@ export const me = query({
   args: {},
   handler: async (ctx) => {
     const { user } = await requireUser(ctx);
-    // Guests are never premium, even if a stale row still says `proUnlocked`.
+    // Guests may hold a temporary PIN grant; a stale permanent guest grant is
+    // ignored by `entitlementOf`, which requires an expiry for guest access.
     const guest = isGuestUser(user);
-    const premium =
-      !guest &&
-      !!user.proUnlocked &&
-      !user.premiumRevokedAt &&
-      proActive(user.proExpiresAt);
+    const entitlement = entitlementOf(user);
+    const premium = entitlement.isPremium;
     return {
       ownerId: user._id,
       tag: user.tag ?? null,
@@ -482,13 +508,52 @@ export const me = query({
       tier: tierOf(user),
       isSecondaryOwner: tierOf(user) === "co-owner",
       hasProPin: !!user.proPinHash,
+      // `proUnlocked` keeps its legacy meaning for older screens: a live grant.
       proUnlocked: premium || isOwner(user),
       isPremium: premium,
-      // End of a timed Pro PIN grant; null means permanent access.
-      proExpiresAt: premium ? (user.proExpiresAt ?? null) : null,
+      // Effective access: entitled *and* currently in Premium mode.
+      isProActive: entitlement.isPro,
+      isTemporary: entitlement.isTemporary,
+      proMode: entitlement.proMode,
+      proSource: entitlement.source,
+      // End of a temporary PIN grant; null means permanent / owner access.
+      proExpiresAt: premium && !isOwner(user) ? (user.proExpiresAt ?? null) : null,
       hasDailyPin: !!user.dailyPinHash,
       dailyPinLastRotated: user.dailyPinLastRotated ?? null,
     };
+  },
+});
+
+/**
+ * Persist the Standard <-> Premium switch for the signed-in account.
+ *
+ * Selecting Premium requires a live grant (permanent link, active PIN window
+ * or owner). Selecting Standard keeps the grant but parks the Pro toolset, so
+ * a member can browse the free product without losing their entitlement.
+ * Returns a structured result instead of throwing so the switcher can render
+ * the reason inline.
+ */
+export const setProMode = mutation({
+  args: { mode: v.union(v.literal("standard"), v.literal("premium")) },
+  handler: async (
+    ctx,
+    { mode },
+  ): Promise<
+    | { ok: true; mode: ProMode }
+    | { ok: false; error: string }
+  > => {
+    const { userId, user } = await requireUser(ctx);
+    const entitlement = entitlementOf(user);
+    if (mode === "premium" && !entitlement.isEntitled) {
+      return {
+        ok: false,
+        error: isGuestUser(user)
+          ? "Guest sessions need today's One-Time / Daily PIN before Premium can be selected."
+          : "No active Pro entitlement on this account. Redeem a One-Time Link or today's PIN first.",
+      };
+    }
+    await ctx.db.patch(userId, { proMode: mode });
+    return { ok: true, mode };
   },
 });
 
@@ -536,6 +601,10 @@ export const masterResetUserPins = mutation({
     if (what === "pro" || what === "all") {
       patch.proPinHash = undefined;
       patch.proUnlocked = false;
+      patch.proExpiresAt = undefined;
+      patch.proMode = undefined;
+      patch.proSource = undefined;
+      patch.proGrantedAt = undefined;
     }
     await ctx.db.patch(userId, patch);
     return { ok: true, cleared: what, targetTag: target.tag ?? null };
@@ -596,55 +665,41 @@ export const generateDailyPin = mutation({
     }
 
     const now = Date.now();
-    const DAY_MS = 24 * 60 * 60 * 1000;
     const lastRotated = user.dailyPinLastRotated ?? 0;
-    const needsRotation = !user.dailyPinHash || now - lastRotated >= DAY_MS;
+    // Every explicit call mints a fresh broadcast PIN. The PIN itself stays
+    // valid for 24 hours; access granted by redeeming it is day-scoped.
+    const pin = randomDailyPin();
+    const dayEnd = endOfUtcDay(now);
+    await ctx.db.patch(userId, {
+      dailyPinHash: makeDailyPinHash(pin),
+      dailyPinLastRotated: now,
+    });
 
-    let pinHash: string;
-    let pin: string;
-    let expiresAt: number;
-
-    if (needsRotation) {
-      pin = randomDailyPin();
-      pinHash = makeDailyPinHash(pin);
-      expiresAt = now + DAY_MS;
-      await ctx.db.patch(userId, {
-        dailyPinHash: pinHash,
-        dailyPinLastRotated: now,
-      });
-    } else {
-      if (!user.dailyPinHash) {
-        throw new Error("No daily PIN configured");
-      }
-      pinHash = user.dailyPinHash;
-      pin = randomDailyPin();
-      pinHash = makeDailyPinHash(pin);
-      expiresAt = now + DAY_MS;
-      await ctx.db.patch(userId, {
-        dailyPinHash: pinHash,
-        dailyPinLastRotated: now,
-      });
-    }
-
-    const token = pin;
     const existingDaily = await ctx.db
       .query("referrals")
-      .withIndex("by_daily_pin", (q) => q.eq("dailyPin", token))
+      .withIndex("by_daily_pin", (q) => q.eq("dailyPin", pin))
       .first();
 
     if (!existingDaily) {
       await ctx.db.insert("referrals", {
-        token: tokenHash(token),
+        token: tokenHash(pin),
         createdBy: userId,
         createdTag: user.tag ?? OWNER_TAG,
         createdAt: now,
         isDailyPin: true,
-        dailyPin: token,
-        expiresAt,
+        dailyPin: pin,
+        // The PIN can be shared into tomorrow, but every redemption grants
+        // only the remainder of that recipient's UTC day.
+        expiresAt: now + DAY_MS,
       });
     }
 
-    return { pin, expiresAt, rotated: needsRotation || true };
+    return {
+      pin,
+      expiresAt: now + DAY_MS,
+      grantsUntil: dayEnd,
+      rotated: lastRotated > 0,
+    };
   },
 });
 
@@ -656,7 +711,6 @@ export const getDailyPinState = query({
     if (!isOwner(user)) return null;
 
     const now = Date.now();
-    const DAY_MS = 24 * 60 * 60 * 1000;
     const lastRotated = user.dailyPinLastRotated ?? 0;
     const expiresAt = lastRotated + DAY_MS;
     const remainingMs = Math.max(0, expiresAt - now);
@@ -693,28 +747,40 @@ export const getDailyPinState = query({
 
 /** Redemption outcomes are plain values, never thrown error envelopes. */
 export type RedeemResult =
-  | { ok: true; method: "daily_pin" | "referral_link"; needsPinSetup?: boolean }
+  | {
+      ok: true;
+      method: "daily_pin" | "referral_link";
+      needsPinSetup?: boolean;
+      /** Absolute end of a temporary grant; absent means lifetime access. */
+      expiresAt?: number;
+    }
   | { ok: false; error: string };
 
 /** Grant Pro on the caller's row (clearing any stale revocation marker). */
 async function grantPro(
   ctx: MutationCtx,
   userId: Doc<"users">["_id"],
-  user: Doc<"users">,
   method: "daily_pin" | "referral_link",
-  durationMs?: number,
+  expiresAt: number | undefined,
+  source: "link" | "pin",
 ): Promise<RedeemResult> {
+  const now = Date.now();
   await ctx.db.patch(userId, {
     proUnlocked: true,
     premiumRevokedAt: undefined,
-    // A timed grant carries its own expiry; a permanent one clears any expiry
-    // left behind by an earlier Pro PIN.
-    proExpiresAt: durationMs ? Date.now() + durationMs : undefined,
+    // A permanent One-Time Link clears any expiry left behind by an earlier
+    // PIN grant; a day-scoped PIN writes its absolute end instead.
+    proExpiresAt: expiresAt,
+    // A successful redemption always returns the account to Premium mode so
+    // the unlocked tools are immediately visible.
+    proMode: "premium",
+    proSource: source,
+    proGrantedAt: now,
   });
   // `needsPinSetup` is permanently deprecated: the secondary Pro-PIN barrier
   // was removed from the Pro model, so nothing ever needs setting after a
   // redemption — the field stays false purely for old-client compatibility.
-  return { ok: true, method, needsPinSetup: false };
+  return { ok: true, method, needsPinSetup: false, expiresAt };
 }
 
 /** Validate + consume today's 4-digit daily PIN against the owner row. */
@@ -729,16 +795,18 @@ async function redeemDailyPin(
     return { ok: false, error: "Daily PIN not configured by owner" };
   }
   const now = Date.now();
-  const DAY_MS = 24 * 60 * 60 * 1000;
-  const expiresAt = (owner.dailyPinLastRotated ?? 0) + DAY_MS;
-  if (now > expiresAt) {
+  const rotationEnd = (owner.dailyPinLastRotated ?? 0) + DAY_MS;
+  // Day-scoped: the grant never outlives the current UTC day, even when the
+  // PIN's own 24-hour rotation window reaches into tomorrow.
+  const expiresAt = Math.min(rotationEnd, endOfUtcDay(now));
+  if (now >= expiresAt) {
     return {
       ok: false,
       error: "The daily PIN has expired. Ask the owner for today's PIN.",
     };
   }
   if (!pinHashMatches(owner.dailyPinHash, pin)) {
-    // Not the owner's rotating PIN: try a minted Pro PIN (generateProPin).
+    // Not the owner's rotating PIN: try a minted One-Time PIN.
     return redeemIssuedPin(ctx, userId, user, pin);
   }
   const dailyTokenRow = await ctx.db
@@ -752,7 +820,7 @@ async function redeemDailyPin(
       redeemedAt: now,
     });
   }
-  return grantPro(ctx, userId, user, "daily_pin");
+  return grantPro(ctx, userId, "daily_pin", expiresAt, "pin");
 }
 
 /**
@@ -791,7 +859,9 @@ async function redeemReferralToken(
     redeemedTag: user.tag,
     redeemedAt: Date.now(),
   });
-  return grantPro(ctx, userId, user, "referral_link");
+  // Permanent / lifetime: a consumed One-Time Link never expires and can never
+  // be replayed because the row is dead from this point on.
+  return grantPro(ctx, userId, "referral_link", undefined, "link");
 }
 
 /**
@@ -836,14 +906,23 @@ async function redeemIssuedPin(
         error: "This account already redeemed that daily PIN once",
       };
     }
+    // Day-scoped: the account keeps Pro until the end of the UTC day it
+    // redeemed the PIN on (or the PIN's own window, if that ends sooner).
+    const expiresAt = Math.min(
+      row.expiresAt ?? endOfUtcDay(now),
+      endOfUtcDay(now),
+    );
+    if (expiresAt <= now) {
+      errors.push("expired");
+      continue;
+    }
     const willExhaust = used + 1 >= maxUses;
     await ctx.db.patch(row._id, {
       useCount: used + 1,
       redeemedByTags: [...(row.redeemedByTags ?? []), user.tag ?? "unknown"],
       ...(willExhaust ? { redeemedAt: now } : {}),
     });
-    const hours = row.durationHours ?? 24;
-    return grantPro(ctx, userId, user, "daily_pin", hours * 60 * 60 * 1000);
+    return grantPro(ctx, userId, "daily_pin", expiresAt, "pin");
   }
   return {
     ok: false,
@@ -868,32 +947,34 @@ export const redeemPremium = mutation({
   handler: async (ctx, { code }): Promise<RedeemResult> => {
     try {
       const { userId, user } = await requireUser(ctx);
+      const clean = code.trim();
+      const isPin = /^\d{4}$/.test(clean);
 
-      // Guests are throwaway demo sessions and can never unlock a permanent
-      // paid tier — enforced server-side so a crafted client cannot promote
-      // an anonymous account with a 4-digit PIN.
-      if (isGuestUser(user)) {
+      // Guests may redeem a day-scoped PIN so a group can share temporary Pro
+      // with a guest session. A permanent One-Time Link is deliberately not
+      // grantable to a throwaway identity that is deleted when the tab closes.
+      if (isGuestUser(user) && !isPin) {
         return {
           ok: false,
           error:
-            "Guest sessions cannot unlock Premium. Create a full account with an email address first.",
+            "A permanent One-Time Link needs a full account. Guest sessions can redeem today's 4-digit One-Time / Daily PIN for temporary Pro.",
         };
       }
-      // A lapsed Pro PIN grant must be able to redeem again, so the guard is
-      // about *live* Premium only.
-      if (
-        user.proUnlocked &&
-        !user.premiumRevokedAt &&
-        proActive(user.proExpiresAt)
-      ) {
+      // A lapsed or stale grant must be able to redeem again, so the guard is
+      // about *live* entitlement only (a permanent flag on a guest row is not
+      // a live entitlement and is overwritten by the next PIN).
+      if (entitlementOf(user).isEntitled) {
         return {
           ok: false,
-          error: "This account already has Premium access",
+          error:
+            typeof user.proExpiresAt === "number" &&
+            user.proExpiresAt > Date.now()
+              ? "This account already has temporary Pro for today"
+              : "This account already has Premium access",
         };
       }
 
-      const clean = code.trim();
-      if (/^\d{4}$/.test(clean)) {
+      if (isPin) {
         return await redeemDailyPin(ctx, userId, user, clean);
       }
       return await redeemReferralToken(ctx, userId, user, clean);
@@ -999,9 +1080,12 @@ export const listPremiumMembers = query({
         name: u.name ?? null,
         image: u.image ?? null,
         email: u.email ?? null,
-        proUnlockedAt: u._creationTime,
+        proUnlockedAt: u.proGrantedAt ?? u._creationTime,
         premiumRevokedAt: u.premiumRevokedAt ?? null,
         hasProPin: !!u.proPinHash,
+        isTemporary: typeof u.proExpiresAt === "number",
+        proExpiresAt: u.proExpiresAt ?? null,
+        proSource: u.proSource ?? null,
       }));
   },
 });
@@ -1025,6 +1109,9 @@ export const revokePremium = mutation({
       premiumRevokedAt: Date.now(),
       proUnlocked: false,
       proExpiresAt: undefined,
+      proMode: undefined,
+      proSource: undefined,
+      proGrantedAt: undefined,
     });
 
     return {

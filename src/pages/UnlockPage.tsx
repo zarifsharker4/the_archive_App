@@ -16,19 +16,24 @@ import { toast } from "sonner";
  * throw on localStorage access, and that must never surface as a failed
  * redemption — the redemption itself already succeeded by this point.
  */
-function rememberProMode() {
+function rememberProMode(expiresAt: number | null): void {
   try {
     localStorage.setItem("archive.mode", "pro");
+    localStorage.setItem(
+      "archive.pro.expiry",
+      expiresAt === null ? "lifetime" : String(expiresAt),
+    );
   } catch {
     /* private mode */
   }
 }
 
 /**
- * `/unlock?token=…` — redeems one single-use Pro referral token OR the
- * daily rotating 4-digit broadcast PIN. Both grant Lifetime Premium access.
- * Also renders a 4-digit PIN entry interface when no token is provided so
- * users can redeem the daily PIN interactively without a full page reload.
+ * `/unlock?token=…` — redeems a permanent One-Time Link OR a day-scoped
+ * One-Time / Daily PIN. A link grants lifetime Pro; a PIN grants Pro only for
+ * the current UTC day and then the account reverts to Standard automatically.
+ * Also renders a 4-digit PIN entry interface when no token is provided so a
+ * guest or member can redeem today's PIN without a full page reload.
  */
 export function UnlockPage() {
   const [params] = useSearchParams();
@@ -64,11 +69,11 @@ export function UnlockPage() {
         }
         setStatus("done");
         setMethodTyped(result.method);
-        rememberProMode();
+        rememberProMode(result.expiresAt ?? null);
         toast.success(
           result.method === "daily_pin"
-            ? "Premium unlocked via daily PIN"
-            : "Premium unlocked via referral link",
+            ? "Temporary Pro active until the end of today (UTC)"
+            : "Lifetime Premium unlocked via One-Time Link",
         );
       })
       .catch((err: unknown) => {
@@ -105,11 +110,11 @@ export function UnlockPage() {
         }
         setStatus("done");
         setMethodTyped(result.method);
-        rememberProMode();
+        rememberProMode(result.expiresAt ?? null);
         toast.success(
           result.method === "daily_pin"
-            ? "Premium unlocked via daily PIN"
-            : "Premium unlocked via referral link",
+            ? "Temporary Pro active until the end of today (UTC)"
+            : "Lifetime Premium unlocked via One-Time Link",
         );
       })
       .catch((err: unknown) => {
@@ -130,7 +135,9 @@ export function UnlockPage() {
         {/* 4-digit PIN input field — visible on both login/guest view and profile settings */}
         {!token && (
           <div className="mb-4">
-            <p className="text-sm font-semibold">Enter today's 4-digit daily PIN</p>
+            <p className="text-sm font-semibold">
+              Enter today's One-Time / Daily PIN
+            </p>
             <input
               ref={pinInputRef}
               value={pin}
@@ -142,7 +149,8 @@ export function UnlockPage() {
               className="mt-2 rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm text-center outline-none focus:border-primary"
             />
             <p className="mt-1 text-xs text-muted-foreground">
-              Submit a valid PIN to unlock Lifetime Premium instantly.
+              A valid PIN unlocks Pro for today only — it reverts to Standard
+              automatically when the day ends. Guests can use it too.
             </p>
           </div>
         )}
@@ -156,12 +164,13 @@ export function UnlockPage() {
         </div>
 
         <h1 className="text-lg font-bold tracking-tight">
-          {isDailyPin ? "Daily PIN Unlock" : "Premium Unlock"}
+          {isDailyPin ? "One-Time / Daily PIN" : "Premium Unlock"}
         </h1>
 
         {!token && (
           <p className="mt-2 text-sm text-muted-foreground">
-            Enter a referral link or today's 4-digit PIN.
+            Enter today's 4-digit PIN, or open a One-Time Link to claim
+            lifetime Pro.
           </p>
         )}
 
@@ -177,15 +186,15 @@ export function UnlockPage() {
             <p className="mt-4 flex items-center justify-center gap-2 font-mono text-xs text-primary">
               <CheckCircle2 className="size-4" />
               {method === "daily_pin"
-                ? "Daily PIN accepted. Lifetime Premium activated."
-                : "Referral link burned. Lifetime Premium activated."}
+                ? "PIN accepted. Pro is active for today and reverts to Standard at midnight UTC."
+                : "One-Time Link burned. Lifetime Premium activated."}
             </p>
             <button
               type="button"
               onClick={() => navigate("/dashboard/settings")}
               className="mt-5 w-full rounded-lg border border-primary/60 bg-primary/15 px-3 py-2.5 font-mono text-xs text-primary transition-colors hover:bg-primary/25"
             >
-              Set your 4-digit PIN →
+              Back to Settings →
             </button>
           </>
         )}
@@ -206,7 +215,7 @@ export function UnlockPage() {
         )}
 
         <p className="mt-6 font-mono text-[10px] uppercase tracking-[0.3em] text-muted-foreground">
-          the archive · lifetime premium
+          the archive · one-time link &amp; daily pin
         </p>
       </div>
     </main>

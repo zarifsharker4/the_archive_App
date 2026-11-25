@@ -64,6 +64,35 @@ ok(
 );
 const owner = entitlementOf({ tag: "@Zarif_Sarker" });
 ok("the Dungeon Master is always Pro", owner.isPro === true && owner.tier === "master");
+const guestTemp = entitlementOf({
+  isAnonymous: true,
+  proUnlocked: true,
+  proExpiresAt: Date.now() + 3_600_000,
+});
+ok(
+  "a guest with an active day-scoped PIN is temporarily Pro",
+  guestTemp.isPro === true &&
+    guestTemp.isGuest === true &&
+    guestTemp.isTemporary === true,
+);
+const guestExpired = entitlementOf({
+  isAnonymous: true,
+  proUnlocked: true,
+  proExpiresAt: Date.now() - 1_000,
+});
+ok(
+  "an expired guest PIN reverts to free automatically",
+  guestExpired.isPro === false && guestExpired.isPremium === false,
+);
+const standardMode = entitlementOf({
+  tag: "@air_pg",
+  proUnlocked: true,
+  proMode: "standard",
+});
+ok(
+  "Standard mode parks the Pro toolset without losing the grant",
+  standardMode.isEntitled === true && standardMode.isPro === false,
+);
 
 console.log("\n[2] Studio access model (Cerebro Pro suite free; others gated)");
 const cerebro = read("src/components/archive/CerebroStudio.tsx");
@@ -116,8 +145,18 @@ ok(
 );
 const referrals = read("src/convex/referrals.ts");
 ok(
-  "the server rejects a guest redemption",
-  /redeemPremium[\s\S]{0,400}isGuestUser\(user\)/.test(referrals),
+  "guests may redeem a day-scoped PIN but not a permanent One-Time Link",
+  /isGuestUser\(user\) && !isPin/.test(referrals) &&
+    /Guest sessions can redeem today's 4-digit One-Time \/ Daily PIN/.test(
+      referrals,
+    ),
+);
+ok(
+  "temporary PIN grants are capped at the end of the UTC day",
+  /endOfUtcDay/.test(referrals) &&
+    /Math\.min\(\s*row\.expiresAt \?\? endOfUtcDay\(now\),\s*endOfUtcDay\(now\)/.test(
+      referrals,
+    ),
 );
 
 console.log("\n[3] Guest accounts are swept server-side");

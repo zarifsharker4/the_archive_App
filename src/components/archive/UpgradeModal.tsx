@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router";
 import { useMutation, useQuery } from "convex/react";
 import { KeyRound, Loader2, ShieldCheck, UserX } from "lucide-react";
 import { toast } from "sonner";
@@ -22,8 +21,9 @@ import {
  * studio only re-renders once `entitlements.proStatus` reports `isPro: true`.
  * Closing the dialog changes nothing.
  *
- * Guests are told plainly that a throwaway session cannot hold Premium — the
- * server rejects their redemption too, so this is a mirror, not a gate.
+ * Guests may redeem a day-scoped One-Time / Daily PIN (the server accepts it)
+ * but not a permanent One-Time Link, because a guest identity is deleted when
+ * the tab closes. The modal mirrors that contract exactly.
  */
 export function UpgradeModal({
   open,
@@ -43,6 +43,8 @@ export function UpgradeModal({
 
   const isGuest = status?.isGuest ?? false;
   const revoked = status?.reason === "revoked";
+  const expired = status?.reason === "expired";
+  const standardMode = status?.reason === "standard";
 
   const submit = async () => {
     const value = code.trim();
@@ -78,33 +80,39 @@ export function UpgradeModal({
             Unlock Pro access
           </DialogTitle>
           <DialogDescription>
-            {feature} is a Pro-tier module. Premium access is granted by a
-            single-use referral link or today's 4-digit daily PIN from the
+            {feature} is a Pro-tier module. Premium is granted by a permanent
+            One-Time Link or today's day-scoped One-Time / Daily PIN from the
             Dungeon Master — nothing else unlocks it.
           </DialogDescription>
         </DialogHeader>
 
-        {isGuest ? (
-          <div className="space-y-3 rounded-xl border border-border bg-muted/30 p-3">
-            <p className="flex items-start gap-2 text-xs text-muted-foreground">
-              <UserX className="mt-0.5 size-4 shrink-0 text-destructive" />
-              This is a temporary guest session, so it cannot hold Premium
-              access. Guests leave no account behind when the tab closes.
+        <>
+          {isGuest && (
+            <p className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              <UserX className="mt-0.5 size-4 shrink-0 text-amber-400" />
+              This is a guest session. Today&apos;s 4-digit PIN works here for
+              temporary Pro and reverts automatically when the day ends. A
+              permanent One-Time Link needs a full account.
             </p>
-            <Button asChild className="w-full font-semibold">
-              <Link to="/auth" onClick={() => onOpenChange(false)}>
-                Create a full account
-              </Link>
-            </Button>
-          </div>
-        ) : (
-          <>
-            {revoked && (
-              <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                Premium was revoked on this account. Enter a fresh referral
-                link or today's daily PIN to restore it.
-              </p>
-            )}
+          )}
+          {revoked && (
+            <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              Premium was revoked on this account. Enter a fresh One-Time Link
+              or today&apos;s PIN to restore it.
+            </p>
+          )}
+          {expired && (
+            <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+              Today&apos;s temporary Pro has ended. Redeem a fresh PIN to
+              continue.
+            </p>
+          )}
+          {standardMode && (
+            <p className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              A Premium grant is active but Standard mode is selected. Switch to
+              Premium in Settings to reopen the Pro toolset.
+            </p>
+          )}
 
             <div className="flex gap-2">
               {(["pin", "link"] as const).map((option) => (
@@ -123,7 +131,7 @@ export function UpgradeModal({
                       : "border-border bg-card/50 text-muted-foreground hover:border-primary/40")
                   }
                 >
-                  {option === "pin" ? "Daily PIN" : "Referral link"}
+                  {option === "pin" ? "One-Time / Daily PIN" : "One-Time Link"}
                 </button>
               ))}
             </div>
@@ -142,11 +150,14 @@ export function UpgradeModal({
                   if (e.key === "Enter") void submit();
                 }}
                 placeholder={
-                  mode === "pin" ? "4-digit daily PIN" : "Referral token"
+                  mode === "pin"
+                    ? "4-digit One-Time / Daily PIN"
+                    : "One-Time Link token"
                 }
                 aria-label={
-                  mode === "pin" ? "Daily PIN" : "Referral token"
+                  mode === "pin" ? "One-Time or Daily PIN" : "One-Time Link token"
                 }
+                disabled={isGuest && mode === "link"}
                 inputMode={mode === "pin" ? "numeric" : "text"}
                 maxLength={mode === "pin" ? 4 : undefined}
                 className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm outline-none focus:border-primary"
@@ -156,6 +167,7 @@ export function UpgradeModal({
                 onClick={() => void submit()}
                 disabled={
                   busy ||
+                  (isGuest && mode === "link") ||
                   (mode === "pin" ? code.length !== 4 : code.length < 16)
                 }
                 className="font-semibold"
@@ -176,11 +188,10 @@ export function UpgradeModal({
             )}
 
             <p className="text-[11px] text-muted-foreground">
-              Links are single-use and die the moment they are redeemed. The
-              daily PIN rotates every 24 hours.
+              Links are single-use and grant lifetime Pro. PINs are day-scoped
+              and switch the account back to Standard when the day ends.
             </p>
-          </>
-        )}
+        </>
       </DialogContent>
     </Dialog>
   );

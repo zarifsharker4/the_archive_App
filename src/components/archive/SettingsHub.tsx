@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import {
+  ArrowUpRight,
   ChevronRight,
   Crown,
   Link2,
@@ -10,11 +11,13 @@ import {
   Plus,
   Repeat,
   Shield,
+  Sparkles,
+  Timer,
   Trash2,
   Type,
   Users,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
@@ -23,7 +26,6 @@ import { Vault } from "@/components/archive/Vault";
 import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { isModuleHidden } from "@/lib/module-visibility";
-import { AudioSettings } from "@/components/archive/AudioSettings";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
 import { SignInCredentials } from "@/components/archive/SignInCredentials";
 import { useAccounts } from "@/lib/account-context";
@@ -35,13 +37,15 @@ import { cn } from "@/lib/utils";
 /**
  * Settings & Controls — the clean, streamlined per-user configuration panel.
  *
- * General preferences, UI options and standard adjustments only. Every
- * administrative surface permanently moved out:
- *   - Panic Lock was excised outright (Settings → Privacy Shield is gone; the
- *     feature has zero utility now).
- *   - Dungeon Master tools (Hellfire Wipe, Lighthouse beacon, Tag Pins, bulk Pro
- *     code/PIN issuance, system-wide API keys) live in /dashboard/master —
- *     Master Controls — reachable from the shell nav (owner only).
+ * General preferences, UI options, the Standard / Premium tier switch and the
+ * Pro redemption card only. Every administrative surface lives elsewhere:
+ *   - Dungeon Master tools (Hellfire Wipe, Lighthouse beacon, Tag Pins, Pro
+ *     issuance, system-wide API keys, manifesto/music) live in
+ *     /dashboard/master — Master Controls — reachable from the shell nav
+ *     (owner only).
+ *   - The old "Audio Command" module/panel was removed from Settings. Ambient
+ *     playback is still controlled by the mute control in the shell header;
+ *     Settings no longer carries a duplicated audio console.
  *
  * The panel therefore renders identically for every account, including the
  * Dungeon Master in standard user mode: no administrative clutter can appear
@@ -80,18 +84,73 @@ const SETTINGS_HUB = [
   },
 ] as const;
 
+type TierMode = "standard" | "premium";
+
+const MODE_KEY = "archive.mode";
+const EXPIRY_HINT_KEY = "archive.pro.expiry";
+
+function readStoredMode(): TierMode {
+  try {
+    return localStorage.getItem(MODE_KEY) === "pro" ? "premium" : "standard";
+  } catch {
+    return "standard";
+  }
+}
+
+function writeStoredMode(mode: TierMode): void {
+  try {
+    localStorage.setItem(MODE_KEY, mode === "premium" ? "pro" : "standard");
+  } catch {
+    /* private mode */
+  }
+}
+
+function rememberExpiry(expiresAt: number | null | undefined): void {
+  try {
+    if (expiresAt === null || expiresAt === undefined) {
+      localStorage.setItem(EXPIRY_HINT_KEY, "lifetime");
+    } else {
+      localStorage.setItem(EXPIRY_HINT_KEY, String(expiresAt));
+    }
+  } catch {
+    /* private mode */
+  }
+}
+
+function formatRemaining(ms: number): string {
+  const totalMinutes = Math.max(0, Math.ceil(ms / 60000));
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours >= 24) return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}
+
+/** A live clock so a day-scoped grant flips back the moment it expires,
+ *  without waiting for a database change (Convex does not tick on time). */
+function useClock(intervalMs = 15000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
+    return () => window.clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
+
 export function SettingsHub() {
   const me = useQuery(api.referrals.me);
   const profile = useQuery(api.profile.getMe);
-  type Mode = "standard" | "pro";
-  const [mode, setMode] = useState<Mode>(() => {
-    // Private-mode WebViews can throw on any localStorage access.
-    try {
-      return localStorage.getItem("archive.mode") === "pro" ? "pro" : "standard";
-    } catch {
-      return "standard";
-    }
-  });
+  const setProMode = useMutation(api.referrals.setProMode);
+  const [mode, setMode] = useState<TierMode>(readStoredMode);
+  const [notice, setNotice] = useState<string | null>(null);
+  const now = useClock();
+  const syncedRef = useRef(false);
+  const wasPremiumRef = useRef(false);
+
+  const expiresAt = me?.proExpiresAt ?? null;
+  const premiumActive =
+    !!me?.isPremium && (expiresAt === null || expiresAt > now);
+  const temporary = premiumActive && expiresAt !== null;
 
   // Keep the signed-in account in the switcher registry.
   useEffect(() => {
@@ -102,14 +161,83 @@ export function SettingsHub() {
     }
   }, [me?.ownerId, me?.tag]);
 
-  const pick = (next: Mode) => {
+  // Adopt the persisted account preference the first time the row arrives.
+  useEffect(() => {
+    if (syncedRef.current || me === undefined) return;
+    syncedRef.current = true;
+    const next: TierMode = premiumActive
+      ? me.proMode === "standard"
+        ? "standard"
+        : "premium"
+      : "standard";
+    setMode(next);
+    writeStoredMode(next);
+    if (premiumActive) wasPremiumRef.current = true;
+  }, [me, premiumActive]);
+
+  // Automatic switch-back: a temporary PIN grant that has ended returns the
+  // panel to Standard and says so, instead of leaving the UI on Premium.
+  useEffect(() => {
+    if (premiumActive) {
+      wasPremiumRef.current = true;
+      return;
+    }
+    if (!wasPremiumRef.current) return;
+    wasPremiumRef.current = false;
+    setMode("standard");
+    writeStoredMode("standard");
+    setNotice(
+      "Temporary Pro has ended for today. The account is back on Standard — redeem a fresh PIN or link to continue.",
+    );
     try {
-      localStorage.setItem("archive.mode", next);
+      localStorage.removeItem(EXPIRY_HINT_KEY);
     } catch {
       /* private mode */
     }
+  }, [premiumActive]);
+
+  const pick = async (next: TierMode) => {
+    setNotice(null);
     setMode(next);
+    writeStoredMode(next);
+    if (!me) return;
+
+    if (next === "standard") {
+      // Park the Pro toolset but keep the grant intact.
+      if (me.isOwner || me.isProActive) {
+        try {
+          await setProMode({ mode: "standard" });
+        } catch {
+          /* the local switch still renders correctly; the server retries on reload */
+        }
+      }
+      return;
+    }
+
+    if (!premiumActive) {
+      setNotice(
+        me.isGuest
+          ? "Premium needs today's One-Time / Daily PIN. Enter it below — guests can hold day-scoped Pro."
+          : "Premium is not active yet. Redeem a permanent One-Time Link or today's One-Time / Daily PIN below.",
+      );
+      return;
+    }
+
+    try {
+      const result = await setProMode({ mode: "premium" });
+      if (!result.ok) setNotice(result.error);
+    } catch {
+      /* local switch is already applied */
+    }
   };
+
+  const tierLabel = me?.isOwner
+    ? "Dungeon Master"
+    : premiumActive
+      ? temporary
+        ? "Premium · today"
+        : "Premium · lifetime"
+      : "Standard";
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6 px-3 pb-8 pt-4">
@@ -118,9 +246,15 @@ export function SettingsHub() {
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">
           <span>{me?.tag ?? "…"}</span>
           <RoleBadge user={me ? { ...me, role: profile?.role } : null} />
+          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-widest">
+            {tierLabel}
+          </span>
         </div>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          personal preferences · {me?.isOwner ? "administrative tools live in Master Controls" : "no admin clutter"}
+          personal preferences ·{" "}
+          {me?.isOwner
+            ? "administrative tools live in Master Controls"
+            : "no admin clutter"}
         </p>
         {/* Build stamp: proves at a glance which deployment is being viewed. */}
         <p className="mt-1 font-mono text-[10px] text-muted-foreground/70">
@@ -175,56 +309,79 @@ export function SettingsHub() {
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold">Master Controls</span>
             <span className="block text-xs text-muted-foreground">
-                                Hellfire wipe · Tag Pins · Pro PINs &amp; links · API keys
+              Hellfire wipe · Tag Pins · One-Time Links &amp; PINs · API keys ·
+              Manifesto
             </span>
           </span>
         </Link>
       )}
 
-      {/* Dual mode — a plain toggle. No PIN, no modal, no barrier: switching
-          into Pro either opens the Pro panel directly (Premium active) or
-          shows the redemption card. */}
-      <section className="space-y-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-base font-semibold">Mode</h2>
+      {/* ── Tier switcher — Standard / Premium. A Premium grant is never
+          consumed by switching: Standard parks the toolset, Premium resumes it.
+          A temporary PIN grant auto-reverts to Standard when its day ends. ── */}
+      <section className="space-y-3" aria-label="Account tier">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-semibold">Tier</h2>
           <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-            standard / pro
+            standard / premium
           </span>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <ModeCard
             active={mode === "standard"}
-            onClick={() => pick("standard")}
+            onClick={() => void pick("standard")}
             icon={Users}
-            title="Use Standard"
-            blurb="Unlimited free account switching across all your normal accounts."
+            title="Standard"
+            blurb="The free archive — every non-Pro surface, unlimited account switching."
             accent="cyan"
           />
           <ModeCard
-            active={mode === "pro"}
-            onClick={() => pick("pro")}
+            active={mode === "premium"}
+            onClick={() => void pick("premium")}
             icon={Shield}
-            title="Use Premium"
+            title="Premium"
             blurb={
-              me?.proUnlocked
-                ? "Premium unlocks the full Pro toolset, including Harrington AI."
-                : "Locked. Redeem a referral link or a Pro PIN."
+              premiumActive
+                ? temporary
+                  ? `Pro is active today · ends in ${formatRemaining((expiresAt ?? now) - now)}.`
+                  : "Pro is active permanently — Harrington AI and the full Pro toolset."
+                : me?.isGuest
+                  ? "Locked. Redeem today's One-Time / Daily PIN below — guests are supported."
+                  : "Locked. Redeem a One-Time Link (lifetime) or today's PIN."
             }
             accent="pink"
           />
         </div>
+
+        <p className="px-1 text-[11px] text-muted-foreground">
+          {premiumActive
+            ? temporary
+              ? `Temporary Pro from a One-Time / Daily PIN expires ${new Date(expiresAt ?? now).toUTCString()}. The account then switches back to Standard automatically.`
+              : "Lifetime Pro from a permanent One-Time Link. Switching to Standard keeps the grant; Premium resumes it."
+            : "Premium is granted by a permanent One-Time Link or a day-scoped One-Time / Daily PIN. No second PIN is ever required."}
+        </p>
+
+        {notice && (
+          <p className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 font-mono text-[11px] text-amber-200">
+            {notice}
+          </p>
+        )}
       </section>
 
       {mode === "standard" ? (
         <AccountSwitcher currentId={me?.ownerId} currentTag={me?.tag} />
       ) : (
-        <ProPanel unlocked={!!me?.proUnlocked} />
+        <ProPanel
+          unlocked={premiumActive}
+          onActivated={() => {
+            setMode("premium");
+            writeStoredMode("premium");
+            wasPremiumRef.current = true;
+            setNotice(null);
+          }}
+        />
       )}
-
-      {/* Always-visible Lifetime Premium redemption — the 4-digit daily PIN input
-          lives here regardless of the standard/pro mode toggle. */}
-      <DailyPinRedeem isPremium={!!me?.isPremium} />
 
       {/* Section 5 — Saved Keys & Passwords */}
       <Vault />
@@ -240,9 +397,6 @@ export function SettingsHub() {
 
       {/* Section 9 — burn notes. */}
       <NotesEngine />
-
-      {/* Section 2 — ambient background audio + custom track link */}
-      <AudioSettings />
 
       {/* Section 3 — co-owner quarantine wipe (Master + Secondary Owners) */}
       <CoOwnerWipePanel />
@@ -424,283 +578,266 @@ function AccountSwitcher({
 }
 
 /**
- * Always-visible Lifetime Premium redemption card. Exposes the 4-digit daily
- * PIN input (and the referral-token input) inside Profile Settings,
- * without depending on the standard/pro mode toggle. Redeeming patches the user
- * in Convex, so `isPremium` flips reactively — no page reload required.
+ * Premium tier panel — one clean surface for the whole Pro model.
+ *
+ * It shows the live grant (lifetime, today-only or none), links Harrington AI
+ * as an included Pro capability, and exposes exactly two redemption inputs:
+ *
+ *   - One-Time / Daily PIN — four digits, works for guests and full accounts,
+ *     grants Pro only for the current UTC day and then reverts to Standard.
+ *   - One-Time Link — the permanent / lifetime grant, consumed on first use
+ *     and never reusable across accounts.
  */
-export function DailyPinRedeem({ isPremium }: { isPremium: boolean }) {
+export function ProPanel({
+  unlocked,
+  onActivated,
+}: {
+  unlocked?: boolean;
+  onActivated?: () => void;
+}) {
+  const me = useQuery(api.referrals.me);
   const redeem = useMutation(api.referrals.redeemPremium);
-  const [pinCode, setPinCode] = useState("");
-  const [tokenCode, setTokenCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setProMode = useMutation(api.referrals.setProMode);
+  const now = useClock();
+  const [pin, setPin] = useState("");
+  const [link, setLink] = useState("");
+  const [busy, setBusy] = useState<"pin" | "link" | null>(null);
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(
+    null,
+  );
 
-  const submit = async (code: string) => {
+  const expiresAt = me?.proExpiresAt ?? null;
+  const livePremium =
+    !!me?.isPremium && (expiresAt === null || expiresAt > now);
+  const active = unlocked ?? (me ? me.isProActive && livePremium : false);
+  const temporary = livePremium && expiresAt !== null;
+
+  const submit = async (kind: "pin" | "link") => {
     if (busy) return;
-    setBusy(true);
+    const code = kind === "pin" ? pin : link.trim();
+    if (kind === "pin" && code.length !== 4) return;
+    if (kind === "link" && code.length < 16) return;
+
+    setBusy(kind);
     setNotice(null);
     try {
       const result = await redeem({ code });
       if (!result.ok) {
-        // Structured backend feedback — rendered as ordinary card copy, not a
-        // crashed handler.
         setNotice({ kind: "err", text: result.error });
         return;
       }
-      try {
-        localStorage.setItem("archive.mode", "pro");
-      } catch {
-        /* private mode — the redemption itself already succeeded */
+      setPin("");
+      setLink("");
+      const grantExpiresAt = result.expiresAt ?? null;
+      rememberExpiry(grantExpiresAt);
+      writeStoredMode("premium");
+      setNotice({
+        kind: "ok",
+        text:
+          result.method === "referral_link"
+            ? "One-Time Link redeemed. Lifetime Premium is active on this account."
+            : `Today's PIN accepted. Pro is active until ${new Date(
+                grantExpiresAt ?? Date.now(),
+              ).toUTCString()} and then switches back to Standard automatically.`,
+      });
+      // The redemption already persisted Premium mode server-side; reflect it
+      // locally so the Pro surface opens immediately.
+      if (me?.isOwner === false) {
+        try {
+          await setProMode({ mode: "premium" });
+        } catch {
+          /* redemption already set proMode = premium server-side */
+        }
       }
-      setNotice({ kind: "ok", text: "Lifetime Premium activated. The full Pro toolset unlocks instantly." });
-      setPinCode("");
-      setTokenCode("");
+      onActivated?.();
     } catch (err) {
       setNotice({
         kind: "err",
         text: err instanceof Error ? err.message : "Could not redeem that code.",
       });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   return (
-    <section className="glass rounded-2xl p-4 sm:p-5">
-      <h2 className="flex items-center gap-2 text-base font-semibold">
-        <Crown className="size-4 text-[var(--neon-2)]" />
-        Lifetime Premium
-        {isPremium && (
-          <span className="ml-1 rounded-full bg-[var(--neon-2)]/20 px-2 py-0.5 font-mono text-[10px] text-[var(--neon-2)]">
-            active
-          </span>
-        )}
-      </h2>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Redeem a 4-digit Pro PIN or a referral token from the Dungeon Master to
-        unlock Lifetime Premium instantly.
-      </p>
-
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        {/* 4-digit daily PIN */}
-        <div className="rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
-          <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
-            <Shield className="size-3.5" /> 4-DIGIT DAILY PIN
-          </p>
-          <div className="mt-2 flex gap-2">
-            <input
-              value={pinCode}
-              onChange={(e) => setPinCode(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && pinCode.length === 4) {
-                  e.preventDefault();
-                  void submit(pinCode);
-                }
-              }}
-              inputMode="numeric"
-              maxLength={4}
-              placeholder="••••"
-              aria-label="4-digit daily PIN"
-              className="w-24 rounded-lg border border-border bg-background px-3 py-2 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-[var(--neon-2)]"
-            />
-            <button
-              type="button"
-              disabled={busy || pinCode.length !== 4}
-              onClick={() => void submit(pinCode)}
-              className="flex-1 cursor-pointer rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
-            >
-              {busy ? "Redeeming…" : "Redeem PIN"}
-            </button>
-          </div>
-        </div>
-
-        {/* Referral link token */}
-        <div className="rounded-xl border border-border bg-muted/20 p-3">
-          <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary">
-            <Link2 className="size-3.5" /> REFERRAL LINK TOKEN
-          </p>
-          <div className="mt-2 flex gap-2">
-            <input
-              value={tokenCode}
-              onChange={(e) => setTokenCode(e.target.value.trim())}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && tokenCode.length >= 16) {
-                  e.preventDefault();
-                  void submit(tokenCode);
-                }
-              }}
-              placeholder="Paste referral token"
-              aria-label="Referral token"
-              className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary"
-            />
-            <button
-              type="button"
-              disabled={busy || tokenCode.length < 16}
-              onClick={() => void submit(tokenCode)}
-              className="cursor-pointer rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
-            >
-              {busy ? "Redeeming…" : "Redeem link"}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {notice && (
-        <p
-          className={cn(
-            "mt-3 rounded-lg border px-3 py-2 font-mono text-[11px]",
-            notice.kind === "ok"
-              ? "border-primary/40 bg-primary/10 text-primary"
-              : "border-destructive/40 bg-destructive/10 text-destructive",
-          )}
-        >
-          {notice.text}
-        </p>
-      )}
-    </section>
-  );
-}
-
-/**
- * The Pro panel: one mode, no PIN barrier. A Premium account sees its Upside
- * Down timeline immediately; everyone else sees the redemption card only.
- */
-export function ProPanel({ unlocked }: { unlocked: boolean }) {
-  const [code, setCode] = useState("");
-  const redeem = useMutation(api.referrals.redeemPremium);
-  const dailyPinState = useQuery(api.referrals.getDailyPinState);
-  const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<"link" | "pin">("pin");
-  const [pinCode, setPinCode] = useState("");
-
-  if (unlocked) {
-    return (
-      <section className="space-y-3">
-        <UpsideDownView />
-      </section>
-    );
-  }
-
-  return (
-    <section className="glass rounded-2xl p-4 sm:p-5">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">
-        <Crown className="size-4 text-[var(--neon-2)]" />
-        Lifetime Premium
-      </h2>
-      <p className="mt-1 text-xs text-muted-foreground">
-        Premium gates the full Pro toolset, including Harrington AI. It is
-        granted by a single-use referral link or by the
-        Dungeon Master's 4-digit Pro PIN. No PIN setup follows a redemption — you
-        never set a second Pro PIN.
-      </p>
-
-      {/* Redemption mode toggle */}
-      <div className="mt-3 flex gap-2">
-        <button
-          type="button"
-          onClick={() => setMode("link")}
-          className={`cursor-pointer rounded-lg px-3 py-1.5 font-mono text-xs transition-colors ${
-            mode === "link"
-              ? "border-primary/70 bg-primary/10 text-primary"
-              : "border-border bg-card/50 text-muted-foreground hover:border-primary/40"
-          }`}
-        >
-          Referral Link
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("pin")}
-          className={`cursor-pointer rounded-lg px-3 py-1.5 font-mono text-xs transition-colors ${
-            mode === "pin"
-              ? "border-[var(--neon-2)]/70 bg-[var(--neon-2)]/10 text-[var(--neon-2)]"
-              : "border-border bg-card/50 text-muted-foreground hover:border-[var(--neon-2)]/40"
-          }`}
-        >
-          Daily PIN (4 digits)
-        </button>
-      </div>
-
-      {/* Daily PIN status (when in pin mode) */}
-      {mode === "pin" && dailyPinState && (
-        <div className="mt-3 rounded-lg border border-border bg-muted/30 px-3 py-2">
-          <p className="font-mono text-[10px] text-muted-foreground">
-            {dailyPinState.isSet ? (
-              <span className="text-primary">
-                Daily PIN is active · rotates in {dailyPinState.hoursRemaining}h {dailyPinState.minutesRemaining}m
-              </span>
-            ) : (
-              <span className="text-destructive">
-                No daily PIN configured yet
-              </span>
+    <section className="space-y-3">
+      <div className="glass rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <Crown className="size-4 text-[var(--neon-2)]" />
+            Premium tier
+          </h2>
+          <span
+            className={cn(
+              "rounded-full px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest",
+              active
+                ? "bg-[var(--neon-2)]/20 text-[var(--neon-2)]"
+                : "border border-border text-muted-foreground",
             )}
+          >
+            {active ? "active" : "not active"}
+          </span>
+          {livePremium && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+              <Timer className="size-3" aria-hidden />
+              {temporary
+                ? `${formatRemaining((expiresAt ?? now) - now)} left today`
+                : "lifetime"}
+            </span>
+          )}
+        </div>
+
+        <p className="mt-1 text-xs text-muted-foreground">
+          Premium unlocks Harrington AI, Cerebro Studio, the Voice Notebook and
+          the full Pro toolset. A One-Time Link is permanent; a One-Time / Daily
+          PIN is day-scoped and switches the account back to Standard when the
+          day ends.
+        </p>
+
+        {/* Harrington AI is part of the Pro tier — one clean entry point. */}
+        <Link
+          to="/dashboard/tools/harrington"
+          className="mt-3 flex items-center gap-3 rounded-xl border border-border bg-card/50 p-3 transition-colors hover:border-primary/50"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary">
+            <Sparkles className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">Harrington AI</span>
+            <span className="block truncate text-[11px] text-muted-foreground">
+              {active
+                ? "Included in Premium · chat, coding, live preview, TTS, GitHub & secrets"
+                : "Included in Premium · redeem below to activate"}
+            </span>
+          </span>
+          <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" />
+        </Link>
+
+        {me?.isGuest && (
+          <p className="mt-3 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 font-mono text-[10px] text-amber-200">
+            Guest session · today&apos;s One-Time / Daily PIN works here and
+            expires automatically. A permanent One-Time Link needs a full
+            account.
+          </p>
+        )}
+
+        {livePremium && !active && (
+          <p className="mt-3 rounded-lg border border-border bg-muted/30 px-3 py-2 font-mono text-[10px] text-muted-foreground">
+            A Premium grant is active but Standard mode is selected. Choose
+            Premium above to reopen the Pro toolset.
+          </p>
+        )}
+      </div>
+
+      {active && <UpsideDownView />}
+
+      {!active && (
+        <div className="glass rounded-2xl p-4 sm:p-5">
+          <h3 className="text-sm font-semibold">Redeem Pro access</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Enter today&apos;s 4-digit PIN, or paste a permanent One-Time Link
+            token. Both are validated and consumed by the backend.
+          </p>
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {/* One-Time / Daily PIN — guests and full accounts. */}
+            <div className="rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
+              <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
+                <Shield className="size-3.5" /> ONE-TIME / DAILY PIN
+              </p>
+              <div className="mt-2 flex gap-2">
+                <input
+                  value={pin}
+                  onChange={(e) =>
+                    setPin(e.target.value.replace(/\D/g, "").slice(0, 4))
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && pin.length === 4) {
+                      e.preventDefault();
+                      void submit("pin");
+                    }
+                  }}
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="••••"
+                  aria-label="4-digit One-Time or Daily PIN"
+                  className="w-24 rounded-lg border border-border bg-background px-3 py-2 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-[var(--neon-2)]"
+                />
+                <button
+                  type="button"
+                  disabled={busy !== null || pin.length !== 4}
+                  onClick={() => void submit("pin")}
+                  className="flex-1 cursor-pointer rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
+                >
+                  {busy === "pin" ? "Redeeming…" : "Redeem PIN"}
+                </button>
+              </div>
+              <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+                Day-scoped · expires at midnight UTC · no permanent change.
+              </p>
+            </div>
+
+            {/* Permanent One-Time Link — full accounts only. */}
+            <div className="rounded-xl border border-border bg-muted/20 p-3">
+              <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-primary">
+                <Link2 className="size-3.5" /> ONE-TIME LINK · LIFETIME
+              </p>
+              <div className="mt-2 flex gap-2">
+                <input
+                  value={link}
+                  onChange={(e) => setLink(e.target.value.trim())}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && link.trim().length >= 16) {
+                      e.preventDefault();
+                      void submit("link");
+                    }
+                  }}
+                  placeholder={me?.isGuest ? "Full account required" : "Paste link token"}
+                  aria-label="One-Time Link token"
+                  disabled={!!me?.isGuest}
+                  className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  disabled={
+                    busy !== null || link.trim().length < 16 || !!me?.isGuest
+                  }
+                  onClick={() => void submit("link")}
+                  className="cursor-pointer rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+                >
+                  {busy === "link" ? "Redeeming…" : "Redeem link"}
+                </button>
+              </div>
+              <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+                Single use · grants permanent Premium to the redeeming account.
+              </p>
+            </div>
+          </div>
+
+          {notice && (
+            <p
+              role="status"
+              className={cn(
+                "mt-3 rounded-lg border px-3 py-2 font-mono text-[11px]",
+                notice.kind === "ok"
+                  ? "border-primary/40 bg-primary/10 text-primary"
+                  : "border-destructive/40 bg-destructive/10 text-destructive",
+              )}
+            >
+              {notice.text}
+            </p>
+          )}
+
+          <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+            Tip: opening{" "}
+            <Link className="text-primary underline" to="/unlock">
+              /unlock
+            </Link>{" "}
+            also accepts a link token or today&apos;s PIN.
           </p>
         </div>
       )}
-
-      {/* 4-digit daily PIN input — visible on client side */}
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row">
-        <input
-          value={mode === "pin" ? pinCode : code}
-          onChange={(e) => {
-            const val = e.target.value.trim();
-            if (mode === "pin") {
-              setPinCode(val.replace(/\D/g, "").slice(0, 4));
-            } else {
-              setCode(val);
-            }
-          }}
-          placeholder={mode === "pin" ? "Enter 4-digit PIN" : "Paste referral token"}
-          aria-label={mode === "pin" ? "Daily PIN" : "Referral token"}
-          className="flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs outline-none focus:border-primary"
-          maxLength={mode === "pin" ? 4 : undefined}
-          inputMode={mode === "pin" ? "numeric" : "text"}
-        />
-        <button
-          type="button"
-          disabled={busy || (mode === "pin" ? pinCode.length !== 4 : code.length < 16)}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const codeToRedeem = mode === "pin" ? pinCode : code;
-              const result = await redeem({ code: codeToRedeem });
-              if (!result.ok) {
-                toast.error(result.error);
-                return;
-              }
-              toast.success("Lifetime Premium unlocked — enjoy Pro");
-              if (mode === "pin") setPinCode("");
-              else setCode("");
-            } catch (err) {
-              toast.error(
-                err instanceof Error ? err.message : "Could not redeem that code",
-              );
-            } finally {
-              setBusy(false);
-            }
-          }}
-          className="cursor-pointer rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 font-mono text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
-        >
-          {busy ? "Redeeming…" : mode === "pin" ? "Redeem PIN" : "Redeem link"}
-        </button>
-      </div>
-
-      {/* Dual method info */}
-      <div className="mt-3 rounded-lg border border-border bg-muted/30 p-3">
-        <p className="font-mono text-[10px] text-muted-foreground">
-          <span className="text-primary">●</span> Referral link: one-on-one sharing, single use
-          <br />
-          <span className="text-[var(--neon-2)]">●</span> Daily PIN: broadcast to everyone, rotates every 24h
-          <br />
-          <span className="text-amber-400">●</span> Pro PIN: generated by the Dungeon Master, one person, one use
-        </p>
-      </div>
-
-      <p className="mt-2 font-mono text-[10px] text-muted-foreground">
-        Tip: opening <Link className="text-primary underline" to="/unlock?token=…">/unlock?token=…</Link>{" "}
-        works too — the token is filled in for you.
-      </p>
     </section>
   );
 }
-

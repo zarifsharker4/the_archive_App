@@ -44,17 +44,33 @@ export const purgeStaleProStates = internalMutation({
       const patch: Partial<Doc<"users">> = {};
       const reasons: string[] = [];
 
-      // Guests are throwaway identities — a Pro flag on one is corruption.
-      if (isGuestUser(user) && (user.proUnlocked || user.proPinHash || user.premiumRevokedAt)) {
+      // Guests are throwaway identities, so a permanent Pro flag on one is
+      // corruption. A day-scoped PIN grant (proExpiresAt in the future) is
+      // legitimate and is left alone.
+      const guestGrantIsTemporary =
+        typeof user.proExpiresAt === "number" && user.proExpiresAt > Date.now();
+      if (
+        isGuestUser(user) &&
+        !guestGrantIsTemporary &&
+        (user.proUnlocked || user.proPinHash || user.premiumRevokedAt)
+      ) {
         patch.proUnlocked = false;
         patch.proPinHash = undefined;
         patch.premiumRevokedAt = undefined;
-        reasons.push("guest-held Pro state");
+        patch.proExpiresAt = undefined;
+        patch.proMode = undefined;
+        patch.proSource = undefined;
+        patch.proGrantedAt = undefined;
+        reasons.push("guest-held permanent Pro state");
       }
 
       // Revoked + active at once is an impossible double state.
       if (user.proUnlocked && user.premiumRevokedAt) {
         patch.proUnlocked = false;
+        patch.proExpiresAt = undefined;
+        patch.proMode = undefined;
+        patch.proSource = undefined;
+        patch.proGrantedAt = undefined;
         reasons.push("revoked-yet-active Pro state");
       }
 
@@ -71,6 +87,10 @@ export const purgeStaleProStates = internalMutation({
         patch.proUnlocked = false;
         patch.proPinHash = undefined;
         patch.premiumRevokedAt = undefined;
+        patch.proExpiresAt = undefined;
+        patch.proMode = undefined;
+        patch.proSource = undefined;
+        patch.proGrantedAt = undefined;
         reasons.push("scope=all wipe");
       }
 

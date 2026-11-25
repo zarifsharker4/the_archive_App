@@ -65,7 +65,6 @@ const TILES: Tile[] = [
   // restoring a module is a one-line change there, not a rewrite here.
   { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "pink", icon: Sparkles, subtitle: "All Pro · Free", moduleKey: "cerebro" },
   { label: "Voice Notebook", tag: "voice", to: "/dashboard/tools/voice", accent: "amber", icon: Sparkles, subtitle: "Premium", moduleKey: "voice" },
-  { label: "Audio Command", tag: "audio", to: "/dashboard/modules/audio", accent: "pink", icon: Droplets, moduleKey: "audio" },
   { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },

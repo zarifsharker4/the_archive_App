@@ -190,6 +190,20 @@ export function HarringtonAI() {
   const { user, isLoading } = useAuth();
   const entitlement = entitlementOf(user);
 
+  // Day-scoped PIN grants end on the clock, not on a database write. Tick once
+  // when the window closes so an open Harrington tab re-renders its lock
+  // without a reload; every backend call is still gated independently.
+  const [, setProTick] = useState(0);
+  useEffect(() => {
+    if (!entitlement.isTemporary || entitlement.expiresAt === null) return;
+    const delay = Math.min(
+      60_000,
+      Math.max(1_000, entitlement.expiresAt - Date.now() + 250),
+    );
+    const id = window.setTimeout(() => setProTick((tick) => tick + 1), delay);
+    return () => window.clearTimeout(id);
+  }, [entitlement.isTemporary, entitlement.expiresAt]);
+
   if (isLoading) {
     return (
       <div className="flex min-h-[50dvh] items-center justify-center text-muted-foreground">
@@ -208,12 +222,22 @@ export function HarringtonAI() {
           Harrington <span className="text-primary">AI</span>
         </h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Harrington AI is a Premium module. It builds, previews and ships whole
-          codebases from one prompt, stores them locally in your browser and
-          pushes them straight to GitHub — reserved for signed-in Pro accounts.
+          Harrington AI is part of the Premium tier. It builds, previews and
+          ships whole codebases from one prompt, stores them locally in your
+          browser and pushes them straight to GitHub — available whenever
+          Premium is active on this account.
+        </p>
+        <p className="mx-auto mt-2 max-w-md text-xs leading-5 text-muted-foreground">
+          {isLoading
+            ? "Checking your entitlement…"
+            : entitlement.isEntitled && entitlement.proMode === "standard"
+              ? "Premium is active, but Standard mode is selected. Switch to Premium in Settings to reopen Harrington."
+              : entitlement.isGuest
+                ? "Guest sessions can redeem today's One-Time / Daily PIN for temporary Pro. A permanent One-Time Link needs a full account."
+                : "Redeem a permanent One-Time Link or today's One-Time / Daily PIN in Settings to activate Harrington."}
         </p>
         <Button asChild className="mt-5 font-semibold">
-          <Link to="/dashboard/settings">Unlock Pro access</Link>
+          <Link to="/dashboard/settings">Open Settings · Pro access</Link>
         </Button>
       </div>
     );

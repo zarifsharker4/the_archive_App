@@ -28,7 +28,6 @@ import {
   PanelLeft,
   Plus,
   Radar,
-  Radio,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -104,7 +103,6 @@ const MODULE_NAV = (
   [
     { to: "/dashboard/users", label: "User Directory", icon: Users, ownerOnly: false, moduleKey: "users" },
     { to: "/dashboard/tools/voice", label: "Voice Notebook", icon: Mic, ownerOnly: false, moduleKey: "voice" },
-    { to: "/dashboard/modules/audio", label: "Audio Command", icon: Radio, ownerOnly: false, moduleKey: "audio" },
     { to: "/dashboard/modules/logs", label: "System Logs", icon: HardDrive, ownerOnly: false, moduleKey: "logs" },
     { to: "/dashboard/modules/pin", label: "Security PIN Hub", icon: Lock, ownerOnly: false, moduleKey: "pin" },
     { to: "/dashboard/modules/analytics", label: "Analytics", icon: BarChart3, ownerOnly: false, moduleKey: "analytics" },
