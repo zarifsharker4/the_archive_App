@@ -40,6 +40,20 @@ import {
  * that would let anyone who knows an address seize the account. Accounts that
  * predate this flow set their PIN and Secret Word after their next Google /
  * GitHub sign-in, and the app prompts them to do so.
+ *
+ * PASSWORDLESS E-MAIL OTP
+ * -----------------------
+ * The same provider also accepts a verified e-mail OTP, which is the Archive's
+ * sixth way in ("Use E-mail OTP"). The credential shape is
+ *
+ *     signIn("email-pin", { email, challengeId, otpCode })
+ *
+ * where `challengeId`/`otpCode` come from `emailOtpSend.requestEmailOtp` and
+ * `emailOtpAuth.verifyAndResolveUser`. The code was generated, hashed, expired
+ * and single-used server-side; this branch only forwards it to that module and
+ * returns the account it proves. No new auth provider is registered — the
+ * provider list in `convex/auth.ts` is unchanged — and the PIN + Secret Word
+ * path below is untouched, so both halves of "Sign in with Email" keep working.
  */
 
 const PROVIDER = "email-pin";
@@ -301,6 +315,28 @@ export const resolveEmailCredentials = internalMutation({
 export const emailPinAuth = ConvexCredentials({
   id: PROVIDER,
   authorize: async (credentials, ctx): Promise<{ userId: Id<"users"> } | null> => {
+    // ── Passwordless branch: a verified e-mail OTP ──────────────────────
+    // Handled first because it carries no PIN and no Secret Word. A malformed
+    // shape returns `null` (a plain failed sign-in) instead of throwing, so a
+    // crafted request cannot distinguish "no such code" from "bad request".
+    const otpCode = String(credentials.otpCode ?? "").trim();
+    if (otpCode) {
+      const otpEmail = normalizeEmail(credentials.email);
+      const challengeId = String(credentials.challengeId ?? "").trim();
+      if (
+        !otpEmail.includes("@") ||
+        !challengeId ||
+        !/^\d{4,10}$/.test(otpCode)
+      ) {
+        return null;
+      }
+      const resolved = (await ctx.runMutation(
+        internal.emailOtpAuth.verifyAndResolveUser,
+        { email: otpEmail, challengeId, code: otpCode },
+      )) as { userId: Id<"users"> } | null;
+      return resolved?.userId ? { userId: resolved.userId } : null;
+    }
+
     const email = normalizeEmail(credentials.email);
     const pin = normalizePin(credentials.pin);
     const secretWord = normalizeSecretWord(credentials.secretWord);

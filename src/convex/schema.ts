@@ -772,12 +772,15 @@ const schema = defineSchema(
       updatedBy: v.optional(v.string()),
     }).index("by_theme", ["themeId"]),
 
-    // One-time email codes for the Brevo sign-in flow (see `emailOtp.ts`).
+    // One-time e-mail codes for the passwordless "Use E-mail OTP" flow
+    // (see `emailOtpAuth.ts` / `emailOtpSend.ts`).
     //
-    // Sign-in is six digits mailed by Brevo; opening a link is no longer part of
-    // the flow. The code is stored only as `salt$sha256(salt+code)`, with an
-    // absolute expiry, an attempt counter and a consumed stamp, so a row is
-    // never a usable credential and a code can be spent exactly once.
+    // Sign-in is six digits mailed by the Archive's own Apps Script sender on
+    // the dedicated e-mail account; opening a link is not part of the flow. The
+    // code is stored only as `salt$sha256(salt+code)`, with an absolute expiry,
+    // an attempt counter and a consumed stamp, so a row is never a usable
+    // credential and a code can be spent exactly once. One live code per
+    // address: issuing a new one retires the previous row.
     emailOtpCodes: defineTable({
       /** Normalised address the code was mailed to. */
       email: v.string(),

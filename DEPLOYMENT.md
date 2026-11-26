@@ -156,6 +156,40 @@ After the Convex deploy:
 - `entitlements.proStatus` is the only tier the studios trust. `ProVideoEditor` and `CerebroStudio` render their editors only for `isPro: true`; "Upgrade" opens `UpgradeModal`, which redeems a referral token or daily PIN and nothing else.
 - `profile.listDirectory` / `profile.searchMembers` exclude guests and pending reservations and return a resolved `displayName` plus a `verified` flag, so an email-verified account such as `@air_pg` is findable by handle, display name or email name.
 
+## E-mail OTP sender ("Use E-mail OTP")
+
+The passwordless e-mail code is generated and verified by the Convex deployment
+and mailed by the dedicated Archive mailbox through a Google Apps Script web
+app.
+
+| Piece | Where it lives |
+| --- | --- |
+| Deployment ID | `AKfycbxClyPXnDkDkW19y7llIIWU9bwlMEZW5gRYCNLzQKJdRdkKImPyf8quwIT70lsM6YbqnA` (`OTP_DEPLOYMENT_ID` in `src/convex/emailOtpSend.ts`, mirrored in `src/lib/email-otp.ts`) |
+| Web app URL | `https://script.google.com/macros/s/<deployment id>/exec` — override with `OTP_WEB_APP_URL` on the Convex deployment |
+| Optional sender key | Convex env `OTP_API_KEY`, matched against the Apps Script `OTP_API_KEY` script property. Empty on both sides is valid. |
+| Template | `src/convex/emailOtpTemplate.ts` (sent as `html`/`text`); Apps Script fallback in `scripts/apps-script/archive-otp-sender.gs` |
+| Challenge storage | `emailOtpCodes` table — `salt$sha256(salt+code)`, 10-minute expiry, 45-second cooldown, 5 attempts, single use |
+| Session | The existing `email-pin` provider (`emailPinAuth.ts`), so `convex/auth.ts` is unchanged |
+
+**Apps Script access is required.** The web app must be deployed with
+**Execute as: Me** and **Who has access: Anyone**. With any narrower setting,
+Google answers `/exec` with a redirect to `accounts.google.com` and HTTP 401 for
+POSTs, and the app reports that no code could be sent. Redeploy with
+*Manage deployments → Edit → New version* to keep the same deployment ID.
+
+Optional Convex variables (Dashboard → Settings → Environment Variables):
+
+```sh
+OTP_WEB_APP_URL=https://script.google.com/macros/s/AKfycbxClyPXnDkDkW19y7llIIWU9bwlMEZW5gRYCNLzQKJdRdkKImPyf8quwIT70lsM6YbqnA/exec
+OTP_API_KEY=            # only if the Apps Script has the same script property
+```
+
+A send is one server-side `POST` of
+`{ apiKey, email, otp, purpose, expiresMinutes, brandName, subject, html, text }`;
+Apps Script's `302` to `script.googleusercontent.com` is followed by `fetch`, and
+the JSON reply is validated (`ok: false`/`error` surfaces verbatim). A failed
+delivery retires the challenge, so no valid code outlives a failed mail.
+
 ## Verification after deploy
 After a production deploy, verify:
 1. `npx convex run auth/emailOtp:emailTransportInfo` reports the expected transport and no missing-key errors

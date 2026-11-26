@@ -17,6 +17,7 @@ import {
   Lock,
   LogIn,
   Mail,
+  MailCheck,
   Phone,
   UserPlus,
 } from "lucide-react";
@@ -35,6 +36,8 @@ import { isOwnerTag } from "@/lib/owner";
 import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { AppLogo } from "@/components/AppLogo";
 import { MasterBackdoor } from "@/components/archive/MasterBackdoor";
+import { EmailOtpPanel } from "@/components/auth/EmailOtpPanel";
+import { emailOtpErrorMessage } from "@/lib/email-otp";
 import {
   endGuestSession,
   isGuestTag,
@@ -96,6 +99,7 @@ function resolveRedirectAfterAuth(
  *   provider — Google / GitHub, Email & password, Phone (SMS)
  *   password — Firebase email/password sign-in or registration
  *   phone    — Firebase phone (SMS) verification
+ *   otp      — passwordless e-mail OTP ("Use E-mail OTP")
  *   email    — step 1 of the email + PIN sign-in: the address
  *   pin      — step 2: the 4-digit PIN
  *   secret   — step 3: the single Secret Word
@@ -107,6 +111,7 @@ type Step =
   | "provider"
   | "password"
   | "phone"
+  | "otp"
   | "email"
   | "pin"
   | "secret"
@@ -120,6 +125,7 @@ type Busy =
   | "email-pin"
   | "password"
   | "phone"
+  | "otp"
   | null;
 
 /** The visible 30-second wait clock shared by the email and SMS flows. */
@@ -722,6 +728,51 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   };
 
   /**
+   * E-mail OTP, final step: exchange a verified code for a session.
+   *
+   * The server has already validated the code — 6 digits, salted hash,
+   * 10-minute expiry, five attempts, single use — so this only carries it
+   * through the existing `email-pin` provider. The live-session rule is the
+   * same as every other method: completing a sign-in while another account is
+   * already mounted swaps into the new one instead of re-reading the old
+   * identity.
+   */
+  const submitEmailOtp = async ({
+    email: otpEmail,
+    challengeId,
+    code,
+  }: {
+    email: string;
+    challengeId: string;
+    code: string;
+  }): Promise<string | null> => {
+    if (busy) return "Please wait for the current attempt to finish.";
+    setBusy("otp");
+    setError(null);
+    try {
+      const hadLiveSession = currentJwt() !== null;
+      await signIn("email-pin", {
+        email: otpEmail,
+        challengeId,
+        otpCode: code,
+      });
+      if (hadLiveSession) {
+        reloadIntoNewSession();
+        return null;
+      }
+      await finish();
+      return null;
+    } catch (err) {
+      return emailOtpErrorMessage(
+        err,
+        "That code did not work. Request a new one and try again.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /**
    * Move between methods, dropping every pending wait state with the step.
    *
    * Cancelling an SMS challenge or a 30-second clock here is what keeps a
@@ -992,6 +1043,19 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     <Button
                       type="button"
                       variant="outline"
+                      className="w-full justify-center gap-2 border-primary/40"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        setFlow("signIn");
+                        goToStep("otp");
+                      }}
+                    >
+                      <MailCheck className="h-4 w-4 text-primary" />
+                      Use E-mail OTP
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
                       className="w-full justify-center gap-2"
                       disabled={busy !== null}
                       onClick={openPhoneStep}
@@ -1053,8 +1117,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
                   <p className="text-center text-xs text-muted-foreground">
                     Accounts sign in with Google, GitHub, email &amp; password,
-                    phone (SMS) or an email + PIN + Secret Word. Guests leave
-                    nothing behind.
+                    phone (SMS), a one-time code by e-mail, or an email + PIN +
+                    Secret Word. Guests leave nothing behind.
                   </p>
                 </div>
               )}
@@ -1130,6 +1194,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     >
                       <Phone className="h-4 w-4" />
                       Phone (SMS)
+                    </Button>
+                    {/* Passwordless e-mail OTP. It is offered on both the Sign
+                        In and Create Account screens; the panel copy follows
+                        `flow`, and a new address becomes the account once the
+                        code is verified and a @tag is claimed. */}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-center gap-2 border-primary/40"
+                      disabled={busy !== null}
+                      onClick={() => goToStep("otp")}
+                    >
+                      <MailCheck className="h-4 w-4 text-primary" />
+                      Use E-mail OTP
                     </Button>
 
                     {/* Guest sits beside the providers so the chooser has all
@@ -1817,6 +1895,16 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     ← back to PIN
                   </button>
                 </form>
+              )}
+
+              {/* ── E-mail OTP · passwordless sign-in and account creation ── */}
+              {step === "otp" && (
+                <EmailOtpPanel
+                  flow={flow}
+                  busy={busy !== null}
+                  onVerify={submitEmailOtp}
+                  onBack={() => goToStep("provider")}
+                />
               )}
 
               {/* ── New account: tag picker ── */}

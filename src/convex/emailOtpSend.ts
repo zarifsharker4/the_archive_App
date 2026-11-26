@@ -1,0 +1,244 @@
+"use node";
+
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import { action } from "./_generated/server";
+import { renderArchiveOtpEmail } from "./emailOtpTemplate";
+
+/**
+ * The Archive's e-mail OTP sender.
+ *
+ * Delivery runs entirely server-side (this is a Convex action, not a browser
+ * call), which is what makes it reliable:
+ *   • Google Apps Script answers `/exec` with a 302 to
+ *     `script.googleusercontent.com`; a server-side `fetch` follows that
+ *     redirect and reads the JSON body, with no CORS preflight and no opaque
+ *     response to guess at.
+ *   • `OTP_API_KEY` stays on the deployment; the browser never sees it.
+ *   • The code is generated, hashed and stored by `emailOtpAuth.startChallenge`;
+ *     this file only carries the plaintext to the mailer.
+ *
+ * Payload the Apps Script `doPost` receives (exactly as specified):
+ *   { apiKey, email, otp, purpose, expiresMinutes, brandName }
+ * plus `html` and `text`, which the reference sender
+ * (`scripts/apps-script/archive-otp-sender.gs`) uses verbatim so the inbox
+ * always shows The Archive's own dark-retro template. Scripts that ignore the
+ * two extra keys still work — they build their own copy of the same template.
+ */
+
+/**
+ * Deployment ID of the dedicated Archive e-mail account's Apps Script web app.
+ *
+ * Kept beside the URL so a redeploy can be checked against one constant. Set
+ * `OTP_WEB_APP_URL` on the Convex deployment to point at a different
+ * deployment (for example a staging mailbox) without touching code.
+ */
+export const OTP_DEPLOYMENT_ID =
+  "AKfycbxClyPXnDkDkW19y7llIIWU9bwlMEZW5gRYCNLzQKJdRdkKImPyf8quwIT70lsM6YbqnA";
+
+const DEFAULT_WEB_APP_URL = `https://script.google.com/macros/s/${OTP_DEPLOYMENT_ID}/exec`;
+
+/** Network ceiling for one delivery attempt. */
+const SEND_TIMEOUT_MS = 20_000;
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+const BRAND_NAME = "The Archive";
+
+/** Copy shown in the e-mail badge, per purpose. */
+function purposeFor(mode: "signIn" | "signUp"): string {
+  return mode === "signUp"
+    ? "Verify your account through email OTP"
+    : "Sign in to The Archive through email OTP";
+}
+
+/**
+ * The one message shown when Google refuses the web app itself.
+ *
+ * This is a deployment-permission problem, not a visitor mistake, so it names
+ * the exact Apps Script control to change instead of saying "try again".
+ */
+const DEPLOYMENT_BLOCKED =
+  "The Archive's e-mail OTP sender is not reachable right now. The Apps Script web app must be deployed with “Execute as: Me” and “Who has access: Anyone”, then redeployed as a new version of the same deployment. Until that is done no code can be sent.";
+
+type AppsScriptReply = {
+  ok?: boolean;
+  success?: boolean;
+  error?: string;
+  message?: string;
+};
+
+/** Narrow an unknown JSON value to the reply shape without trusting it. */
+function readReply(value: unknown): AppsScriptReply | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  return {
+    ok: typeof record.ok === "boolean" ? record.ok : undefined,
+    success:
+      typeof record.success === "boolean" ? record.success : undefined,
+    error: typeof record.error === "string" ? record.error : undefined,
+    message: typeof record.message === "string" ? record.message : undefined,
+  };
+}
+
+/** True when the body is Google's own sign-in / not-found page. */
+function looksLikeGoogleGate(body: string): boolean {
+  const head = body.slice(0, 2000).toLowerCase();
+  return (
+    head.includes("accounts.google.com") ||
+    head.includes("unable to open the file") ||
+    head.includes("<!doctype html") ||
+    head.includes("<html")
+  );
+}
+
+/**
+ * Ask Apps Script to mail one code.
+ *
+ * Returns the reply or throws a `ConvexError` carrying a sentence the panel can
+ * show verbatim. Every failure path also retires the challenge so no valid code
+ * outlives a failed delivery.
+ */
+export const requestEmailOtp = action({
+  args: {
+    email: v.string(),
+    mode: v.union(v.literal("signIn"), v.literal("signUp")),
+  },
+  handler: async (
+    ctx,
+    { email, mode },
+  ): Promise<{
+    ok: true;
+    email: string;
+    challengeId: string;
+    expiresAt: number;
+    resendCooldownSeconds: number;
+    deploymentId: string;
+  }> => {
+    const normalized = email.trim().toLowerCase();
+    if (!EMAIL_RE.test(normalized)) {
+      throw new ConvexError(
+        "Enter a valid email address, like you@example.com.",
+      );
+    }
+
+    const challenge = await ctx.runMutation(
+      internal.emailOtpAuth.startChallenge,
+      { email: normalized, mode },
+    );
+
+    const webAppUrl =
+      (process.env.OTP_WEB_APP_URL ?? "").trim() || DEFAULT_WEB_APP_URL;
+    // Optional on both sides: an empty key is sent as an empty string so a
+    // script with no API key configured accepts the request unchanged.
+    const apiKey = (process.env.OTP_API_KEY ?? "").trim();
+    const purpose = purposeFor(mode);
+
+    const { html, text, subject } = renderArchiveOtpEmail({
+      code: challenge.code,
+      email: normalized,
+      purpose,
+      expiresMinutes: Math.round(
+        (challenge.expiresAt - Date.now()) / 60_000,
+      ),
+      brandName: BRAND_NAME.toUpperCase(),
+    });
+
+    const discard = async () => {
+      try {
+        await ctx.runMutation(internal.emailOtpAuth.discardChallenge, {
+          challengeId: challenge.challengeId,
+        });
+      } catch {
+        /* the challenge expires on its own even if this cleanup fails */
+      }
+    };
+
+    let response: Response;
+    try {
+      response = await fetch(webAppUrl, {
+        method: "POST",
+        // Apps Script reads the raw body; `text/plain` avoids any preflight and
+        // is accepted by every deployment variant.
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          apiKey,
+          email: normalized,
+          otp: challenge.code,
+          purpose,
+          expiresMinutes: Math.max(
+            1,
+            Math.round((challenge.expiresAt - Date.now()) / 60_000),
+          ),
+          brandName: BRAND_NAME,
+          subject,
+          html,
+          text,
+        }),
+        redirect: "follow",
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      });
+    } catch {
+      await discard();
+      throw new ConvexError(
+        "Could not reach the OTP service. Check your connection and try again in a moment.",
+      );
+    }
+
+    const raw = await response.text().catch(() => "");
+
+    if (response.status === 401 || response.status === 403) {
+      await discard();
+      throw new ConvexError(DEPLOYMENT_BLOCKED);
+    }
+    if (!response.ok) {
+      await discard();
+      throw new ConvexError(
+        `The OTP service answered with HTTP ${response.status}. Try again in a moment.`,
+      );
+    }
+    if (!raw.trim() || looksLikeGoogleGate(raw)) {
+      await discard();
+      throw new ConvexError(DEPLOYMENT_BLOCKED);
+    }
+
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      // A plain "ok" text answer is still a success; anything else is not.
+      if (/^ok$/i.test(raw.trim())) parsed = { ok: true };
+    }
+
+    const reply = readReply(parsed);
+    if (!reply) {
+      await discard();
+      throw new ConvexError(
+        "The OTP service returned an unreadable answer. Nothing was sent — try again.",
+      );
+    }
+    if (reply.ok === false || reply.success === false) {
+      await discard();
+      throw new ConvexError(
+        reply.error ??
+          reply.message ??
+          "The OTP service refused the request. Try again in a moment.",
+      );
+    }
+    if (parsed === null) {
+      await discard();
+      throw new ConvexError(
+        "The OTP service returned an unreadable answer. Nothing was sent — try again.",
+      );
+    }
+
+    return {
+      ok: true,
+      email: normalized,
+      challengeId: challenge.challengeId,
+      expiresAt: challenge.expiresAt,
+      resendCooldownSeconds: challenge.resendCooldownSeconds,
+      deploymentId: OTP_DEPLOYMENT_ID,
+    };
+  },
+});
