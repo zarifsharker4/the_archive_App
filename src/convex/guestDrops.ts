@@ -6,6 +6,7 @@ import {
   readableFailure,
   sanitizeAttachment,
 } from "./attachments";
+import { acceptsAnonymousDrops } from "./inboxSettings";
 import { normalizeTag, resolveUserByTag } from "./util";
 
 /**
@@ -44,6 +45,15 @@ export const sendGuestDrop = mutation({
       if (!target || !target.tag) {
         throw new ConvexError(
           `No inbox found for ${normalizeTag(toTag) || toTag} — check the tag and try again.`,
+        );
+      }
+
+      // Public guest drops are the other anonymous delivery route. The same
+      // Inbox Settings switch that guards `ghost.send` must guard this one, so
+      // "anonymous off" is not bypassable by using /ghost/:tag.
+      if (!(await acceptsAnonymousDrops(ctx, target._id))) {
+        throw new ConvexError(
+          `${target.tag} has turned anonymous drops off. Nothing was sent.`,
         );
       }
 
