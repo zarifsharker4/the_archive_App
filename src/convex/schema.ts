@@ -386,6 +386,23 @@ const schema = defineSchema(
       createdAt: v.number(),
     }).index("by_to_time", ["toId", "createdAt"]),
 
+    // Nina Project / Ghost Inbox preferences. One row per receiver so the
+    // controls survive reloads, guest-session hand-offs and Single Session
+    // Mode: the toggles are read from Convex, not from a browser-local flag.
+    inboxSettings: defineTable({
+      userId: v.id("users"),
+      /** Accept anonymous drops at all (off = public /ghost links are refused). */
+      acceptAnonymous: v.boolean(),
+      /** Show a badge and keep incoming drops marked unread. */
+      notifyOnMessage: v.boolean(),
+      /** Open a delivered drop and it stops counting as new automatically. */
+      autoMarkRead: v.boolean(),
+      /** Hide already-opened drops from the inbox list. */
+      hideSeen: v.boolean(),
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    }).index("by_user", ["userId"]),
+
     // Public guest drops: anonymous drops indexed by target tag with server-
     // side metadata + optional mirrored payload so ANY device can fetch and
     // download them cross-device without the receiver owning the tag.

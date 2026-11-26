@@ -7,6 +7,7 @@ import {
   readableFailure,
   sanitizeAttachment,
 } from "./attachments";
+import { acceptsAnonymousDrops } from "./inboxSettings";
 import { normalizeTag, resolveUserByTag } from "./util";
 
 const BODY_MAX = 1000;
@@ -44,6 +45,14 @@ export const send = mutation({
       if (!to || !to.tag) {
         throw new ConvexError(
           `No inbox found for ${normalized} — check the tag and try again.`,
+        );
+      }
+
+      // The receiver's Inbox Settings decide whether anonymous delivery is
+      // open at all. A missing row means the module's default (accept).
+      if (!(await acceptsAnonymousDrops(ctx, to._id))) {
+        throw new ConvexError(
+          `${to.tag} has turned anonymous drops off. Nothing was sent.`,
         );
       }
 
@@ -125,6 +134,18 @@ export const markRead = mutation({
     for (const m of unread) {
       await ctx.db.patch(m._id, { opened: true });
     }
+  },
+});
+
+/** Mark exactly one drop as read (used by auto-mark-read on open). */
+export const markOneRead = mutation({
+  args: { id: v.id("ghostMessages") },
+  handler: async (ctx, { id }) => {
+    const userId = await readUserId(ctx);
+    if (!userId) return;
+    const message = await ctx.db.get(id);
+    if (!message || message.toId !== userId || message.opened) return;
+    await ctx.db.patch(id, { opened: true });
   },
 });
 

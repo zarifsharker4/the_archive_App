@@ -12,6 +12,7 @@ import {
   type Board,
   type Mark,
 } from "../lib/tictactoe";
+import { resolveEndpoint } from "./apiHandler";
 
 /**
  * `POST /ai/game-404` — the 404 page's model-driven tic-tac-toe opponent.
@@ -29,7 +30,7 @@ import {
  * Hard mode stays unbeatable.
  */
 
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const OPENROUTER_URL = resolveEndpoint("openrouter");
 /** Per-model timeout. The board shows a "thinking" state while this runs. */
 const MODEL_TIMEOUT_MS = 4500;
 /** Whole-request budget; after this the local tactician answers immediately. */

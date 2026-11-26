@@ -2,6 +2,7 @@
 import { v } from "convex/values";
 import { action, type ActionCtx } from "./_generated/server";
 import { api } from "./_generated/api";
+import { resolveEndpoint } from "./apiHandler";
 
 /**
  * Pro gate for the action context: actions have no `db`, so they verify the
@@ -46,7 +47,7 @@ async function requireProAction(ctx: ActionCtx) {
  * deployment; nothing here ever returns one.
  */
 
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const OPENROUTER_URL = resolveEndpoint("openrouter");
 
 /** Largest allowed per-file content coming back from a sector agent. */
 const MAX_FILE_CHARS = 24_000;

@@ -16,7 +16,8 @@
  * ─────────────────────────────────────────────────────────────────────────
  */
 export const HIDDEN_MODULES: readonly string[] = [
-  "cerebro", // Cerebro Studio
+  // Cerebro Studio is visible: the Cerebro DM surface and its dedicated
+  // sub-flows (Ghost Inbox, New Chat, New Hellfire, New Click) link to it.
   "voice", // Voice Notebook
   "users", // User Directory
   "community", // Community (Forums remains the public board)

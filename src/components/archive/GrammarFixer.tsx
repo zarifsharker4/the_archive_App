@@ -46,6 +46,16 @@ type FixResult = {
 
 type Phase = "idle" | "loading" | "ready" | "error";
 
+/** The three jobs the fixer offers. Kept explicit so a typo pass never
+ *  silently rewrites the author's tone (and vice versa). */
+type FixMode = "grammar" | "emotion" | "auto";
+
+const MODE_OPTIONS: { id: FixMode; label: string; hint: string }[] = [
+  { id: "grammar", label: "Grammatical Fix", hint: "Spelling, punctuation and clarity" },
+  { id: "emotion", label: "Emotion Fix", hint: "Tone, warmth and expression" },
+  { id: "auto", label: "Both", hint: "Read the emotion, then fix everything" },
+];
+
 export function GrammarFixerDialog({
   open,
   onOpenChange,
@@ -69,6 +79,7 @@ export function GrammarFixerDialog({
   const [phase, setPhase] = useState<Phase>("idle");
   const [result, setResult] = useState<FixResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<FixMode>("auto");
 
   /**
    * Every close discards the suggestion.
@@ -101,6 +112,7 @@ export function GrammarFixerDialog({
       const fixed = await fixMessage({
         text,
         context: context?.slice(0, 160),
+        mode,
       });
       setResult(fixed as FixResult);
       setPhase("ready");
@@ -143,10 +155,41 @@ export function GrammarFixerDialog({
             Grammar &amp; Emotion Fixer
           </DialogTitle>
           <DialogDescription>
-            Reads the emotion and tone of your draft, then rewrites it into
-            clean, natural English.
+            Choose a Grammatical Fix, an Emotion Fix, or both. Nothing is
+            rewritten until you ask.
           </DialogDescription>
         </DialogHeader>
+
+        {/* Explicit job selection: grammar-only never touches tone, and
+            emotion-only never turns into a typo pass. */}
+        <div
+          role="group"
+          aria-label="Fixer mode"
+          className="grid grid-cols-3 gap-1.5"
+        >
+          {MODE_OPTIONS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => setMode(option.id)}
+              aria-pressed={mode === option.id}
+              title={option.hint}
+              className={cn(
+                "rounded-lg border px-2 py-2 text-center transition-colors",
+                mode === option.id
+                  ? "border-primary/50 bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <span className="block text-[11px] font-semibold leading-4">
+                {option.label}
+              </span>
+              <span className="mt-0.5 block text-[9px] leading-3 opacity-80">
+                {option.hint}
+              </span>
+            </button>
+          ))}
+        </div>
 
         {/* Original draft — read-only, so "what did it change?" is answerable. */}
         <div className="rounded-xl border border-border bg-background/70 p-3">
@@ -176,7 +219,7 @@ export function GrammarFixerDialog({
               disabled={empty}
               onClick={() => void run()}
             >
-              <Sparkles className="size-4" /> Analyse &amp; fix this message
+              <Sparkles className="size-4" /> Run {mode === "grammar" ? "Grammatical" : mode === "emotion" ? "Emotion" : "Grammatical & Emotion"} Fix
             </Button>
             <p className="text-center text-[11px] text-muted-foreground">
               The fixer only runs when you press this button — never while you
@@ -233,6 +276,7 @@ export function GrammarFixerDialog({
                 tone · {result.tone}
               </span>
               <span className="ml-auto rounded-full bg-muted/40 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                {mode === "grammar" ? "grammar" : mode === "emotion" ? "emotion" : "both"}{" · "}
                 {result.changed ? "rewritten" : "already clean"}
               </span>
             </div>

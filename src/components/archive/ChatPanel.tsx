@@ -27,21 +27,24 @@ import {
   ArrowLeft,
   Download,
   EllipsisVertical,
+  Ghost,
   Loader2,
   Lock,
   LockOpen,
   MessageSquarePlus,
   MessagesSquare,
+  MousePointerClick,
   Paperclip,
   Radio,
   Search,
   Send,
   ShieldAlert,
+  Sparkles,
   Users,
   X,
 } from "lucide-react";
 import { createElement, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useComposer } from "./composer-context";
 import { HellfireSettings } from "./HellfireSettings";
@@ -89,6 +92,7 @@ export function ChatPanel({
     initialTag ? { kind: "dm", tag: initialTag } : null,
   );
   const [startingNew, setStartingNew] = useState(false);
+  const [startMode, setStartMode] = useState<"dm" | "group">("dm");
   const isPage = variant === "page";
 
   const openThread = (thread: ChatThread) => {
@@ -99,6 +103,20 @@ export function ChatPanel({
   const closeThread = () => {
     setActive(null);
     setStartingNew(false);
+  };
+
+  /**
+   * Cerebro New Chat / New Hellfire.
+   *
+   * Both deliberately clear the active thread first, so a "new" start never
+   * inherits the previous room's draft, scroll position or member list. The
+   * mode decides whether the start panel opens on Cerebro DMs or Hellfire
+   * groups.
+   */
+  const startNew = (mode: "dm" | "group") => {
+    setActive(null);
+    setStartMode(mode);
+    setStartingNew(true);
   };
 
   const activeKey = active ? threadKeyOf(active) : null;
@@ -122,7 +140,9 @@ export function ChatPanel({
         <ThreadList
           activeKey={activeKey}
           startingNew={startingNew}
+          startMode={startMode}
           onToggleNew={() => setStartingNew((value) => !value)}
+          onStartNew={startNew}
           onOpenDm={(tag) => openThread({ kind: "dm", tag })}
           onOpenGroup={(groupId, name) => openThread({ kind: "group", groupId, name })}
         />
@@ -155,13 +175,17 @@ export function ChatPanel({
 function ThreadList({
   activeKey,
   startingNew,
+  startMode,
   onToggleNew,
+  onStartNew,
   onOpenDm,
   onOpenGroup,
 }: {
   activeKey: string | null;
   startingNew: boolean;
+  startMode: "dm" | "group";
   onToggleNew: () => void;
+  onStartNew: (mode: "dm" | "group") => void;
   onOpenDm: (tag: string) => void;
   onOpenGroup: (groupId: Id<"dmGroups">, name: string) => void;
 }) {
@@ -222,8 +246,43 @@ function ThreadList({
         </Button>
       </div>
 
+      {/* Cerebro sub-flows: Ghost Inbox, New Chat, New Hellfire and New Click.
+          Kept as a compact two-column strip so it fits a 320px rail without
+          horizontal overflow. */}
+      <div className="grid grid-cols-2 gap-1.5 border-b border-border/60 px-2.5 py-2">
+        <Link
+          to="/dashboard/nina"
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+          title="Cerebro Ghost Inbox — anonymous drops in the Nina Project"
+        >
+          <Ghost className="size-3.5 shrink-0" /> Ghost Inbox
+        </Link>
+        <button
+          type="button"
+          onClick={() => onStartNew("dm")}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+          title="Start a fresh Cerebro chat with a clean composer"
+        >
+          <MessageSquarePlus className="size-3.5 shrink-0" /> New Chat
+        </button>
+        <button
+          type="button"
+          onClick={() => onStartNew("group")}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+          title="Create a new Hellfire group"
+        >
+          <Users className="size-3.5 shrink-0" /> New Hellfire
+        </button>
+        <CerebroNewClick />
+      </div>
+
       {startingNew ? (
-        <StartChat onPick={onOpenDm} onOpenGroup={onOpenGroup} />
+        <StartChat
+          key={`${startMode}-${startingNew}`}
+          initialMode={startMode}
+          onPick={onOpenDm}
+          onOpenGroup={onOpenGroup}
+        />
       ) : (
         <>
           <div className="border-b border-border/60 px-2.5 py-2">
@@ -332,6 +391,42 @@ function ThreadList({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * Cerebro New Click — a one-tap quick-action trigger for the commands people
+ * reach for while messaging. It replaces the old hunt through three screens:
+ * start a drop, open the anonymous inbox, or jump to the AI studio.
+ */
+function CerebroNewClick() {
+  const { openComposer } = useComposer();
+  const navigate = useNavigate();
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/5 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/10"
+          title="Cerebro quick actions"
+          aria-label="Open Cerebro quick actions"
+        >
+          <MousePointerClick className="size-3.5 shrink-0" /> New Click
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-52">
+        <DropdownMenuItem onClick={() => openComposer()}>
+          <Paperclip className="mr-2 size-3.5" /> New drop
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => navigate("/dashboard/nina")}>
+          <Ghost className="mr-2 size-3.5" /> Ghost Inbox
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => navigate("/dashboard/ai")}>
+          <Sparkles className="mr-2 size-3.5" /> Ask the AI studio
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -480,13 +575,15 @@ function GroupRow({
 }
 
 function StartChat({
+  initialMode = "dm",
   onPick,
   onOpenGroup,
 }: {
+  initialMode?: "dm" | "group";
   onPick: (tag: string) => void;
   onOpenGroup: (groupId: Id<"dmGroups">, name: string) => void;
 }) {
-  const [mode, setMode] = useState<"dm" | "group">("dm");
+  const [mode, setMode] = useState<"dm" | "group">(initialMode);
 
   return (
     <div className="flex h-full min-h-0 flex-col">

@@ -14,6 +14,7 @@ import {
   sanitizeKey,
   type Provider,
 } from "./aiProviders";
+import { resolveEndpoint } from "./apiHandler";
 
 /**
  * AI STUDIO — the server-side streaming brain shared by Cerebro Studio and the
@@ -368,7 +369,7 @@ export const streamAi = httpAction(async (ctx, request) => {
     if (systemKeys.length > 0) {
       plans.push({
         option: "system",
-        url: "https://openrouter.ai/api/v1/chat/completions",
+        url: resolveEndpoint("openrouter"),
         models: modelsForOption("system", handlerConfig.system),
         keys: systemKeys,
         concurrent: false,

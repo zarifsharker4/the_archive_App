@@ -53,6 +53,27 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 const BRAND_NAME = "The Archive";
 
+/**
+ * Presentation fields the app sends to the generic mail service.
+ *
+ * The Apps Script `generic-mail-service.gs` renders these dynamically — it has
+ * no hardcoded Archive template — so a different sender site, support inbox,
+ * theme accent or app icon needs only a deployment variable change, not a new
+ * script deployment.
+ */
+const SENDER_SITE = (
+  process.env.APP_SITE_URL ?? "https://thearchiveapp.vercel.app"
+).trim();
+const SENDER_EMAIL = (
+  process.env.EMAIL_SENDER_ADDRESS ?? "thearchiveapp.hawkins@gmail.com"
+).trim();
+const SUPPORT_EMAIL = (
+  process.env.EMAIL_SUPPORT_ADDRESS ?? SENDER_EMAIL
+).trim();
+const APP_ICON = "/the-archive-logo.svg";
+const APP_TAG = "email-otp";
+const APP_THEME = "crimson";
+
 /** Copy shown in the e-mail badge, per purpose. */
 function purposeFor(mode: "signIn" | "signUp"): string {
   return mode === "signUp"
@@ -191,6 +212,14 @@ export const requestEmailOtp = action({
           subject,
           html,
           text,
+          // Generic-service fields: sender identity, support inbox, icon and
+          // theme. Older OTP-only deployments simply ignore the extra keys.
+          senderSite: SENDER_SITE,
+          senderEmail: SENDER_EMAIL,
+          supportEmail: SUPPORT_EMAIL,
+          appIcon: APP_ICON,
+          appTag: APP_TAG,
+          theme: APP_THEME,
         }),
         redirect: "follow",
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),

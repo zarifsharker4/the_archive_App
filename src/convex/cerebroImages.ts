@@ -4,6 +4,7 @@ import { action } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { keyCandidates } from "./aiKeys";
 import { resolveProviderKey, sanitizeKey } from "./aiProviders";
+import { resolveEndpoint } from "./apiHandler";
 
 /**
  * Cerebro Studio's generative image transport.
@@ -31,7 +32,7 @@ export const CEREBRO_IMAGE_MODELS = [
   "openai/gpt-image-1",
 ] as const;
 
-const IMAGE_ENDPOINT = "https://openrouter.ai/api/v1/images";
+const IMAGE_ENDPOINT = resolveEndpoint("openrouterImages");
 const MAX_PROMPT_CHARS = 2000;
 
 /** 8 images per 10 minutes per member — image calls cost real money. */

@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import { action, type ActionCtx } from "./_generated/server";
 import { aiFailureMessage } from "./aiKeys";
 import { looksLikeKeyRejection, sanitizeKey } from "./aiProviders";
+import { resolveEndpoint } from "./apiHandler";
 
 /**
  * ARCHIVE GRAMMAR & EMOTION FIXER — server half.
@@ -49,7 +50,7 @@ import { looksLikeKeyRejection, sanitizeKey } from "./aiProviders";
 const MAX_TEXT_CHARS = 2000;
 const MAX_CONTEXT_CHARS = 160;
 const MAX_NOTES = 6;
-const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const OPENROUTER_URL = resolveEndpoint("openrouter");
 
 /** Requests allowed per member per window (fail-open limiter). */
 const RATE_LIMIT = 20;
@@ -66,25 +67,53 @@ function modelCandidates(): string[] {
   ];
 }
 
-const SYSTEM_PROMPT =
-  "You are the Grammar and Emotion Fixer inside The Archive, a private " +
-  "messaging app. A member pasted a draft direct message. First read its " +
-  "emotion, tone and context, then rewrite it into clean, natural, " +
-  "grammatically correct English.\n\n" +
-  "Rules:\n" +
-  "- Preserve the author's meaning, intent, level of formality and personal " +
-  "voice. Do not add new information, opinions, promises or questions.\n" +
-  "- Fix grammar, spelling, punctuation, phrasing, repetition and awkward " +
-  "wording. Prefer plain, natural English over fancy vocabulary.\n" +
-  "- Keep it chat-sized: roughly the same length as the draft.\n" +
-  "- Never change @tags, names, links, email addresses, numbers, emoji, code, " +
-  "quoted text, or PINs.\n" +
-  "- If the draft is already correct, return it unchanged (changed=false).\n" +
-  "- Do not wrap the result in quotation marks or add a preamble.\n\n" +
-  "Reply with STRICT JSON only, exactly this shape:\n" +
-  '{"text":"the rewritten message","emotion":"one word","tone":"two or ' +
-  'three words","changed":true,"notes":["short change","short change"]}\n' +
-  '"notes" may be empty. Never include the original text in "notes".';
+export type FixMode = "auto" | "grammar" | "emotion";
+
+/**
+ * The fixer has three explicit jobs, chosen by the member:
+ *
+ *   • `grammar`  — correct grammar, spelling, punctuation and clarity only.
+ *   • `emotion`  — adjust tone, warmth and expression only.
+ *   • `auto`     — the original combined pass (read the emotion, then fix both).
+ *
+ * Keeping the jobs separate matters: a member who only wants typos fixed must
+ * not have their tone rewritten, and someone asking for warmth must not get a
+ * different message. Every mode keeps the same strict-JSON contract so the UI
+ * can show the rewrite, the detected emotion and what changed.
+ */
+function systemPromptFor(mode: FixMode): string {
+  const task =
+    mode === "grammar"
+      ? "Correct only the grammar, spelling, punctuation and sentence clarity " +
+        "of the draft. Keep the author's tone, emotion and voice exactly as " +
+        "written; do not make it warmer, colder or more formal."
+      : mode === "emotion"
+        ? "Adjust only the tone and emotional expression of the draft so it " +
+          "reads clearly and naturally. Preserve the author's meaning and intent; " +
+          "do not fix unrelated spelling unless it blocks understanding."
+        : "First read the draft's emotion, tone and context, then rewrite it " +
+          "into clean, natural, grammatically correct English while keeping " +
+          "its emotional intent.";
+
+  return (
+    "You are the Grammar and Emotion Fixer inside The Archive, a private " +
+    "messaging app. A member pasted a draft direct message.\n\n" +
+    `Task: ${task}\n\n` +
+    "Rules:\n" +
+    "- Preserve the author's meaning, intent, level of formality and personal " +
+    "voice. Do not add new information, opinions, promises or questions.\n" +
+    "- Prefer plain, natural English over fancy vocabulary.\n" +
+    "- Keep it chat-sized: roughly the same length as the draft.\n" +
+    "- Never change @tags, names, links, email addresses, numbers, emoji, code, " +
+    "quoted text, or PINs.\n" +
+    "- If the draft already satisfies the task, return it unchanged (changed=false).\n" +
+    "- Do not wrap the result in quotation marks or add a preamble.\n\n" +
+    "Reply with STRICT JSON only, exactly this shape:\n" +
+    '{"text":"the rewritten message","emotion":"one word","tone":"two or ' +
+    'three words","changed":true,"notes":["short change","short change"]}\n' +
+    '"notes" may be empty. Never include the original text in "notes".'
+  );
+}
 
 interface KeyCandidate {
   key: string;
@@ -205,8 +234,12 @@ export const fixMessage = action({
     text: v.string(),
     /** What the draft is for, e.g. "direct message to @neo". Never required. */
     context: v.optional(v.string()),
+    /** Which job to run. Defaults to the combined pass. */
+    mode: v.optional(
+      v.union(v.literal("auto"), v.literal("grammar"), v.literal("emotion")),
+    ),
   },
-  handler: async (ctx, { text, context }) => {
+  handler: async (ctx, { text, context, mode }) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) {
       throw new ConvexError("Sign in to use the Grammar & Emotion Fixer.");
@@ -235,6 +268,8 @@ export const fixMessage = action({
     }
 
     const seenContext = (context ?? "").trim().slice(0, MAX_CONTEXT_CHARS);
+    const fixMode: FixMode = mode ?? "auto";
+    const systemPrompt = systemPromptFor(fixMode);
     const keys = await resolveKeys(ctx);
     if (keys.length === 0) {
       throw new ConvexError(
@@ -273,7 +308,7 @@ export const fixMessage = action({
               model,
               temperature: 0.2,
               messages: [
-                { role: "system", content: SYSTEM_PROMPT },
+                { role: "system", content: systemPrompt },
                 { role: "user", content: prompt },
               ],
             }),
@@ -318,6 +353,7 @@ export const fixMessage = action({
               changed: parsed.changed && parsed.text.trim() !== draft,
               model,
               keySource: candidate.source,
+              mode: fixMode,
             };
           }
         }
