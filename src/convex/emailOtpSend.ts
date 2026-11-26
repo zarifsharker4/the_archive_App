@@ -24,17 +24,25 @@ import { renderArchiveOtpEmail } from "./emailOtpTemplate";
  * (`scripts/apps-script/archive-otp-sender.gs`) uses verbatim so the inbox
  * always shows The Archive's own dark-retro template. Scripts that ignore the
  * two extra keys still work — they build their own copy of the same template.
+ *
+ * Reply the deployed script actually returns (verified against the live
+ * deployment):
+ *   { ok: true, sentTo: "you@example.com", expiresMinutes: 10 }
+ *   { ok: false, error: "Invalid email address" }
+ * `GET /exec` is a mail-free health check that answers
+ * `{ ok: true, service: "the-archive-otp-mailer", status: "online" }`.
  */
 
 /**
  * Deployment ID of the dedicated Archive e-mail account's Apps Script web app.
  *
- * Kept beside the URL so a redeploy can be checked against one constant. Set
- * `OTP_WEB_APP_URL` on the Convex deployment to point at a different
+ * This is the ONE place the id lives in the codebase. The browser never needs
+ * it (the sender is a server action), so there is no client copy to drift.
+ * Set `OTP_WEB_APP_URL` on the Convex deployment to point at a different
  * deployment (for example a staging mailbox) without touching code.
  */
 export const OTP_DEPLOYMENT_ID =
-  "AKfycbxClyPXnDkDkW19y7llIIWU9bwlMEZW5gRYCNLzQKJdRdkKImPyf8quwIT70lsM6YbqnA";
+  "AKfycbzbwcPwh1cLjiMC_9Bd9bZCgVvWzQckaMXMwHJaLYnhmYqV7hG8JLvR0AlZul44offRNw";
 
 const DEFAULT_WEB_APP_URL = `https://script.google.com/macros/s/${OTP_DEPLOYMENT_ID}/exec`;
 
@@ -66,6 +74,10 @@ type AppsScriptReply = {
   success?: boolean;
   error?: string;
   message?: string;
+  /** Address the script says it mailed, when it reports one. */
+  sentTo?: string;
+  /** Lifetime the script applied, when it reports one. */
+  expiresMinutes?: number;
 };
 
 /** Narrow an unknown JSON value to the reply shape without trusting it. */
@@ -78,6 +90,11 @@ function readReply(value: unknown): AppsScriptReply | null {
       typeof record.success === "boolean" ? record.success : undefined,
     error: typeof record.error === "string" ? record.error : undefined,
     message: typeof record.message === "string" ? record.message : undefined,
+    sentTo: typeof record.sentTo === "string" ? record.sentTo : undefined,
+    expiresMinutes:
+      typeof record.expiresMinutes === "number"
+        ? record.expiresMinutes
+        : undefined,
   };
 }
 
@@ -229,6 +246,14 @@ export const requestEmailOtp = action({
       await discard();
       throw new ConvexError(
         "The OTP service returned an unreadable answer. Nothing was sent — try again.",
+      );
+    }
+    // The live script echoes the address it mailed. A different one means the
+    // code went somewhere it was not meant to, so treat it as a failed send.
+    if (reply.sentTo && reply.sentTo.trim().toLowerCase() !== normalized) {
+      await discard();
+      throw new ConvexError(
+        "The OTP service answered for a different address. Nothing was sent — try again.",
       );
     }
 

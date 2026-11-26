@@ -12,7 +12,7 @@
  *                                            page and no OTP can be sent.
  *   3. Copy the /exec URL. Its deployment id must match
  *      OTP_DEPLOYMENT_ID in `src/convex/emailOtpSend.ts`
- *      (AKfycbxClyPXnDkDkW19y7llIIWU9bwlMEZW5gRYCNLzQKJdRdkKImPyf8quwIT70lsM6YbqnA).
+ *      (AKfycbzbwcPwh1cLjiMC_9Bd9bZCgVvWzQckaMXMwHJaLYnhmYqV7hG8JLvR0AlZul44offRNw).
  *      Editing an existing deployment with "Manage deployments → Edit → New
  *      version" keeps the id; creating a brand-new deployment changes it.
  *   4. Optional hardening: Project Settings → Script properties →
@@ -22,7 +22,12 @@
  * Request (POST, JSON body):
  *   { apiKey, email, otp, purpose, expiresMinutes, brandName, html?, text? }
  *
- * Response (JSON): { ok: true, id } on success, { ok: false, error } otherwise.
+ * Response (JSON):
+ *   { ok: true, sentTo: <address>, expiresMinutes: <minutes> } on success
+ *   { ok: false, error: <sentence> } otherwise
+ *
+ * GET is a mail-free health check:
+ *   { ok: true, service: "the-archive-otp-mailer", status: "online" }
  *
  * `html`/`text` are rendered by the web app (`src/convex/emailOtpTemplate.ts`),
  * so the inbox always shows the Archive's own dark-retro template. When a
@@ -87,7 +92,7 @@ function doPost(e) {
     });
     bumpCount_(email);
 
-    return json_({ ok: true, id: Utilities.getUuid() });
+    return json_({ ok: true, sentTo: email, expiresMinutes: minutes });
   } catch (err) {
     return json_({
       ok: false,
@@ -98,7 +103,7 @@ function doPost(e) {
 
 /** A GET is only a health check; it never sends mail. */
 function doGet() {
-  return json_({ ok: true, service: "archive-email-otp", ready: true });
+  return json_({ ok: true, service: "the-archive-otp-mailer", status: "online" });
 }
 
 // ── Request plumbing ──────────────────────────────────────────────────────

@@ -164,7 +164,7 @@ app.
 
 | Piece | Where it lives |
 | --- | --- |
-| Deployment ID | `AKfycbxClyPXnDkDkW19y7llIIWU9bwlMEZW5gRYCNLzQKJdRdkKImPyf8quwIT70lsM6YbqnA` (`OTP_DEPLOYMENT_ID` in `src/convex/emailOtpSend.ts`, mirrored in `src/lib/email-otp.ts`) |
+| Deployment ID | `AKfycbzbwcPwh1cLjiMC_9Bd9bZCgVvWzQckaMXMwHJaLYnhmYqV7hG8JLvR0AlZul44offRNw` — defined once as `OTP_DEPLOYMENT_ID` in `src/convex/emailOtpSend.ts`; the client bundle holds no copy |
 | Web app URL | `https://script.google.com/macros/s/<deployment id>/exec` — override with `OTP_WEB_APP_URL` on the Convex deployment |
 | Optional sender key | Convex env `OTP_API_KEY`, matched against the Apps Script `OTP_API_KEY` script property. Empty on both sides is valid. |
 | Template | `src/convex/emailOtpTemplate.ts` (sent as `html`/`text`); Apps Script fallback in `scripts/apps-script/archive-otp-sender.gs` |
@@ -180,7 +180,7 @@ POSTs, and the app reports that no code could be sent. Redeploy with
 Optional Convex variables (Dashboard → Settings → Environment Variables):
 
 ```sh
-OTP_WEB_APP_URL=https://script.google.com/macros/s/AKfycbxClyPXnDkDkW19y7llIIWU9bwlMEZW5gRYCNLzQKJdRdkKImPyf8quwIT70lsM6YbqnA/exec
+OTP_WEB_APP_URL=https://script.google.com/macros/s/AKfycbzbwcPwh1cLjiMC_9Bd9bZCgVvWzQckaMXMwHJaLYnhmYqV7hG8JLvR0AlZul44offRNw/exec
 OTP_API_KEY=            # only if the Apps Script has the same script property
 ```
 
@@ -189,6 +189,29 @@ A send is one server-side `POST` of
 Apps Script's `302` to `script.googleusercontent.com` is followed by `fetch`, and
 the JSON reply is validated (`ok: false`/`error` surfaces verbatim). A failed
 delivery retires the challenge, so no valid code outlives a failed mail.
+
+The deployment that is live today answers:
+
+| Request | Reply |
+| --- | --- |
+| `GET /exec` | `{ "ok": true, "service": "the-archive-otp-mailer", "status": "online" }` — never sends mail |
+| `POST` with `email` + `otp` | `{ "ok": true, "sentTo": "you@example.com", "expiresMinutes": 10 }` |
+| `POST` with a bad address | `{ "ok": false, "error": "Invalid email address" }` |
+| `POST` without a code | `{ "ok": false, "error": "Invalid OTP code" }` |
+
+That script builds the message from the `html`/`text` keys when they are sent
+(they always are) and falls back to its own copy of the same template otherwise.
+It reads no `apiKey` today, so leave `OTP_API_KEY` **empty** on the deployment —
+an empty key is sent and accepted, while a value the script does not know would
+start failing if a key check is ever added.
+
+Check the wiring and the live endpoint without sending mail:
+
+```sh
+bun run verify:email-otp            # source invariants only
+node scripts/verify-email-otp.ts --live   # + GET health and contract probes
+node scripts/verify-email-otp.ts --send you@example.com  # one real e-mail
+```
 
 ## Verification after deploy
 After a production deploy, verify:

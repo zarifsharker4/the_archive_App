@@ -45,6 +45,7 @@
     "verify:music": "bun scripts/verify-music.ts",
     "verify:voice": "bun scripts/verify-voice.ts",
     "verify:auth": "bun scripts/verify-auth-links.ts",
+    "verify:email-otp": "bun scripts/verify-email-otp.ts",
     "verify:security": "bun scripts/verify-device-unlock.ts"
   },
   "dependencies": {

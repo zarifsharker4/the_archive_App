@@ -17,18 +17,9 @@ export const EMAIL_OTP_EXPIRES_MINUTES = 10;
 /** Seconds between two sends for one address. Mirrors the server cooldown. */
 export const EMAIL_OTP_RESEND_SECONDS = 45;
 
-/**
- * Deployment ID of the dedicated Archive e-mail account's Apps Script web app.
- *
- * Recorded here as well as on the server so the number a reviewer checks
- * against the Google Apps Script console is greppable from the client too. The
- * web app URL is built from it in `src/convex/emailOtpSend.ts`.
- */
-export const EMAIL_OTP_DEPLOYMENT_ID =
-  "AKfycbxClyPXnDkDkW19y7llIIWU9bwlMEZW5gRYCNLzQKJdRdkKImPyf8quwIT70lsM6YbqnA";
-
-/** Web app URL the sender posts to (unless `OTP_WEB_APP_URL` overrides it). */
-export const EMAIL_OTP_WEB_APP_URL = `https://script.google.com/macros/s/${EMAIL_OTP_DEPLOYMENT_ID}/exec`;
+// The Apps Script deployment id / web app URL deliberately lives ONLY in
+// `src/convex/emailOtpSend.ts` (`OTP_DEPLOYMENT_ID`). Delivery is a server
+// action, so a second copy on the client could only drift out of date.
 
 /** Case- and whitespace-insensitive address, matching the server. */
 export function normalizeOtpEmail(value: string): string {
