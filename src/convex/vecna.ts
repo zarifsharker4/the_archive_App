@@ -528,7 +528,8 @@ async function buildPlan(
             Authorization: `Bearer ${candidate.key}`,
             "Content-Type": "application/json",
             "HTTP-Referer": "https://thearchiveapp.vercel.app",
-            "X-Title": "The Archive — Vecna",
+            // Header values must stay ASCII: Convex's fetch rejects an em dash.
+            "X-Title": "The Archive - Vecna",
           },
           body: JSON.stringify({
             model,
@@ -1087,25 +1088,83 @@ function localChatReply(text: string): string {
   return "I read you. The AI pool is not answering this moment, so this is my standby reply — the bridge and my guardrails are still up. Ask for a diagnostics report and I will give you live counts.";
 }
 
-/** One conversational reply from the shared pool, with a local fallback. */
+/** Per-attempt model timeout, plus the budget for a whole reply. */
+const CHAT_ATTEMPT_TIMEOUT_MS = 9_000;
+const CHAT_TOTAL_BUDGET_MS = 22_000;
+
+type ChatEngine = "openrouter" | "standby" | "blocked";
+
+type ChatAnswer = {
+  reply: string;
+  engine: ChatEngine;
+  attempts: number;
+  /** Truncated, secret-free reason the pool did not answer. */
+  lastError: string | null;
+};
+
+/**
+ * `fetch` with an explicit abort budget.
+ *
+ * `AbortSignal.timeout` is not available in every Convex isolate, and a throw
+ * there used to look exactly like an exhausted pool. Building the controller
+ * by hand keeps the timeout deterministic in both runtimes.
+ */
+async function fetchWithBudget(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function uniqueStrings(values: string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
+}
+
+/**
+ * One conversational reply from the active pool: OpenRouter chat completions,
+ * rotated over the Vecna/System-Wide keys and models, then the local standby.
+ *
+ * The result says which engine answered so the bridge response and the Discord
+ * footer are honest about a fallback instead of pretending the model replied.
+ */
 async function conversationalReply(
   ctx: ActionCtx,
   text: string,
   history: Array<{ role: string; text: string }>,
-): Promise<string> {
+): Promise<ChatAnswer> {
   await ctx.runMutation(internal.aiPool.ensureSeeded, {}).catch(() => undefined);
 
   const config = await ctx
     .runQuery(internal.aiApiHandler.readHandlerConfigInternal, {})
     .catch(() => null);
   const keys = config
-    ? [...keysForOption("vecna", config.vecna), ...keysForOption("system", config.system)]
+    ? [
+        ...keysForOption("vecna", config.vecna),
+        ...keysForOption("system", config.system),
+      ]
     : [];
   const models = config
-    ? [...modelsForOption("vecna", config.vecna), ...modelsForOption("system", config.system)]
+    ? uniqueStrings([
+        ...modelsForOption("vecna", config.vecna),
+        ...modelsForOption("system", config.system),
+      ])
     : [];
 
-  if (keys.length === 0 || models.length === 0) return localChatReply(text);
+  if (keys.length === 0 || models.length === 0) {
+    return {
+      reply: localChatReply(text),
+      engine: "standby",
+      attempts: 0,
+      lastError: "No attemptable key or model in the Vecna/System-Wide pool.",
+    };
+  }
 
   const messages = [
     { role: "system", content: CHAT_SYSTEM },
@@ -1116,33 +1175,78 @@ async function conversationalReply(
     { role: "user", content: text.slice(0, MAX_CHAT_CHARS) },
   ];
 
-  for (const candidate of keys.slice(0, 2)) {
-    for (const model of models.slice(0, 2)) {
+  const url = resolveEndpoint("openrouter");
+  const startedAt = Date.now();
+  let attempts = 0;
+  let lastError: string | null = null;
+  let outOfTime = false;
+
+  for (const candidate of keys.slice(0, 3)) {
+    if (outOfTime) break;
+    for (const model of models.slice(0, 3)) {
+      if (Date.now() - startedAt > CHAT_TOTAL_BUDGET_MS) {
+        outOfTime = true;
+        lastError = lastError ?? "Total chat budget exhausted.";
+        break;
+      }
+      attempts += 1;
       try {
-        const response = await fetch(resolveEndpoint("openrouter"), {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${candidate.key}`,
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://thearchiveapp.vercel.app",
-            "X-Title": "The Archive — Vecna chat",
+        const response = await fetchWithBudget(
+          url,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${candidate.key}`,
+              "Content-Type": "application/json",
+              "HTTP-Referer": "https://thearchiveapp.vercel.app",
+              "X-Title": "The Archive - Vecna chat",
+            },
+            body: JSON.stringify({
+              model,
+              temperature: 0.5,
+              max_tokens: 260,
+              messages,
+            }),
           },
-          body: JSON.stringify({ model, temperature: 0.5, max_tokens: 260, messages }),
-          signal: AbortSignal.timeout(18_000),
-        });
-        if (!response.ok) continue;
+          CHAT_ATTEMPT_TIMEOUT_MS,
+        );
+
+        if (!response.ok) {
+          const detail = (await response.text().catch(() => ""))
+            .replace(/\s+/g, " ")
+            .slice(0, 160);
+          lastError = `HTTP ${response.status}${detail ? ` — ${detail}` : ""}`;
+          continue;
+        }
+
         const data = (await response.json().catch(() => null)) as {
           choices?: { message?: { content?: string } }[];
         } | null;
         const reply = (data?.choices?.[0]?.message?.content ?? "").trim();
-        if (reply) return reply.slice(0, 1800);
-      } catch {
-        /* try the next candidate */
+        if (reply) {
+          return {
+            reply: reply.slice(0, 1800),
+            engine: "openrouter",
+            attempts,
+            lastError: null,
+          };
+        }
+        lastError = "The model returned an empty completion.";
+      } catch (error) {
+        lastError =
+          error instanceof Error
+            ? `${error.name}: ${error.message}`.slice(0, 200)
+            : "The model request failed.";
       }
     }
   }
 
-  return localChatReply(text);
+  return {
+    reply: localChatReply(text),
+    engine: "standby",
+    attempts,
+    lastError,
+  };
 }
 
 /**
@@ -1155,7 +1259,14 @@ async function respondTo(
   ctx: ActionCtx,
   raw: string,
   source: ChatSource,
-): Promise<{ reply: string; delivered: boolean; operational: boolean }> {
+): Promise<{
+  reply: string;
+  delivered: boolean;
+  operational: boolean;
+  engine: ChatEngine;
+  attempts: number;
+  lastError: string | null;
+}> {
   const text = String(raw ?? "").trim().slice(0, MAX_CHAT_CHARS);
   if (!text) throw new ConvexError("Type a message first.");
 
@@ -1172,6 +1283,9 @@ async function respondTo(
   const local = parseCommandLocally(text);
   let reply: string;
   let operational = false;
+  let engine: ChatEngine = "blocked";
+  let attempts = 0;
+  let lastError: string | null = null;
 
   if (local.items.length > 0) {
     operational = true;
@@ -1180,7 +1294,11 @@ async function respondTo(
       .join("\n");
     reply = `That is an operational request, so it stays behind the per-action OK gate.\n\n${local.summary}\n${steps}\n\nOpen The Archive → Master Controls → Vecna to review and press OK on each step. Nothing runs from chat.`;
   } else {
-    reply = await conversationalReply(ctx, text, history);
+    const answer = await conversationalReply(ctx, text, history);
+    reply = answer.reply;
+    engine = answer.engine;
+    attempts = answer.attempts;
+    lastError = answer.lastError;
   }
 
   await ctx.runMutation(internal.vecna.appendChatInternal, {
@@ -1202,11 +1320,19 @@ async function respondTo(
         title: "Vecna",
         description: reply.slice(0, 1600),
         color: 0x7f1d1d,
+        footer: {
+          text:
+            engine === "openrouter"
+              ? `Vecna · OpenRouter · ${attempts} attempt${attempts === 1 ? "" : "s"}`
+              : engine === "standby"
+                ? "Vecna · deterministic standby (no model reply)"
+                : "Vecna · operational requests wait for the in-app OK",
+        },
       },
     ],
   ).catch(() => ({ ok: false, message: "" }));
 
-  return { reply, delivered: delivery.ok, operational };
+  return { reply, delivered: delivery.ok, operational, engine, attempts, lastError };
 }
 
 /** In-app conversational turn (Master Owner only). */
