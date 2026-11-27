@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
   action,
+  internalAction,
   internalMutation,
   internalQuery,
   mutation,
@@ -981,5 +982,299 @@ export const testDiscordBridge = action({
     );
     if (!delivery.ok) throw new ConvexError(delivery.message);
     return { ok: true, message: delivery.message };
+  },
+});
+
+/* ────────────────────────────────────────────────────────────────────────
+ * Conversational chat — the app drawer and the Discord bridge
+ * ────────────────────────────────────────────────────────────────────────
+ *
+ * Vecna's operating rules do not change here. Conversational text replies
+ * normally; anything the deterministic parser recognises as an operational
+ * instruction is answered with a pointer to the in-app per-action OK gate and
+ * is never executed. Every message is stored in `vecnaChat` so the drawer and
+ * the Discord channel show one thread, and each exchange is mirrored to the
+ * `vecna` webhook.
+ */
+
+/** Server-side row for the inbound bridge token. */
+const BRIDGE_KEY = "vecna.bridge";
+
+/** Longest Discord message Vecna will accept in one turn. */
+const MAX_CHAT_CHARS = 1000;
+
+const CHAT_SYSTEM = `You are Vecna, the Master Owner's tactical assistant inside The Archive — a dark, Stranger Things-inspired app.
+Reply conversationally and concisely (at most 110 words, plain text, no markdown headings).
+You may greet, answer questions, explain what you can do and report on the Archive at a high level.
+You cannot edit source code, deploy, run commands, touch files, reveal API keys, tokens, passwords or private account data, and you never claim an action ran.
+Operational changes (announcements, Pro changes, API-key changes, maintenance mode, account lookups) require the owner's explicit per-action OK inside the app; if asked for one, say it must be approved in The Archive.`;
+
+type ChatSource = "app" | "discord";
+
+export const appendChatInternal = internalMutation({
+  args: {
+    role: v.union(v.literal("owner"), v.literal("vecna")),
+    text: v.string(),
+    source: v.union(v.literal("app"), v.literal("discord")),
+  },
+  handler: async (ctx, { role, text, source }) => {
+    await ctx.db.insert("vecnaChat", {
+      role,
+      text: text.slice(0, 4000),
+      source,
+      createdAt: Date.now(),
+    });
+  },
+});
+
+/** Recent turns, oldest first — the context a reply is written against. */
+export const recentChatInternal = internalQuery({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, { limit }) => {
+    const take = Math.max(2, Math.min(20, Math.round(limit ?? 8)));
+    const rows = await ctx.db
+      .query("vecnaChat")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(take);
+    return rows.reverse().map((row) => ({ role: row.role, text: row.text }));
+  },
+});
+
+/** The drawer reads the same thread the Discord channel sees. */
+export const chatHistory = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
+    const user = await ctx.db.get(userId);
+    if (!user || !isOwnerTag(user.tag)) return [];
+    const rows = await ctx.db
+      .query("vecnaChat")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .take(30);
+    return rows.reverse().map((row) => ({
+      _id: row._id,
+      role: row.role,
+      text: row.text,
+      source: row.source,
+      createdAt: row.createdAt,
+    }));
+  },
+});
+
+/**
+ * Deterministic conversational fallback.
+ *
+ * Keeps Vecna answering basic chat even when every pool key is paused, which
+ * is the same promise the operational parser makes.
+ */
+function localChatReply(text: string): string {
+  const lower = text.toLowerCase();
+  if (/\b(hi|hello|hey|yo|sup|good (morning|evening))\b/.test(lower)) {
+    return "Hi — Vecna here. The Discord bridge is live. Ask me for a status report, a pool count or a diagnostics summary, or tell me what to change and I will hand it to the confirmation gate.";
+  }
+  if (/\b(who are you|what are you|your name)\b/.test(lower)) {
+    return "I am Vecna, the Master Owner's assistant in The Archive. I answer chat here and propose allow-listed operations that wait for your OK in the app.";
+  }
+  if (/\b(thanks|thank you|cheers)\b/.test(lower)) {
+    return "Any time. Say the word if you want a status report or an operational plan.";
+  }
+  if (/\b(help|what can you do|commands)\b/.test(lower)) {
+    return "I can chat, report the API pool and account diagnostics, and prepare announcements, Pro changes, API-key changes, maintenance mode and account lookups. Operational steps always need your OK in Master Controls → Vecna.";
+  }
+  return "I read you. The AI pool is not answering this moment, so this is my standby reply — the bridge and my guardrails are still up. Ask for a diagnostics report and I will give you live counts.";
+}
+
+/** One conversational reply from the shared pool, with a local fallback. */
+async function conversationalReply(
+  ctx: ActionCtx,
+  text: string,
+  history: Array<{ role: string; text: string }>,
+): Promise<string> {
+  await ctx.runMutation(internal.aiPool.ensureSeeded, {}).catch(() => undefined);
+
+  const config = await ctx
+    .runQuery(internal.aiApiHandler.readHandlerConfigInternal, {})
+    .catch(() => null);
+  const keys = config
+    ? [...keysForOption("vecna", config.vecna), ...keysForOption("system", config.system)]
+    : [];
+  const models = config
+    ? [...modelsForOption("vecna", config.vecna), ...modelsForOption("system", config.system)]
+    : [];
+
+  if (keys.length === 0 || models.length === 0) return localChatReply(text);
+
+  const messages = [
+    { role: "system", content: CHAT_SYSTEM },
+    ...history.slice(-6).map((row) => ({
+      role: row.role === "owner" ? "user" : "assistant",
+      content: row.text.slice(0, 800),
+    })),
+    { role: "user", content: text.slice(0, MAX_CHAT_CHARS) },
+  ];
+
+  for (const candidate of keys.slice(0, 2)) {
+    for (const model of models.slice(0, 2)) {
+      try {
+        const response = await fetch(resolveEndpoint("openrouter"), {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${candidate.key}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://thearchiveapp.vercel.app",
+            "X-Title": "The Archive — Vecna chat",
+          },
+          body: JSON.stringify({ model, temperature: 0.5, max_tokens: 260, messages }),
+          signal: AbortSignal.timeout(18_000),
+        });
+        if (!response.ok) continue;
+        const data = (await response.json().catch(() => null)) as {
+          choices?: { message?: { content?: string } }[];
+        } | null;
+        const reply = (data?.choices?.[0]?.message?.content ?? "").trim();
+        if (reply) return reply.slice(0, 1800);
+      } catch {
+        /* try the next candidate */
+      }
+    }
+  }
+
+  return localChatReply(text);
+}
+
+/**
+ * Shared turn handler: store, answer, store, mirror to Discord.
+ *
+ * Operational text is refused here by design. The only path that can execute
+ * anything is `plan` + `execute` under the owner's per-item OK.
+ */
+async function respondTo(
+  ctx: ActionCtx,
+  raw: string,
+  source: ChatSource,
+): Promise<{ reply: string; delivered: boolean; operational: boolean }> {
+  const text = String(raw ?? "").trim().slice(0, MAX_CHAT_CHARS);
+  if (!text) throw new ConvexError("Type a message first.");
+
+  const history = (await ctx.runQuery(internal.vecna.recentChatInternal, {
+    limit: 8,
+  })) as Array<{ role: string; text: string }>;
+
+  await ctx.runMutation(internal.vecna.appendChatInternal, {
+    role: "owner",
+    text,
+    source,
+  });
+
+  const local = parseCommandLocally(text);
+  let reply: string;
+  let operational = false;
+
+  if (local.items.length > 0) {
+    operational = true;
+    const steps = local.items
+      .map((item) => `• ${item.label} → ${item.target ?? "system"}`)
+      .join("\n");
+    reply = `That is an operational request, so it stays behind the per-action OK gate.\n\n${local.summary}\n${steps}\n\nOpen The Archive → Master Controls → Vecna to review and press OK on each step. Nothing runs from chat.`;
+  } else {
+    reply = await conversationalReply(ctx, text, history);
+  }
+
+  await ctx.runMutation(internal.vecna.appendChatInternal, {
+    role: "vecna",
+    text: reply,
+    source,
+  });
+
+  const delivery = await sendDiscord(
+    source === "discord" ? "💬 **Vecna — Discord chat**" : "💬 **Vecna — chat**",
+    [
+      {
+        title: source === "discord" ? "Owner via Discord" : "Owner",
+        description: text.slice(0, 900),
+        color: 0xef4444,
+        timestamp: new Date().toISOString(),
+      },
+      {
+        title: "Vecna",
+        description: reply.slice(0, 1600),
+        color: 0x7f1d1d,
+      },
+    ],
+  ).catch(() => ({ ok: false, message: "" }));
+
+  return { reply, delivered: delivery.ok, operational };
+}
+
+/** In-app conversational turn (Master Owner only). */
+export const chat = action({
+  args: { text: v.string() },
+  handler: async (ctx, { text }) => {
+    const owner = await ctx.runQuery(internal.vecna.ownerCheckInternal, {});
+    if (!owner.isOwner) throw new ConvexError("Only the Master Owner can chat with Vecna.");
+    return await respondTo(ctx, text, "app");
+  },
+});
+
+/** Inbound Discord message, after the HTTP route has checked the bridge key. */
+export const discordInbound = internalAction({
+  args: { text: v.string() },
+  handler: async (ctx, { text }) => respondTo(ctx, text, "discord"),
+});
+
+/** Read the bridge token for the HTTP route. Internal: never client-callable. */
+export const bridgeTokenInternal = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const row = await ctx.db
+      .query("vecnaSettings")
+      .withIndex("by_key", (q) => q.eq("key", BRIDGE_KEY))
+      .first();
+    return row?.bridgeToken ?? null;
+  },
+});
+
+/**
+ * Create (or return) the inbound bridge key. Master Owner only.
+ *
+ * The token is generated server-side and stored in Convex; it is shown once in
+ * the owner's card so it can be pasted into a Discord relay. A webhook can only
+ * post, so receiving needs this endpoint plus a relay or bot that calls it.
+ */
+export const ensureBridge = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireOwnerCtx(ctx);
+    const now = Date.now();
+    const row = await ctx.db
+      .query("vecnaSettings")
+      .withIndex("by_key", (q) => q.eq("key", BRIDGE_KEY))
+      .first();
+
+    let token = row?.bridgeToken ?? "";
+    if (!token) {
+      const bytes = crypto.getRandomValues(new Uint8Array(24));
+      token = Array.from(bytes)
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+      if (row) {
+        await ctx.db.patch(row._id, { bridgeToken: token, updatedAt: now });
+      } else {
+        await ctx.db.insert("vecnaSettings", {
+          key: BRIDGE_KEY,
+          enabled: true,
+          updatedAt: now,
+          bridgeToken: token,
+        });
+      }
+    }
+
+    const site = (
+      process.env.CONVEX_SITE_URL ?? "https://dashing-duck-771.convex.site"
+    ).replace(/\/+$/, "");
+    return { token, endpoint: `${site}/discord/vecna` };
   },
 });

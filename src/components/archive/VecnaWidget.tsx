@@ -82,8 +82,10 @@ function newId(prefix: string): string {
 export function VecnaWidget({ compact = false }: { compact?: boolean }) {
   const settings = useQuery(api.vecna.getSettings);
   const planAction = useAction(api.vecna.plan);
+  const chatAction = useAction(api.vecna.chat);
   const executeAction = useAction(api.vecna.execute);
   const cancelPlan = useMutation(api.vecna.cancelPlan);
+  const chatHistory = useQuery(api.vecna.chatHistory);
 
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"text" | "voice">("text");
@@ -196,11 +198,11 @@ export function VecnaWidget({ compact = false }: { compact?: boolean }) {
     setBusy(true);
     try {
       const result = await planAction({ text });
-      setMessages((current) => [
-        ...current,
-        { id: newId("vecna"), role: "vecna", text: result.summary },
-      ]);
       if (result.planId && result.items.length > 0) {
+        setMessages((current) => [
+          ...current,
+          { id: newId("vecna"), role: "vecna", text: result.summary },
+        ]);
         setPlan({
           planId: result.planId,
           summary: result.summary,
@@ -208,7 +210,14 @@ export function VecnaWidget({ compact = false }: { compact?: boolean }) {
           items: result.items.map((item) => ({ ...item, status: "pending" })),
         });
       } else {
+        // Nothing operational: answer conversationally, the same way the
+        // Discord bridge does, and mirror the turn to the channel.
         setPlan(null);
+        const answer = await chatAction({ text });
+        setMessages((current) => [
+          ...current,
+          { id: newId("vecna"), role: "vecna", text: answer.reply },
+        ]);
       }
     } catch (error) {
       const message =
@@ -426,6 +435,36 @@ export function VecnaWidget({ compact = false }: { compact?: boolean }) {
                 never source code, and every action waits for your OK.
               </p>
 
+              {chatHistory && chatHistory.length > 0 && (
+                <div className="rounded-lg border border-border bg-muted/20 p-2">
+                  <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                    shared thread · app + discord
+                  </p>
+                  <ul className="mt-1 space-y-1">
+                    {chatHistory.slice(-6).map((row) => (
+                      <li
+                        key={row._id}
+                        className="flex items-start gap-1.5 text-[10px] leading-4"
+                      >
+                        <span
+                          className={cn(
+                            "mt-px shrink-0 rounded-full border px-1 font-mono text-[8px] uppercase tracking-wider",
+                            row.source === "discord"
+                              ? "border-indigo-400/50 text-indigo-300"
+                              : "border-border text-muted-foreground",
+                          )}
+                        >
+                          {row.role === "owner" ? row.source : "vecna"}
+                        </span>
+                        <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-muted-foreground">
+                          {row.text.length > 160 ? `${row.text.slice(0, 160)}…` : row.text}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {messages.map((message) => (
                 <div
                   key={message.id}
@@ -443,7 +482,7 @@ export function VecnaWidget({ compact = false }: { compact?: boolean }) {
               {busy && (
                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                   <Loader2 className="size-3.5 animate-spin text-primary" />
-                  Vecna is preparing a plan…
+                  Vecna is thinking…
                 </div>
               )}
 

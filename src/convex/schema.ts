@@ -851,7 +851,19 @@ const schema = defineSchema(
       enabled: v.boolean(),
       updatedAt: v.number(),
       updatedBy: v.optional(v.string()),
+      // Shared secret for the inbound Discord bridge (see `http.ts`). Stored
+      // server-side and shown only to the Master Owner.
+      bridgeToken: v.optional(v.string()),
     }).index("by_key", ["key"]),
+
+    // Vecna's conversational thread: chat from the app and from the Discord
+    // bridge, kept so replies carry context and both surfaces show one thread.
+    vecnaChat: defineTable({
+      role: v.union(v.literal("owner"), v.literal("vecna")),
+      text: v.string(),
+      source: v.union(v.literal("app"), v.literal("discord")),
+      createdAt: v.number(),
+    }).index("by_createdAt", ["createdAt"]),
 
     // One row per parsed command. Items are allow-listed operational actions;
     // `status` is the plan's lifecycle and each item is executed only after its
