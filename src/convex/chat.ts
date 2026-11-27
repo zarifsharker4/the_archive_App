@@ -64,7 +64,7 @@ const MAX_ROLE_CHARS = 300;
  * unrelated questions back to app functionality instead of answering them as a
  * generic assistant.
  */
-const ARCHIVE_SYSTEM =
+export const ARCHIVE_APP_CONTEXT =
   "You are Archive AI, the built-in assistant for The Archive PWA. You are an " +
   "expert on The Archive only: its features, modules, architecture, routes and " +
   "files (drops and The Grid, the Reserve, DMs, Forums & Community, the " +
@@ -80,7 +80,7 @@ const BOTS = {
   Archive_ai: {
     provider: "archive",
     label: "Archive AI",
-    system: ARCHIVE_SYSTEM,
+    system: ARCHIVE_APP_CONTEXT,
   },
   Henderson: { provider: "henderson", label: "Henderson AI" },
 } as const satisfies Record<

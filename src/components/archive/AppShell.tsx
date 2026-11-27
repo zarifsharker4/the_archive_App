@@ -194,6 +194,10 @@ function Shell() {
     }
   }, [openComposer]);
 
+  // Server-driven: false for every non-owner and while "Turn On Vecna" is off.
+  const vecnaSettings = useQuery(api.vecna.getSettings);
+  const vecnaOn = Boolean(vecnaSettings?.enabled);
+
   const profileTo = user?.tag ? `/dashboard/u/${encodeURIComponent(user.tag)}` : "/dashboard";
   const chatMatch = location.pathname.match(/^\/dashboard\/messages\/(.+)$/);
   const chatTag = chatMatch ? decodeURIComponent(chatMatch[1]) : null;
@@ -413,9 +417,12 @@ function Shell() {
             </Link>
           </div>
           {/* Music bubble: centred in the sticky header so it never sits over
-              page content and never disappears when navigating. */}
+              page content and never disappears when navigating. When Vecna's
+              T + microphone controls are on (Master Owner only), the bubble
+              moves to its own row below the header instead of competing for
+              the same space. */}
           <div className="flex min-w-0 flex-1 justify-center px-1">
-            <MusicDock />
+            {!vecnaOn && <MusicDock />}
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             {/* Vecna: owner-only, renders nothing unless switched on. */}
@@ -448,6 +455,15 @@ function Shell() {
             </Button>
           </div>
         </header>
+
+        {/* Music row for the Master Owner with Vecna switched on: the header's
+            right cluster now carries T + microphone, so the bubble gets its own
+            full-width row. It stays hidden for every other account. */}
+        {vecnaOn && (
+          <div className="flex min-h-9 items-center justify-center border-b border-border/70 bg-background/85 px-2 py-1 backdrop-blur-xl">
+            <MusicDock />
+          </div>
+        )}
 
         {/* Mobile primary content area. The bottom padding clears the fixed
             bar below plus any home-indicator inset, so the last row of any

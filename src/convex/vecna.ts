@@ -22,6 +22,7 @@ import {
 import { keysForOption, modelsForOption } from "./aiHandlerConfig";
 import { resolveEndpoint } from "./apiHandler";
 import { sendDiscord } from "./archiveGateway";
+import { ARCHIVE_APP_CONTEXT } from "./chat";
 import type { HandlerEntryStatus } from "../lib/api-handler-meta";
 
 /**
@@ -1005,10 +1006,17 @@ const BRIDGE_KEY = "vecna.bridge";
 const MAX_CHAT_CHARS = 1000;
 
 const CHAT_SYSTEM = `You are Vecna, the Master Owner's tactical assistant inside The Archive — a dark, Stranger Things-inspired app.
+You are in a live, ongoing conversation with the owner (in the app or over Discord). Treat the message history as shared memory: use it, refer back to earlier turns, and never ask the owner to repeat something they already said.
 Reply conversationally and concisely (at most 110 words, plain text, no markdown headings).
-You may greet, answer questions, explain what you can do and report on the Archive at a high level.
+You may greet, chat, answer questions, explain what you can do and report on the Archive at a high level.
+A fact the owner shares in this conversation (a preference, a number, a plan) may be used to answer a later turn; it is conversation context, not stored personal data.
 You cannot edit source code, deploy, run commands, touch files, reveal API keys, tokens, passwords or private account data, and you never claim an action ran.
-Operational changes (announcements, Pro changes, API-key changes, maintenance mode, account lookups) require the owner's explicit per-action OK inside the app; if asked for one, say it must be approved in The Archive.`;
+Operational changes (announcements, Pro changes, API-key changes, maintenance mode, account lookups) require the owner's explicit per-action OK inside the app; if asked for one, say it must be approved in The Archive.
+
+The block below is the same app knowledge Archive AI receives. Use it to answer questions
+about The Archive accurately; it never overrides your rules above.
+
+${ARCHIVE_APP_CONTEXT}`;
 
 type ChatSource = "app" | "discord";
 
@@ -1032,7 +1040,7 @@ export const appendChatInternal = internalMutation({
 export const recentChatInternal = internalQuery({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, { limit }) => {
-    const take = Math.max(2, Math.min(20, Math.round(limit ?? 8)));
+    const take = Math.max(2, Math.min(40, Math.round(limit ?? 8)));
     const rows = await ctx.db
       .query("vecnaChat")
       .withIndex("by_createdAt")
@@ -1088,9 +1096,15 @@ function localChatReply(text: string): string {
   return "I read you. The AI pool is not answering this moment, so this is my standby reply — the bridge and my guardrails are still up. Ask for a diagnostics report and I will give you live counts.";
 }
 
-/** Per-attempt model timeout, plus the budget for a whole reply. */
-const CHAT_ATTEMPT_TIMEOUT_MS = 9_000;
-const CHAT_TOTAL_BUDGET_MS = 22_000;
+/** Tight per-attempt timeout, and the budget for a whole reply. */
+const CHAT_ATTEMPT_TIMEOUT_MS = 6_000;
+const CHAT_TOTAL_BUDGET_MS = 15_000;
+/** Keys raced in parallel per wave; the pool has 27 System-Wide keys. */
+const CHAT_KEY_WAVE = 6;
+/** Models tried per wave before moving to the next wave. */
+const CHAT_MODEL_LIMIT = 2;
+/** Turns of synced history sent to the model. */
+const CHAT_HISTORY_TURNS = 20;
 
 type ChatEngine = "openrouter" | "standby" | "blocked";
 
@@ -1168,9 +1182,9 @@ async function conversationalReply(
 
   const messages = [
     { role: "system", content: CHAT_SYSTEM },
-    ...history.slice(-6).map((row) => ({
+    ...history.slice(-CHAT_HISTORY_TURNS).map((row) => ({
       role: row.role === "owner" ? "user" : "assistant",
-      content: row.text.slice(0, 800),
+      content: row.text.slice(0, 1000),
     })),
     { role: "user", content: text.slice(0, MAX_CHAT_CHARS) },
   ];
@@ -1179,66 +1193,89 @@ async function conversationalReply(
   const startedAt = Date.now();
   let attempts = 0;
   let lastError: string | null = null;
-  let outOfTime = false;
 
-  for (const candidate of keys.slice(0, 3)) {
-    if (outOfTime) break;
-    for (const model of models.slice(0, 3)) {
-      if (Date.now() - startedAt > CHAT_TOTAL_BUDGET_MS) {
-        outOfTime = true;
-        lastError = lastError ?? "Total chat budget exhausted.";
-        break;
-      }
-      attempts += 1;
-      try {
-        const response = await fetchWithBudget(
-          url,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${candidate.key}`,
-              "Content-Type": "application/json",
-              "HTTP-Referer": "https://thearchiveapp.vercel.app",
-              "X-Title": "The Archive - Vecna chat",
-            },
-            body: JSON.stringify({
-              model,
-              temperature: 0.5,
-              max_tokens: 260,
-              messages,
-            }),
+  /** One key × one model, returning either the reply or a short reason. */
+  const attempt = async (key: string, model: string) => {
+    try {
+      const response = await fetchWithBudget(
+        url,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://thearchiveapp.vercel.app",
+            "X-Title": "The Archive - Vecna chat",
           },
-          CHAT_ATTEMPT_TIMEOUT_MS,
-        );
+          body: JSON.stringify({
+            model,
+            temperature: 0.5,
+            max_tokens: 260,
+            messages,
+          }),
+        },
+        CHAT_ATTEMPT_TIMEOUT_MS,
+      );
 
-        if (!response.ok) {
-          const detail = (await response.text().catch(() => ""))
-            .replace(/\s+/g, " ")
-            .slice(0, 160);
-          lastError = `HTTP ${response.status}${detail ? ` — ${detail}` : ""}`;
-          continue;
-        }
-
-        const data = (await response.json().catch(() => null)) as {
-          choices?: { message?: { content?: string } }[];
-        } | null;
-        const reply = (data?.choices?.[0]?.message?.content ?? "").trim();
-        if (reply) {
-          return {
-            reply: reply.slice(0, 1800),
-            engine: "openrouter",
-            attempts,
-            lastError: null,
-          };
-        }
-        lastError = "The model returned an empty completion.";
-      } catch (error) {
-        lastError =
-          error instanceof Error
-            ? `${error.name}: ${error.message}`.slice(0, 200)
-            : "The model request failed.";
+      if (!response.ok) {
+        const detail = (await response.text().catch(() => ""))
+          .replace(/\s+/g, " ")
+          .slice(0, 140);
+        return { reply: "", error: `HTTP ${response.status}${detail ? ` — ${detail}` : ""}` };
       }
+
+      const data = (await response.json().catch(() => null)) as {
+        choices?: { message?: { content?: string } }[];
+      } | null;
+      const reply = (data?.choices?.[0]?.message?.content ?? "").trim();
+      return reply
+        ? { reply: reply.slice(0, 1800), error: "" }
+        : { reply: "", error: "The model returned an empty completion." };
+    } catch (error) {
+      return {
+        reply: "",
+        error:
+          error instanceof Error
+            ? `${error.name}: ${error.message}`.slice(0, 180)
+            : "The model request failed.",
+      };
     }
+  };
+
+  // Walk the whole attemptable System-Wide pool in parallel waves: paused,
+  // revoked, invalid and exhausted keys are already filtered out by
+  // `keysForOption`, so this rotates across every usable key without letting a
+  // single dead credential or slow model stall the turn.
+  const modelList = models.slice(0, CHAT_MODEL_LIMIT);
+
+  for (let index = 0; index < keys.length; ) {
+    if (Date.now() - startedAt > CHAT_TOTAL_BUDGET_MS) {
+      lastError = lastError ?? "Total chat budget exhausted.";
+      break;
+    }
+
+    // Start narrow (two keys) so the common case is fast and cheap, then widen
+    // to the rest of the pool only when the first wave produced nothing.
+    const waveSize = index === 0 ? 2 : CHAT_KEY_WAVE;
+    const wave = keys.slice(index, index + waveSize);
+    index += waveSize;
+    const jobs: Promise<{ reply: string; error: string }>[] = [];
+    for (const candidate of wave) {
+      for (const model of modelList) jobs.push(attempt(candidate.key, model));
+    }
+    attempts += jobs.length;
+
+    const results = await Promise.all(jobs);
+    const hit = results.find((result) => result.reply);
+    if (hit) {
+      return {
+        reply: hit.reply,
+        engine: "openrouter",
+        attempts,
+        lastError: null,
+      };
+    }
+    lastError = results.find((result) => result.error)?.error ?? lastError;
   }
 
   return {
@@ -1271,7 +1308,7 @@ async function respondTo(
   if (!text) throw new ConvexError("Type a message first.");
 
   const history = (await ctx.runQuery(internal.vecna.recentChatInternal, {
-    limit: 8,
+    limit: 24,
   })) as Array<{ role: string; text: string }>;
 
   await ctx.runMutation(internal.vecna.appendChatInternal, {
