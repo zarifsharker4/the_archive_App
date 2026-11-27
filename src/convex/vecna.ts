@@ -1,0 +1,985 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
+import { ConvexError, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import {
+  action,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+  type ActionCtx,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
+import { isOwnerTag } from "./util";
+import {
+  applyPoolBulk,
+  applyPoolLifecycle,
+  poolCounts,
+} from "./aiPool";
+import { keysForOption, modelsForOption } from "./aiHandlerConfig";
+import { resolveEndpoint } from "./apiHandler";
+import { sendDiscord } from "./archiveGateway";
+import type { HandlerEntryStatus } from "../lib/api-handler-meta";
+
+/**
+ * VECNA — the Master Owner's executive operational assistant.
+ *
+ * Design rules, in the order they constrain the code:
+ *
+ *   1. **No code mutation, ever.** Vecna can only emit an action from the
+ *      `VECNA_ACTIONS` allow-list below. There is no shell, no file write, no
+ *      deployment call and no free-form "run this" path — a model reply that
+ *      names anything else is discarded.
+ *   2. **No automatic execution.** `vecna.plan` only *proposes*. Every item is
+ *      stored as `pending` and `vecna.execute` runs exactly one item, after the
+ *      Master Owner pressed OK for that item. A multi-action command therefore
+ *      needs several confirmations, one per step.
+ *   3. **Every stage is mirrored to Discord.** Plan proposed, action executed,
+ *      action failed and diagnostics reports are posted to the `vecna` channel.
+ *   4. **The pool is shared.** Planning and reporting use the API Handler's
+ *      Vecna option, then System-Wide AI, so pausing/revoking keys in Master
+ *      Controls changes Vecna's behaviour immediately.
+ *
+ * The deterministic parser is a real fallback, not decoration: when every pool
+ * key is paused, Vecna still understands its core command vocabulary and still
+ * requires confirmation.
+ */
+
+const SETTINGS_KEY = "vecna.enabled";
+
+/** The closed action vocabulary. Nothing outside this list can execute. */
+export const VECNA_ACTIONS = [
+  "broadcast_announcement",
+  "revoke_pro",
+  "pause_key",
+  "resume_key",
+  "revoke_key",
+  "pool_status",
+  "set_maintenance",
+  "clear_maintenance",
+  "support_status",
+  "diagnostics",
+] as const;
+
+type VecnaAction = (typeof VECNA_ACTIONS)[number];
+
+const ACTION_LABEL: Record<VecnaAction, string> = {
+  broadcast_announcement: "Broadcast announcement",
+  revoke_pro: "Revoke Pro membership",
+  pause_key: "Pause API key",
+  resume_key: "Resume API key",
+  revoke_key: "Revoke API key",
+  pool_status: "API pool status",
+  set_maintenance: "Enable maintenance notice",
+  clear_maintenance: "Clear maintenance notice",
+  support_status: "Account support lookup",
+  diagnostics: "System diagnostics",
+};
+
+interface PlanItemDraft {
+  action: VecnaAction;
+  label: string;
+  target?: string;
+  impact: string;
+  payload?: Record<string, unknown>;
+}
+
+function isVecnaAction(value: unknown): value is VecnaAction {
+  return typeof value === "string" && (VECNA_ACTIONS as readonly string[]).includes(value);
+}
+
+async function requireOwnerCtx(
+  ctx: MutationCtx,
+): Promise<{ userId: Id<"users">; tag: string }> {
+  const userId = await getAuthUserId(ctx);
+  if (!userId) throw new ConvexError("Sign in as the Master Owner to use Vecna.");
+  const user = await ctx.db.get(userId);
+  if (!user || !isOwnerTag(user.tag)) {
+    throw new ConvexError("Only the Master Owner can use Vecna.");
+  }
+  return { userId, tag: user.tag ?? "@Zarif_Sarker" };
+}
+
+/** Owner check that any action can call through `runQuery`. */
+export const ownerCheckInternal = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return { isOwner: false, userId: null, tag: null };
+    const user = await ctx.db.get(userId);
+    return {
+      isOwner: !!user && isOwnerTag(user.tag),
+      userId: user?._id ?? null,
+      tag: user?.tag ?? null,
+    };
+  },
+});
+
+function readFlagRow(ctx: { db: MutationCtx["db"] | QueryCtx["db"] }) {
+  return ctx.db
+    .query("vecnaSettings")
+    .withIndex("by_key", (q) => q.eq("key", SETTINGS_KEY))
+    .first();
+}
+
+/** Header widget + Master Controls read this. Non-owners always get `false`. */
+export const getSettings = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return { enabled: false, isOwner: false, updatedAt: null };
+    const user = await ctx.db.get(userId);
+    if (!user || !isOwnerTag(user.tag)) {
+      return { enabled: false, isOwner: false, updatedAt: null };
+    }
+    const row = await readFlagRow(ctx);
+    return {
+      enabled: row?.enabled ?? false,
+      isOwner: true,
+      updatedAt: row?.updatedAt ?? null,
+    };
+  },
+});
+
+/** "Turn On Vecna" — Master Controls only. */
+export const setEnabled = mutation({
+  args: { enabled: v.boolean() },
+  handler: async (ctx, { enabled }) => {
+    const { tag } = await requireOwnerCtx(ctx);
+    const row = await readFlagRow(ctx);
+    const now = Date.now();
+    if (row) {
+      await ctx.db.patch(row._id, { enabled, updatedAt: now, updatedBy: tag });
+    } else {
+      await ctx.db.insert("vecnaSettings", {
+        key: SETTINGS_KEY,
+        enabled,
+        updatedAt: now,
+        updatedBy: tag,
+      });
+    }
+    return { enabled, updatedAt: now };
+  },
+});
+
+/** Maintenance state, readable by the shell. */
+export const getMaintenance = query({
+  args: {},
+  handler: async (ctx) => {
+    const row = await ctx.db
+      .query("vecnaFlags")
+      .withIndex("by_key", (q) => q.eq("key", "maintenance"))
+      .first();
+    return { active: !!row?.value, message: row?.value ?? null };
+  },
+});
+
+/** Recent plans, for the drawer's history. Payloads stay server-side. */
+export const recentPlans = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
+    const user = await ctx.db.get(userId);
+    if (!user || !isOwnerTag(user.tag)) return [];
+    const rows = await ctx.db
+      .query("vecnaPlans")
+      .withIndex("by_owner", (q) => q.eq("ownerId", user._id))
+      .order("desc")
+      .take(8);
+    return rows.map((row) => ({
+      _id: row._id,
+      text: row.text,
+      summary: row.summary,
+      status: row.status,
+      createdAt: row.createdAt,
+      items: row.items.map((item) => ({
+        id: item.id,
+        action: item.action,
+        label: item.label,
+        target: item.target ?? null,
+        impact: item.impact,
+        status: item.status,
+        result: item.result ?? null,
+      })),
+    }));
+  },
+});
+
+/* ────────────────────────────────────────────────────────────────────────
+ * Planning
+ * ──────────────────────────────────────────────────────────────────────── */
+
+const PLANNER_SYSTEM = `You are Vecna, the Master Owner's operational assistant inside The Archive.
+Convert the owner's instruction into ZERO or MORE allow-listed actions.
+NEVER propose editing, deleting or injecting source code, running commands, deploying, or changing any file. Those are impossible.
+
+Allowed actions:
+- broadcast_announcement: {message} (max 280 chars) — posts a global alert.
+- revoke_pro: {scope:"all"|"tag", tag?:string} — removes Premium.
+- pause_key: {option, keyId} or {option, status:"rate_limited"} — pause one API key or every key in a status.
+- resume_key: {option, keyId} — resume one paused key.
+- revoke_key: {option, keyId} or {option, status:"invalid"} — permanently retire a key.
+- pool_status: {} — report API pool counts.
+- set_maintenance: {message} — turn on a maintenance notice.
+- clear_maintenance: {} — turn it off.
+- support_status: {tag} — look up one account's status.
+- diagnostics: {} — report system health counts.
+
+Reply with STRICT JSON only:
+{"summary":"one sentence","items":[{"action":"...","target":"human readable target","impact":"what changes","payload":{...}}]}
+Use an empty items array when the instruction maps to nothing.`;
+
+function extractJson(raw: string): Record<string, unknown> | null {
+  const cleaned = raw
+    .replace(/^\s*```(?:json)?/i, "")
+    .replace(/```\s*$/i, "")
+    .trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start === -1 || end <= start) return null;
+  try {
+    return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Turn a model reply into validated drafts.
+ *
+ * Anything unknown, malformed or out of range is dropped, so a prompt-injected
+ * reply cannot smuggle a new capability into the plan.
+ */
+function validateModelPlan(raw: Record<string, unknown>): {
+  summary: string;
+  items: PlanItemDraft[];
+} {
+  const summary =
+    typeof raw.summary === "string" && raw.summary.trim()
+      ? raw.summary.trim().slice(0, 240)
+      : "Vecna prepared the requested operations.";
+
+  const rows = Array.isArray(raw.items) ? raw.items.slice(0, 6) : [];
+  const items: PlanItemDraft[] = [];
+
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const record = row as Record<string, unknown>;
+    if (!isVecnaAction(record.action)) continue;
+    const action = record.action;
+    const payload =
+      record.payload && typeof record.payload === "object"
+        ? (record.payload as Record<string, unknown>)
+        : {};
+
+    if (action === "broadcast_announcement") {
+      const message = typeof payload.message === "string" ? payload.message.trim() : "";
+      if (!message) continue;
+      items.push({
+        action,
+        label: ACTION_LABEL[action],
+        target: "every signed-in member",
+        impact: `Posts a global banner: “${message.slice(0, 140)}${message.length > 140 ? "…" : ""}”`,
+        payload: { message: message.slice(0, 280) },
+      });
+      continue;
+    }
+    if (action === "revoke_pro") {
+      const scope = payload.scope === "tag" ? "tag" : "all";
+      const tag = typeof payload.tag === "string" ? payload.tag.trim() : "";
+      if (scope === "tag" && !/^@[a-zA-Z0-9_]{2,32}$/.test(tag)) continue;
+      items.push({
+        action,
+        label: ACTION_LABEL[action],
+        target: scope === "all" ? "every account" : tag,
+        impact:
+          scope === "all"
+            ? "Clears Premium on every account except the Master Owner."
+            : `Clears Premium on ${tag}.`,
+        payload: { scope, ...(scope === "tag" ? { tag } : {}) },
+      });
+      continue;
+    }
+    if (action === "pause_key" || action === "resume_key" || action === "revoke_key") {
+      const option = typeof payload.option === "string" ? payload.option : "system";
+      const keyId = typeof payload.keyId === "string" ? payload.keyId : "";
+      const status = typeof payload.status === "string" ? payload.status : "";
+      if (!keyId && !status) continue;
+      items.push({
+        action,
+        label: ACTION_LABEL[action],
+        target: keyId ? `key ${keyId.slice(-6)} in ${option}` : `every ${status} key in ${option}`,
+        impact:
+          action === "pause_key"
+            ? "The key is skipped by every AI engine until resumed."
+            : action === "resume_key"
+              ? "The key becomes attemptable again immediately."
+              : "The key is permanently retired and never attempted again.",
+        payload: {
+          option,
+          ...(keyId ? { keyId } : {}),
+          ...(!keyId ? { status } : {}),
+        },
+      });
+      continue;
+    }
+    if (action === "set_maintenance") {
+      const message =
+        typeof payload.message === "string" && payload.message.trim()
+          ? payload.message.trim().slice(0, 200)
+          : "Maintenance mode is on. Some features may be unavailable.";
+      items.push({
+        action,
+        label: ACTION_LABEL[action],
+        target: "the whole app",
+        impact: `Shows a maintenance notice: “${message}”`,
+        payload: { message },
+      });
+      continue;
+    }
+    if (action === "support_status") {
+      const tag = typeof payload.tag === "string" ? payload.tag.trim() : "";
+      if (!/^@[a-zA-Z0-9_]{2,32}$/.test(tag)) continue;
+      items.push({
+        action,
+        label: ACTION_LABEL[action],
+        target: tag,
+        impact: "Reports that account's role, Premium state and quarantine state.",
+        payload: { tag },
+      });
+      continue;
+    }
+    items.push({
+      action,
+      label: ACTION_LABEL[action],
+      target: "system",
+      impact:
+        action === "pool_status"
+          ? "Reports active, paused, revoked and failed API key counts."
+          : action === "diagnostics"
+            ? "Reports account, verification and pool counts."
+            : "Removes the maintenance notice.",
+      payload: {},
+    });
+  }
+
+  return { summary, items };
+}
+
+/**
+ * Deterministic command parser.
+ *
+ * This is the fallback when no pool key can answer, and it is also what makes
+ * the feature honest: the same words produce the same plan whether or not the
+ * model is reachable, and nothing outside the allow-list can be produced.
+ */
+export function parseCommandLocally(text: string): {
+  summary: string;
+  items: PlanItemDraft[];
+} {
+  const input = text.trim();
+  const lower = input.toLowerCase();
+  const tagMatch = input.match(/@[a-zA-Z0-9_]{2,32}/);
+  const tag = tagMatch?.[0];
+  const items: PlanItemDraft[] = [];
+  const afterColon = input.includes(":") ? input.split(":").slice(1).join(":").trim() : "";
+
+  if (/\b(end|clear|disable|cancel)\b[^.]*\bmaintenance\b/.test(lower)) {
+    items.push({
+      action: "clear_maintenance",
+      label: ACTION_LABEL.clear_maintenance,
+      target: "the whole app",
+      impact: "Removes the maintenance notice.",
+      payload: {},
+    });
+  } else if (/\bmaintenance\b/.test(lower)) {
+    const message = afterColon || "Maintenance mode is on. Some features may be unavailable.";
+    items.push({
+      action: "set_maintenance",
+      label: ACTION_LABEL.set_maintenance,
+      target: "the whole app",
+      impact: `Shows a maintenance notice: “${message.slice(0, 200)}”`,
+      payload: { message: message.slice(0, 200) },
+    });
+  }
+
+  if (/\b(revoke|remove|strip|take away|drop)\b[^.]*\b(pro|premium|membership)\b/.test(lower)) {
+    items.push({
+      action: "revoke_pro",
+      label: ACTION_LABEL.revoke_pro,
+      target: tag ?? "every account",
+      impact: tag
+        ? `Clears Premium on ${tag}.`
+        : "Clears Premium on every account except the Master Owner.",
+      payload: tag ? { scope: "tag", tag } : { scope: "all" },
+    });
+  }
+
+  if (/\b(broadcast|announce|announcement|alert|banner)\b/.test(lower) && !/\bmaintenance\b/.test(lower)) {
+    const message = (afterColon || input).slice(0, 280);
+    items.push({
+      action: "broadcast_announcement",
+      label: ACTION_LABEL.broadcast_announcement,
+      target: "every signed-in member",
+      impact: `Posts a global banner: “${message.slice(0, 140)}${message.length > 140 ? "…" : ""}”`,
+      payload: { message },
+    });
+  }
+
+  if (/\bpause\b/.test(lower) && /\b(rate.?limit|limited)\b/.test(lower)) {
+    items.push({
+      action: "pause_key",
+      label: ACTION_LABEL.pause_key,
+      target: "every rate-limited key in System-Wide AI",
+      impact: "Those keys are skipped by every AI engine until resumed.",
+      payload: { option: "system", status: "rate_limited" },
+    });
+  } else if (/\bpause\b/.test(lower) && /\b(all|every)\b/.test(lower) && /\bkeys?\b/.test(lower)) {
+    items.push({
+      action: "pause_key",
+      label: ACTION_LABEL.pause_key,
+      target: "every active key in System-Wide AI",
+      impact: "All active pool keys are skipped until resumed.",
+      payload: { option: "system", status: "active" },
+    });
+  }
+
+  if (/\b(revoke|retire|delete)\b/.test(lower) && /\binvalid\b/.test(lower)) {
+    items.push({
+      action: "revoke_key",
+      label: ACTION_LABEL.revoke_key,
+      target: "every invalid key in System-Wide AI",
+      impact: "Those keys are permanently retired.",
+      payload: { option: "system", status: "invalid" },
+    });
+  }
+
+  if (/\b(pool|api keys?|keys?)\b[^.]*\b(status|report|counts?|health)\b/.test(lower)) {
+    items.push({
+      action: "pool_status",
+      label: ACTION_LABEL.pool_status,
+      target: "system",
+      impact: "Reports active, paused, revoked and failed key counts.",
+      payload: {},
+    });
+  }
+
+  if (tag && /\b(status|support|look\s?up|info|check)\b/.test(lower) && !items.some((i) => i.action === "revoke_pro")) {
+    items.push({
+      action: "support_status",
+      label: ACTION_LABEL.support_status,
+      target: tag,
+      impact: "Reports that account's role, Premium state and quarantine state.",
+      payload: { tag },
+    });
+  }
+
+  if (items.length === 0 && /\b(status|diagnostic|diagnostics|health|report|system)\b/.test(lower)) {
+    items.push({
+      action: "diagnostics",
+      label: ACTION_LABEL.diagnostics,
+      target: "system",
+      impact: "Reports account, verification and API pool counts.",
+      payload: {},
+    });
+  }
+
+  return {
+    summary:
+      items.length > 0
+        ? `Vecna read “${input.slice(0, 120)}${input.length > 120 ? "…" : ""}” as ${items.length} operation${items.length === 1 ? "" : "s"}.`
+        : "Vecna could not map that to an allowed operation. Vecna never edits code, so try an announcement, a Pro change, an API-key change, maintenance mode, an account lookup or a diagnostics report.",
+    items,
+  };
+}
+
+/** Build one plan: AI first, deterministic parser as the always-available path. */
+async function buildPlan(
+  ctx: ActionCtx,
+  text: string,
+): Promise<{ summary: string; items: PlanItemDraft[]; source: string }> {
+  await ctx.runMutation(internal.aiPool.ensureSeeded, {}).catch(() => undefined);
+
+  const config = await ctx
+    .runQuery(internal.aiApiHandler.readHandlerConfigInternal, {})
+    .catch(() => null);
+
+  const keys = config
+    ? [...keysForOption("vecna", config.vecna), ...keysForOption("system", config.system)]
+    : [];
+  const models = config
+    ? [...modelsForOption("vecna", config.vecna), ...modelsForOption("system", config.system)]
+    : [];
+
+  if (keys.length === 0 || models.length === 0) {
+    return { ...parseCommandLocally(text), source: "local" };
+  }
+
+  for (const candidate of keys.slice(0, 2)) {
+    for (const model of models.slice(0, 2)) {
+      try {
+        const response = await fetch(resolveEndpoint("openrouter"), {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${candidate.key}`,
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://thearchiveapp.vercel.app",
+            "X-Title": "The Archive — Vecna",
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0,
+            messages: [
+              { role: "system", content: PLANNER_SYSTEM },
+              { role: "user", content: text.slice(0, 2000) },
+            ],
+          }),
+          signal: AbortSignal.timeout(18_000),
+        });
+        if (!response.ok) continue;
+        const data = (await response.json().catch(() => null)) as {
+          choices?: { message?: { content?: string } }[];
+        } | null;
+        const content = data?.choices?.[0]?.message?.content ?? "";
+        const parsed = extractJson(content);
+        if (!parsed) continue;
+        const plan = validateModelPlan(parsed);
+        if (plan.items.length > 0) {
+          return { ...plan, source: "ai" };
+        }
+      } catch {
+        /* try the next candidate */
+      }
+    }
+  }
+
+  return { ...parseCommandLocally(text), source: "local" };
+}
+
+/* ────────────────────────────────────────────────────────────────────────
+ * Plan creation / execution
+ * ──────────────────────────────────────────────────────────────────────── */
+
+export const createPlanInternal = internalMutation({
+  args: {
+    text: v.string(),
+    summary: v.string(),
+    items: v.array(v.string()),
+  },
+  handler: async (ctx, { text, summary, items }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Sign in as the Master Owner.");
+    const user = await ctx.db.get(userId);
+    if (!user || !isOwnerTag(user.tag)) {
+      throw new ConvexError("Only the Master Owner can use Vecna.");
+    }
+    const now = Date.now();
+    const planId = await ctx.db.insert("vecnaPlans", {
+      ownerId: user._id,
+      text: text.slice(0, 2000),
+      summary,
+      items: items.map((raw, index) => {
+        const item = JSON.parse(raw) as PlanItemDraft;
+        return {
+          id: `item-${index + 1}`,
+          action: item.action,
+          label: item.label,
+          ...(item.target ? { target: item.target } : {}),
+          impact: item.impact,
+          ...(item.payload ? { payload: JSON.stringify(item.payload) } : {}),
+          status: "pending" as const,
+        };
+      }),
+      status: "pending" as const,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { planId };
+  },
+});
+
+export const planByIdInternal = internalQuery({
+  args: { planId: v.string() },
+  handler: async (ctx, { planId }) => {
+    const id = ctx.db.normalizeId("vecnaPlans", planId);
+    if (!id) return null;
+    return await ctx.db.get(id);
+  },
+});
+
+/**
+ * Propose a plan. Nothing is executed here; the reply is a list of pending
+ * items the owner must confirm one by one.
+ */
+type PlanReply = {
+  planId: string | null;
+  summary: string;
+  source: string;
+  items: Array<{
+    id: string;
+    action: string;
+    label: string;
+    target: string | null;
+    impact: string;
+  }>;
+};
+
+export const plan = action({
+  args: { text: v.string() },
+  handler: async (ctx, { text }): Promise<PlanReply> => {
+    const owner = await ctx.runQuery(internal.vecna.ownerCheckInternal, {});
+    if (!owner.isOwner) throw new ConvexError("Only the Master Owner can use Vecna.");
+    const clean = text.trim();
+    if (!clean) throw new ConvexError("Type or say an instruction first.");
+    if (clean.length > 4000) {
+      throw new ConvexError("That instruction is too long for Vecna (max 4000 characters).");
+    }
+
+    const built = await buildPlan(ctx, clean);
+    if (built.items.length === 0) {
+      return {
+        planId: null,
+        summary: built.summary,
+        source: built.source,
+        items: [],
+      };
+    }
+
+    const created = (await ctx.runMutation(internal.vecna.createPlanInternal, {
+      text: clean,
+      summary: built.summary,
+      items: built.items.map((item) => JSON.stringify(item)),
+    })) as { planId: string };
+
+    const bullets = built.items
+      .map((item, index) => `${index + 1}. ${item.label} → ${item.target ?? "system"}`)
+      .join("\n");
+    await sendDiscord(
+      "🧠 **Vecna — confirmation requested**",
+      [
+        {
+          title: "Proposed operations",
+          description: `${built.summary}\n\n${bullets}`,
+          color: 0xb91c1c,
+          footer: { text: "Awaiting the Master Owner's OK in the app. Nothing has run yet." },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    ).catch(() => undefined);
+
+    return {
+      planId: created.planId as string,
+      summary: built.summary,
+      source: built.source,
+      items: built.items.map((item, index) => ({
+        id: `item-${index + 1}`,
+        action: item.action,
+        label: item.label,
+        target: item.target ?? null,
+        impact: item.impact,
+      })),
+    };
+  },
+});
+
+async function findUserByTag(ctx: MutationCtx, tag: string) {
+  const needle = tag.trim().toLowerCase();
+  const rows = await ctx.db.query("users").take(800);
+  return (
+    rows.find((row) => (row.tag ?? "").toLowerCase() === needle) ?? null
+  );
+}
+
+/**
+ * Execute one confirmed item.
+ *
+ * Internal, so the only route in is `vecna.execute` after the owner's OK. The
+ * owner identity is re-read here rather than trusted from the caller.
+ */
+export const runItemInternal = internalMutation({
+  args: { planId: v.string(), itemId: v.string() },
+  handler: async (ctx, { planId, itemId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Sign in as the Master Owner.");
+    const owner = await ctx.db.get(userId);
+    if (!owner || !isOwnerTag(owner.tag)) {
+      throw new ConvexError("Only the Master Owner can execute Vecna actions.");
+    }
+
+    const planDocId = ctx.db.normalizeId("vecnaPlans", planId);
+    if (!planDocId) throw new ConvexError("That plan no longer exists.");
+    const plan = await ctx.db.get(planDocId);
+    if (!plan || plan.ownerId !== owner._id) {
+      throw new ConvexError("That plan no longer exists.");
+    }
+    const item = plan.items.find((row) => row.id === itemId);
+    if (!item) throw new ConvexError("That action is not part of this plan.");
+    if (item.status !== "pending") {
+      return { ok: false, result: "That action was already handled." };
+    }
+
+    const payload = item.payload ? (JSON.parse(item.payload) as Record<string, unknown>) : {};
+    const action = item.action as VecnaAction;
+    let result = "";
+
+    try {
+      switch (action) {
+        case "broadcast_announcement": {
+          const message = String(payload.message ?? "").trim().slice(0, 280);
+          if (!message) throw new ConvexError("The announcement was empty.");
+          await ctx.db.insert("lighthouse", {
+            message,
+            ownerId: owner._id,
+            ownerTag: owner.tag ?? "@Zarif_Sarker",
+            createdAt: Date.now(),
+          });
+          result = `Announcement broadcast: “${message}”`;
+          break;
+        }
+        case "revoke_pro": {
+          const scope = payload.scope === "tag" ? "tag" : "all";
+          if (scope === "tag") {
+            const tag = String(payload.tag ?? "");
+            const target = await findUserByTag(ctx, tag);
+            if (!target) throw new ConvexError(`No account found with ${tag}.`);
+            if (isOwnerTag(target.tag)) {
+              throw new ConvexError("The Master Owner's own Premium cannot be revoked.");
+            }
+            await ctx.db.patch(target._id, {
+              proUnlocked: false,
+              premiumRevokedAt: Date.now(),
+            });
+            result = `Premium revoked for ${target.tag ?? tag}.`;
+          } else {
+            const rows = await ctx.db.query("users").take(800);
+            let changed = 0;
+            for (const row of rows) {
+              if (isOwnerTag(row.tag)) continue;
+              if (!row.proUnlocked && row.premiumRevokedAt) continue;
+              if (!row.proUnlocked && !row.proExpiresAt && !row.proSource) continue;
+              await ctx.db.patch(row._id, {
+                proUnlocked: false,
+                premiumRevokedAt: Date.now(),
+              });
+              changed += 1;
+            }
+            result = `Premium revoked on ${changed} account${changed === 1 ? "" : "s"} (the Master Owner was skipped).`;
+          }
+          break;
+        }
+        case "pause_key":
+        case "resume_key":
+        case "revoke_key": {
+          const option = String(payload.option ?? "system");
+          const keyId = String(payload.keyId ?? "");
+          const status = String(payload.status ?? "");
+          if (keyId) {
+            const verb =
+              action === "pause_key" ? "pause" : action === "resume_key" ? "resume" : "revoke";
+            const outcome = await applyPoolLifecycle(ctx, option, keyId, verb);
+            if (!outcome.success) throw new ConvexError(outcome.message);
+            result = outcome.message;
+          } else if (status) {
+            const from = (
+              ["active", "paused", "revoked", "rate_limited", "invalid", "exhausted"].includes(status)
+                ? status
+                : "active"
+            ) as HandlerEntryStatus;
+            const outcome = await applyPoolBulk(
+              ctx,
+              option,
+              from,
+              action === "pause_key" ? "paused" : "revoked",
+            );
+            result = outcome.message;
+          } else {
+            throw new ConvexError("That key operation had no target.");
+          }
+          break;
+        }
+        case "pool_status": {
+          const counts = await poolCounts(ctx);
+          result = `Pool: ${counts.total} keys · ${counts.active} active · ${counts.paused} paused · ${counts.revoked} revoked · ${counts.rateLimited} rate-limited · ${counts.invalid} invalid · ${counts.exhausted} out of credit.`;
+          break;
+        }
+        case "set_maintenance": {
+          const message =
+            String(payload.message ?? "").trim().slice(0, 200) ||
+            "Maintenance mode is on. Some features may be unavailable.";
+          const existing = await ctx.db
+            .query("vecnaFlags")
+            .withIndex("by_key", (q) => q.eq("key", "maintenance"))
+            .first();
+          if (existing) {
+            await ctx.db.patch(existing._id, {
+              value: message,
+              updatedAt: Date.now(),
+              updatedBy: owner.tag ?? undefined,
+            });
+          } else {
+            await ctx.db.insert("vecnaFlags", {
+              key: "maintenance",
+              value: message,
+              updatedAt: Date.now(),
+              updatedBy: owner.tag ?? undefined,
+            });
+          }
+          result = `Maintenance notice is on: “${message}”`;
+          break;
+        }
+        case "clear_maintenance": {
+          const existing = await ctx.db
+            .query("vecnaFlags")
+            .withIndex("by_key", (q) => q.eq("key", "maintenance"))
+            .first();
+          if (existing) await ctx.db.delete(existing._id);
+          result = "Maintenance notice cleared.";
+          break;
+        }
+        case "support_status": {
+          const tag = String(payload.tag ?? "");
+          const target = await findUserByTag(ctx, tag);
+          if (!target) throw new ConvexError(`No account found with ${tag}.`);
+          result =
+            `${target.tag ?? "(untagged)"} · role ${target.role ?? "member"} · ` +
+            `email ${target.email ?? "none"} · ` +
+            `email verified ${target.emailVerificationTime ? "yes" : "no"} · ` +
+            `Premium ${target.proUnlocked && !target.premiumRevokedAt ? "active" : "not active"} · ` +
+            `${target.quarantined ? "QUARANTINED" : "in good standing"}.`;
+          break;
+        }
+        case "diagnostics": {
+          const users = await ctx.db.query("users").take(800);
+          const verified = users.filter((row) => !!row.emailVerificationTime).length;
+          const guests = users.filter((row) => !!row.isAnonymous).length;
+          const pro = users.filter((row) => !!row.proUnlocked && !row.premiumRevokedAt).length;
+          const counts = await poolCounts(ctx);
+          result =
+            `Accounts ${users.length} (${guests} guest, ${verified} verified e-mail, ${pro} Premium). ` +
+            `API pool ${counts.total} keys, ${counts.active} active, ${counts.paused} paused, ${counts.revoked} revoked.`;
+          break;
+        }
+        default:
+          throw new ConvexError("That action is not allowed.");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The action failed.";
+      const items = plan.items.map((row) =>
+        row.id === itemId ? { ...row, status: "failed" as const, result: message } : row,
+      );
+      await ctx.db.patch(plan._id, { items, updatedAt: Date.now() });
+      await sendDiscord(
+        "⚠️ **Vecna — action failed**",
+        [
+          {
+            title: item.label,
+            description: message,
+            color: 0xdc2626,
+            footer: { text: "Nothing further was changed." },
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      ).catch(() => undefined);
+      throw new ConvexError(message);
+    }
+
+    const items = plan.items.map((row) =>
+      row.id === itemId ? { ...row, status: "done" as const, result } : row,
+    );
+    const allSettled = items.every((row) => row.status !== "pending");
+    await ctx.db.patch(plan._id, {
+      items,
+      updatedAt: Date.now(),
+      ...(allSettled
+        ? { status: items.some((row) => row.status === "done") ? ("done" as const) : ("cancelled" as const) }
+        : {}),
+    });
+
+    return { ok: true, result };
+  },
+});
+
+/** Execute one confirmed item and mirror the outcome to Discord. */
+export const execute = action({
+  args: { planId: v.string(), itemId: v.string() },
+  handler: async (ctx, { planId, itemId }) => {
+    const owner = await ctx.runQuery(internal.vecna.ownerCheckInternal, {});
+    if (!owner.isOwner) throw new ConvexError("Only the Master Owner can use Vecna.");
+
+    const outcome = (await ctx.runMutation(internal.vecna.runItemInternal, {
+      planId,
+      itemId,
+    })) as { ok: boolean; result: string };
+
+    await sendDiscord(
+      outcome.ok ? "✅ **Vecna — action executed**" : "ℹ️ **Vecna — no change**",
+      [
+        {
+          title: "Execution result",
+          description: outcome.result.slice(0, 1800),
+          color: outcome.ok ? 0x16a34a : 0x71717a,
+          footer: { text: "Confirmed by the Master Owner in the app." },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    ).catch(() => undefined);
+
+    return outcome;
+  },
+});
+
+/** Cancel the remaining items in a plan. Nothing is executed. */
+export const cancelPlan = mutation({
+  args: { planId: v.string() },
+  handler: async (ctx, { planId }) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) throw new ConvexError("Sign in as the Master Owner.");
+    const owner = await ctx.db.get(userId);
+    if (!owner || !isOwnerTag(owner.tag)) {
+      throw new ConvexError("Only the Master Owner can cancel a Vecna plan.");
+    }
+    const id = ctx.db.normalizeId("vecnaPlans", planId);
+    if (!id) throw new ConvexError("That plan no longer exists.");
+    const plan = await ctx.db.get(id);
+    if (!plan || plan.ownerId !== owner._id) {
+      throw new ConvexError("That plan no longer exists.");
+    }
+    await ctx.db.patch(plan._id, {
+      status: "cancelled",
+      items: plan.items.map((item) =>
+        item.status === "pending" ? { ...item, status: "cancelled" as const } : item,
+      ),
+      updatedAt: Date.now(),
+    });
+    return { ok: true };
+  },
+});
+
+/** "Test Discord bridge" in Master Controls. */
+export const testDiscordBridge = action({
+  args: {},
+  handler: async (ctx) => {
+    const owner = await ctx.runQuery(internal.vecna.ownerCheckInternal, {});
+    if (!owner.isOwner) {
+      throw new ConvexError("Only the Master Owner can test the Discord bridge.");
+    }
+    const delivery = await sendDiscord(
+      "🔗 **Vecna — Discord bridge online**",
+      [
+        {
+          title: "Realtime bridge is connected",
+          description:
+            "This channel now receives Vecna's proposed plans, confirmation requests, execution results and error alerts in real time.",
+          color: 0x16a34a,
+          footer: { text: "Sent from Master Controls → Vecna" },
+          timestamp: new Date().toISOString(),
+        },
+      ],
+    );
+    if (!delivery.ok) throw new ConvexError(delivery.message);
+    return { ok: true, message: delivery.message };
+  },
+});

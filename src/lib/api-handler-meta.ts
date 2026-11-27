@@ -17,6 +17,8 @@ export const HANDLER_OPTIONS = [
   "harrington",
   "archive",
   "game404",
+  "cerebro",
+  "vecna",
   "system",
 ] as const;
 
@@ -25,6 +27,8 @@ export type HandlerOption = (typeof HANDLER_OPTIONS)[number];
 /** Rotation state of one key or one model. */
 export type HandlerEntryStatus =
   | "active"
+  | "paused"
+  | "revoked"
   | "rate_limited"
   | "invalid"
   | "exhausted";
@@ -74,6 +78,10 @@ export interface ApiHandlerConfig {
   harrington: HandlerOptionConfig;
   archive: HandlerOptionConfig;
   game404: HandlerOptionConfig;
+  /** Cerebro Helper — the Grammar & Emotion Fixer in Cerebro / DMs. */
+  cerebro: HandlerOptionConfig;
+  /** Vecna — the Master Owner's operational assistant. */
+  vecna: HandlerOptionConfig;
   system: HandlerOptionConfig;
 }
 
@@ -152,6 +160,38 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
       "meta-llama/llama-3.3-70b-instruct",
     ],
   },
+  cerebro: {
+    label: "Cerebro Helper",
+    badge: "grammar & emotion",
+    routing:
+      "Powers the Cerebro Helper — the Grammar & Emotion Fixer. Its own keys are tried first, then System-Wide AI, so the fixer keeps working after a key rotation.",
+    detail:
+      "The fixer never runs on a keystroke listener: it is called only when a member presses the fix button. Give it dedicated keys to keep its spend separate, or leave it empty and it borrows System-Wide AI.",
+    execution: "sequential",
+    systemFallback: true,
+    keyHint: "sk-or-v1-… (OpenRouter). One per line for a batch.",
+    defaultModels: [
+      "openai/gpt-4o-mini",
+      "anthropic/claude-3.5-haiku",
+      "meta-llama/llama-3.3-70b-instruct",
+    ],
+  },
+  vecna: {
+    label: "Vecna",
+    badge: "master owner assistant",
+    routing:
+      "Routes Vecna's natural-language planning through its own keys, then System-Wide AI. Pausing every key here stops Vecna's AI planning while the deterministic command parser keeps working.",
+    detail:
+      "Vecna only ever proposes allow-listed operational actions and never executes one without an explicit confirmation. Its keys are billed separately from the member-facing assistants.",
+    execution: "sequential",
+    systemFallback: true,
+    keyHint: "sk-or-v1-… (OpenRouter). One per line.",
+    defaultModels: [
+      "openai/gpt-4o-mini",
+      "meta-llama/llama-3.3-70b-instruct",
+      "google/gemini-2.0-flash-001",
+    ],
+  },
   game404: {
     label: "404 Game",
     badge: "own keys → system fallback",
@@ -189,6 +229,8 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
 /** Human labels for the rotation chips. */
 export const STATUS_LABEL: Record<HandlerEntryStatus, string> = {
   active: "active",
+  paused: "paused",
+  revoked: "revoked",
   rate_limited: "rate limited",
   invalid: "invalid",
   exhausted: "out of credit",
@@ -197,6 +239,16 @@ export const STATUS_LABEL: Record<HandlerEntryStatus, string> = {
 /** A status that should still be attempted during rotation. */
 export function isAttemptable(status: HandlerEntryStatus): boolean {
   return status === "active" || status === "rate_limited";
+}
+
+/** Explicitly parked by the owner: skipped until resumed. */
+export function isPaused(status: HandlerEntryStatus): boolean {
+  return status === "paused";
+}
+
+/** Permanently retired credential: listed for audit, never attempted. */
+export function isRevoked(status: HandlerEntryStatus): boolean {
+  return status === "revoked";
 }
 
 /** Build an empty option seeded with the option's default models. */
@@ -227,6 +279,8 @@ export function defaultHandlerConfig(now = 0): ApiHandlerConfig {
     harrington: createDefaultOption("harrington", now),
     archive: createDefaultOption("archive", now),
     game404: createDefaultOption("game404", now),
+    cerebro: createDefaultOption("cerebro", now),
+    vecna: createDefaultOption("vecna", now),
     system: createDefaultOption("system", now),
   };
 }
@@ -272,8 +326,11 @@ export function nextAttemptableId<
 export function maskKey(value: string): string {
   const key = (value ?? "").trim();
   if (!key) return "—";
-  if (key.length <= 12) return `${key.slice(0, 2)}••••`;
-  return `${key.slice(0, 10)}…${key.slice(-4)}`;
+  // OpenRouter keys get the exact preview the owner asked for:
+  // `sk-or-v1-****…****`. Other credentials keep a shorter generic hint.
+  if (key.startsWith("sk-or-v1-")) return `sk-or-v1-****…${key.slice(-4)}`;
+  if (key.length <= 12) return `${key.slice(0, 2)}…${key.slice(-2)}`;
+  return `${key.slice(0, 6)}…${key.slice(-4)}`;
 }
 
 function cleanCredential(raw: string): string {

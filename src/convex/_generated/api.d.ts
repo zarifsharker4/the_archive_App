@@ -11,11 +11,14 @@
 import type * as aiApiHandler from "../aiApiHandler.js";
 import type * as aiHandlerConfig from "../aiHandlerConfig.js";
 import type * as aiKeys from "../aiKeys.js";
+import type * as aiPool from "../aiPool.js";
+import type * as aiPoolHealth from "../aiPoolHealth.js";
 import type * as aiProviders from "../aiProviders.js";
 import type * as aiStudio from "../aiStudio.js";
 import type * as aiUserKeys from "../aiUserKeys.js";
 import type * as apiHandler from "../apiHandler.js";
 import type * as appSettings from "../appSettings.js";
+import type * as archiveGateway from "../archiveGateway.js";
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as auth_cleanError from "../auth/cleanError.js";
@@ -50,6 +53,8 @@ import type * as http from "../http.js";
 import type * as inboxSettings from "../inboxSettings.js";
 import type * as lighthouse from "../lighthouse.js";
 import type * as loginPin from "../loginPin.js";
+import type * as magicLink from "../magicLink.js";
+import type * as magicLinkTemplate from "../magicLinkTemplate.js";
 import type * as masterAdmin from "../masterAdmin.js";
 import type * as masterApiKey from "../masterApiKey.js";
 import type * as masterProvision from "../masterProvision.js";
@@ -57,6 +62,7 @@ import type * as masterPurge from "../masterPurge.js";
 import type * as messages from "../messages.js";
 import type * as music from "../music.js";
 import type * as notes from "../notes.js";
+import type * as openrouterPoolSeed from "../openrouterPoolSeed.js";
 import type * as posts from "../posts.js";
 import type * as proRecovery from "../proRecovery.js";
 import type * as profile from "../profile.js";
@@ -70,6 +76,7 @@ import type * as themeOverrides from "../themeOverrides.js";
 import type * as users from "../users.js";
 import type * as util from "../util.js";
 import type * as vault from "../vault.js";
+import type * as vecna from "../vecna.js";
 import type * as voiceNotes from "../voiceNotes.js";
 
 import type {
@@ -82,11 +89,14 @@ declare const fullApi: ApiFromModules<{
   aiApiHandler: typeof aiApiHandler;
   aiHandlerConfig: typeof aiHandlerConfig;
   aiKeys: typeof aiKeys;
+  aiPool: typeof aiPool;
+  aiPoolHealth: typeof aiPoolHealth;
   aiProviders: typeof aiProviders;
   aiStudio: typeof aiStudio;
   aiUserKeys: typeof aiUserKeys;
   apiHandler: typeof apiHandler;
   appSettings: typeof appSettings;
+  archiveGateway: typeof archiveGateway;
   attachments: typeof attachments;
   auth: typeof auth;
   "auth/cleanError": typeof auth_cleanError;
@@ -121,6 +131,8 @@ declare const fullApi: ApiFromModules<{
   inboxSettings: typeof inboxSettings;
   lighthouse: typeof lighthouse;
   loginPin: typeof loginPin;
+  magicLink: typeof magicLink;
+  magicLinkTemplate: typeof magicLinkTemplate;
   masterAdmin: typeof masterAdmin;
   masterApiKey: typeof masterApiKey;
   masterProvision: typeof masterProvision;
@@ -128,6 +140,7 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   music: typeof music;
   notes: typeof notes;
+  openrouterPoolSeed: typeof openrouterPoolSeed;
   posts: typeof posts;
   proRecovery: typeof proRecovery;
   profile: typeof profile;
@@ -141,6 +154,7 @@ declare const fullApi: ApiFromModules<{
   users: typeof users;
   util: typeof util;
   vault: typeof vault;
+  vecna: typeof vecna;
   voiceNotes: typeof voiceNotes;
 }>;
 

@@ -5,7 +5,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/hooks/use-auth";
 import { api } from "@/convex/_generated/api";
-import { useConvex, useMutation } from "convex/react";
+import { useAction, useConvex, useMutation } from "convex/react";
 import {
   ArrowRight,
   Eye,
@@ -73,11 +73,17 @@ import {
 } from "@/hooks/use-auth-countdown";
 import {
   SINGLE_SESSION_EXPLANATION,
+  SINGLE_SESSION_NOTICE,
   clearSingleSessionMarker,
   isSingleSessionEnabled,
   markSingleSessionSignedIn,
   setSingleSessionEnabled,
 } from "@/lib/single-session";
+import {
+  MAGIC_LINK_SENT_BODY,
+  MAGIC_LINK_SENT_TITLE,
+  MAGIC_LINK_UNVERIFIED_MESSAGE,
+} from "@/lib/magic-link";
 import { toast } from "sonner";
 
 interface AuthProps {
@@ -112,6 +118,7 @@ type Step =
   | "password"
   | "phone"
   | "otp"
+  | "magic"
   | "email"
   | "pin"
   | "secret"
@@ -126,6 +133,7 @@ type Busy =
   | "password"
   | "phone"
   | "otp"
+  | "magic"
   | null;
 
 /** The visible 30-second wait clock shared by the email and SMS flows. */
@@ -353,6 +361,16 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     isSingleSessionEnabled(),
   );
 
+  // ── Passwordless Magic Link ───────────────────────────────────────────
+  // The link is mailed only to a verified address; an unverified one gets the
+  // exact English notice below and no e-mail.
+  const requestMagicLink = useAction(api.magicLink.requestMagicLink);
+  const [magicEmail, setMagicEmail] = useState("");
+  const [magicResult, setMagicResult] = useState<{
+    verified: boolean;
+    message: string;
+  } | null>(null);
+
   const normalizedNewTag = normalizeTagInput(
     sanitizeTagInput(newTag),
   ).toLowerCase();
@@ -376,6 +394,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     // With Single Session Mode on, this document is the only one allowed to
     // hold the session: the marker makes the next page load drop it.
     markSingleSessionSignedIn();
+    // The required notice, restated at the moment a sign-in actually completes.
+    toast.message(SINGLE_SESSION_NOTICE, { duration: 9000 });
     let role = "free";
     let resolvedTag = "";
     // null = the session never resolved; "" = resolved with no claimed tag yet.
@@ -789,6 +809,37 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setStep(next);
   };
 
+  /**
+   * Send a passwordless magic link.
+   *
+   * The server decides whether the address is verified *before* any mail is
+   * sent. An unverified address returns `verified: false`, and this screen shows
+   * the exact English notice without pretending a link is on its way.
+   */
+  const sendMagicLink = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    const address = magicEmail.trim();
+    if (!isValidEmailAddress(address)) {
+      setError("Enter a valid email address, like you@example.com.");
+      return;
+    }
+    setBusy("magic");
+    setError(null);
+    setMagicResult(null);
+    try {
+      const result = await requestMagicLink({ email: address, mode: flow });
+      setMagicResult({ verified: result.verified, message: result.message });
+      if (result.verified) toast.success("One-time sign-in link sent.");
+      else toast.error(result.message);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not send the sign-in link.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   /** Open the Firebase email/password step in sign-in or registration mode. */
   const openPasswordStep = (mode: Flow) => {
     setFlow(mode);
@@ -1063,6 +1114,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       <Phone className="h-4 w-4" />
                       Phone (SMS)
                     </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-center gap-2 border-primary/40"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        setMagicResult(null);
+                        setError(null);
+                        goToStep("magic");
+                      }}
+                    >
+                      <MailCheck className="h-4 w-4 text-primary" />
+                      Passwordless Magic Link
+                    </Button>
                     <button
                       type="button"
                       disabled={busy !== null}
@@ -1103,6 +1168,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                         <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
                           {SINGLE_SESSION_EXPLANATION}
                         </p>
+                        <p className="mt-2 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-2 text-[11px] leading-5 text-foreground">
+                          {SINGLE_SESSION_NOTICE}
+                        </p>
                       </div>
                       <Switch
                         checked={singleSession}
@@ -1117,8 +1185,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
                   <p className="text-center text-xs text-muted-foreground">
                     Accounts sign in with Google, GitHub, email &amp; password,
-                    phone (SMS), a one-time code by e-mail, or an email + PIN +
-                    Secret Word. Guests leave nothing behind.
+                    phone (SMS), a one-time code by e-mail, a passwordless magic
+                    link, or an email + PIN + Secret Word. Guests leave nothing
+                    behind.
                   </p>
                 </div>
               )}
@@ -1209,6 +1278,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       <MailCheck className="h-4 w-4 text-primary" />
                       Use E-mail OTP
                     </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full justify-center gap-2 border-primary/40"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        setMagicResult(null);
+                        setError(null);
+                        goToStep("magic");
+                      }}
+                    >
+                      <MailCheck className="h-4 w-4 text-primary" />
+                      Passwordless Magic Link
+                    </Button>
 
                     {/* Guest sits beside the providers so the chooser has all
                         the ways in — this is the screen "Add Account" opens. */}
@@ -1252,6 +1335,104 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     }}
                   >
                     ← back to all options
+                  </button>
+                </div>
+              )}
+
+              {/* ── Passwordless Magic Link · send a one-time sign-in link ── */}
+              {step === "magic" && (
+                <div className="space-y-4">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold">
+                      Passwordless Magic Link
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      We send a single-use sign-in link to a verified email
+                      address. Open it on this device within 15 minutes to finish
+                      signing in — no password and no code to type.
+                    </p>
+                  </div>
+
+                  <form
+                    className="space-y-3"
+                    onSubmit={(event) => void sendMagicLink(event)}
+                  >
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="auth-magic-email"
+                        className="text-xs font-medium"
+                      >
+                        Email address
+                      </label>
+                      <Input
+                        id="auth-magic-email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        inputMode="email"
+                        value={magicEmail}
+                        onChange={(event) => setMagicEmail(event.target.value)}
+                        placeholder="you@example.com"
+                        disabled={busy !== null}
+                        required
+                      />
+                      <p className="text-[11px] leading-5 text-muted-foreground">
+                        Only verified addresses receive a link. Verify an address
+                        with E-mail OTP or by signing in with Google or GitHub.
+                      </p>
+                    </div>
+
+                    <Button
+                      type="submit"
+                      className="w-full justify-center gap-2"
+                      disabled={busy !== null}
+                      aria-busy={busy === "magic" || undefined}
+                    >
+                      {busy === "magic" ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <MailCheck className="h-4 w-4" />
+                      )}
+                      Send one-time link
+                    </Button>
+                  </form>
+
+                  {magicResult?.verified ? (
+                    <div
+                      role="status"
+                      className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2.5"
+                    >
+                      <p className="text-sm font-semibold text-emerald-300">
+                        {MAGIC_LINK_SENT_TITLE}
+                      </p>
+                      <p className="mt-1 text-xs leading-5 text-foreground">
+                        {MAGIC_LINK_SENT_BODY}
+                      </p>
+                    </div>
+                  ) : magicResult && !magicResult.verified ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2.5"
+                    >
+                      <p className="text-sm font-semibold text-destructive">
+                        Sign-in blocked
+                      </p>
+                      <p className="mt-1 text-xs leading-5 text-foreground">
+                        {MAGIC_LINK_UNVERIFIED_MESSAGE}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className="w-full text-center text-xs text-primary underline"
+                    onClick={() => {
+                      setError(null);
+                      setMagicResult(null);
+                      goToStep("landing");
+                    }}
+                  >
+                    Back to all sign-in methods
                   </button>
                 </div>
               )}

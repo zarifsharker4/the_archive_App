@@ -4,7 +4,9 @@ import { internal } from "./_generated/api";
 import { action, type ActionCtx } from "./_generated/server";
 import { aiFailureMessage } from "./aiKeys";
 import { looksLikeKeyRejection, sanitizeKey } from "./aiProviders";
+import { keysForOption, modelsForOption } from "./aiHandlerConfig";
 import { resolveEndpoint } from "./apiHandler";
+import type { ApiHandlerConfig } from "../lib/api-handler-meta";
 
 /**
  * ARCHIVE GRAMMAR & EMOTION FIXER — server half.
@@ -118,6 +120,9 @@ function systemPromptFor(mode: FixMode): string {
 interface KeyCandidate {
   key: string;
   source: "dedicated" | "system";
+  /** Present when the credential came from the Master Owner API pool. */
+  keyId?: string;
+  option?: "cerebro" | "system";
 }
 
 function readEnvKey(name: string): string | null {
@@ -129,6 +134,15 @@ function readEnvKey(name: string): string | null {
 
 /** Ordered, de-duplicated credentials this request may use. */
 async function resolveKeys(ctx: ActionCtx): Promise<KeyCandidate[]> {
+  // Seed the shared pool on first use, then route the fixer through it. The
+  // Cerebro Helper option is the fixer's own bucket; System-Wide AI follows.
+  await ctx
+    .runMutation(internal.aiPool.ensureSeeded, {})
+    .catch(() => undefined);
+  const handlerConfig = await ctx
+    .runQuery(internal.aiApiHandler.readHandlerConfigInternal, {})
+    .catch(() => null);
+
   const masterDedicated = await ctx
     .runQuery(internal.masterApiKey.readGrammarFixerKey, {})
     .catch(() => null);
@@ -138,13 +152,29 @@ async function resolveKeys(ctx: ActionCtx): Promise<KeyCandidate[]> {
 
   const candidates: KeyCandidate[] = [];
   const seen = new Set<string>();
-  const push = (raw: string | null, source: KeyCandidate["source"]) => {
+  const push = (
+    raw: string | null,
+    source: KeyCandidate["source"],
+    extra: { keyId?: string; option?: KeyCandidate["option"] } = {},
+  ) => {
     if (!raw) return;
     const key = sanitizeKey(raw);
     if (!key || seen.has(key)) return;
     seen.add(key);
-    candidates.push({ key, source });
+    candidates.push({ key, source, ...extra });
   };
+
+  // Pool first: the Master Owner's credentials are the system-wide defaults.
+  if (handlerConfig) {
+    for (const option of ["cerebro", "system"] as const) {
+      for (const entry of keysForOption(option, handlerConfig[option])) {
+        push(entry.key, "system", {
+          ...(entry.keyId ? { keyId: entry.keyId } : {}),
+          option,
+        });
+      }
+    }
+  }
 
   push(readEnvKey("GRAMMAR_FIXER_OPENROUTER_KEY"), "dedicated");
   push(masterDedicated ? sanitizeKey(masterDedicated) : null, "dedicated");
@@ -229,6 +259,17 @@ function parseFix(raw: string): ParsedFix {
   };
 }
 
+interface FixReply {
+  text: string;
+  emotion: string;
+  tone: string;
+  changed: boolean;
+  notes: string[];
+  model: string;
+  keySource: KeyCandidate["source"];
+  mode: FixMode;
+}
+
 export const fixMessage = action({
   args: {
     text: v.string(),
@@ -239,7 +280,7 @@ export const fixMessage = action({
       v.union(v.literal("auto"), v.literal("grammar"), v.literal("emotion")),
     ),
   },
-  handler: async (ctx, { text, context, mode }) => {
+  handler: async (ctx, { text, context, mode }): Promise<FixReply> => {
     const userId = await getAuthUserId(ctx);
     if (!userId) {
       throw new ConvexError("Sign in to use the Grammar & Emotion Fixer.");
@@ -280,7 +321,20 @@ export const fixMessage = action({
       );
     }
 
-    const models = modelCandidates();
+    // Pool models first, then the shipped candidates. `modelCandidates()` is
+    // still appended, so a renamed slug never takes the fixer offline.
+    const handlerConfig = (await ctx
+      .runQuery(internal.aiApiHandler.readHandlerConfigInternal, {})
+      .catch(() => null)) as ApiHandlerConfig | null;
+    const poolModels: string[] = handlerConfig
+      ? [
+          ...modelsForOption("cerebro", handlerConfig.cerebro),
+          ...modelsForOption("system", handlerConfig.system),
+        ]
+      : [];
+    const models: string[] = [
+      ...new Set<string>([...poolModels, ...modelCandidates()]),
+    ];
     const prompt =
       (seenContext ? `Context: ${seenContext}\n\n` : "") +
       `Draft message:\n"""\n${draft}\n"""`;
@@ -326,6 +380,19 @@ export const fixMessage = action({
             .text()
             .catch(() => "")
             .then((body) => body.slice(0, 600));
+          // Report the outcome to the API Handler so a rejected pool key is
+          // marked and the rotation cursor moves on automatically.
+          if (candidate.keyId && candidate.option) {
+            await ctx
+              .runMutation(internal.aiApiHandler.markKeyResult, {
+                option: candidate.option,
+                keyId: candidate.keyId,
+                ok: false,
+                status: response.status,
+                error: detail.slice(0, 180),
+              })
+              .catch(() => undefined);
+          }
           // A rejected credential would refuse every model, so retire this key
           // instead of burning one request per model on it.
           if (looksLikeKeyRejection(response.status, detail)) break;
@@ -346,6 +413,15 @@ export const fixMessage = action({
 
         const reply = data.choices?.[0]?.message?.content?.trim();
         if (reply) {
+          if (candidate.keyId && candidate.option) {
+            await ctx
+              .runMutation(internal.aiApiHandler.markKeyResult, {
+                option: candidate.option,
+                keyId: candidate.keyId,
+                ok: true,
+              })
+              .catch(() => undefined);
+          }
           const parsed = parseFix(reply);
           if (parsed.text) {
             return {

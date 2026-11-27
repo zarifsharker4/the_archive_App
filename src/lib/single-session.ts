@@ -206,6 +206,55 @@ export function consumeSingleSessionCleared(): boolean {
   }
 }
 
+/**
+ * Clear the session the moment the site is closed or the tab is unloaded.
+ *
+ * The load-time sweep above covers the next visit; this covers the promise
+ * itself — "the session is cleared as soon as you close the website". Both are
+ * needed: `pagehide` is the one event that reliably fires on mobile Safari and
+ * Android when a tab is backgrounded or killed, and `beforeunload` covers a
+ * desktop close where `pagehide` may be skipped. The flag is checked on every
+ * event, so turning the mode off restores normal persistent sessions and this
+ * handler becomes a no-op.
+ *
+ * Returns a cleanup function so a test or a hot-reload can detach it.
+ */
+export function installSingleSessionUnloadCleanup(): () => void {
+  if (typeof window === "undefined") return () => undefined;
+
+  let cleared = false;
+  const clearNow = () => {
+    if (cleared) return;
+    if (!isSingleSessionEnabled()) return;
+    cleared = true;
+    try {
+      clearStoredAuthTokens();
+      clearSnapshottedSessions();
+      safeLocal()?.removeItem(LIVE_KEY);
+    } catch {
+      /* the tab is going away; nothing else can be done */
+    }
+  };
+
+  const onPageHide = () => clearNow();
+  const onBeforeUnload = () => clearNow();
+
+  window.addEventListener("pagehide", onPageHide);
+  window.addEventListener("beforeunload", onBeforeUnload);
+
+  return () => {
+    window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("beforeunload", onBeforeUnload);
+  };
+}
+
+/**
+ * The notice shown when a sign-in or account creation starts, as specified.
+ * Kept beside the longer explanation so both screens quote the same words.
+ */
+export const SINGLE_SESSION_NOTICE =
+  "You are signing in or creating an account on this device. You can enable Single Session Mode—when turned on, only one session is kept on this device and the session is cleared as soon as you close the website.";
+
 /** The explanation shown beside the switch on the sign-in screen. */
 export const SINGLE_SESSION_EXPLANATION =
   "If this is on, this device will not keep you signed in: the next time you open or search The Archive — even right after signing in — you will start at the landing page instead of resuming the account. Turn it off to stay signed in on this device.";

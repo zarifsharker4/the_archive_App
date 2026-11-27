@@ -4,6 +4,7 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
 import { renderArchiveOtpEmail } from "./emailOtpTemplate";
+import { ARCHIVE_GATEWAY_URL } from "./archiveGateway";
 
 /**
  * The Archive's e-mail OTP sender.
@@ -192,15 +193,38 @@ export const requestEmailOtp = action({
       }
     };
 
+    /**
+     * Delivery routes, in order.
+     *
+     * The supplied Archive gateway is the primary mail service; the dedicated
+     * OTP deployment remains as a fallback so a gateway that only implements
+     * generic mail can never take e-mail sign-in offline. Both receive the same
+     * body, and only one usable code exists for the challenge, so a retry
+     * cannot mint two different codes.
+     */
+    const gatewayUrl =
+      (process.env.ARCHIVE_GATEWAY_URL ?? "").trim() || ARCHIVE_GATEWAY_URL;
+    const routes = [gatewayUrl, webAppUrl].filter(
+      (url, index, all) => !!url && all.indexOf(url) === index,
+    );
+
+    let delivered = false;
+    let failure: string | null = null;
+
+    for (const route of routes) {
     let response: Response;
     try {
-      response = await fetch(webAppUrl, {
+      response = await fetch(route, {
         method: "POST",
         // Apps Script reads the raw body; `text/plain` avoids any preflight and
         // is accepted by every deployment variant.
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify({
           apiKey,
+          // `to` is what the generic mail service reads; `email` is what the
+          // dedicated OTP script reads. Sending both makes one payload work on
+          // either deployment.
+          to: normalized,
           email: normalized,
           otp: challenge.code,
           purpose,
@@ -225,27 +249,24 @@ export const requestEmailOtp = action({
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
     } catch {
-      await discard();
-      throw new ConvexError(
-        "Could not reach the OTP service. Check your connection and try again in a moment.",
-      );
+      failure =
+        "Could not reach the OTP service. Check your connection and try again in a moment.";
+      continue;
     }
 
     const raw = await response.text().catch(() => "");
 
     if (response.status === 401 || response.status === 403) {
-      await discard();
-      throw new ConvexError(DEPLOYMENT_BLOCKED);
+      failure = DEPLOYMENT_BLOCKED;
+      continue;
     }
     if (!response.ok) {
-      await discard();
-      throw new ConvexError(
-        `The OTP service answered with HTTP ${response.status}. Try again in a moment.`,
-      );
+      failure = `The OTP service answered with HTTP ${response.status}. Try again in a moment.`;
+      continue;
     }
     if (!raw.trim() || looksLikeGoogleGate(raw)) {
-      await discard();
-      throw new ConvexError(DEPLOYMENT_BLOCKED);
+      failure = DEPLOYMENT_BLOCKED;
+      continue;
     }
 
     let parsed: unknown = null;
@@ -257,32 +278,34 @@ export const requestEmailOtp = action({
     }
 
     const reply = readReply(parsed);
-    if (!reply) {
-      await discard();
-      throw new ConvexError(
-        "The OTP service returned an unreadable answer. Nothing was sent — try again.",
-      );
+    if (!reply || parsed === null) {
+      failure =
+        "The OTP service returned an unreadable answer. Nothing was sent — try again.";
+      continue;
     }
     if (reply.ok === false || reply.success === false) {
-      await discard();
-      throw new ConvexError(
+      failure =
         reply.error ??
-          reply.message ??
-          "The OTP service refused the request. Try again in a moment.",
-      );
-    }
-    if (parsed === null) {
-      await discard();
-      throw new ConvexError(
-        "The OTP service returned an unreadable answer. Nothing was sent — try again.",
-      );
+        reply.message ??
+        "The OTP service refused the request. Try again in a moment.";
+      continue;
     }
     // The live script echoes the address it mailed. A different one means the
-    // code went somewhere it was not meant to, so treat it as a failed send.
+    // code went somewhere it was not meant to, so try the other route.
     if (reply.sentTo && reply.sentTo.trim().toLowerCase() !== normalized) {
+      failure =
+        "The OTP service answered for a different address. Nothing was sent — try again.";
+      continue;
+    }
+
+    delivered = true;
+    break;
+    }
+
+    if (!delivered) {
       await discard();
       throw new ConvexError(
-        "The OTP service answered for a different address. Nothing was sent — try again.",
+        failure ?? "The OTP service could not send the code. Try again in a moment.",
       );
     }
 

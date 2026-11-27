@@ -315,6 +315,19 @@ export const resolveEmailCredentials = internalMutation({
 export const emailPinAuth = ConvexCredentials({
   id: PROVIDER,
   authorize: async (credentials, ctx): Promise<{ userId: Id<"users"> } | null> => {
+    // ── Passwordless branch: a magic-link token ─────────────────────────
+    // The token was mailed to a verified address and is single use. Consuming
+    // it here — never in the browser — is what mints the session.
+    const magicToken = String(credentials.magicToken ?? "").trim();
+    if (magicToken) {
+      if (magicToken.length < 16) return null;
+      const consumed = (await ctx.runMutation(
+        internal.magicLink.consumeMagicLink,
+        { token: magicToken },
+      )) as { userId: Id<"users"> | null } | null;
+      return consumed?.userId ? { userId: consumed.userId } : null;
+    }
+
     // ── Passwordless branch: a verified e-mail OTP ──────────────────────
     // Handled first because it carries no PIN and no Secret Word. A malformed
     // shape returns `null` (a plain failed sign-in) instead of throwing, so a

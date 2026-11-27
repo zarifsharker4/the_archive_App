@@ -334,6 +334,12 @@ export const gameMove = httpAction(async (ctx, request) => {
     /* fail open — the limiter must never break the game */
   }
 
+  // Ensure the system-wide pool exists before reading a plan. The 404 Game is
+  // public, so this is often the very first AI request on a new deployment.
+  await ctx
+    .runMutation(internal.aiPool.ensureSeeded, {})
+    .catch(() => undefined);
+
   let config: ApiHandlerConfig;
   try {
     config = await ctx.runQuery(

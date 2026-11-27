@@ -57,6 +57,7 @@ import { getFxEngine } from "@/lib/audio-fx";
 import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
 import { AccountDrawer } from "./AccountDrawer";
 import { MusicDock } from "./MusicDock";
+import { VecnaWidget } from "./VecnaWidget";
 import { AppLogo } from "@/components/AppLogo";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
@@ -231,6 +232,10 @@ function Shell() {
           onToggleChat={toggleChat}
           actions={
             <>
+              {/* Vecna sits in the header gap beside the project controls. It
+                  renders nothing at all for a non-owner or while "Turn On
+                  Vecna" is off, so the bar is unchanged in a normal view. */}
+              <VecnaWidget compact />
               {/* The background-music bubble is parked in the header itself,
                   so it is permanently visible on every screen without
                   covering the page. */}
@@ -413,6 +418,8 @@ function Shell() {
             <MusicDock />
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
+            {/* Vecna: owner-only, renders nothing unless switched on. */}
+            <VecnaWidget compact />
             <OfflineBadge pending={pending} online={online} />
             <AmbientMuteButton />
             {/* Settings moved up here from the bottom bar, next to the other

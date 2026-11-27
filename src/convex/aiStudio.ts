@@ -289,6 +289,13 @@ export const streamAi = httpAction(async (ctx, request) => {
    * Gemini-only by design). Existing personal, deployment and master keys stay
    * in the chain, so nothing that worked before stops working.
    */
+  // System-wide pool: merge the twenty-seven shipped OpenRouter keys on the
+  // first AI request after a fresh deployment. Versioned server-side, so a key
+  // the owner paused, revoked or deleted is never resurrected.
+  await ctx
+    .runMutation(internal.aiPool.ensureSeeded, {})
+    .catch(() => undefined);
+
   const handlerConfig = await ctx
     .runQuery(internal.aiApiHandler.readHandlerConfigInternal, {})
     .catch(() => null);

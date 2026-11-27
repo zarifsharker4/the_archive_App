@@ -31,6 +31,7 @@ import {
 } from "@/components/archive/MasterControls";
 import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
+import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
 
 /**
@@ -128,6 +129,7 @@ export function MasterDashboard() {
       <MasterMemberAdmin />
       <ThemeCustomizer />
       <MasterKeySection />
+      <VecnaControlCard />
       <LogoManager />
       <FooterCreditsCard />
       <BeyondGateManifestoCard />

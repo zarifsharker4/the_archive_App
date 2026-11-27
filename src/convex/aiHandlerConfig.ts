@@ -30,6 +30,8 @@ import {
 
 export const handlerStatusValidator = v.union(
   v.literal("active"),
+  v.literal("paused"),
+  v.literal("revoked"),
   v.literal("rate_limited"),
   v.literal("invalid"),
   v.literal("exhausted"),
@@ -72,11 +74,15 @@ export const apiHandlerConfigValidator = v.object({
   harrington: handlerOptionValidator,
   archive: handlerOptionValidator,
   game404: handlerOptionValidator,
+  cerebro: handlerOptionValidator,
+  vecna: handlerOptionValidator,
   system: handlerOptionValidator,
 });
 
 const STATUSES: readonly HandlerEntryStatus[] = [
   "active",
+  "paused",
+  "revoked",
   "rate_limited",
   "invalid",
   "exhausted",
@@ -179,6 +185,8 @@ export function normalizeConfig(raw: unknown): ApiHandlerConfig {
     harrington: normalizeOption("harrington", row.harrington),
     archive: normalizeOption("archive", row.archive),
     game404: normalizeOption("game404", row.game404),
+    cerebro: normalizeOption("cerebro", row.cerebro),
+    vecna: normalizeOption("vecna", row.vecna),
     system: normalizeOption("system", row.system),
   };
 }
@@ -209,6 +217,8 @@ const OPTION_ENV_KEYS: Record<HandlerOption, readonly string[]> = {
     "OPENROUTER_404_GAME_KEY",
     "OPENROUTER_API_KEY",
   ],
+  cerebro: ["CEREBRO_HELPER_OPENROUTER_KEY", "OPENROUTER_API_KEY"],
+  vecna: ["VECNA_OPENROUTER_KEY", "OPENROUTER_API_KEY"],
   system: ["OPENROUTER_API_KEY", "SYSTEM_WIDE_OPENROUTER_KEY"],
 };
 
@@ -234,6 +244,8 @@ export function deploymentKeyReport(): Record<HandlerOption, boolean> {
     harrington: hasDeploymentKey("harrington"),
     archive: hasDeploymentKey("archive"),
     game404: hasDeploymentKey("game404"),
+    cerebro: hasDeploymentKey("cerebro"),
+    vecna: hasDeploymentKey("vecna"),
     system: hasDeploymentKey("system"),
   };
 }

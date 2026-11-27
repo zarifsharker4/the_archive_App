@@ -1,17 +1,21 @@
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import {
+  Activity,
   AlertTriangle,
+  Ban,
   Check,
   Cpu,
   KeyRound,
   Layers,
+  Pause,
+  Play,
   Plus,
   RefreshCw,
   ShieldCheck,
   Trash2,
   Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import {
@@ -45,6 +49,8 @@ import { cn } from "@/lib/utils";
 
 const STATUS_TONE: Record<HandlerEntryStatus, string> = {
   active: "text-emerald-400",
+  paused: "text-sky-300",
+  revoked: "text-zinc-400",
   rate_limited: "text-amber-400",
   invalid: "text-destructive",
   exhausted: "text-rose-300",
@@ -67,24 +73,34 @@ function KeyRow({
   entry,
   active,
   busy,
+  testing,
   onActivate,
-  onToggle,
+  onPause,
+  onResume,
+  onRevoke,
+  onTest,
   onRemove,
 }: {
   entry: HandlerKeyEntry;
   active: boolean;
   busy: boolean;
+  testing: boolean;
   onActivate: () => void;
-  onToggle: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  onRevoke: () => void;
+  onTest: () => void;
   onRemove: () => void;
 }) {
+  const parked = entry.status === "paused" || entry.status === "revoked";
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-2">
       <button
         type="button"
         onClick={onActivate}
-        disabled={busy || active}
-        aria-label={active ? "Key is active" : "Route through this key"}
+        disabled={busy || active || parked}
+        aria-label={active ? "Key is primary" : "Make this key primary"}
+        title="Set primary (rotation start)"
         className={cn(
           "flex size-6 shrink-0 items-center justify-center rounded-full border transition-colors",
           active
@@ -100,7 +116,7 @@ function KeyRow({
           {maskKey(entry.value)}
         </span>
         <span className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-          {active ? "active · " : ""}
+          {active ? "primary · " : ""}
           {entry.uses} ok · {entry.failures} failed
           {entry.label ? ` · ${entry.label}` : ""}
           {entry.lastError ? ` · ${entry.lastError.slice(0, 44)}` : ""}
@@ -109,22 +125,63 @@ function KeyRow({
 
       <StatusChip status={entry.status} />
 
-      {entry.status !== "active" && (
+      <button
+        type="button"
+        onClick={onTest}
+        disabled={busy}
+        title="Test this key with OpenRouter"
+        aria-label="Test key health"
+        className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-sky-400/60 hover:text-sky-300 disabled:opacity-40"
+      >
+        {testing ? (
+          <RefreshCw className="size-3 animate-spin" />
+        ) : (
+          <Activity className="size-3" />
+        )}
+      </button>
+
+      {entry.status === "paused" || entry.status === "revoked" ? (
         <button
           type="button"
-          onClick={onToggle}
+          onClick={onResume}
           disabled={busy}
-          title="Reactivate this key"
+          title="Resume this key"
+          aria-label="Resume key"
           className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-emerald-400/60 hover:text-emerald-300 disabled:opacity-40"
         >
-          <Zap className="size-3" />
+          <Play className="size-3" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onPause}
+          disabled={busy}
+          title="Pause this key (skipped by every AI engine)"
+          aria-label="Pause key"
+          className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-amber-400/60 hover:text-amber-300 disabled:opacity-40"
+        >
+          <Pause className="size-3" />
+        </button>
+      )}
+
+      {entry.status !== "revoked" && (
+        <button
+          type="button"
+          onClick={onRevoke}
+          disabled={busy}
+          title="Revoke permanently (never attempted again)"
+          aria-label="Revoke key"
+          className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive disabled:opacity-40"
+        >
+          <Ban className="size-3" />
         </button>
       )}
       <button
         type="button"
         onClick={onRemove}
         disabled={busy}
-        aria-label="Remove key"
+        aria-label="Delete key permanently"
+        title="Delete this key from the pool"
         className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive disabled:opacity-40"
       >
         <Trash2 className="size-3" />
@@ -151,10 +208,16 @@ function OptionPanel({
   const resetModels = useMutation(api.aiApiHandler.resetModels);
   const setActive = useMutation(api.aiApiHandler.setActive);
   const setEntryStatus = useMutation(api.aiApiHandler.setEntryStatus);
+  const pauseKey = useMutation(api.aiApiHandler.pauseKey);
+  const resumeKey = useMutation(api.aiApiHandler.resumeKey);
+  const revokeKey = useMutation(api.aiApiHandler.revokeKey);
+  const testHealth = useAction(api.aiPoolHealth.testHealth);
 
   const [keyDraft, setKeyDraft] = useState("");
+  const [keyLabel, setKeyLabel] = useState("");
   const [modelDraft, setModelDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [testing, setTesting] = useState<string | null>(null);
 
   const run = async (label: string, task: () => Promise<unknown>, success: string) => {
     if (busy) return;
@@ -239,6 +302,14 @@ function OptionPanel({
             spellCheck={false}
             className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] outline-none focus:border-primary"
           />
+          <input
+            value={keyLabel}
+            onChange={(event) => setKeyLabel(event.target.value)}
+            placeholder="Optional label for this batch (e.g. “primary”, “backup 3”)"
+            aria-label={`${meta.label} key label`}
+            maxLength={60}
+            className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2 text-[11px] outline-none focus:border-primary"
+          />
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -247,8 +318,13 @@ function OptionPanel({
                 void run(
                   "keys",
                   async () => {
-                    const result = await addKeys({ option, keys: [keyDraft] });
+                    const result = await addKeys({
+                      option,
+                      keys: [keyDraft],
+                      ...(keyLabel.trim() ? { label: keyLabel.trim() } : {}),
+                    });
                     setKeyDraft("");
+                    setKeyLabel("");
                     return result;
                   },
                   "Keys added to " + meta.label + ".",
@@ -299,13 +375,53 @@ function OptionPanel({
                     "Rotation cursor moved to that key.",
                   )
                 }
-                onToggle={() =>
+                testing={testing === entry.id}
+                onPause={() =>
                   void run(
-                    `status-${entry.id}`,
-                    () => setEntryStatus({ option, id: entry.id, status: "active" }),
-                    "Key reactivated.",
+                    `pause-${entry.id}`,
+                    () => pauseKey({ option, id: entry.id }),
+                    "Key paused — every AI engine now skips it.",
                   )
                 }
+                onResume={() =>
+                  void run(
+                    `resume-${entry.id}`,
+                    () =>
+                      resumeKey({ option, id: entry.id }).then(() =>
+                        setEntryStatus({ option, id: entry.id, status: "active" }),
+                      ),
+                    "Key resumed and attemptable again.",
+                  )
+                }
+                onRevoke={() => {
+                  if (
+                    !window.confirm(
+                      "Revoke this key permanently? It stays in the list for audit but is never attempted again.",
+                    )
+                  ) {
+                    return;
+                  }
+                  void run(
+                    `revoke-${entry.id}`,
+                    () => revokeKey({ option, id: entry.id }),
+                    "Key revoked.",
+                  );
+                }}
+                onTest={async () => {
+                  if (busy || testing) return;
+                  setTesting(entry.id);
+                  try {
+                    const result = await testHealth({ option, id: entry.id });
+                    if (result.ok) toast.success(result.message);
+                    else toast.error(result.message);
+                  } catch (error) {
+                    toast.error(
+                      error instanceof Error ? error.message : "The test failed.",
+                    );
+                  } finally {
+                    setTesting(null);
+                  }
+                }}
                 onRemove={() =>
                   void run(
                     `remove-${entry.id}`,
@@ -417,7 +533,19 @@ function OptionPanel({
 
 export function MasterApiHandler() {
   const data = useQuery(api.aiApiHandler.getHandler);
-  const [selected, setSelected] = useState<HandlerOption>("game404");
+  const summary = useQuery(api.aiPool.poolSummary);
+  const seed = useMutation(api.aiPool.seedPool);
+  const seededOnce = useRef(false);
+  const [selected, setSelected] = useState<HandlerOption>("system");
+
+  // Opening this panel is the Master's intent to manage the pool, so the
+  // shipped keys are merged in once. The mutation is idempotent and only adds
+  // missing values — a paused, revoked or deleted key is never resurrected.
+  useEffect(() => {
+    if (!data || seededOnce.current) return;
+    seededOnce.current = true;
+    void seed({}).catch(() => undefined);
+  }, [data, seed]);
 
   if (data === undefined) {
     return (
@@ -456,12 +584,58 @@ export function MasterApiHandler() {
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        One place for every AI credential in The Archive. Five options — Henderson
-        AI, Harrington AI, Archive AI, 404 Game and System-Wide AI — each with
-        unlimited keys and models, live rotation state and the routing behaviour
-        printed beside it. Keys stay in Convex; only the owner ever sees a masked
-        hint.
+        One place for every AI credential in The Archive. Seven options —
+        Henderson AI, Harrington AI, Archive AI, 404 Game, Cerebro Helper, Vecna
+        and System-Wide AI — each with unlimited keys and models, live rotation
+        state and the routing behaviour printed beside it. The system-wide pool
+        ships with 27 OpenRouter keys; pause, resume, revoke or delete any of them
+        here and every AI module follows immediately. Keys stay in Convex; only
+        the owner ever sees a masked hint.
       </p>
+
+      {summary && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider">
+          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-primary">
+            {summary.total} pool keys
+          </span>
+          <span className="rounded-full bg-emerald-400/10 px-2 py-0.5 text-emerald-300">
+            {summary.active} active
+          </span>
+          <span className="rounded-full bg-sky-400/10 px-2 py-0.5 text-sky-300">
+            {summary.paused} paused
+          </span>
+          <span className="rounded-full bg-zinc-400/10 px-2 py-0.5 text-zinc-300">
+            {summary.revoked} revoked
+          </span>
+          <span className="rounded-full bg-amber-400/10 px-2 py-0.5 text-amber-300">
+            {summary.rate_limited} rate-limited
+          </span>
+          <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-destructive">
+            {summary.invalid} invalid
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void seed({})
+                .then((result) =>
+                  toast.success(
+                    result.added > 0
+                      ? `${result.added} default key(s) added — ${result.total} total.`
+                      : "All 27 default keys are already in the pool.",
+                  ),
+                )
+                .catch((error) =>
+                  toast.error(
+                    error instanceof Error ? error.message : "Could not seed the pool.",
+                  ),
+                );
+            }}
+            className="cursor-pointer rounded-full border border-primary/40 px-2 py-0.5 text-primary transition-colors hover:bg-primary/10"
+          >
+            Load 27 defaults
+          </button>
+        </div>
+      )}
 
       <div
         role="tablist"

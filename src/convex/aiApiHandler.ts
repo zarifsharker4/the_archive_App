@@ -436,6 +436,73 @@ export const setActive = mutation({
   },
 });
 
+/**
+ * Apply one lifecycle change to a key: pause, resume or revoke.
+ *
+ * Paused and revoked keys are filtered out of every rotation plan by
+ * `keysForOption`, so this single write pauses the credential for all six AI
+ * modules at once — no per-module setting exists to fall out of step.
+ */
+async function setKeyLifecycle(
+  ctx: MutationCtx,
+  option: HandlerOption,
+  id: string,
+  status: HandlerEntryStatus,
+): Promise<{ success: true; status: HandlerEntryStatus }> {
+  const userId = await requireMasterOwner(ctx);
+  const config = await loadConfig(ctx);
+  const current = config[option];
+  if (!current.keys.some((entry) => entry.id === id)) {
+    throw new Error("That key is no longer assigned to this option.");
+  }
+  const keys = current.keys.map((entry) =>
+    entry.id === id
+      ? { ...entry, status, lastError: status === "active" ? undefined : entry.lastError }
+      : entry,
+  );
+  const activeKeyId =
+    current.activeKeyId === id && status !== "active"
+      ? attemptableEntries(keys, keys[0]?.id)[0]?.id
+      : current.activeKeyId ??
+        (status === "active" ? id : keys[0]?.id);
+
+  config[option] = {
+    ...current,
+    keys,
+    ...(activeKeyId ? { activeKeyId } : {}),
+    updatedAt: Date.now(),
+  };
+  await saveConfig(ctx, config, userId);
+  return { success: true, status };
+}
+
+/** Pause one key: skipped by every AI engine until resumed. */
+export const pauseKey = mutation({
+  args: { option: optionArg, id: v.string() },
+  handler: async (ctx, args) => {
+    const option = assertOption(args.option);
+    return await setKeyLifecycle(ctx, option, args.id, "paused");
+  },
+});
+
+/** Resume a paused key and make it attemptable again. */
+export const resumeKey = mutation({
+  args: { option: optionArg, id: v.string() },
+  handler: async (ctx, args) => {
+    const option = assertOption(args.option);
+    return await setKeyLifecycle(ctx, option, args.id, "active");
+  },
+});
+
+/** Revoke a key permanently: kept for audit, never attempted again. */
+export const revokeKey = mutation({
+  args: { option: optionArg, id: v.string() },
+  handler: async (ctx, args) => {
+    const option = assertOption(args.option);
+    return await setKeyLifecycle(ctx, option, args.id, "revoked");
+  },
+});
+
 /** Reactivate (or park) a key/model after a failure. */
 export const setEntryStatus = mutation({
   args: {
@@ -520,9 +587,12 @@ export const markKeyResult = internalMutation({
 
     const updatedKeys = current.keys.map((entry) => {
       if (entry.id !== args.keyId) return entry;
+      // A deliberate pause or revocation is never undone by traffic: only an
+      // explicit resume (or a successful health probe) reactivates the key.
+      const parked = entry.status === "paused" || entry.status === "revoked";
       return {
         ...entry,
-        status: statusForFailure(entry.status, args.status),
+        status: parked ? entry.status : statusForFailure(entry.status, args.status),
         lastUsedAt: now,
         lastError: args.ok ? undefined : args.error?.slice(0, 180),
         uses: entry.uses + (args.ok ? 1 : 0),

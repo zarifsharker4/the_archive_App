@@ -11,6 +11,8 @@ import {
   type Provider,
 } from "./aiProviders";
 import { aiFailureMessage, keyCandidates } from "./aiKeys";
+import { keysForOption } from "./aiHandlerConfig";
+import type { HandlerOption } from "../lib/api-handler-meta";
 
 /**
  * Server-side AI proxy — the buffered half of AI Studio.
@@ -114,16 +116,51 @@ async function resolvePlans(ctx: ActionCtx, provider: Provider) {
     masterKey = saved ? sanitizeKey(saved) || null : null;
   }
 
+  const handlerConfig = await ctx
+    .runQuery(internal.aiApiHandler.readHandlerConfigInternal, {})
+    .catch(() => null);
+
+  /** This provider is also an API Handler option (Archive AI / Henderson AI). */
+  const handlerOptionFor: Partial<Record<Provider, HandlerOption>> = {
+    archive: "archive",
+    henderson: "henderson",
+  };
+
   return providerChain(provider)
-    .map((p) => ({
-      url: PROVIDERS[p].url,
-      models: PROVIDERS[p].models,
-      keys: keyCandidates(
-        resolveProviderKey(p),
-        PROVIDERS[p].allowMasterFallback ? masterKey : null,
-        personal[p],
-      ),
-    }))
+    .map((p) => {
+      const option = handlerOptionFor[p];
+      const poolKeys =
+        option && handlerConfig
+          ? keysForOption(option, handlerConfig[option]).map((entry) => ({
+              key: entry.key,
+              source: "handler" as const,
+            }))
+          : [];
+      const systemKeys = handlerConfig
+        ? keysForOption("system", handlerConfig.system).map((entry) => ({
+            key: entry.key,
+            source: "handler" as const,
+          }))
+        : [];
+      const seen = new Set<string>();
+      return {
+        url: PROVIDERS[p].url,
+        models: PROVIDERS[p].models,
+        keys: [
+          ...poolKeys,
+          ...systemKeys,
+          ...keyCandidates(
+            resolveProviderKey(p),
+            PROVIDERS[p].allowMasterFallback ? masterKey : null,
+            personal[p],
+          ),
+        ].filter((candidate) => {
+          if (seen.has(candidate.key)) return false;
+          seen.add(candidate.key);
+          return true;
+        }),
+      };
+    })
     .filter((plan) => plan.keys.length > 0);
 }
 
@@ -138,6 +175,12 @@ export const send = action({
     if (!userId) {
       throw new ConvexError("Sign in to use the AI assistants.");
     }
+
+    // The shared pool is the system-wide default: seed it if this is the first
+    // request on a fresh deployment.
+    await ctx
+      .runMutation(internal.aiPool.ensureSeeded, {})
+      .catch(() => undefined);
 
     const prompt = text.trim();
     if (!prompt) throw new ConvexError("Type a message first.");
@@ -175,7 +218,8 @@ export const send = action({
     // and the Dungeon Master's saved one.
     let lastStatus = 0;
     let attempts = 0;
-    let lastSource: "personal" | "deployment" | "master" = "deployment";
+    let lastSource: "personal" | "deployment" | "master" | "handler" =
+      "deployment";
     for (const plan of plans) {
       for (const candidate of plan.keys) {
         for (const model of plan.models) {

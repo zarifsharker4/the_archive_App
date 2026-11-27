@@ -821,7 +821,78 @@ const schema = defineSchema(
       options: apiHandlerConfigValidator,
       updatedAt: v.number(),
       updatedBy: v.optional(v.string()),
+      /** Default-pool seed version already merged into `system.keys`. */
+      seedVersion: v.optional(v.number()),
     }).index("by_scope", ["scope"]),
+
+    // ── Passwordless Magic Link (see `magicLink.ts`) ─────────────────────
+    // One live link per address. Only the SHA-256 digest of the token is
+    // stored, with an absolute expiry and a single-use stamp, so a database
+    // read can never yield a usable sign-in link.
+    magicLinks: defineTable({
+      email: v.string(),
+      tokenHash: v.string(),
+      mode: v.union(v.literal("signIn"), v.literal("signUp")),
+      expiresAt: v.number(),
+      attempts: v.number(),
+      createdAt: v.number(),
+      consumedAt: v.optional(v.number()),
+      /** When the target account's e-mail was last proven. */
+      verifiedAt: v.optional(v.number()),
+    })
+      .index("by_tokenHash", ["tokenHash"])
+      .index("by_email", ["email"]),
+
+    // ── Vecna (see `vecna.ts`) ───────────────────────────────────────────
+    // The Master Owner's assistant switch, kept in its own row so toggling it
+    // never touches the API Handler document.
+    vecnaSettings: defineTable({
+      key: v.string(),
+      enabled: v.boolean(),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
+    // One row per parsed command. Items are allow-listed operational actions;
+    // `status` is the plan's lifecycle and each item is executed only after its
+    // own explicit confirmation, so this table is also the audit trail.
+    vecnaPlans: defineTable({
+      ownerId: v.id("users"),
+      text: v.string(),
+      summary: v.string(),
+      items: v.array(
+        v.object({
+          id: v.string(),
+          action: v.string(),
+          label: v.string(),
+          target: v.optional(v.string()),
+          impact: v.string(),
+          payload: v.optional(v.string()),
+          status: v.union(
+            v.literal("pending"),
+            v.literal("done"),
+            v.literal("cancelled"),
+            v.literal("failed"),
+          ),
+          result: v.optional(v.string()),
+        }),
+      ),
+      status: v.union(
+        v.literal("pending"),
+        v.literal("done"),
+        v.literal("cancelled"),
+      ),
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    }).index("by_owner", ["ownerId"]),
+
+    // Operational flags Vecna is allowed to set (maintenance mode, notices).
+    vecnaFlags: defineTable({
+      key: v.string(),
+      value: v.string(),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
 
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as

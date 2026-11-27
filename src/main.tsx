@@ -30,6 +30,7 @@ import { stageDocumentShareIntake, stagePwaIntake } from "@/lib/pwa-intake";
 import {
   consumeSingleSessionCleared,
   installSingleSessionOnLoad,
+  installSingleSessionUnloadCleanup,
 } from "@/lib/single-session";
 import { initPlatformSync } from "@/lib/platform";
 import { initFirebaseAnalytics } from "@/lib/firebase";
@@ -65,6 +66,7 @@ installNativeShell();
 // Lazy load route components for better code splitting
 const Landing = lazy(() => import("./pages/Landing.tsx"));
 const AuthPage = lazy(() => import("./pages/Auth.tsx"));
+const MagicLinkPage = lazy(() => import("./pages/MagicLink.tsx"));
 const AppDashboard = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.AppDashboard })));
 const GridPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GridPage })));
 const FeedPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.FeedPage })));
@@ -469,6 +471,11 @@ try {
 // `SingleSessionExit` below, which sends them to the landing page.
 installSingleSessionOnLoad();
 
+// Single Session Mode, unload half: when the mode is on, the stored session is
+// dropped the moment the document is closed or unloaded, so closing the website
+// is what ends the session — not some later visit.
+installSingleSessionUnloadCleanup();
+
 /**
  * Single Session Mode, step 2 of 2.
  *
@@ -616,6 +623,11 @@ createRoot(document.getElementById("root")!).render(
               <Route
                 path="/auth"
                 element={<AuthPage redirectAfterAuth="/dashboard" />}
+              />
+              {/* Passwordless magic link: <APP_URL>/auth/magic?token=<TOKEN>. */}
+              <Route
+                path="/auth/magic"
+                element={<MagicLinkPage redirectAfterAuth="/dashboard" />}
               />
               {/* OS share sheet → composer (see share_target in the manifest). */}
               <Route path="/share" element={<ShareTargetPage />} />
