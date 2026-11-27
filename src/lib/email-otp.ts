@@ -12,7 +12,7 @@ import { errorMessage } from "./convex-error";
 export const EMAIL_OTP_CODE_LENGTH = 6;
 
 /** Minutes a code stays valid. Mirrors `EMAIL_OTP_EXPIRES_MINUTES`. */
-export const EMAIL_OTP_EXPIRES_MINUTES = 10;
+export const EMAIL_OTP_EXPIRES_MINUTES = 15;
 
 /** Seconds between two sends for one address. Mirrors the server cooldown. */
 export const EMAIL_OTP_RESEND_SECONDS = 45;

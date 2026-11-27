@@ -320,7 +320,7 @@ if (sendTo) {
         email: sendTo,
         otp: code,
         purpose: "Verify the OTP sender",
-        expiresMinutes: 10,
+        expiresMinutes: 15,
         brandName: "The Archive",
       }),
     );
@@ -340,7 +340,7 @@ if (sendTo) {
       Date.now() - started < 20_000,
       `${Date.now() - started}ms`,
     );
-    console.log(`        code mailed: ${code} (valid 10 minutes, single use)`);
+    console.log(`        code mailed: ${code} (valid 15 minutes, single use)`);
   } catch (error) {
     ok("the delivery request completed", false, String(error));
   }

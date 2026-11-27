@@ -15,7 +15,7 @@ import { isQuarantined, makePinHash, pinHashMatches } from "./util";
  * Rules this module keeps:
  *   • 6 numeric digits, cryptographically random.
  *   • Stored ONLY as `salt$sha256(salt + code)` — never in plaintext.
- *   • Valid for 10 minutes from issue, single use.
+ *   • Valid for 15 minutes from issue, single use.
  *   • 45-second resend cooldown per address, so the endpoint cannot be turned
  *     into a mail bomb.
  *   • Five wrong attempts retire the challenge.
@@ -32,7 +32,7 @@ import { isQuarantined, makePinHash, pinHashMatches } from "./util";
 export const EMAIL_OTP_CODE_LENGTH = 6;
 
 /** How long an issued code stays valid. */
-export const EMAIL_OTP_EXPIRES_MINUTES = 10;
+export const EMAIL_OTP_EXPIRES_MINUTES = 15;
 
 /** Minimum gap between two codes for one address. */
 export const EMAIL_OTP_RESEND_COOLDOWN_SECONDS = 45;
@@ -70,7 +70,7 @@ function newSalt(): string {
  * A cryptographically random numeric code, zero-padded.
  *
  * `% 1_000_000` on a 32-bit uniform draw has a bias of roughly one part in
- * 4,000 against the lowest values — irrelevant for a 10-minute, 5-attempt,
+ * 4,000 against the lowest values — irrelevant for a 15-minute, 5-attempt,
  * single-use code, and the same construction `authTag.ts` already uses.
  */
 export function newOtpCode(

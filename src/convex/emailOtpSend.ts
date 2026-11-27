@@ -4,7 +4,13 @@ import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
 import { renderArchiveOtpEmail } from "./emailOtpTemplate";
-import { ARCHIVE_GATEWAY_URL } from "./archiveGateway";
+import { ARCHIVE_GATEWAY_URL, gatewayMailBody } from "./archiveGateway";
+import {
+  ARCHIVE_DISPLAY_NAME,
+  ARCHIVE_EMAIL_THEME,
+  archiveAppUrl,
+  archiveSupportEmail,
+} from "./emailTheme";
 
 /**
  * The Archive's e-mail OTP sender.
@@ -20,7 +26,7 @@ import { ARCHIVE_GATEWAY_URL } from "./archiveGateway";
  *     this file only carries the plaintext to the mailer.
  *
  * Payload the Apps Script `doPost` receives (exactly as specified):
- *   { apiKey, email, otp, purpose, expiresMinutes, brandName }
+ *   { apiKey, email, otp, purpose, expiresMinutes, brandName, link? }
  * plus `html` and `text`, which the reference sender
  * (`scripts/apps-script/archive-otp-sender.gs`) uses verbatim so the inbox
  * always shows The Archive's own dark-retro template. Scripts that ignore the
@@ -28,7 +34,7 @@ import { ARCHIVE_GATEWAY_URL } from "./archiveGateway";
  *
  * Reply the deployed script actually returns (verified against the live
  * deployment):
- *   { ok: true, sentTo: "you@example.com", expiresMinutes: 10 }
+ *   { ok: true, sentTo: "you@example.com", expiresMinutes: 15 }
  *   { ok: false, error: "Invalid email address" }
  * `GET /exec` is a mail-free health check that answers
  * `{ ok: true, service: "the-archive-otp-mailer", status: "online" }`.
@@ -52,28 +58,21 @@ const SEND_TIMEOUT_MS = 20_000;
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-const BRAND_NAME = "The Archive";
+const BRAND_NAME = ARCHIVE_DISPLAY_NAME;
 
 /**
  * Presentation fields the app sends to the generic mail service.
  *
- * The Apps Script `generic-mail-service.gs` renders these dynamically — it has
- * no hardcoded Archive template — so a different sender site, support inbox,
- * theme accent or app icon needs only a deployment variable change, not a new
- * script deployment.
+ * The Apps Script `generic-mail-service.gs` renders these dynamically when a
+ * caller sends no HTML, so the sender site, support inbox and theme all match
+ * the house template instead of a script-local copy.
  */
-const SENDER_SITE = (
-  process.env.APP_SITE_URL ?? "https://thearchiveapp.vercel.app"
-).trim();
-const SENDER_EMAIL = (
-  process.env.EMAIL_SENDER_ADDRESS ?? "thearchiveapp.hawkins@gmail.com"
-).trim();
-const SUPPORT_EMAIL = (
-  process.env.EMAIL_SUPPORT_ADDRESS ?? SENDER_EMAIL
-).trim();
-const APP_ICON = "/the-archive-logo.svg";
+const SENDER_SITE = archiveAppUrl();
+const SENDER_EMAIL = archiveSupportEmail();
+const SUPPORT_EMAIL = archiveSupportEmail();
+const APP_ICON = `${SENDER_SITE}/the-archive-logo.svg`;
 const APP_TAG = "email-otp";
-const APP_THEME = "crimson";
+const APP_THEME = ARCHIVE_EMAIL_THEME;
 
 /** Copy shown in the e-mail badge, per purpose. */
 function purposeFor(mode: "signIn" | "signUp"): string {
@@ -102,21 +101,38 @@ type AppsScriptReply = {
   expiresMinutes?: number;
 };
 
-/** Narrow an unknown JSON value to the reply shape without trusting it. */
+/**
+ * Narrow an unknown JSON value to the reply shape without trusting it.
+ *
+ * The verified gateway wraps its result as `{ ok, data: { sentTo } }`, while
+ * the dedicated OTP sender answers flat (`{ ok, sentTo }`). Both are read here
+ * so one sender can serve either deployment.
+ */
 function readReply(value: unknown): AppsScriptReply | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
+  const data =
+    record.data && typeof record.data === "object"
+      ? (record.data as Record<string, unknown>)
+      : {};
+  const text = (key: string): string | undefined => {
+    if (typeof record[key] === "string") return record[key] as string;
+    if (typeof data[key] === "string") return data[key] as string;
+    return undefined;
+  };
   return {
     ok: typeof record.ok === "boolean" ? record.ok : undefined,
     success:
       typeof record.success === "boolean" ? record.success : undefined,
-    error: typeof record.error === "string" ? record.error : undefined,
-    message: typeof record.message === "string" ? record.message : undefined,
-    sentTo: typeof record.sentTo === "string" ? record.sentTo : undefined,
+    error: text("error"),
+    message: text("message"),
+    sentTo: text("sentTo"),
     expiresMinutes:
       typeof record.expiresMinutes === "number"
         ? record.expiresMinutes
-        : undefined,
+        : typeof data.expiresMinutes === "number"
+          ? data.expiresMinutes
+          : undefined,
   };
 }
 
@@ -168,9 +184,6 @@ export const requestEmailOtp = action({
 
     const webAppUrl =
       (process.env.OTP_WEB_APP_URL ?? "").trim() || DEFAULT_WEB_APP_URL;
-    // Optional on both sides: an empty key is sent as an empty string so a
-    // script with no API key configured accepts the request unchanged.
-    const apiKey = (process.env.OTP_API_KEY ?? "").trim();
     const purpose = purposeFor(mode);
 
     const { html, text, subject } = renderArchiveOtpEmail({
@@ -219,32 +232,27 @@ export const requestEmailOtp = action({
         // Apps Script reads the raw body; `text/plain` avoids any preflight and
         // is accepted by every deployment variant.
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({
-          apiKey,
-          // `to` is what the generic mail service reads; `email` is what the
-          // dedicated OTP script reads. Sending both makes one payload work on
-          // either deployment.
-          to: normalized,
-          email: normalized,
-          otp: challenge.code,
-          purpose,
-          expiresMinutes: Math.max(
-            1,
-            Math.round((challenge.expiresAt - Date.now()) / 60_000),
-          ),
-          brandName: BRAND_NAME,
-          subject,
-          html,
-          text,
-          // Generic-service fields: sender identity, support inbox, icon and
-          // theme. Older OTP-only deployments simply ignore the extra keys.
-          senderSite: SENDER_SITE,
-          senderEmail: SENDER_EMAIL,
-          supportEmail: SUPPORT_EMAIL,
-          appIcon: APP_ICON,
-          appTag: APP_TAG,
-          theme: APP_THEME,
-        }),
+        body: JSON.stringify(
+          gatewayMailBody({
+            to: normalized,
+            subject,
+            html,
+            text,
+            purpose,
+            appTag: APP_TAG,
+            brandName: BRAND_NAME,
+            senderSite: SENDER_SITE,
+            senderEmail: SENDER_EMAIL,
+            supportEmail: SUPPORT_EMAIL,
+            appIcon: APP_ICON,
+            theme: APP_THEME,
+            otp: challenge.code,
+            expiresMinutes: Math.max(
+              1,
+              Math.round((challenge.expiresAt - Date.now()) / 60_000),
+            ),
+          }),
+        ),
         redirect: "follow",
         signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });

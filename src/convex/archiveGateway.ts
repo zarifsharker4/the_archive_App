@@ -15,6 +15,13 @@
  * URL nor any header value is included in the error text.
  */
 
+import {
+  ARCHIVE_DISPLAY_NAME,
+  ARCHIVE_EMAIL_THEME,
+  archiveAppUrl,
+  archiveSupportEmail,
+} from "./emailTheme";
+
 /** The Archive's Apps Script gateway (the deployment ID supplied by the owner). */
 export const ARCHIVE_GATEWAY_URL =
   "https://script.google.com/macros/s/AKfycbxeldXpKfk3UOPTw1sorPLVxMfxuXojhMsyU06wmooai-D1jph4RJ-ASOB7AZlQtf1mGw/exec";
@@ -50,8 +57,64 @@ export interface GatewayMailPayload {
   senderSite?: string;
   senderEmail?: string;
   supportEmail?: string;
+  /** Theme key the script falls back to when it renders its own template. */
+  theme?: string;
   /** Optional pre-rendered link the script can place in its own template. */
   link?: string;
+  /** One-time code, for scripts that build the code block themselves. */
+  otp?: string;
+  /** Lifetime the script echoes back and prints in its fallback template. */
+  expiresMinutes?: number;
+  /** Human sentence for the badge ("Sign in through email OTP"). */
+  purpose?: string;
+  /** App icon URL for scripts that render their own header. */
+  appIcon?: string;
+}
+
+/**
+ * The exact POST body the verified gateway accepts.
+ *
+ * The live deployment (`DM_PERSONAL_GATEWAY`) routes on `action` and — verified
+ * against it directly — uses `htmlBody` and `textBody` for a caller-supplied
+ * template, reporting `usedCustomTemplate: true` only for those two fields.
+ * `html`/`text` are also sent so the generic Apps Script service and the
+ * dedicated OTP sender keep working unchanged; extra keys are ignored.
+ */
+export function gatewayMailBody(
+  payload: GatewayMailPayload,
+): Record<string, unknown> {
+  const to = payload.to;
+  const senderSite = payload.senderSite ?? archiveAppUrl();
+  const support = archiveSupportEmail();
+  return {
+    // Verified deployment contract.
+    action: "send_email",
+    apiKey: process.env.EMAIL_API_KEY ?? process.env.OTP_API_KEY ?? "",
+    to,
+    email: to,
+    subject: payload.subject,
+    htmlBody: payload.html,
+    textBody: payload.text,
+    // Generic Apps Script contract (html/text are mailed verbatim there).
+    html: payload.html,
+    text: payload.text,
+    purpose: payload.purpose ?? payload.appTag ?? "magic-link",
+    appTag: payload.appTag ?? "magic-link",
+    brandName: payload.brandName ?? ARCHIVE_DISPLAY_NAME,
+    senderSite,
+    appUrl: senderSite,
+    senderEmail: payload.senderEmail ?? support,
+    supportEmail: payload.supportEmail ?? support,
+    theme: payload.theme ?? ARCHIVE_EMAIL_THEME,
+    ...(payload.appIcon ? { appIcon: payload.appIcon } : {}),
+    // MailApp's display name where a deployment honours it.
+    name: ARCHIVE_DISPLAY_NAME,
+    fromName: ARCHIVE_DISPLAY_NAME,
+    replyTo: payload.supportEmail ?? support,
+    ...(payload.otp ? { otp: payload.otp } : {}),
+    ...(payload.expiresMinutes ? { expiresMinutes: payload.expiresMinutes } : {}),
+    ...(payload.link ? { link: payload.link, magicLink: payload.link } : {}),
+  };
 }
 
 /**
@@ -64,21 +127,7 @@ export interface GatewayMailPayload {
 export async function sendGatewayMail(
   payload: GatewayMailPayload,
 ): Promise<{ ok: boolean; message: string }> {
-  const body = {
-    apiKey: process.env.EMAIL_API_KEY ?? process.env.OTP_API_KEY ?? "",
-    to: payload.to,
-    email: payload.to,
-    subject: payload.subject,
-    html: payload.html,
-    text: payload.text,
-    purpose: payload.appTag ?? "magic-link",
-    appTag: payload.appTag ?? "magic-link",
-    brandName: payload.brandName ?? "The Archive",
-    senderSite: payload.senderSite ?? "",
-    senderEmail: payload.senderEmail ?? "",
-    supportEmail: payload.supportEmail ?? payload.senderEmail ?? "",
-    ...(payload.link ? { link: payload.link, magicLink: payload.link } : {}),
-  };
+  const body = gatewayMailBody(payload);
 
   let response: Response;
   try {
@@ -105,15 +154,44 @@ export async function sendGatewayMail(
     parsed = null;
   }
 
-  const reportedOk =
-    parsed?.ok === true || parsed?.success === true || response.ok;
-  if (!reportedOk) {
+  // The verified gateway answers `{ ok: false, error }` with HTTP 200, so a
+  // successful HTTP status alone is not proof of delivery.
+  if (parsed?.ok === false || parsed?.success === false) {
+    const detail =
+      typeof parsed?.error === "string"
+        ? parsed.error
+        : typeof parsed?.message === "string"
+          ? parsed.message
+          : "";
+    return {
+      ok: false,
+      message: detail
+        ? `The mail gateway refused the message: ${detail}`
+        : "The mail gateway refused the message. Check that the Apps Script web app is deployed with “Execute as: Me” and “Who has access: Anyone”, then try again.",
+    };
+  }
+  if (!response.ok && parsed === null) {
+    return {
+      ok: false,
+      message: `The mail gateway answered with HTTP ${response.status}. Try again in a moment.`,
+    };
+  }
+
+  // Never report success for a different recipient: the verified gateway
+  // echoes the address it actually mailed inside `data.sentTo`.
+  const data = (parsed?.data ?? null) as Record<string, unknown> | null;
+  const sentTo =
+    (typeof parsed?.sentTo === "string" && parsed.sentTo) ||
+    (data && typeof data.sentTo === "string" ? data.sentTo : "") ||
+    "";
+  if (sentTo && sentTo.trim().toLowerCase() !== payload.to.trim().toLowerCase()) {
     return {
       ok: false,
       message:
-        "The mail gateway refused the message. Check that the Apps Script web app is deployed with “Execute as: Me” and “Who has access: Anyone”, then try again.",
+        "The mail gateway answered for a different address. Nothing was delivered to this one — try again.",
     };
   }
+
   return { ok: true, message: "Message sent." };
 }
 

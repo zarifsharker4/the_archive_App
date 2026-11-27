@@ -47,6 +47,7 @@
     "verify:voice": "bun scripts/verify-voice.ts",
     "verify:auth": "bun scripts/verify-auth-links.ts",
     "verify:email-otp": "bun scripts/verify-email-otp.ts",
+    "verify:email-theme": "esbuild scripts/verify-email-theme.ts --bundle --platform=node --format=esm --outfile=.tmp/verify-email-theme.mjs --log-level=warning && node .tmp/verify-email-theme.mjs",
     "verify:security": "bun scripts/verify-device-unlock.ts"
   },
   "dependencies": {

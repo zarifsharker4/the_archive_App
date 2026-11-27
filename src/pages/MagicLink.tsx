@@ -53,13 +53,18 @@ export function MagicLinkPage({ redirectAfterAuth = "/dashboard" }: { redirectAf
     attempted.current = true;
     setPhase("signing-in");
 
+    // `alive` guards state updates only. Navigation must happen even when the
+    // effect was cleaned up: React's development StrictMode runs an effect,
+    // cleans it up and runs it again, while `attempted` keeps the second run
+    // from starting a second sign-in. Leaving navigation inside the guard is
+    // what previously stored the session and then left the screen on
+    // "Signing you in…" until a manual reload.
     let alive = true;
     void (async () => {
       try {
         await signIn("email-pin", { magicToken: token });
-        if (!alive) return;
         markSingleSessionSignedIn();
-        setPhase("done");
+        if (alive) setPhase("done");
         navigate(redirectAfterAuth, { replace: true });
       } catch {
         if (!alive) return;

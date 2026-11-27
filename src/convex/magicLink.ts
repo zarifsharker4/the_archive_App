@@ -10,6 +10,7 @@ import {
 import type { Id } from "./_generated/dataModel";
 import { isQuarantined } from "./util";
 import { sendGatewayMail } from "./archiveGateway";
+import { archiveAppUrl } from "./emailTheme";
 import { renderMagicLinkEmail } from "./magicLinkTemplate";
 import {
   MAGIC_LINK_UNVERIFIED_MESSAGE,
@@ -61,16 +62,6 @@ function hashToken(token: string): string {
   return Array.from(sha256(new TextEncoder().encode(token)))
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
-}
-
-/** Public site origin used in the mailed link. */
-function appUrl(): string {
-  const configured = (
-    process.env.APP_SITE_URL ??
-    process.env.SITE_URL ??
-    "https://thearchiveapp.vercel.app"
-  ).trim();
-  return configured.replace(/\/+$/, "");
 }
 
 /**
@@ -324,10 +315,11 @@ export const requestMagicLink = action({
       email: normalized,
       mode: mode ?? "signIn",
     });
-    const link = buildMagicLink(appUrl(), issued.token);
+    const link = buildMagicLink(archiveAppUrl(), issued.token);
     const mail = renderMagicLinkEmail({
       link,
       expiresMinutes: MAGIC_LINK_EXPIRES_MINUTES,
+      email: normalized,
     });
 
     const delivery = await sendGatewayMail({

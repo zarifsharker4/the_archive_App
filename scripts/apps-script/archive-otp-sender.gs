@@ -1,41 +1,41 @@
 /**
- * THE ARCHIVE — e-mail OTP sender (Google Apps Script web app)
- * ==========================================================
+ * HAWKINS LAB — THE ARCHIVE · e-mail OTP sender (Google Apps Script web app)
+ * =========================================================================
  *
- * This is the canonical Apps Script source for the dedicated Archive e-mail
- * account. Paste it into Extensions → Apps Script on that account, then:
+ * This is the dedicated Archive e-mail account's OTP sender. The primary
+ * delivery route is the verified gateway in `generic-mail-service.gs`; this
+ * deployment stays as the fallback so a gateway that only implements generic
+ * mail can never take e-mail sign-in offline.
  *
- *   1. Deploy → New deployment → type "Web app".
- *   2. Execute as:  Me
- *      Who has access:  Anyone            ← required; otherwise every request
- *                                            gets HTTP 401 / a Google sign-in
- *                                            page and no OTP can be sent.
- *   3. Copy the /exec URL. Its deployment id must match
- *      OTP_DEPLOYMENT_ID in `src/convex/emailOtpSend.ts`
- *      (AKfycbzbwcPwh1cLjiMC_9Bd9bZCgVvWzQckaMXMwHJaLYnhmYqV7hG8JLvR0AlZul44offRNw).
- *      Editing an existing deployment with "Manage deployments → Edit → New
- *      version" keeps the id; creating a brand-new deployment changes it.
- *   4. Optional hardening: Project Settings → Script properties →
- *      OTP_API_KEY = <random string>, then set the same value on the Convex
- *      deployment. Empty on both sides is valid: the check is skipped.
+ *   1. Deploy → Manage deployments → Edit → New version.
+ *      "Execute as: Me" · "Who has access: Anyone".
+ *   2. Its deployment id must match `OTP_DEPLOYMENT_ID` in
+ *      `src/convex/emailOtpSend.ts`, or set `OTP_WEB_APP_URL` on the Convex
+ *      deployment to point here.
+ *   3. Optional: Script properties → OTP_API_KEY = <random string>, matching
+ *      OTP_API_KEY / EMAIL_API_KEY on the Convex deployment.
  *
  * Request (POST, JSON body):
  *   { apiKey, email, otp, purpose, expiresMinutes, brandName, html?, text? }
  *
  * Response (JSON):
- *   { ok: true, sentTo: <address>, expiresMinutes: <minutes> } on success
- *   { ok: false, error: <sentence> } otherwise
+ *   { ok: true, sentTo: <address>, expiresMinutes: <minutes> }
+ *   { ok: false, error: <sentence> }
  *
- * GET is a mail-free health check:
- *   { ok: true, service: "the-archive-otp-mailer", status: "online" }
+ * GET is a mail-free health check.
  *
- * `html`/`text` are rendered by the web app (`src/convex/emailOtpTemplate.ts`),
- * so the inbox always shows the Archive's own dark-retro template. When a
- * caller omits them, the fallback template below — same palette, same layout —
- * is used.
+ * `html`/`text` are rendered by the web app (`src/convex/emailTheme.ts`), so
+ * the inbox always shows the Hawkins Lab neon-red template. When a caller
+ * omits them, the fallback below renders the same shell: darkest black, neon
+ * red, the "THE ARCHIVE" emblem, sender identity, a fifteen-minute lifetime
+ * and the "you can safely ignore this" notice.
  */
 
 var MAX_PER_DAY = 25; // per recipient address, a blunt mail-bomb guard
+var BRAND = "Hawkins Lab-The Archive";
+var SUPPORT = "thearchiveapp.hawkins@gmail.com";
+var MINUTES_DEFAULT = 15;
+var NEON = "#ff1f3d";
 
 function doPost(e) {
   try {
@@ -45,7 +45,7 @@ function doPost(e) {
       return json_({ ok: false, error: "Unauthorized sender key." });
     }
 
-    var email = String(payload.email || "").trim().toLowerCase();
+    var email = String(payload.email || payload.to || "").trim().toLowerCase();
     var otp = String(payload.otp || "").trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       return json_({ ok: false, error: "A valid recipient e-mail is required." });
@@ -62,26 +62,42 @@ function doPost(e) {
       });
     }
 
-    var purpose = String(payload.purpose || "Sign in to The Archive through email OTP");
-    var minutes = Number(payload.expiresMinutes) || 10;
-    var brandName = String(payload.brandName || "The Archive");
+    var purpose = String(
+      payload.purpose || "Sign in to The Archive through email OTP",
+    );
+    var minutes = Math.max(
+      1,
+      Math.round(Number(payload.expiresMinutes) || MINUTES_DEFAULT),
+    );
+    var brandName = String(payload.brandName || BRAND).trim() || BRAND;
+    var senderSite = String(payload.senderSite || payload.appUrl || "").trim();
+    var supportEmail =
+      String(payload.supportEmail || "").trim() || SUPPORT;
     var subject =
       String(payload.subject || "").trim() ||
-      brandName.toUpperCase() + " · " + otp + " is your verification code";
-    var html = String(payload.html || "") || archiveOtpHtml_({
-      code: otp,
-      email: email,
-      purpose: purpose,
-      minutes: minutes,
-      brandName: brandName,
-    });
-    var text = String(payload.text || "") || archiveOtpText_({
-      code: otp,
-      email: email,
-      purpose: purpose,
-      minutes: minutes,
-      brandName: brandName,
-    });
+      brandName + " · " + otp + " is your verification code";
+    var html =
+      String(payload.html || "") ||
+      archiveOtpHtml_({
+        code: otp,
+        email: email,
+        purpose: purpose,
+        minutes: minutes,
+        brandName: brandName,
+        senderSite: senderSite,
+        supportEmail: supportEmail,
+      });
+    var text =
+      String(payload.text || "") ||
+      archiveOtpText_({
+        code: otp,
+        email: email,
+        purpose: purpose,
+        minutes: minutes,
+        brandName: brandName,
+        senderSite: senderSite,
+        supportEmail: supportEmail,
+      });
 
     MailApp.sendEmail({
       to: email,
@@ -89,6 +105,7 @@ function doPost(e) {
       body: text,
       htmlBody: html,
       name: brandName,
+      replyTo: supportEmail,
     });
     bumpCount_(email);
 
@@ -96,7 +113,9 @@ function doPost(e) {
   } catch (err) {
     return json_({
       ok: false,
-      error: "The sender could not mail that code: " + (err && err.message ? err.message : String(err)),
+      error:
+        "The sender could not mail that code: " +
+        (err && err.message ? err.message : String(err)),
     });
   }
 }
@@ -119,7 +138,9 @@ function parsePayload_(e) {
     raw.split("&").forEach(function (pair) {
       var parts = pair.split("=");
       if (parts.length === 2) {
-        out[decodeURIComponent(parts[0])] = decodeURIComponent(parts[1].replace(/\+/g, " "));
+        out[decodeURIComponent(parts[0])] = decodeURIComponent(
+          parts[1].replace(/\+/g, " "),
+        );
       }
     });
     return out;
@@ -138,16 +159,18 @@ function properties_() {
 
 // Daily per-address counter, so a leaked URL cannot be used to flood an inbox.
 function todayCount_(email) {
-  var key = "otp:" + email + ":" + Utilities.formatDate(new Date(), "UTC", "yyyy-MM-dd");
+  var key =
+    "otp:" + email + ":" + Utilities.formatDate(new Date(), "UTC", "yyyy-MM-dd");
   return Number(properties_().getProperty(key) || "0");
 }
 
 function bumpCount_(email) {
-  var key = "otp:" + email + ":" + Utilities.formatDate(new Date(), "UTC", "yyyy-MM-dd");
+  var key =
+    "otp:" + email + ":" + Utilities.formatDate(new Date(), "UTC", "yyyy-MM-dd");
   properties_().setProperty(key, String(todayCount_(email) + 1));
 }
 
-// ── Dark-retro template (fallback; mirrors src/convex/emailOtpTemplate.ts) ──
+// ── Hawkins Lab template (fallback; mirrors src/convex/emailTheme.ts) ──────
 
 function escapeHtml_(value) {
   return String(value)
@@ -162,66 +185,147 @@ function archiveOtpText_(o) {
   var brand = String(o.brandName).toUpperCase();
   return [
     brand,
-    "----------------------------------------",
+    "=========================",
     "",
     o.purpose,
     "",
-    "Your code: " + String(o.code).split("").join(" "),
-    "(same code, no spaces: " + o.code + ")",
+    "ACCESS CODE: " + String(o.code).split("").join(" "),
+    "(no spaces: " + o.code + ")",
     "",
     "This code expires in " + o.minutes + " minutes and can be used once.",
     "",
-    "If you did not request this code, ignore this e-mail. Nobody can sign in",
-    "without it, and no one from The Archive will ever ask you for it.",
+    "If you did not request this from your e-mail or account, you can safely",
+    "ignore this message. Nobody is signed in, and it expires on its own.",
+    "Hawkins Lab-The Archive will never ask you to share it with anyone.",
     "",
+    "Sender site: " + (o.senderSite || ""),
+    "Support: " + (o.supportEmail || SUPPORT),
     "Sent to " + o.email,
   ].join("\n");
 }
 
 function archiveOtpHtml_(o) {
-  var brand = escapeHtml_(String(o.brandName).toUpperCase());
-  var email = escapeHtml_(o.email);
-  var purpose = escapeHtml_(o.purpose);
-  var code = escapeHtml_(o.code);
-  var minutes = Math.max(1, Math.round(Number(o.minutes) || 10));
+  var brand = escapeHtml(String(o.brandName).toUpperCase());
+  var email = escapeHtml(o.email);
+  var purpose = escapeHtml(o.purpose);
+  var code = escapeHtml(o.code);
+  var site = escapeHtml(o.senderSite || "");
+  var support = escapeHtml(o.supportEmail || SUPPORT);
+  var minutes = Math.max(1, Math.round(Number(o.minutes) || MINUTES_DEFAULT));
   var mono = "'SFMono-Regular', Menlo, Consolas, 'Courier New', monospace";
-  var sans = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+  var sans =
+    "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
+
+  var emblem =
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' +
+    '<td width="52" height="52" align="center" valign="middle" bgcolor="#101014" ' +
+    'style="width:52px;height:52px;background-color:#101014;border:2px solid ' +
+    NEON +
+    ';border-radius:12px;">' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' +
+    '<td align="center" style="padding:3px 5px;border:1px solid #a80d20;border-radius:6px;' +
+    "font-family:" +
+    mono +
+    ';font-size:15px;line-height:17px;font-weight:700;letter-spacing:2px;color:' +
+    NEON +
+    ';">TA</td></tr></table></td></tr></table>';
 
   return (
     '<!doctype html><html lang="en"><head><meta charset="utf-8" />' +
     '<meta name="viewport" content="width=device-width, initial-scale=1" />' +
     '<meta name="color-scheme" content="dark" /></head>' +
-    '<body style="margin:0;padding:0;background-color:#070709;">' +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#070709;">' +
-    '<tr><td align="center" style="padding:28px 14px;">' +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;background-color:#101014;border:1px solid #26262c;border-radius:16px;overflow:hidden;">' +
-    '<tr><td style="height:3px;background-color:#ef4444;line-height:3px;font-size:0;">&nbsp;</td></tr>' +
-    '<tr><td style="padding:26px 24px 0 24px;">' +
-    '<p style="margin:0;font-family:' + mono + ';font-size:13px;letter-spacing:7px;color:#f4f4f5;font-weight:700;">' + brand + '</p>' +
-    '<p style="margin:8px 0 0 0;font-family:' + mono + ';font-size:10px;letter-spacing:3px;text-transform:uppercase;color:#71717a;">secure access · one-time code</p>' +
-    '</td></tr>' +
-    '<tr><td style="padding:18px 24px 0 24px;">' +
-    '<span style="display:inline-block;padding:6px 12px;border:1px solid #dc2626;border-radius:999px;background-color:#111116;font-family:' + mono + ';font-size:10px;letter-spacing:2px;text-transform:uppercase;color:#ff3b3b;">' + purpose + '</span>' +
-    '</td></tr>' +
-    '<tr><td style="padding:22px 24px 0 24px;">' +
-    '<p style="margin:0;font-family:' + sans + ';font-size:15px;line-height:24px;color:#a1a1aa;">Enter this code on the sign-in screen to continue.</p>' +
-    '</td></tr>' +
-    '<tr><td style="padding:18px 24px 0 24px;">' +
+    '<body style="margin:0;padding:0;background-color:#050506;">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#050506" style="background-color:#050506;">' +
+    '<tr><td align="center" style="padding:28px 12px 30px 12px;">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;width:100%;background-color:#0a0a0c;border:1px solid #232328;border-radius:16px;">' +
+    '<tr><td style="height:3px;background-color:' +
+    NEON +
+    ';line-height:3px;font-size:0;">&nbsp;</td></tr>' +
+    '<tr><td style="padding:24px 24px 0 24px;">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' +
-    '<td align="center" style="background-color:#111116;border:1px solid #ef4444;border-radius:14px;padding:22px 10px;">' +
-    '<div style="font-family:' + mono + ';font-size:34px;line-height:40px;font-weight:700;letter-spacing:11px;color:#ffffff;">' + code + '</div>' +
-    '</td></tr></table></td></tr>' +
-    '<tr><td style="padding:14px 24px 0 24px;">' +
-    '<p style="margin:0;font-family:' + mono + ';font-size:12px;color:#a1a1aa;text-align:center;">expires in <span style="color:#ff3b3b;font-weight:700;">' + minutes + ' minutes</span> · single use</p>' +
-    '</td></tr>' +
+    '<td width="52" valign="middle" style="width:52px;">' +
+    emblem +
+    "</td>" +
+    '<td valign="middle" style="padding-left:12px;">' +
+    '<p style="margin:0;font-family:' +
+    mono +
+    ';font-size:9px;line-height:14px;letter-spacing:3px;text-transform:uppercase;color:' +
+    NEON +
+    ';">Hawkins National Laboratory</p>' +
+    '<p style="margin:3px 0 0 0;font-family:' +
+    mono +
+    ';font-size:15px;line-height:20px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#f4f4f5;">The Archive</p>' +
+    '<p style="margin:3px 0 0 0;font-family:' +
+    mono +
+    ';font-size:9px;line-height:14px;letter-spacing:2px;text-transform:uppercase;color:#71717a;">email-otp · verification</p>' +
+    "</td></tr></table></td></tr>" +
+    '<tr><td style="padding:18px 24px 0 24px;">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #232328;border-bottom:1px solid #232328;"><tr>' +
+    '<td style="padding:9px 0;font-family:' +
+    mono +
+    ';font-size:9px;line-height:15px;letter-spacing:1px;text-transform:uppercase;color:#71717a;">sent from <span style="color:#a1a1aa;">' +
+    site +
+    '</span><br />support <span style="color:#a1a1aa;">' +
+    support +
+    "</span></td></tr></table></td></tr>" +
+    '<tr><td style="padding:20px 24px 0 24px;">' +
+    '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>' +
+    '<td bgcolor="#101014" style="background-color:#101014;border:1px solid #a80d20;border-radius:999px;padding:6px 12px;font-family:' +
+    mono +
+    ';font-size:9px;line-height:13px;letter-spacing:2px;text-transform:uppercase;color:#ff6b7d;">' +
+    purpose +
+    "</td></tr></table></td></tr>" +
+    '<tr><td style="padding:16px 24px 0 24px;">' +
+    '<h1 style="margin:0;font-family:' +
+    sans +
+    ';font-size:23px;line-height:31px;font-weight:800;color:#f4f4f5;">Your access code</h1>' +
+    '<p style="margin:11px 0 0 0;font-family:' +
+    sans +
+    ';font-size:14px;line-height:22px;color:#a1a1aa;">Enter this code on the sign-in screen to continue. It works once and only from this request.</p>' +
+    "</td></tr>" +
+    '<tr><td style="padding:20px 24px 0 24px;">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' +
+    '<td align="center" bgcolor="#101014" style="background-color:#101014;border:2px solid ' +
+    NEON +
+    ';border-radius:14px;padding:24px 12px;">' +
+    '<p style="margin:0 0 6px 0;font-family:' +
+    mono +
+    ';font-size:9px;line-height:14px;letter-spacing:4px;text-transform:uppercase;color:#71717a;">access code</p>' +
+    '<div style="font-family:' +
+    mono +
+    ';font-size:34px;line-height:42px;font-weight:700;letter-spacing:12px;color:#ffffff;text-align:center;">' +
+    code +
+    "</div></td></tr></table></td></tr>" +
+    '<tr><td align="center" style="padding:12px 24px 0 24px;font-family:' +
+    mono +
+    ';font-size:11px;line-height:18px;color:#a1a1aa;">expires in <span style="color:' +
+    NEON +
+    ';font-weight:700;">' +
+    minutes +
+    " minutes</span> · single use</td></tr>" +
     '<tr><td style="padding:22px 24px 0 24px;">' +
-    '<p style="margin:0;border-top:1px solid #26262c;padding-top:16px;font-family:' + sans + ';font-size:12px;line-height:20px;color:#71717a;">If you did not request this code, ignore this e-mail — nobody can sign in without it. The Archive will never ask you to share a code with anyone.</p>' +
-    '</td></tr>' +
-    '<tr><td style="padding:20px 24px 24px 24px;">' +
-    '<p style="margin:0;font-family:' + mono + ';font-size:10px;color:#71717a;word-break:break-all;">sent to ' + email + '</p>' +
-    '</td></tr>' +
-    '</table>' +
-    '<p style="margin:14px 0 0 0;font-family:' + mono + ';font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#4a4a52;">' + brand + ' · automated message</p>' +
-    '</td></tr></table></body></html>'
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' +
+    '<td style="border-top:1px solid #232328;padding-top:14px;font-family:' +
+    sans +
+    ';font-size:12px;line-height:20px;color:#71717a;">' +
+    "If you did not request this from your e-mail or account, you can safely ignore this message. Nothing was opened, nobody is signed in, and the code stops working on its own after " +
+    minutes +
+    " minutes. Hawkins Lab-The Archive will never ask you to share it with anyone." +
+    "</td></tr></table></td></tr>" +
+    '<tr><td style="padding:18px 24px 0 24px;font-family:' +
+    mono +
+    ';font-size:10px;line-height:17px;color:#71717a;">' +
+    brand +
+    '<br /><span style="color:#4a4a52;word-break:break-all;">' +
+    site +
+    '</span><br /><span style="color:#4a4a52;word-break:break-all;">' +
+    support +
+    '</span><br /><span style="color:#4a4a52;word-break:break-all;">sent to ' +
+    email +
+    "</span></td></tr>" +
+    '<tr><td style="padding:18px 24px 24px 24px;font-family:' +
+    mono +
+    ';font-size:8px;line-height:13px;letter-spacing:2px;text-transform:uppercase;color:#33333a;">automated transmission · hawkins lab · department of energy</td></tr>' +
+    "</table></td></tr></table></body></html>"
   );
 }

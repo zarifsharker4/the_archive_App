@@ -36,6 +36,7 @@ import type * as emailOtpSend from "../emailOtpSend.js";
 import type * as emailOtpTemplate from "../emailOtpTemplate.js";
 import type * as emailPinAuth from "../emailPinAuth.js";
 import type * as emailService from "../emailService.js";
+import type * as emailTheme from "../emailTheme.js";
 import type * as entitlements from "../entitlements.js";
 import type * as files from "../files.js";
 import type * as firebaseVerify from "../firebaseVerify.js";
@@ -114,6 +115,7 @@ declare const fullApi: ApiFromModules<{
   emailOtpTemplate: typeof emailOtpTemplate;
   emailPinAuth: typeof emailPinAuth;
   emailService: typeof emailService;
+  emailTheme: typeof emailTheme;
   entitlements: typeof entitlements;
   files: typeof files;
   firebaseVerify: typeof firebaseVerify;
