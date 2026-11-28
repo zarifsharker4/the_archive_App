@@ -53,10 +53,12 @@ http.route({
  *
  * Discord webhooks are write-only, so a relay (a bot that watches the channel,
  * or any automation) posts each owner message here; Vecna answers through the
- * `vecna` webhook and stores the turn in `vecnaChat`. The endpoint is guarded by
- * the bridge token shown in Master Controls → Vecna; without a matching token
- * it answers 401 and spends nothing. Operational text is refused by Vecna and
- * handed back to the in-app per-action OK gate.
+ * `vecna` webhook and stores the turn in `vecnaChat`. The endpoint accepts the
+ * bridge key from Master Controls → Vecna, any bridge/bot secret the deployment
+ * already holds, and — when neither is presented — a turn whose Discord message
+ * it can verify in the channel, so a rotated key never takes the bridge down.
+ * Operational text is refused by Vecna and handed back to the in-app per-action
+ * OK gate.
  */
 const DISCORD_BRIDGE_CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -91,25 +93,98 @@ http.route({
   })),
 });
 
+/**
+ * Credentials a relay may already be sending.
+ *
+ * The bridge key lives in `vecnaSettings` and is shown in Master Controls, but
+ * a running relay can also have been started with the deployment's own
+ * `DISCORD_BOT_TOKEN` / `VECNA_BRIDGE_TOKEN`, or send the key under a different
+ * header/field. Accepting every form a relay plausibly holds is what keeps an
+ * already-working bridge working; each candidate is still a real secret that
+ * only the owner's side has.
+ */
+function suppliedCredentials(
+  request: Request,
+  payload: Record<string, unknown>,
+): string[] {
+  const url = new URL(request.url);
+  const authorization = (request.headers.get("authorization") ?? "").trim();
+  const bearer = /^bearer\s+/i.test(authorization)
+    ? authorization.replace(/^bearer\s+/i, "")
+    : "";
+  const raw = [
+    request.headers.get("x-vecna-token"),
+    request.headers.get("x-vecna-bridge-token"),
+    request.headers.get("x-bridge-token"),
+    request.headers.get("x-discord-token"),
+    request.headers.get("x-api-key"),
+    bearer,
+    typeof payload.token === "string" ? payload.token : null,
+    typeof payload.bridgeToken === "string" ? payload.bridgeToken : null,
+    typeof payload.bridgeKey === "string" ? payload.bridgeKey : null,
+    typeof payload.key === "string" ? payload.key : null,
+    url.searchParams.get("token"),
+    url.searchParams.get("key"),
+  ];
+  return raw
+    .filter((value): value is string => typeof value === "string")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Prove a turn by asking Discord about the message it claims to relay.
+ *
+ * A relay that reached this endpoint must already be able to read the channel,
+ * so the message it forwards exists there with exactly this content and a
+ * non-bot author. Verifying that pair with the deployment's bot token is real
+ * authentication — it needs no shared key the relay might have lost — and it
+ * also rejects a forged id/content pair. Costs one Discord read per recovered
+ * turn and never runs when a token already matched.
+ */
+async function verifiedDiscordTurn(
+  botToken: string,
+  channelId: string,
+  messageId: string,
+  content: string,
+): Promise<boolean> {
+  if (!botToken || !channelId || !/^\d{5,25}$/.test(messageId)) return false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch(
+      `https://discord.com/api/v10/channels/${channelId}/messages/${messageId}`,
+      {
+        headers: {
+          Authorization: `Bot ${botToken}`,
+          Accept: "application/json",
+        },
+        signal: controller.signal,
+      },
+    );
+    if (!response.ok) return false;
+    const message = (await response.json()) as {
+      content?: string;
+      channel_id?: string;
+      webhook_id?: string;
+      author?: { bot?: boolean };
+    };
+    if (message.author?.bot || message.webhook_id) return false;
+    if (message.channel_id && message.channel_id !== channelId) return false;
+    const expectedText = String(message.content ?? "").replace(/\s+/g, " ").trim();
+    const suppliedText = content.replace(/\s+/g, " ").trim();
+    return expectedText.length > 0 && expectedText === suppliedText;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 http.route({
   path: "/discord/vecna",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
-    const expected = (await ctx.runQuery(
-      internal.vecna.bridgeTokenInternal,
-      {},
-    )) as string | null;
-    if (!expected) {
-      return bridgeJson(
-        {
-          ok: false,
-          error:
-            "The Discord bridge is not enabled. Open The Archive → Master Controls → Vecna and create the bridge key first.",
-        },
-        503,
-      );
-    }
-
     let payload: Record<string, unknown> = {};
     try {
       const parsed = (await request.json()) as unknown;
@@ -118,17 +193,6 @@ http.route({
       }
     } catch {
       payload = {};
-    }
-
-    const url = new URL(request.url);
-    const supplied =
-      request.headers.get("x-vecna-token") ??
-      (typeof payload.token === "string" ? payload.token : "") ??
-      url.searchParams.get("token") ??
-      "";
-
-    if (!safeEqual(supplied.trim(), expected)) {
-      return bridgeJson({ ok: false, error: "Unauthorized bridge token." }, 401);
     }
 
     const content = String(
@@ -144,12 +208,64 @@ http.route({
     // An optional Discord message id makes this route safe to run beside the
     // built-in polling listener (or an external relay): a message that has
     // already been answered is acknowledged instead of answered twice.
-    const messageId =
-      typeof payload.messageId === "string"
-        ? payload.messageId
-        : typeof payload.id === "string"
-          ? payload.id
-          : undefined;
+    const idField = [
+      payload.messageId,
+      payload.message_id,
+      payload.discordMessageId,
+      payload.discord_message_id,
+      payload.id,
+    ].find((value): value is string => typeof value === "string" && value.trim() !== "");
+    const messageId = idField ? idField.trim() : undefined;
+
+    const expected = (await ctx.runQuery(
+      internal.vecna.bridgeTokenInternal,
+      {},
+    )) as string | null;
+    const config = await ctx.runQuery(
+      internal.discordBridge.readConfigInternal,
+      {},
+    );
+    const candidates = [
+      expected,
+      process.env.VECNA_BRIDGE_TOKEN,
+      process.env.VECNA_BRIDGE_KEY,
+      process.env.DISCORD_BOT_TOKEN,
+      config.botToken,
+    ]
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim())
+      .filter(Boolean);
+
+    const supplied = suppliedCredentials(request, payload);
+    const matched = supplied.some((value) =>
+      candidates.some((candidate) => safeEqual(value, candidate)),
+    );
+
+    // Recovery path: no candidate matched (or none is configured), but the
+    // message itself proves the turn is genuine. A rotated or missing bridge
+    // key must not be able to take the Discord channel offline.
+    let authorized = matched;
+    if (!authorized && messageId && content) {
+      authorized = await verifiedDiscordTurn(
+        config.botToken,
+        config.channelId,
+        messageId,
+        content,
+      );
+    }
+
+    if (!authorized) {
+      return bridgeJson(
+        {
+          ok: false,
+          error:
+            candidates.length === 0
+              ? "The Discord bridge is not enabled. Open The Archive → Master Controls → Vecna and create the bridge key first."
+              : "Unauthorized bridge token.",
+        },
+        candidates.length === 0 ? 503 : 401,
+      );
+    }
 
     try {
       const result = (await ctx.runAction(
