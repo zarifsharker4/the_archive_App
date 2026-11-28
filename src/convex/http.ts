@@ -63,7 +63,7 @@ http.route({
  */
 const DISCORD_BRIDGE_CORS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, X-Vecna-Token",
   "Cache-Control": "no-store",
 };
@@ -92,6 +92,61 @@ http.route({
     status: 204,
     headers: DISCORD_BRIDGE_CORS,
   })),
+});
+
+/**
+ * Read-only health of the inbound bridge.
+ *
+ * Opening this URL in a browser is the fastest way to answer "is the channel
+ * actually wired?": it reports whether a bot token is present (never the token
+ * itself), when the poller last ran and last succeeded, the freshest Discord
+ * message it received, and the last error. No secrets, nothing written.
+ */
+http.route({
+  path: "/discord/vecna",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const config = (await ctx.runQuery(
+      internal.discordBridge.readConfigInternal,
+      {},
+    )) as {
+      botToken: string;
+      source: "env" | "saved" | "none";
+      channelId: string;
+      lastPollAt: number | null;
+      lastReplyAt: number | null;
+      lastError: string | null;
+      lastPollOk: boolean | null;
+      lastMessageAt: number | null;
+      lastMessageText: string | null;
+      botIdentity: string | null;
+    };
+
+    const origin = new URL(request.url).origin;
+    return bridgeJson({
+      ok: true,
+      service: "vecna-discord-bridge",
+      endpoint: `${origin}/discord/vecna`,
+      channelId: config.channelId,
+      poller: {
+        armed: config.botToken.length > 0,
+        intervalSeconds: 10,
+        tokenSource: config.source,
+        lastPollAt: config.lastPollAt,
+        lastPollOk: config.lastPollOk,
+      },
+      outboundWebhook: "compiled",
+      lastReplyAt: config.lastReplyAt,
+      lastMessageAt: config.lastMessageAt,
+      lastMessageText: config.lastMessageText,
+      botIdentity: config.botIdentity,
+      lastError: config.lastError,
+      hint:
+        config.botToken.length > 0
+          ? "The poller is armed. A new message in the channel is answered within ten seconds."
+          : "No bot token: paste one in Master Controls → Vecna → Live listener. A Discord webhook can only post, so reading the channel needs a bot token.",
+    });
+  }),
 });
 
 /**

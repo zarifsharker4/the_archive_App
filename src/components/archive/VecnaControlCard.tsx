@@ -4,6 +4,7 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
+  Activity,
   Copy,
   Eye,
   Loader2,
@@ -36,6 +37,7 @@ export function VecnaControlCard() {
   const listener = useQuery(api.discordBridge.bridgeStatus);
   const saveBotToken = useMutation(api.discordBridge.setBotToken);
   const syncNow = useAction(api.discordBridge.syncNow);
+  const testListener = useAction(api.discordBridge.verifyListener);
   const [busy, setBusy] = useState<string | null>(null);
   const [tokenDraft, setTokenDraft] = useState("");
   const [bridge, setBridge] = useState<{ token: string; endpoint: string } | null>(
@@ -43,6 +45,27 @@ export function VecnaControlCard() {
   );
 
   const enabled = settings?.enabled ?? false;
+
+  // Heartbeat: the cron writes `lastPollAt` on every tick, so a null or stale
+  // value is the difference between "armed" and "nothing is polling".
+  const pollAge = listener?.lastPollAt
+    ? Date.now() - listener.lastPollAt
+    : null;
+  const poller = !listener?.configured
+    ? { label: "waiting for a bot token", tone: "text-amber-300" }
+    : listener.lastError
+      ? { label: listener.lastError, tone: "text-red-300" }
+      : pollAge !== null && pollAge < 90_000
+        ? {
+            label: `running · tick ${new Date(listener.lastPollAt ?? 0).toLocaleTimeString()}`,
+            tone: "text-emerald-300",
+          }
+        : {
+            label: listener?.lastPollAt
+              ? `last tick ${new Date(listener.lastPollAt).toLocaleTimeString()} — cron looks paused`
+              : "cron has not run yet",
+            tone: "text-amber-300",
+          };
 
   const toggle = async (next: boolean) => {
     if (busy) return;
@@ -111,16 +134,47 @@ export function VecnaControlCard() {
     setBusy("sync");
     try {
       const result = await syncNow({});
-      toast.success(
-        result.reason === "no-token"
-          ? "No bot token yet — paste it below and save."
-          : result.reason === "primed"
-            ? "Listener primed. Send a message in the channel to test it."
-            : `${result.replied ?? 0} message(s) answered.`,
-      );
+      if (result.reason === "no-token") {
+        toast.error("No bot token yet — paste it below and save.");
+      } else if (result.reason === "unreachable" || result.reason === "http-error") {
+        toast.error(
+          listener?.lastError ?? "The poll reached Discord but was refused.",
+        );
+      } else if (result.reason === "primed") {
+        toast.success(
+          "Listener primed. Send a message in the channel and it answers within ten seconds.",
+        );
+      } else if (result.reason === "overlap") {
+        toast.success("The poller just ran — next tick in ten seconds.");
+      } else {
+        toast.success(`${result.replied ?? 0} message(s) answered.`);
+      }
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "The Discord sync failed.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const verify = async () => {
+    if (busy) return;
+    setBusy("verify");
+    try {
+      const result = await testListener({});
+      if (result.ok) {
+        toast.success("message" in result ? result.message : "Listener verified.");
+      } else {
+        toast.error(
+          "error" in result && result.error
+            ? result.error
+            : "The listener could not be verified.",
+        );
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "The listener test failed.",
       );
     } finally {
       setBusy(null);
@@ -306,31 +360,77 @@ export function VecnaControlCard() {
           </span>
         </div>
         <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-          Every message in the Vecna channel is read within ten seconds and
-          answered through the OpenRouter pool. Replies land here in Cerebro at
-          the same moment.
+          A cron reads the channel every {listener?.pollIntervalSeconds ?? 10}{" "}
+          seconds, skips bots and Vecna&apos;s own webhook posts, dedupes by
+          message id and answers each new message once. Replies land here in
+          Cerebro at the same moment.
         </p>
-        <p className="mt-1 break-all font-mono text-[9px] leading-4 text-muted-foreground">
-          channel · {listener?.channelId ?? "—"}
-          {listener?.configured
-            ? ` · token ${listener.tokenHint ?? "set"} (${listener.source})`
-            : " · no bot token"}
-        </p>
-        {listener?.lastError ? (
-          <p className="mt-1 rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1 text-[10px] leading-4 text-red-300">
-            {listener.lastError}
-          </p>
-        ) : (
-          <p className="mt-1 font-mono text-[9px] text-muted-foreground">
-            last poll ·{" "}
-            {listener?.lastPollAt
-              ? new Date(listener.lastPollAt).toLocaleTimeString()
-              : "never"}
-            {listener?.lastReplyAt
-              ? ` · last reply ${new Date(listener.lastReplyAt).toLocaleTimeString()}`
-              : ""}
-          </p>
-        )}
+
+        <dl className="mt-2 space-y-1 font-mono text-[9px] leading-4 text-muted-foreground">
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">inbound</dt>
+            <dd className="flex min-w-0 flex-1 items-start gap-1">
+              <span className="break-all text-foreground">
+                {listener?.endpoint ?? "—"}
+              </span>
+              {listener?.endpoint ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-5 shrink-0 cursor-pointer"
+                  aria-label="Copy inbound bridge URL"
+                  onClick={() => void copy(listener.endpoint ?? "", "Inbound URL")}
+                >
+                  <Copy className="size-3" />
+                </Button>
+              ) : null}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">outbound</dt>
+            <dd className="min-w-0 flex-1">
+              vecna webhook · {listener?.outboundWebhook ?? "compiled"}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">channel</dt>
+            <dd className="min-w-0 flex-1 break-all">{listener?.channelId ?? "—"}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">bot</dt>
+            <dd className="min-w-0 flex-1 break-all">
+              {listener?.botIdentity ??
+                (listener?.configured
+                  ? `token ${listener.tokenHint ?? "set"} (${listener.source})`
+                  : "no bot token")}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">poller</dt>
+            <dd className={`min-w-0 flex-1 ${poller.tone}`}>{poller.label}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">received</dt>
+            <dd className="min-w-0 flex-1 break-all">
+              {listener?.lastMessageAt
+                ? `${new Date(listener.lastMessageAt).toLocaleString()}${
+                    listener.lastMessageText
+                      ? ` · “${listener.lastMessageText.slice(0, 60)}”`
+                      : ""
+                  }`
+                : "nothing yet"}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">reply</dt>
+            <dd className="min-w-0 flex-1">
+              {listener?.lastReplyAt
+                ? new Date(listener.lastReplyAt).toLocaleString()
+                : "none yet"}
+            </dd>
+          </div>
+        </dl>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <Input
             type="password"
@@ -367,10 +467,27 @@ export function VecnaControlCard() {
             )}
             Sync now
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => void verify()}
+            className="h-8 cursor-pointer gap-1.5 px-2 text-[11px]"
+          >
+            {busy === "verify" ? (
+              <Loader2 className="size-3 animate-spin" />
+            ) : (
+              <Activity className="size-3" />
+            )}
+            Test listener
+          </Button>
         </div>
         <p className="mt-1 font-mono text-[9px] leading-4 text-muted-foreground">
           The token is stored server-side and never shown again. It can also be
-          set as DISCORD_BOT_TOKEN on the Convex deployment.
+          set as DISCORD_BOT_TOKEN on the Convex deployment. Reading a channel
+          needs a bot token — a webhook can only post — so without one the cron
+          reports “waiting for a bot token” and nothing can be picked up.
         </p>
       </div>
     </section>

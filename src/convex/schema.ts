@@ -866,6 +866,14 @@ const schema = defineSchema(
       lastPollAt: v.optional(v.number()),
       lastReplyAt: v.optional(v.number()),
       lastError: v.optional(v.string()),
+      // Diagnostics the Vecna console reads: whether the last tick reached
+      // Discord, the freshest human message the listener saw (so the owner can
+      // tell "cron is alive, it read my Hi" from "nothing is polling"), and the
+      // bot identity the token was proven against.
+      lastPollOk: v.optional(v.boolean()),
+      lastMessageAt: v.optional(v.number()),
+      lastMessageText: v.optional(v.string()),
+      botIdentity: v.optional(v.string()),
 
       // Safety budget for bridge turns that could not prove a shared key (see
       // `claimRelayTurnInternal`). A rolling hourly cap keeps a stale relay key

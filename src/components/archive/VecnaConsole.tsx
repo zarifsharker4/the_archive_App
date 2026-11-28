@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   Paperclip,
+  Radio,
   Send,
   ShieldCheck,
   Sparkles,
@@ -165,6 +166,8 @@ async function videoFrame(file: File): Promise<Blob | null> {
 
 export function VecnaConsole() {
   const access = useQuery(api.vecnaConsole.getConsole);
+  const listener = useQuery(api.discordBridge.bridgeStatus);
+  const syncDiscord = useAction(api.discordBridge.syncNow);
   const history = useQuery(api.vecna.chatHistory) as HistoryRow[] | undefined;
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
   const registerMedia = useMutation(api.vecnaConsole.registerMedia);
@@ -178,6 +181,7 @@ export function VecnaConsole() {
   const [busy, setBusy] = useState(false);
   const [inspecting, setInspecting] = useState(false);
   const [forwarding, setForwarding] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -319,6 +323,50 @@ export function VecnaConsole() {
 
   const rows = history ?? [];
 
+  // The cron writes `lastPollAt` on every tick, so "armed" and "actually
+  // polling" are two different facts and the console states both.
+  const pollAge = listener?.lastPollAt
+    ? Date.now() - listener.lastPollAt
+    : null;
+  const pollState = !listener?.configured
+    ? { label: "waiting for a bot token", tone: "text-amber-300" }
+    : listener.lastError
+      ? { label: listener.lastError, tone: "text-red-300" }
+      : pollAge !== null && pollAge < 90_000
+        ? {
+            label: `running · tick ${new Date(listener.lastPollAt ?? 0).toLocaleTimeString()}`,
+            tone: "text-emerald-300",
+          }
+        : {
+            label: listener?.lastPollAt
+              ? `last tick ${new Date(listener.lastPollAt).toLocaleTimeString()} — cron looks paused`
+              : "cron has not run yet",
+            tone: "text-amber-300",
+          };
+
+  const sync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const result = await syncDiscord({});
+      if (result.reason === "no-token") {
+        toast.error("No bot token — paste one in Master Controls → Vecna.");
+      } else if (result.reason === "unreachable" || result.reason === "http-error") {
+        toast.error(listener?.lastError ?? "The poll reached Discord but was refused.");
+      } else {
+        toast.success(
+          result.reason === "primed"
+            ? "Listener primed. A new channel message is answered within ten seconds."
+            : `${result.replied ?? 0} message(s) answered.`,
+        );
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The Discord sync failed.");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 px-0 pb-4 pt-2">
       <header className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3 sm:p-4">
@@ -342,6 +390,73 @@ export function VecnaConsole() {
           </span>
         </div>
       </header>
+
+      <section className="rounded-xl border border-border bg-muted/20 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold">
+            <Radio className="size-3 text-primary" /> Discord inbound
+          </p>
+          <div className="flex items-center gap-2">
+            <span
+              className={cn(
+                "font-mono text-[9px] uppercase tracking-wider",
+                listener?.configured ? "text-emerald-300" : "text-amber-300",
+              )}
+            >
+              {listener?.configured ? "poller armed" : "needs bot token"}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={syncing}
+              onClick={() => void sync()}
+              className="h-6 cursor-pointer gap-1 px-2 text-[10px]"
+            >
+              {syncing ? (
+                <Loader2 className="size-2.5 animate-spin" />
+              ) : (
+                <Radio className="size-2.5" />
+              )}
+              Sync now
+            </Button>
+          </div>
+        </div>
+        <dl className="mt-1.5 space-y-0.5 font-mono text-[9px] leading-4 text-muted-foreground">
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">inbound</dt>
+            <dd className="min-w-0 flex-1 break-all text-foreground">
+              {listener?.endpoint ?? "—"}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">outbound</dt>
+            <dd className="min-w-0 flex-1">
+              vecna webhook · {listener?.outboundWebhook ?? "compiled"}
+            </dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">poller</dt>
+            <dd className={cn("min-w-0 flex-1", pollState.tone)}>{pollState.label}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">received</dt>
+            <dd className="min-w-0 flex-1 break-all">
+              {listener?.lastMessageAt
+                ? `${new Date(listener.lastMessageAt).toLocaleString()}${
+                    listener.lastMessageText
+                      ? ` · “${listener.lastMessageText.slice(0, 48)}”`
+                      : ""
+                  }`
+                : "nothing yet"}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-1 font-mono text-[9px] leading-4 text-muted-foreground">
+          Reading a channel needs a bot token — a Discord webhook can only post.
+          Paste one in Master Controls → Vecna → Live listener.
+        </p>
+      </section>
 
       <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/20 px-3 py-2 text-[10px] leading-4 text-muted-foreground">
         <Sparkles className="mt-0.5 size-3 shrink-0 text-primary" />

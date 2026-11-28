@@ -45,11 +45,38 @@ const CONFIG_KEY = "discord.bot";
 
 const DISCORD_API = "https://discord.com/api/v10";
 const POLL_TIMEOUT_MS = 10_000;
-const MAX_MESSAGES_PER_POLL = 25;
+/** Discord's page maximum: one busy tick can never leave messages behind. */
+const MAX_MESSAGES_PER_POLL = 100;
 /** Two polls inside this window are the same tick; the second one exits. */
 const OVERLAP_GUARD_MS = 4_000;
 /** Dedupe rows are pruned after a day; far longer than any retry window. */
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * How recent a message must be for the very first poll to answer it.
+ *
+ * The first tick normally treats the channel backlog as history. The exception
+ * is the message the owner just sent to test the listener ("paste the token,
+ * type Hi"): that one used to be adopted into the backlog and silently ignored,
+ * which reads as a dead bridge. Anything older is still skipped.
+ */
+const PRIME_GRACE_MS = 15 * 60 * 1000;
+
+/** Discord snowflakes encode their creation time; used when `timestamp` is absent. */
+const DISCORD_EPOCH_MS = 1420070400000n;
+
+/** The public site origin this deployment is reachable on. */
+export function siteOrigin(): string {
+  return (
+    process.env.CONVEX_SITE_URL ?? "https://dashing-duck-771.convex.site"
+  ).replace(/\/+$/, "");
+}
+
+/** The exact inbound URL a relay (or a bot) posts Discord turns to. */
+export const INBOUND_PATH = "/discord/vecna";
+
+export function inboundEndpoint(): string {
+  return `${siteOrigin()}${INBOUND_PATH}`;
+}
 
 function normalizeChannelId(raw: string | undefined | null): string {
   const value = String(raw ?? "").trim();
@@ -82,6 +109,10 @@ export const readConfigInternal = internalQuery({
       lastPollAt: row?.lastPollAt ?? null,
       lastReplyAt: row?.lastReplyAt ?? null,
       lastError: row?.lastError ?? null,
+      lastPollOk: row?.lastPollOk ?? null,
+      lastMessageAt: row?.lastMessageAt ?? null,
+      lastMessageText: row?.lastMessageText ?? null,
+      botIdentity: row?.botIdentity ?? null,
     };
   },
 });
@@ -122,14 +153,25 @@ export const recordPollInternal = internalMutation({
     cursor: v.optional(v.string()),
     error: v.optional(v.union(v.string(), v.null())),
     replied: v.optional(v.number()),
+    ok: v.optional(v.boolean()),
+    lastMessage: v.optional(v.object({ at: v.number(), text: v.string() })),
+    botIdentity: v.optional(v.string()),
   },
-  handler: async (ctx, { cursor, error, replied }) => {
+  handler: async (ctx, { cursor, error, replied, ok, lastMessage, botIdentity }) => {
     const row = await readConfigRow(ctx);
     const now = Date.now();
     const trailing = {
       ...(cursor ? { cursor } : {}),
       ...(replied ? { lastReplyAt: now } : {}),
       ...(typeof error === "string" ? { lastError: error } : {}),
+      ...(typeof ok === "boolean" ? { lastPollOk: ok } : {}),
+      ...(lastMessage
+        ? {
+            lastMessageAt: lastMessage.at,
+            lastMessageText: lastMessage.text.slice(0, 200),
+          }
+        : {}),
+      ...(botIdentity ? { botIdentity } : {}),
     };
 
     if (row) {
@@ -186,8 +228,29 @@ type DiscordMessage = {
   content?: string;
   channel_id?: string;
   webhook_id?: string;
+  timestamp?: string;
   author?: { id?: string; bot?: boolean; username?: string };
 };
+
+/** When a Discord message was sent, from its ISO stamp or its snowflake. */
+function messageTime(message: DiscordMessage): number {
+  const stamped = message.timestamp ? Date.parse(message.timestamp) : NaN;
+  if (Number.isFinite(stamped)) return stamped;
+  try {
+    return Number((BigInt(message.id ?? "0") >> 22n) + DISCORD_EPOCH_MS);
+  } catch {
+    return 0;
+  }
+}
+
+function messageText(message: DiscordMessage): string {
+  return String(message.content ?? "").trim();
+}
+
+/** A message Vecna should answer: a real person's, with text. */
+function isHuman(message: DiscordMessage): boolean {
+  return !!message.id && !message.author?.bot && !message.webhook_id && messageText(message) !== "";
+}
 
 /**
  * One polling tick. Idempotent: the cursor only moves forward and every
@@ -284,57 +347,80 @@ export const pollChannel = internalAction({
 
     const newest = ordered.length > 0 ? ordered[ordered.length - 1].id ?? null : null;
 
-    // First tick: adopt the backlog as history instead of answering all of it.
-    if (!config.cursor) {
-      await ctx.runMutation(internal.discordBridge.recordPollInternal, {
-        cursor: newest ?? undefined,
-        error: null,
-      });
-      return { ok: true, reason: "primed" as const, replied: 0 };
-    }
+    // The freshest real message in this batch: what the console reports as
+    // "last received", and the one the first poll may answer.
+    const humans = ordered.filter(isHuman);
+    const lastHuman = humans[humans.length - 1];
+    const received = lastHuman
+      ? { at: messageTime(lastHuman), text: messageText(lastHuman) }
+      : undefined;
 
     let replied = 0;
     let lastError: string | null = null;
 
-    for (const message of ordered) {
+    /** Ask Vecna for one message. Returns true when it produced a reply. */
+    const answer = async (message: DiscordMessage): Promise<boolean> => {
       const id = message.id ?? "";
-      // Never answer a bot or a webhook: Vecna posts through a webhook, so this
-      // is also the loop guard that stops it replying to itself.
-      if (!id || message.author?.bot || message.webhook_id) continue;
-
-      const text = String(message.content ?? "").trim();
-      if (!text) continue;
-
       const seen = (await ctx.runMutation(
         internal.discordBridge.markSeenInternal,
         { messageId: id },
       )) as { isNew: boolean };
-      if (!seen.isNew) continue;
+      // Already handled by an earlier tick, the external relay, or the HTTP
+      // route: acknowledge silently instead of posting a second reply.
+      if (!seen.isNew) return false;
 
       try {
         await ctx.runAction(internal.vecna.discordInbound, {
-          text: text.slice(0, 1000),
+          text: messageText(message).slice(0, 1000),
         });
-        replied += 1;
+        return true;
       } catch (error) {
         lastError =
           error instanceof Error
             ? `Vecna could not answer message ${id}: ${error.message.slice(0, 120)}`
             : `Vecna could not answer message ${id}.`;
+        return false;
       }
+    };
+
+    // First tick: adopt the backlog as history instead of answering all of it —
+    // except the message the owner just sent to test the listener.
+    if (!config.cursor) {
+      if (
+        lastHuman &&
+        messageTime(lastHuman) > 0 &&
+        Date.now() - messageTime(lastHuman) <= PRIME_GRACE_MS
+      ) {
+        if (await answer(lastHuman)) replied += 1;
+      }
+      await ctx.runMutation(internal.discordBridge.recordPollInternal, {
+        cursor: newest ?? undefined,
+        error: lastError,
+        ok: true,
+        replied,
+        ...(received ? { lastMessage: received } : {}),
+      });
+      return {
+        ok: true,
+        reason: replied > 0 ? ("polled" as const) : ("primed" as const),
+        replied,
+      };
     }
 
-    if (newest) {
-      await ctx.runMutation(internal.discordBridge.recordPollInternal, {
-        cursor: newest,
-        error: lastError,
-        replied,
-      });
-    } else if (lastError) {
-      await ctx.runMutation(internal.discordBridge.recordPollInternal, {
-        error: lastError,
-      });
+    for (const message of ordered) {
+      // Never answer a bot or a webhook: Vecna posts through a webhook, so this
+      // is also the loop guard that stops it replying to itself.
+      if (!isHuman(message)) continue;
+      if (await answer(message)) replied += 1;
     }
+
+    await ctx.runMutation(internal.discordBridge.recordPollInternal, {
+      ...(newest ? { cursor: newest } : {}),
+      error: lastError,
+      ok: true,
+      replied,
+      ...(received ? { lastMessage: received } : {}),
+    });
 
     return { ok: true, reason: "polled" as const, replied };
   },
@@ -449,23 +535,43 @@ export const cerebroAccessInternal = internalQuery({
   },
 });
 
-/** Listener status for Master Controls. Never returns the token in full. */
+/**
+ * Listener status for Master Controls. Never returns the token in full.
+ *
+ * Everything the Dungeon Master needs to tell a dead channel from a paused one
+ * is here: the exact inbound URL, whether the poller is armed, when it last ran
+ * (the cron heartbeat), the last Discord message it actually received, and the
+ * bot the token was proven against.
+ */
 export const bridgeStatus = query({
   args: {},
   handler: async (ctx) => {
+    const denied = {
+      allowed: false,
+      isOwner: false,
+      configured: false,
+      source: "none" as const,
+      tokenHint: null,
+      channelId: null,
+      cursor: null,
+      lastPollAt: null,
+      lastReplyAt: null,
+      lastError: null,
+      lastPollOk: null,
+      lastMessageAt: null,
+      lastMessageText: null,
+      botIdentity: null,
+      endpoint: inboundEndpoint(),
+      outboundWebhook: "compiled" as const,
+      pollIntervalSeconds: 10,
+    };
     const userId = await getAuthUserId(ctx);
-    if (!userId) {
-      return { allowed: false, configured: false, source: "none" as const };
-    }
+    if (!userId) return denied;
     const user = await ctx.db.get(userId);
-    if (!user) {
-      return { allowed: false, configured: false, source: "none" as const };
-    }
+    if (!user) return denied;
     const owner = isOwnerTag(user.tag);
     const coOwner = !!user.isSecondaryOwner || user.role === "secondary_owner";
-    if (!owner && !coOwner) {
-      return { allowed: false, configured: false, source: "none" as const };
-    }
+    if (!owner && !coOwner) return denied;
 
     const row = await readConfigRow(ctx);
     const envToken = (process.env.DISCORD_BOT_TOKEN ?? "").trim();
@@ -483,6 +589,134 @@ export const bridgeStatus = query({
       lastPollAt: row?.lastPollAt ?? null,
       lastReplyAt: row?.lastReplyAt ?? null,
       lastError: row?.lastError ?? null,
+      lastPollOk: row?.lastPollOk ?? null,
+      lastMessageAt: row?.lastMessageAt ?? null,
+      lastMessageText: row?.lastMessageText ?? null,
+      botIdentity: row?.botIdentity ?? null,
+      // Inbound address a relay or bot posts to, and the outbound webhook that
+      // posts Vecna's replies. Both are shown so the two halves are never
+      // confused when one of them is silent.
+      endpoint: inboundEndpoint(),
+      outboundWebhook: process.env.VECNA_DISCORD_WEBHOOK
+        ? ("override" as const)
+        : ("compiled" as const),
+      pollIntervalSeconds: 10,
+    };
+  },
+});
+
+/**
+ * Master Owner: prove the saved bot token against Discord.
+ *
+ * "Needs token" does not say whether the token is wrong, the bot was never
+ * invited, or the channel id is off. This asks Discord directly — `/users/@me`
+ * (is the token valid?) then `/channels/{id}` (can the bot see the channel?) —
+ * and records the outcome in the same diagnostics the console renders. It also
+ * arms the listener: a successful check clears a stale error so the next cron
+ * tick polls immediately instead of reporting an old failure.
+ */
+export const verifyListener = action({
+  args: {},
+  handler: async (ctx) => {
+    const access = await ctx.runQuery(
+      internal.discordBridge.cerebroAccessInternal,
+      {},
+    );
+    if (!access.isOwner) {
+      throw new ConvexError("Only the Master Owner can test the Discord listener.");
+    }
+
+    const config = (await ctx.runQuery(
+      internal.discordBridge.readConfigInternal,
+      {},
+    )) as { botToken: string; channelId: string };
+
+    if (!config.botToken) {
+      const error =
+        "No Discord bot token. Paste one below (or set DISCORD_BOT_TOKEN on the deployment) — without it nothing can read the channel.";
+      await ctx.runMutation(internal.discordBridge.recordPollInternal, {
+        error,
+        ok: false,
+      });
+      return { ok: false, error };
+    }
+
+    const call = async (path: string) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10_000);
+      try {
+        return await fetch(`${DISCORD_API}${path}`, {
+          headers: {
+            Authorization: `Bot ${config.botToken}`,
+            Accept: "application/json",
+          },
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    let me: Response;
+    try {
+      me = await call("/users/@me");
+    } catch {
+      const error =
+        "Discord could not be reached from the deployment. The listener will retry on its next tick.";
+      await ctx.runMutation(internal.discordBridge.recordPollInternal, {
+        error,
+        ok: false,
+      });
+      return { ok: false, error };
+    }
+
+    if (!me.ok) {
+      const error =
+        me.status === 401
+          ? "Discord rejected the bot token (401). Regenerate it in the Developer Portal → Bot → Reset Token and paste the new one."
+          : `Discord answered HTTP ${me.status} while checking the token.`;
+      await ctx.runMutation(internal.discordBridge.recordPollInternal, {
+        error,
+        ok: false,
+      });
+      return { ok: false, error };
+    }
+
+    const profile = (await me.json().catch(() => null)) as {
+      id?: string;
+      username?: string;
+    } | null;
+    const botIdentity = profile?.username
+      ? `${profile.username}${profile.id ? ` (${profile.id})` : ""}`
+      : "unnamed bot";
+
+    const channel = await call(`/channels/${config.channelId}`).catch(() => null);
+    const channelName =
+      channel?.ok
+        ? (((await channel.json().catch(() => null)) as { name?: string } | null)
+            ?.name ?? config.channelId)
+        : null;
+
+    const error = channelName
+      ? null
+      : channel?.status === 403
+        ? "The bot token is valid but the bot cannot read the channel (403). Give it View Channel + Read Message History in #the_archive."
+        : `The bot token is valid but channel ${config.channelId} was not readable${
+            channel ? ` (HTTP ${channel.status})` : ""
+          }.`;
+
+    await ctx.runMutation(internal.discordBridge.recordPollInternal, {
+      error,
+      ok: channelName !== null,
+      botIdentity,
+    });
+
+    if (!channelName) return { ok: false, error, botIdentity };
+    return {
+      ok: true,
+      botIdentity,
+      channelName,
+      message: `Listener verified as ${botIdentity} in #${channelName}. New messages are answered within ${10} seconds.`,
     };
   },
 });
