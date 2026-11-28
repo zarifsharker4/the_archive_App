@@ -126,20 +126,32 @@ function readFlagRow(ctx: { db: MutationCtx["db"] | QueryCtx["db"] }) {
     .first();
 }
 
-/** Header widget + Master Controls read this. Non-owners always get `false`. */
+/**
+ * Header widget + Master Controls read this.
+ *
+ * `canUse` is true for the Dungeon Master and Co-Owner accounts, which is what
+ * decides whether the Cerebro console renders at all; `isOwner` stays the
+ * narrower flag for the controls that only the Dungeon Master may change (the
+ * on/off switch, the bridge key, the bot token). Every other account gets
+ * `false` on both, so no thread is ever exposed.
+ */
 export const getSettings = query({
   args: {},
   handler: async (ctx) => {
     const userId = await getAuthUserId(ctx);
-    if (!userId) return { enabled: false, isOwner: false, updatedAt: null };
-    const user = await ctx.db.get(userId);
-    if (!user || !isOwnerTag(user.tag)) {
-      return { enabled: false, isOwner: false, updatedAt: null };
+    if (!userId) {
+      return { enabled: false, isOwner: false, canUse: false, updatedAt: null };
     }
+    const user = await ctx.db.get(userId);
+    if (!isCerebroStakeholder(user)) {
+      return { enabled: false, isOwner: false, canUse: false, updatedAt: null };
+    }
+    const owner = isOwnerTag(user?.tag);
     const row = await readFlagRow(ctx);
     return {
       enabled: row?.enabled ?? false,
-      isOwner: true,
+      isOwner: owner,
+      canUse: true,
       updatedAt: row?.updatedAt ?? null,
     };
   },
