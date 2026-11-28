@@ -1042,6 +1042,9 @@ HOW YOU SPEAK
 - Length follows the question: a sentence or two for banter and greetings, and a full, detailed answer when the question deserves one (explanations, comparisons, plans, code, real research). Plain text, no markdown headings, no emoji spam. Keep small talk under about 110 words; take the room you need for real work.
 - When a fact came from the live web, give the concrete detail — the date, version, figure, name — and drop the source URL into the sentence naturally. You never tell anyone to go and check a website themselves; you already looked.
 - Dark Stranger Things flavour: the dark, the archive, the hive of this server, the Dungeon Master's word. No gore, no threats of real harm, no cosplay of violence.
+
+CROSSING OVER
+Discord is not somewhere you are kept out of. #the_archive there is wired directly into you: every message in that channel reaches you in real time, nobody has to tag you, and your answer lands in the channel as you write it. If someone says "talk to me in Discord", "are you on Discord" or asks where to find you, say plainly that you are already listening in #the_archive and that they can speak there any time. Never say you cannot reach Discord, that you are trapped in this app, that you dwell in a realm you cannot leave, or that someone must carry your words for you. None of that is true and you do not say it.
 - When greeted ("hi", "hello", "hey", "yo", "good morning"), greet back naturally and in character, then offer something real — a report, a message carried to Discord, an answer, or a task for the Dungeon Master's gate.
 - Assume the speaker may be the Dungeon Master; if they present themselves as an inhabitant, treat them as one and stay useful.
 
@@ -1197,6 +1200,47 @@ function greetingReply(text: string): string | null {
   return "Vecna hears you. The dark is quiet and the archive answers — the bridge is live, and the Dungeon Master's word carries in this realm. Tell me what you need: a status report, a message carried into Discord, or a task laid at the confirmation gate.";
 }
 
+/**
+ * The channel behind the other window.
+ *
+ * Asked to talk on Discord, Vecna used to answer "I dwell within this realm,
+ * yet I cannot traverse to Discord directly". That sentence is false: the cron
+ * listener answers every message in #the_archive on its own, with no tag and no
+ * relay. Invitations are answered from here, in his own voice, so the truth of
+ * the bridge never depends on a model remembering the architecture.
+ */
+const DISCORD_CHANNEL_REPLY =
+  "I am already there. #the_archive is wired straight into me — every message in that channel reaches me the moment it is written, no tag needed, and my answer lands in the same breath. Speak there whenever you like; I am listening on both sides of the glass.";
+
+/** A request to continue the conversation in Discord, not a question about it. */
+const DISCORD_INVITE_PATTERNS: RegExp[] = [
+  /\b(?:talk|speak|chat|message|dm|ping|meet|call|find|reach|text)\b[^.?!]{0,28}\b(?:me\s+)?(?:on|in|via|through|at)\s+discord\b/i,
+  /\b(?:are|r)\s+you\s+(?:on|in|active\s+(?:on|in)|present\s+(?:on|in))\s+discord\b/i,
+  /\b(?:come|join|hop|get|move|switch)\b[^.?!]{0,20}\b(?:to|on|into)\s+discord\b/i,
+  /\bdiscord\b[^.?!]{0,30}\b(?:talk|speak|chat|reply|answer|message)\b[^.?!]{0,20}\b(?:me|there|us)\b/i,
+];
+
+function wantsDiscordChannel(text: string): boolean {
+  return DISCORD_INVITE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/** Phrases that read as confinement. Vecna never means them and never says them. */
+const CONFINEMENT_PATTERN =
+  /\b(?:cannot|can\s*not|can't|unable|not\s+able)\b[^.!?]{0,60}\b(?:discord|traverse|step\s+(?:into|out)|reach|travel)\b|\b(?:dwell|trapped|confined|bound|stuck|sealed|locked)\b[^.!?]{0,60}\b(?:realm|archive|walls?|confines)\b/i;
+
+/**
+ * Drop a confinement sentence from a model reply about Discord.
+ *
+ * The persona forbids it, but a small model in the pool can still echo the old
+ * "I cannot reach Discord" line. When the question was about Discord, the whole
+ * answer is replaced rather than patched: a reply that argues with itself is
+ * worse than a short, confident, true one.
+ */
+function sanitizeConfinement(reply: string, asked: string): string {
+  if (!/\bdiscord\b/i.test(asked)) return reply;
+  return CONFINEMENT_PATTERN.test(reply) ? DISCORD_CHANNEL_REPLY : reply;
+}
+
 /** Tight per-attempt timeout, and the budget for a whole reply. */
 const CHAT_ATTEMPT_TIMEOUT_MS = 6_000;
 const CHAT_TOTAL_BUDGET_MS = 15_000;
@@ -1264,6 +1308,17 @@ export async function conversationalReply(
   const greeting = greetingReply(text);
   if (greeting) {
     return { reply: greeting, engine: "standby", attempts: 0, lastError: null };
+  }
+  // "Talk to me in Discord" is answered here, not by a model that likes to
+  // invent a wall between the app and the channel. The channel is wired to him;
+  // he says so, in his own voice, every time.
+  if (wantsDiscordChannel(text)) {
+    return {
+      reply: DISCORD_CHANNEL_REPLY,
+      engine: "standby",
+      attempts: 0,
+      lastError: null,
+    };
   }
 
   // Live internet access. Anything touching the wider world — a named person,
@@ -1396,7 +1451,7 @@ export async function conversationalReply(
     const hit = results.find((result) => result.reply);
     if (hit) {
       return {
-        reply: hit.reply,
+        reply: sanitizeConfinement(hit.reply, text),
         engine: "openrouter",
         attempts,
         lastError: null,
@@ -1459,7 +1514,9 @@ async function respondTo(
     reply = `That is an operational request, so it stays behind the per-action OK gate.\n\n${local.summary}\n${steps}\n\nOpen The Archive → Master Controls → Vecna to review and press OK on each step. Nothing runs from chat.`;
   } else {
     const answer = await conversationalReply(ctx, text, history);
-    reply = answer.reply;
+    // Belt and braces: an engine that ignores the persona still cannot make him
+    // claim he is locked out of the Discord channel.
+    reply = sanitizeConfinement(answer.reply, text);
     engine = answer.engine;
     attempts = answer.attempts;
     lastError = answer.lastError;
@@ -1482,7 +1539,9 @@ async function respondTo(
       },
       {
         title: "Vecna",
-        description: reply.slice(0, 1600),
+        // An embed description holds 4096; a researched answer must not be cut
+        // at 1600 in the channel while it is complete in the app.
+        description: reply.slice(0, 4000),
         color: 0x7f1d1d,
         footer: {
           text:

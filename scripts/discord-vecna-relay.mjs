@@ -628,6 +628,15 @@ class Gateway {
       d: {
         token: BOT_TOKEN,
         intents: INTENTS,
+        // Presence is what makes Vecna read as *Online* in the member list
+        // instead of a grey dot that looks offline between messages. It is
+        // re-sent on every fresh identify, so a reconnect restores it.
+        presence: {
+          since: null,
+          activities: [{ name: "the dark", type: 0 }],
+          status: "online",
+          afk: false,
+        },
         properties: {
           os: process.platform,
           browser: "the-archive-relay",

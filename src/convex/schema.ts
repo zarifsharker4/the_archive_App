@@ -874,6 +874,13 @@ const schema = defineSchema(
       lastMessageAt: v.optional(v.number()),
       lastMessageText: v.optional(v.string()),
       botIdentity: v.optional(v.string()),
+      // Why the last tick skipped a message (a bot echo, an already-answered
+      // duplicate, a failed turn) and when the cursor was last audited against
+      // the channel. With `cursor` these answer the only question that matters
+      // when the channel goes quiet: did the poller see it, and what did it do?
+      lastSkipReason: v.optional(v.string()),
+      lastSkipAt: v.optional(v.number()),
+      cursorCheckedAt: v.optional(v.number()),
 
       // ── External relay process health ────────────────────────────────
       // The optional long-running relay (scripts/discord-vecna-relay.mjs)

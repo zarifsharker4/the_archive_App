@@ -207,6 +207,9 @@ export const readConfigInternal = internalQuery({
       lastMessageAt: row?.lastMessageAt ?? null,
       lastMessageText: row?.lastMessageText ?? null,
       botIdentity: row?.botIdentity ?? null,
+      lastSkipReason: row?.lastSkipReason ?? null,
+      lastSkipAt: row?.lastSkipAt ?? null,
+      cursorCheckedAt: row?.cursorCheckedAt ?? null,
       relayState: row?.relayState ?? null,
       relayTransport: row?.relayTransport ?? null,
       relaySession: row?.relaySession ?? null,
@@ -252,6 +255,28 @@ export const markSeenInternal = internalMutation({
   },
 });
 
+/**
+ * Release a message id claimed by a turn that then failed.
+ *
+ * `markSeenInternal` runs before the model call so an overlapping tick cannot
+ * answer the same message twice. That must not turn one bad turn into a lost
+ * message, so a failure hands the id back and the next tick retries it.
+ */
+export const forgetSeenInternal = internalMutation({
+  args: { messageId: v.string() },
+  handler: async (ctx, { messageId }) => {
+    const id = messageId.trim();
+    if (!id) return { released: false };
+    const row = await ctx.db
+      .query("discordSeen")
+      .withIndex("by_messageId", (q) => q.eq("messageId", id))
+      .first();
+    if (!row) return { released: false };
+    await ctx.db.delete(row._id);
+    return { released: true };
+  },
+});
+
 /** Persist the cursor and the outcome of one poll. */
 export const recordPollInternal = internalMutation({
   args: {
@@ -261,12 +286,35 @@ export const recordPollInternal = internalMutation({
     ok: v.optional(v.boolean()),
     lastMessage: v.optional(v.object({ at: v.number(), text: v.string() })),
     botIdentity: v.optional(v.string()),
+    /** Why this tick did not answer something; shown on the status endpoint. */
+    skipped: v.optional(v.string()),
+    /** The stored cursor was ahead of the channel and has been cleared. */
+    resetCursor: v.optional(v.boolean()),
+    /** A cursor audit ran (whether or not it changed anything). */
+    cursorAudited: v.optional(v.boolean()),
   },
-  handler: async (ctx, { cursor, error, replied, ok, lastMessage, botIdentity }) => {
+  handler: async (
+    ctx,
+    {
+      cursor,
+      error,
+      replied,
+      ok,
+      lastMessage,
+      botIdentity,
+      skipped,
+      resetCursor,
+      cursorAudited,
+    },
+  ) => {
     const row = await readConfigRow(ctx);
     const now = Date.now();
     const trailing = {
       ...(cursor ? { cursor } : {}),
+      // A cleared cursor makes the next tick prime from the channel again
+      // rather than waiting behind a message id this deployment will never see.
+      ...(resetCursor ? { cursor: undefined } : {}),
+      ...(resetCursor || cursorAudited ? { cursorCheckedAt: now } : {}),
       ...(replied ? { lastReplyAt: now } : {}),
       ...(typeof error === "string" ? { lastError: error } : {}),
       ...(typeof ok === "boolean" ? { lastPollOk: ok } : {}),
@@ -277,6 +325,7 @@ export const recordPollInternal = internalMutation({
           }
         : {}),
       ...(botIdentity ? { botIdentity } : {}),
+      ...(skipped ? { lastSkipReason: skipped.slice(0, 240), lastSkipAt: now } : {}),
     };
 
     if (row) {
@@ -316,10 +365,20 @@ type PollResult = {
     | "overlap"
     | "primed"
     | "polled"
+    | "cursor-healed"
     | "unreachable"
     | "http-error";
   replied: number;
 };
+
+/**
+ * How often a quiet channel's cursor is proven against the channel.
+ *
+ * An idle tick costs one `?limit=1` read every five minutes instead of one per
+ * tick, and a cursor left behind by a different deployment is still repaired on
+ * the first quiet tick after it goes quiet.
+ */
+const CURSOR_AUDIT_MS = 5 * 60 * 1000;
 
 type InboundResult = {
   reply: string;
@@ -348,8 +407,53 @@ function messageTime(message: DiscordMessage): number {
   }
 }
 
+/**
+ * One Discord message's text, with every raw mention token removed.
+ *
+ * Vecna no longer needs to be tagged, but the mention itself is machine syntax
+ * (`<@1234>`), not something he should read, quote or echo back.
+ */
 function messageText(message: DiscordMessage): string {
-  return String(message.content ?? "").trim();
+  return String(message.content ?? "")
+    .replace(/<@[!&]?\d+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * The channel's newest message id, or null when it cannot be read.
+ *
+ * Used only to audit a cursor that has gone quiet: a cursor stored by a
+ * different deployment (or a future message id) makes `after=` return an empty
+ * page forever, which looks exactly like a dead bridge.
+ */
+async function fetchNewestId(
+  botToken: string,
+  channelId: string,
+): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), POLL_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `${DISCORD_API}/channels/${channelId}/messages?limit=1`,
+      {
+        headers: {
+          Authorization: `Bot ${botToken}`,
+          Accept: "application/json",
+        },
+        signal: controller.signal,
+      },
+    );
+    if (!response.ok) return null;
+    const payload = (await response.json().catch(() => null)) as unknown;
+    if (!Array.isArray(payload) || payload.length === 0) return null;
+    const id = (payload[0] as { id?: unknown })?.id;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** A message Vecna should answer: a real person's, with text. */
@@ -373,12 +477,14 @@ export const pollChannel = internalAction({
       channelId: string;
       cursor: string | null;
       lastPollAt: number | null;
+      cursorCheckedAt: number | null;
     };
 
     if (!config.botToken) {
       await ctx.runMutation(internal.discordBridge.recordPollInternal, {
         error:
           "No Discord bot token. Set DISCORD_BOT_TOKEN on the Convex deployment, or paste it in Master Controls → Vecna → Live listener.",
+        skipped: "poller cannot read the channel: no bot token is configured",
       });
       return { ok: false, reason: "no-token" as const, replied: 0 };
     }
@@ -462,9 +568,20 @@ export const pollChannel = internalAction({
 
     let replied = 0;
     let lastError: string | null = null;
+    let skipped: string | undefined;
 
-    /** Ask Vecna for one message. Returns true when it produced a reply. */
-    const answer = async (message: DiscordMessage): Promise<boolean> => {
+    /** What one message's turn did, so the cursor can move honestly. */
+    type TurnOutcome = "answered" | "duplicate" | "failed";
+
+    /**
+     * Ask Vecna for one message.
+     *
+     * Every human message is answered — there is no mention gate. The claim is
+     * taken before the model call (so an overlapping tick cannot double-answer)
+     * and handed back when the turn fails, so a stalled model costs a retry
+     * instead of the message.
+     */
+    const answer = async (message: DiscordMessage): Promise<TurnOutcome> => {
       const id = message.id ?? "";
       const seen = (await ctx.runMutation(
         internal.discordBridge.markSeenInternal,
@@ -472,19 +589,22 @@ export const pollChannel = internalAction({
       )) as { isNew: boolean };
       // Already handled by an earlier tick, the external relay, or the HTTP
       // route: acknowledge silently instead of posting a second reply.
-      if (!seen.isNew) return false;
+      if (!seen.isNew) return "duplicate";
 
       try {
         await ctx.runAction(internal.vecna.discordInbound, {
           text: messageText(message).slice(0, 1000),
         });
-        return true;
+        return "answered";
       } catch (error) {
         lastError =
           error instanceof Error
             ? `Vecna could not answer message ${id}: ${error.message.slice(0, 120)}`
             : `Vecna could not answer message ${id}.`;
-        return false;
+        await ctx
+          .runMutation(internal.discordBridge.forgetSeenInternal, { messageId: id })
+          .catch(() => undefined);
+        return "failed";
       }
     };
 
@@ -496,7 +616,7 @@ export const pollChannel = internalAction({
         messageTime(lastHuman) > 0 &&
         Date.now() - messageTime(lastHuman) <= PRIME_GRACE_MS
       ) {
-        if (await answer(lastHuman)) replied += 1;
+        if ((await answer(lastHuman)) === "answered") replied += 1;
       }
       await ctx.runMutation(internal.discordBridge.recordPollInternal, {
         cursor: newest ?? undefined,
@@ -504,6 +624,7 @@ export const pollChannel = internalAction({
         ok: true,
         replied,
         ...(received ? { lastMessage: received } : {}),
+        ...(skipped ? { skipped } : {}),
       });
       return {
         ok: true,
@@ -512,19 +633,68 @@ export const pollChannel = internalAction({
       };
     }
 
+    const existingCursor = config.cursor;
+
+    // A quiet channel still deserves a check: if `after=` keeps returning an
+    // empty page the cursor may simply be ahead of the channel (left by another
+    // deployment), and the listener would stay silent forever.
+    if (ordered.length === 0) {
+      const auditedRecently =
+        config.cursorCheckedAt !== null &&
+        Date.now() - config.cursorCheckedAt < CURSOR_AUDIT_MS;
+      if (!auditedRecently) {
+        const newestId = await fetchNewestId(config.botToken, config.channelId);
+        if (newestId && snowflakeValue(newestId) < snowflakeValue(existingCursor)) {
+          await ctx.runMutation(internal.discordBridge.recordPollInternal, {
+            resetCursor: true,
+            ok: true,
+            skipped: `cursor ${existingCursor} was ahead of the channel's newest message ${newestId}; rewound`,
+          });
+          return { ok: true, reason: "cursor-healed" as const, replied: 0 };
+        }
+        await ctx.runMutation(internal.discordBridge.recordPollInternal, {
+          cursorAudited: true,
+          ok: true,
+        });
+      }
+      return { ok: true, reason: "polled" as const, replied: 0 };
+    }
+
+    // The cursor only moves past what was actually handled. A failed turn stops
+    // the walk where it is, so the next tick starts on the same message.
+    let cursorAfter: string = existingCursor;
     for (const message of ordered) {
+      const id = message.id ?? "";
       // Never answer a bot or a webhook: Vecna posts through a webhook, so this
       // is also the loop guard that stops it replying to itself.
-      if (!isHuman(message)) continue;
-      if (await answer(message)) replied += 1;
+      if (!isHuman(message)) {
+        skipped = messageText(message) === ""
+          ? `message ${id} had no text (system pin/join event)`
+          : `message ${id} was a bot/webhook echo and was ignored`;
+        if (id) cursorAfter = id;
+        continue;
+      }
+
+      const outcome = await answer(message);
+      if (outcome === "failed") {
+        skipped = `message ${id} failed to answer; retrying on the next tick`;
+        break;
+      }
+      if (outcome === "duplicate") {
+        skipped = `message ${id} was already answered (deduplicated)`;
+      } else {
+        replied += 1;
+      }
+      if (id) cursorAfter = id;
     }
 
     await ctx.runMutation(internal.discordBridge.recordPollInternal, {
-      ...(newest ? { cursor: newest } : {}),
+      cursor: cursorAfter,
       error: lastError,
       ok: true,
       replied,
       ...(received ? { lastMessage: received } : {}),
+      ...(skipped ? { skipped } : {}),
     });
 
     return { ok: true, reason: "polled" as const, replied };
@@ -689,6 +859,52 @@ function relaySnapshot(
   };
 }
 
+/** Three missed ticks at the 10-second cadence still counts as alive. */
+export const POLLER_STALE_MS = 45_000;
+
+/**
+ * The cron poller's own liveness, on one line.
+ *
+ * "The channel is quiet" and "nothing is polling" look identical from outside,
+ * so the console gets both facts separately: when the tick last ran, whether it
+ * succeeded, the cursor it is holding, and the last thing it decided to skip.
+ */
+function pollerSnapshot(
+  row: {
+    cursor?: string;
+    cursorCheckedAt?: number;
+    lastPollAt?: number;
+    lastPollOk?: boolean;
+    lastReplyAt?: number;
+    lastMessageAt?: number;
+    lastMessageText?: string;
+    lastSkipReason?: string;
+    lastSkipAt?: number;
+    lastError?: string;
+  } | null,
+  source: "env" | "saved" | "none",
+) {
+  const lastPollAt = row?.lastPollAt ?? null;
+  return {
+    armed: source !== "none",
+    tokenSource: source,
+    intervalSeconds: 10,
+    online: lastPollAt !== null && Date.now() - lastPollAt < POLLER_STALE_MS,
+    staleAfterMs: POLLER_STALE_MS,
+    lastPollAt,
+    ageMs: lastPollAt !== null ? Date.now() - lastPollAt : null,
+    lastPollOk: row?.lastPollOk ?? null,
+    lastReplyAt: row?.lastReplyAt ?? null,
+    lastMessageAt: row?.lastMessageAt ?? null,
+    lastMessageText: row?.lastMessageText ?? null,
+    lastSkipReason: row?.lastSkipReason ?? null,
+    lastSkipAt: row?.lastSkipAt ?? null,
+    cursor: row?.cursor ?? null,
+    cursorCheckedAt: row?.cursorCheckedAt ?? null,
+    lastError: row?.lastError ?? null,
+  };
+}
+
 /**
  * Listener status for Master Controls. Never returns the token in full.
  *
@@ -715,10 +931,14 @@ export const bridgeStatus = query({
       lastMessageAt: null,
       lastMessageText: null,
       botIdentity: null,
+      lastSkipReason: null,
+      lastSkipAt: null,
+      cursorCheckedAt: null,
       endpoint: inboundEndpoint(),
       healthEndpoint: `${siteOrigin()}${RELAY_HEALTH_PATH}`,
       outboundWebhook: "compiled" as const,
       pollIntervalSeconds: 10,
+      poller: pollerSnapshot(null, "none"),
       relay: relaySnapshot(null),
     };
     const userId = await getAuthUserId(ctx);
@@ -733,6 +953,7 @@ export const bridgeStatus = query({
     const envToken = (process.env.DISCORD_BOT_TOKEN ?? "").trim();
     const savedToken = (row?.botToken ?? "").trim();
     const token = envToken || savedToken;
+
 
     return {
       allowed: true,
@@ -749,6 +970,9 @@ export const bridgeStatus = query({
       lastMessageAt: row?.lastMessageAt ?? null,
       lastMessageText: row?.lastMessageText ?? null,
       botIdentity: row?.botIdentity ?? null,
+      lastSkipReason: row?.lastSkipReason ?? null,
+      lastSkipAt: row?.lastSkipAt ?? null,
+      cursorCheckedAt: row?.cursorCheckedAt ?? null,
       // Inbound address a relay or bot posts to, and the outbound webhook that
       // posts Vecna's replies. Both are shown so the two halves are never
       // confused when one of them is silent.
@@ -758,6 +982,9 @@ export const bridgeStatus = query({
         ? ("override" as const)
         : ("compiled" as const),
       pollIntervalSeconds: 10,
+      // Whether the cron itself is alive right now, on its own line, so a dead
+      // poller is never confused with a quiet channel.
+      poller: pollerSnapshot(row, envToken ? "env" : savedToken ? "saved" : "none"),
       // The long-running relay process (if one is deployed). A stale heartbeat
       // is the difference between "the poller is the only listener" and "the
       // fast listener dropped offline again".

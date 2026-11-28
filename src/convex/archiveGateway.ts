@@ -205,43 +205,152 @@ export interface DiscordEmbed {
   timestamp?: string;
 }
 
+/** Discord's hard cap on one webhook message's `content`. */
+const DISCORD_CONTENT_LIMIT = 1900;
+/** Embed description cap is 4096; stay under it so nothing is dropped. */
+const DISCORD_EMBED_DESCRIPTION_LIMIT = 4000;
+/** Attempts per webhook message before giving up (429/5xx only). */
+const DISCORD_POST_ATTEMPTS = 3;
+
+/**
+ * Split a long body on a paragraph or word boundary.
+ *
+ * A researched answer can easily pass Discord's 2000-character ceiling, and an
+ * over-long body is rejected outright with `400 Invalid Form Body` — which used
+ * to read as "the bridge is dead". Cutting at a newline or space keeps every
+ * word intact and lets the whole answer through as ordered messages.
+ */
+function chunkDiscordContent(text: string, limit = DISCORD_CONTENT_LIMIT): string[] {
+  const value = text.trim();
+  if (!value) return [];
+  const chunks: string[] = [];
+  let rest = value;
+  while (rest.length > limit) {
+    let cut = rest.lastIndexOf("\n", limit);
+    if (cut < limit * 0.5) cut = rest.lastIndexOf(" ", limit);
+    if (cut < limit * 0.5) cut = limit;
+    chunks.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+
+/** Wait Discord asked for, in milliseconds, from the header or the JSON body. */
+function retryAfterMs(response: Response, raw: string): number {
+  const header = Number(response.headers.get("retry-after") ?? "");
+  let seconds = Number.isFinite(header) && header > 0 ? header : 0;
+  if (!seconds) {
+    try {
+      const parsed = JSON.parse(raw) as { retry_after?: number };
+      const value = Number(parsed?.retry_after ?? 0);
+      if (Number.isFinite(value) && value > 0) seconds = value;
+    } catch {
+      /* not JSON */
+    }
+  }
+  // Bounded: a reply must never hang the poller or a turn on a long cool-down.
+  return Math.min(5_000, Math.max(750, seconds * 1_000));
+}
+
+/** One webhook body, with rate-limit and server-error retries. */
+async function postWebhook(
+  body: Record<string, unknown>,
+): Promise<{ ok: boolean; message: string }> {
+  let lastMessage = "Discord could not be reached from the server.";
+  for (let attempt = 1; attempt <= DISCORD_POST_ATTEMPTS; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch(webhookUrl(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch {
+      lastMessage = "Discord could not be reached from the server.";
+      if (attempt >= DISCORD_POST_ATTEMPTS) break;
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+      continue;
+    }
+
+    if (response.status === 204 || response.ok) {
+      return { ok: true, message: "Posted to Discord." };
+    }
+
+    const raw = (await response.text().catch(() => "")).slice(0, 400);
+    const detail = raw.replace(/\s+/g, " ").slice(0, 200);
+    const retryable = response.status === 429 || response.status >= 500;
+
+    if (response.status === 404 || response.status === 401) {
+      return {
+        ok: false,
+        message:
+          "The vecna Discord webhook was refused. Regenerate or replace its URL.",
+      };
+    }
+
+    lastMessage = `Discord rejected the message (HTTP ${response.status})${detail ? ` — ${detail}` : "."}`;
+    // 429 is normal traffic, not a fault: wait what Discord asked, then resend
+    // the same body instead of dropping Vecna's reply.
+    if (!retryable || attempt >= DISCORD_POST_ATTEMPTS) break;
+    await new Promise((resolve) =>
+      setTimeout(resolve, retryAfterMs(response, raw)),
+    );
+  }
+  return { ok: false, message: lastMessage };
+}
+
 /**
  * Post to the `vecna` channel.
  *
  * `allowed_mentions: { parse: [] }` is required: Vecna echoes Master Owner text,
  * and a message containing `@everyone` must not ping the whole server.
+ *
+ * Long bodies are chunked instead of sliced, embeds are clamped to Discord's
+ * per-field limits, and a 429 is retried after Discord's own `retry_after` so a
+ * busy channel never silently loses a researched answer.
  */
 export async function sendDiscord(
   content: string,
   embeds: DiscordEmbed[] = [],
 ): Promise<{ ok: boolean; message: string }> {
   if (!webhookUrl()) return { ok: false, message: "No Discord webhook configured." };
-  try {
-    const response = await fetch(webhookUrl(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        content: content.slice(0, 1900),
-        embeds: embeds.slice(0, 4),
+
+  const safeEmbeds = embeds.slice(0, 4).map((embed) => ({
+    ...embed,
+    title: embed.title.slice(0, 256),
+    description: embed.description.slice(0, DISCORD_EMBED_DESCRIPTION_LIMIT),
+    ...(embed.fields
+      ? {
+          fields: embed.fields.slice(0, 25).map((field) => ({
+            ...field,
+            name: field.name.slice(0, 256),
+            value: field.value.slice(0, 1024),
+          })),
+        }
+      : {}),
+    ...(embed.footer ? { footer: { text: embed.footer.text.slice(0, 2048) } } : {}),
+  }));
+
+  const pieces = chunkDiscordContent(content);
+  const payloads = pieces.length > 0
+    ? pieces.map((piece, index) => ({
+        content: piece,
+        // The embeds ride with the last piece so the channel still reads as one
+        // block: text first, then Vecna's card.
+        embeds: index === pieces.length - 1 ? safeEmbeds : [],
         allowed_mentions: { parse: [] },
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (response.status === 204 || response.ok) {
-      return { ok: true, message: "Posted to Discord." };
-    }
-    const detail = (await response.text().catch(() => "")).slice(0, 200);
-    return {
-      ok: false,
-      message:
-        response.status === 404 || response.status === 401
-          ? "The vecna Discord webhook was refused. Regenerate or replace its URL."
-          : `Discord rejected the message (HTTP ${response.status})${detail ? "" : "."}`,
-    };
-  } catch {
-    return {
-      ok: false,
-      message: "Discord could not be reached from the server.",
-    };
+      }))
+    : [{ content: "", embeds: safeEmbeds, allowed_mentions: { parse: [] } }];
+
+  for (const payload of payloads) {
+    const result = await postWebhook(payload as Record<string, unknown>);
+    if (!result.ok) return result;
   }
+
+  return {
+    ok: true,
+    message: pieces.length > 1 ? `Posted to Discord in ${pieces.length} parts.` : "Posted to Discord.",
+  };
 }

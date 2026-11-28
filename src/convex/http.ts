@@ -5,7 +5,11 @@ import { streamAi, streamPreflight } from "./aiStudio";
 import { gameMove, gameMovePreflight } from "./game404";
 import { sendDiscord } from "./archiveGateway";
 import { auth } from "./auth";
-import { RELAY_HEALTH_PATH, RELAY_STALE_MS } from "./discordBridge";
+import {
+  POLLER_STALE_MS,
+  RELAY_HEALTH_PATH,
+  RELAY_STALE_MS,
+} from "./discordBridge";
 
 const http = httpRouter();
 
@@ -121,6 +125,10 @@ http.route({
       lastMessageAt: number | null;
       lastMessageText: string | null;
       botIdentity: string | null;
+      lastSkipReason: string | null;
+      lastSkipAt: number | null;
+      cursor: string | null;
+      cursorCheckedAt: number | null;
       relayState: string | null;
       relayTransport: string | null;
       relayConnectedAt: number | null;
@@ -138,12 +146,22 @@ http.route({
       service: "vecna-discord-bridge",
       endpoint: `${origin}/discord/vecna`,
       channelId: config.channelId,
+      // The cron poller's own liveness. `online: false` here is a real fault
+      // (the schedule is 10 seconds); `armed: false` is the missing credential.
       poller: {
         armed: config.botToken.length > 0,
         intervalSeconds: 10,
         tokenSource: config.source,
+        online:
+          config.lastPollAt !== null &&
+          Date.now() - config.lastPollAt < POLLER_STALE_MS,
+        ageMs:
+          config.lastPollAt !== null ? Date.now() - config.lastPollAt : null,
+        staleAfterMs: POLLER_STALE_MS,
         lastPollAt: config.lastPollAt,
         lastPollOk: config.lastPollOk,
+        cursor: config.cursor,
+        cursorCheckedAt: config.cursorCheckedAt,
       },
       // The optional long-running relay. `online: false` is not an error: the
       // cron above answers the channel on its own, just without a live socket.
@@ -172,6 +190,9 @@ http.route({
       lastMessageAt: config.lastMessageAt,
       lastMessageText: config.lastMessageText,
       botIdentity: config.botIdentity,
+      lastSkipReason: config.lastSkipReason,
+      lastSkipAt: config.lastSkipAt,
+      mentionGate: "none",
       lastError: config.lastError,
       hint:
         config.botToken.length > 0
