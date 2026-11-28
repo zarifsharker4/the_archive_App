@@ -866,6 +866,12 @@ const schema = defineSchema(
       lastPollAt: v.optional(v.number()),
       lastReplyAt: v.optional(v.number()),
       lastError: v.optional(v.string()),
+
+      // Safety budget for bridge turns that could not prove a shared key (see
+      // `claimRelayTurnInternal`). A rolling hourly cap keeps a stale relay key
+      // from silencing the channel while still bounding credit use.
+      relayTurns: v.optional(v.number()),
+      relayWindowAt: v.optional(v.number()),
     }).index("by_key", ["key"]),
 
     // One row per Discord message the bridge has already handled. The poller

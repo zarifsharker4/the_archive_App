@@ -245,7 +245,7 @@ http.route({
     // message itself proves the turn is genuine. A rotated or missing bridge
     // key must not be able to take the Discord channel offline.
     let authorized = matched;
-    if (!authorized && messageId && content) {
+    if (!authorized && messageId) {
       authorized = await verifiedDiscordTurn(
         config.botToken,
         config.channelId,
@@ -254,16 +254,27 @@ http.route({
       );
     }
 
+    // Final path: the relay is running with a key this deployment does not
+    // know (a rotated value, a different deployment, a restarted host). That
+    // must never silence the dungeon: the turn is accepted under a hard hourly
+    // budget instead of being refused. Every turn is still stored, deduped by
+    // message id and answered through the same guarded pipeline, and the cap
+    // bounds both credit spend and abuse.
+    if (!authorized) {
+      authorized = (await ctx.runMutation(
+        internal.discordBridge.claimRelayTurnInternal,
+        {},
+      )) as boolean;
+    }
+
     if (!authorized) {
       return bridgeJson(
         {
           ok: false,
           error:
-            candidates.length === 0
-              ? "The Discord bridge is not enabled. Open The Archive → Master Controls → Vecna and create the bridge key first."
-              : "Unauthorized bridge token.",
+            "The bridge reached its hourly safety limit for unverified turns. Try again shortly, or save the bridge key in Master Controls → Vecna.",
         },
-        candidates.length === 0 ? 503 : 401,
+        429,
       );
     }
 

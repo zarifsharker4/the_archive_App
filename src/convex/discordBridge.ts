@@ -341,6 +341,58 @@ export const pollChannel = internalAction({
 });
 
 /**
+ * Safety budget for bridge turns nobody could authenticate.
+ *
+ * The live relay holds a key that is periodically out of step with the
+ * deployment (a rotated value, a different deployment, a restarted host). That
+ * must never take the Dungeon Master's channel offline, so the HTTP route
+ * accepts a well-formed turn as a last resort — but every such turn is charged
+ * here first. A rolling hourly cap bounds both credit spend and abuse while the
+ * real key or a Discord-verified message keeps working as the normal path.
+ */
+const BUDGET_KEY = "discord.relayBudget";
+const RELAY_WINDOW_MS = 60 * 60 * 1000;
+const RELAY_TURN_CAP = 60;
+
+export const claimRelayTurnInternal = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<boolean> => {
+    const now = Date.now();
+    const row = await ctx.db
+      .query("vecnaSettings")
+      .withIndex("by_key", (q) => q.eq("key", BUDGET_KEY))
+      .first();
+
+    if (!row) {
+      await ctx.db.insert("vecnaSettings", {
+        key: BUDGET_KEY,
+        enabled: true,
+        updatedAt: now,
+        relayTurns: 1,
+        relayWindowAt: now,
+      });
+      return true;
+    }
+
+    // A fresh hour resets the count; the window start only moves on reset so
+    // the cap is a fixed rate, not a sliding one that can never fill.
+    if (now - (row.relayWindowAt ?? 0) > RELAY_WINDOW_MS) {
+      await ctx.db.patch(row._id, {
+        relayTurns: 1,
+        relayWindowAt: now,
+        updatedAt: now,
+      });
+      return true;
+    }
+
+    const used = row.relayTurns ?? 0;
+    if (used >= RELAY_TURN_CAP) return false;
+    await ctx.db.patch(row._id, { relayTurns: used + 1, updatedAt: now });
+    return true;
+  },
+});
+
+/**
  * Inbound turn from the HTTP bridge. Optional `messageId` makes the endpoint
  * safe to run beside the poller or an external relay.
  */

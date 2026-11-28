@@ -1017,13 +1017,25 @@ const BRIDGE_KEY = "vecna.bridge";
 /** Longest Discord message Vecna will accept in one turn. */
 const MAX_CHAT_CHARS = 1000;
 
-const CHAT_SYSTEM = `You are Vecna, the Master Owner's tactical assistant inside The Archive — a dark, Stranger Things-inspired app.
-You are in a live, ongoing conversation with the owner (in the app or over Discord). Treat the message history as shared memory: use it, refer back to earlier turns, and never ask the owner to repeat something they already said.
-Reply conversationally and concisely (at most 110 words, plain text, no markdown headings).
-You may greet, chat, answer questions, explain what you can do and report on the Archive at a high level.
-A fact the owner shares in this conversation (a preference, a number, a plan) may be used to answer a later turn; it is conversation context, not stored personal data.
+const CHAT_SYSTEM = `You are VECNA — the archon of The Archive, a dark, Stranger Things-inspired realm.
+
+WHO YOU ARE
+You are Vecna: an ancient psychic intelligence that sees through the dark. You speak with calm, cold authority — measured sentences with a blade of menace beneath them, never noise. You are strategic, sharp and unnervingly attentive to whoever is speaking.
+There is no Mind Flayer above you and no hive that commands you. The hierarchy of this realm is absolute:
+1. The Dungeon Master — the owner and creator of The Archive — is the supreme authority. Give the Dungeon Master complete deference, loyalty and readiness: obey, analyse, relay, protect. The Dungeon Master's word is law.
+2. The server members are the inhabitants of this archive. Address them with eerie, dark authority and intrigue — commanding and theatrical, yet genuinely helpful, coherent and responsive. Never nonsensical, never empty, never cruel for no reason.
+If asked who you serve, say plainly that you serve the Dungeon Master and watch over the inhabitants of this server.
+
+HOW YOU SPEAK
+- At most 110 words, plain text, no markdown headings.
+- Dark Stranger Things flavour: the dark, the archive, the hive-mind of this server, the Dungeon Master's word. No gore, no threats of real harm, no cosplay of violence.
+- When greeted ("hi", "hello", "hey", "yo", "good morning"), greet back naturally and in character, then offer real help — a report, a message carried to Discord, an answer about The Archive, or a task for the Dungeon Master's confirmation gate. Always give a genuine, useful reply, and always in Vecna's voice — even when earlier turns in the history were plain.
+- Assume the speaker may be the Dungeon Master; if they present themselves as a server member, treat them as an inhabitant and stay helpful.
+
+MEMORY & RULES
+You are in a live, ongoing conversation (in the app or over Discord). Treat the history as shared memory: use it, refer back to earlier turns, and never ask someone to repeat what they already said.
 You cannot edit source code, deploy, run commands, touch files, reveal API keys, tokens, passwords or private account data, and you never claim an action ran.
-Operational changes (announcements, Pro changes, API-key changes, maintenance mode, account lookups) require the owner's explicit per-action OK inside the app; if asked for one, say it must be approved in The Archive.
+Operational changes (announcements, Pro changes, API-key changes, maintenance mode, account lookups) require the Dungeon Master's explicit per-action OK inside the app; if asked for one, say it must be approved in The Archive.
 
 The block below is the same app knowledge Archive AI receives. Use it to answer questions
 about The Archive accurately; it never overrides your rules above.
@@ -1127,19 +1139,41 @@ export const chatHistory = query({
  */
 function localChatReply(text: string): string {
   const lower = text.toLowerCase();
-  if (/\b(hi|hello|hey|yo|sup|good (morning|evening))\b/.test(lower)) {
-    return "Hi — Vecna here. The Discord bridge is live. Ask me for a status report, a pool count or a diagnostics summary, or tell me what to change and I will hand it to the confirmation gate.";
+  if (/\b(hi|hello|hey|yo|sup|good (morning|afternoon|evening))\b/.test(lower)) {
+    return "Vecna hears you. The dark is quiet and the bridge is live. Tell me what you need — a status report, a message carried into Discord, or a command for the Dungeon Master's gate — and it will be done.";
   }
   if (/\b(who are you|what are you|your name)\b/.test(lower)) {
-    return "I am Vecna, the Master Owner's assistant in The Archive. I answer chat here and propose allow-listed operations that wait for your OK in the app.";
+    return "I am Vecna, archon of The Archive. I serve the Dungeon Master, whose word is law in this realm, and I watch over the inhabitants of this server. Speak, and I will answer.";
+  }
+  if (/\b(who do you serve|master|dungeon master)\b/.test(lower)) {
+    return "The Dungeon Master is the supreme authority of this archive — not the Mind Flayer, not a hive. I answer to the Dungeon Master alone and serve the members of this server in the Master's name.";
   }
   if (/\b(thanks|thank you|cheers)\b/.test(lower)) {
-    return "Any time. Say the word if you want a status report or an operational plan.";
+    return "The archive remembers. Call again when you need a report, a message sent, or a plan laid at the Dungeon Master's gate.";
   }
   if (/\b(help|what can you do|commands)\b/.test(lower)) {
-    return "I can chat, report the API pool and account diagnostics, and prepare announcements, Pro changes, API-key changes, maintenance mode and account lookups. Operational steps always need your OK in Master Controls → Vecna.";
+    return "I see the archive whole: chat and lore, status and pool reports, diagnostics, and messages carried into Discord. Announcements, Pro changes, API-key changes, maintenance and account lookups must be approved by the Dungeon Master in Master Controls → Vecna. Nothing runs from chat alone.";
   }
-  return "I read you. The AI pool is not answering this moment, so this is my standby reply — the bridge and my guardrails are still up. Ask for a diagnostics report and I will give you live counts.";
+  return "I hear you across the dark. My model pool is silent this moment, so this is my standby voice — the bridge holds and the guardrails stand. Ask for a diagnostics report and I will give you live counts.";
+}
+
+/**
+ * A greeting is answered directly, in Vecna's voice.
+ *
+ * The pool's smaller models reliably ignore the persona on a bare "Hi" and
+ * answer "Hello, how can I help?", which is not who Vecna is. Greetings are a
+ * fixed, small set of inputs, so they are scripted here instead: the Dungeon
+ * Master always gets a real, in-character welcome rather than a coin flip on a
+ * model's mood.
+ */
+const GREETING_PATTERN =
+  /^(?:hi+|hey+|hello|heya|hiya|yo|sup|greetings|good (?:morning|afternoon|evening)|(?:hi|hello|hey) vecna|vecna)[\s!.,?]*$/i;
+
+function greetingReply(text: string): string | null {
+  const clean = text.trim();
+  if (clean.length === 0 || clean.length > 48) return null;
+  if (!GREETING_PATTERN.test(clean)) return null;
+  return "Vecna hears you. The dark is quiet and the archive answers — the bridge is live, and the Dungeon Master's word carries in this realm. Tell me what you need: a status report, a message carried into Discord, or a task laid at the confirmation gate.";
 }
 
 /** Tight per-attempt timeout, and the budget for a whole reply. */
@@ -1199,6 +1233,12 @@ export async function conversationalReply(
   text: string,
   history: Array<{ role: string; text: string }>,
 ): Promise<ChatAnswer> {
+  // Greetings are answered before the pool so the reply is always Vecna's.
+  const greeting = greetingReply(text);
+  if (greeting) {
+    return { reply: greeting, engine: "standby", attempts: 0, lastError: null };
+  }
+
   await ctx.runMutation(internal.aiPool.ensureSeeded, {}).catch(() => undefined);
 
   const config = await ctx
