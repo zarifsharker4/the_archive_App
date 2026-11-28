@@ -93,7 +93,7 @@ function startHeartbeat(intervalMs) {
 }
 
 /** One free-text turn against Vecna; the endpoint posts the reply to Discord. */
-async function forwardToVecna(content) {
+async function forwardToVecna(content, messageId) {
   const started = Date.now();
   try {
     const response = await fetch(BRIDGE_URL, {
@@ -102,7 +102,10 @@ async function forwardToVecna(content) {
         "Content-Type": "application/json",
         "x-vecna-token": BRIDGE_TOKEN,
       },
-      body: JSON.stringify({ content }),
+      // `messageId` lets the endpoint dedupe: the built-in Convex listener may
+      // already have answered this message, in which case it is acknowledged
+      // instead of answered twice.
+      body: JSON.stringify({ content, ...(messageId ? { messageId } : {}) }),
     });
 
     const body = await response.json().catch(() => null);
@@ -133,7 +136,7 @@ function handleMessage(message) {
   if (!content) return;
 
   log(`Discord → Vecna (${content.length} chars) from ${message.author?.username ?? "unknown"}.`);
-  void forwardToVecna(content);
+  void forwardToVecna(content, message.id);
 }
 
 function identify() {

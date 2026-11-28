@@ -47,4 +47,19 @@ crons.hourly(
   internal.forums.purgeThursdayState,
 );
 
+/**
+ * Discord → Vecna live listener.
+ *
+ * A serverless deployment cannot hold Discord's Gateway WebSocket open, so the
+ * bridge polls the channel instead: every 10 seconds it reads messages newer
+ * than the stored cursor, skips bots/webhooks, dedupes by message id and asks
+ * Vecna for a reply. Sub-10-second round trips, no extra host to run, and the
+ * cursor means a missed tick is simply caught on the next one.
+ */
+crons.interval(
+  "poll the vecna discord channel",
+  { seconds: 10 },
+  internal.discordBridge.pollChannel,
+);
+
 export default crons;

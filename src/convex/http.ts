@@ -141,10 +141,24 @@ http.route({
       );
     }
 
+    // An optional Discord message id makes this route safe to run beside the
+    // built-in polling listener (or an external relay): a message that has
+    // already been answered is acknowledged instead of answered twice.
+    const messageId =
+      typeof payload.messageId === "string"
+        ? payload.messageId
+        : typeof payload.id === "string"
+          ? payload.id
+          : undefined;
+
     try {
-      const result = (await ctx.runAction(internal.vecna.discordInbound, {
-        text: content.slice(0, 1000),
-      })) as { reply: string; delivered: boolean; operational: boolean };
+      const result = (await ctx.runAction(
+        internal.discordBridge.discordInboundGuarded,
+        {
+          text: content.slice(0, 1000),
+          ...(messageId ? { messageId } : {}),
+        },
+      )) as { reply: string; delivered: boolean; operational: boolean };
       return bridgeJson({ ok: true, ...result });
     } catch (error) {
       return bridgeJson(

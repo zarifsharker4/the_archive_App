@@ -854,7 +854,29 @@ const schema = defineSchema(
       // Shared secret for the inbound Discord bridge (see `http.ts`). Stored
       // server-side and shown only to the Master Owner.
       bridgeToken: v.optional(v.string()),
+
+      // ── Live Discord listener (see `discordBridge.ts`) ───────────────
+      // The bot token is write-only: pasted once in Master Controls, then
+      // read by the polling cron and never returned to a browser. The cursor
+      // is the newest Discord message id already handled, so a restart never
+      // re-answers old messages.
+      botToken: v.optional(v.string()),
+      channelId: v.optional(v.string()),
+      cursor: v.optional(v.string()),
+      lastPollAt: v.optional(v.number()),
+      lastReplyAt: v.optional(v.number()),
+      lastError: v.optional(v.string()),
     }).index("by_key", ["key"]),
+
+    // One row per Discord message the bridge has already handled. The poller
+    // and the optional external relay both check this, so an overlapping tick
+    // (or both running at once) can never post the same reply twice.
+    discordSeen: defineTable({
+      messageId: v.string(),
+      at: v.number(),
+    })
+      .index("by_messageId", ["messageId"])
+      .index("by_at", ["at"]),
 
     // Vecna's conversational thread: chat from the app and from the Discord
     // bridge, kept so replies carry context and both surfaces show one thread.

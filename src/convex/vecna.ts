@@ -1050,6 +1050,28 @@ export const recentChatInternal = internalQuery({
   },
 });
 
+/**
+ * Cerebro console access: the Dungeon Master and Co-Owner accounts only.
+ *
+ * Mirrors `tierOf` in `referrals.ts`: the canonical master handles pass through
+ * `isOwnerTag`, and a promoted Co-Owner carries `isSecondaryOwner` (or the
+ * `secondary_owner` role). Members, Pro accounts and guests never match, so the
+ * Vecna thread stays restricted to the two authority tiers.
+ */
+export function isCerebroStakeholder(
+  user:
+    | { tag?: string; isSecondaryOwner?: boolean; role?: string }
+    | null
+    | undefined,
+): boolean {
+  if (!user) return false;
+  return (
+    isOwnerTag(user.tag) ||
+    !!user.isSecondaryOwner ||
+    user.role === "secondary_owner"
+  );
+}
+
 /** The drawer reads the same thread the Discord channel sees. */
 export const chatHistory = query({
   args: {},
@@ -1057,7 +1079,7 @@ export const chatHistory = query({
     const userId = await getAuthUserId(ctx);
     if (!userId) return [];
     const user = await ctx.db.get(userId);
-    if (!user || !isOwnerTag(user.tag)) return [];
+    if (!user || !isCerebroStakeholder(user)) return [];
     const rows = await ctx.db
       .query("vecnaChat")
       .withIndex("by_createdAt")
@@ -1372,12 +1394,19 @@ async function respondTo(
   return { reply, delivered: delivery.ok, operational, engine, attempts, lastError };
 }
 
-/** In-app conversational turn (Master Owner only). */
+/** In-app conversational turn (Dungeon Master and Co-Owner accounts). */
 export const chat = action({
   args: { text: v.string() },
   handler: async (ctx, { text }) => {
-    const owner = await ctx.runQuery(internal.vecna.ownerCheckInternal, {});
-    if (!owner.isOwner) throw new ConvexError("Only the Master Owner can chat with Vecna.");
+    const access = await ctx.runQuery(
+      internal.discordBridge.cerebroAccessInternal,
+      {},
+    );
+    if (!access.allowed) {
+      throw new ConvexError(
+        "Only the Dungeon Master or a Co-Owner can chat with Vecna.",
+      );
+    }
     return await respondTo(ctx, text, "app");
   },
 });

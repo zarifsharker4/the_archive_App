@@ -1,8 +1,17 @@
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/convex/_generated/api";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { Copy, Eye, Loader2, MessageSquare, Plug, ShieldCheck } from "lucide-react";
+import {
+  Copy,
+  Eye,
+  Loader2,
+  MessageSquare,
+  Plug,
+  Radio,
+  ShieldCheck,
+} from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -24,7 +33,11 @@ export function VecnaControlCard() {
   const setEnabled = useMutation(api.vecna.setEnabled);
   const testBridge = useAction(api.vecna.testDiscordBridge);
   const ensureBridge = useMutation(api.vecna.ensureBridge);
+  const listener = useQuery(api.discordBridge.bridgeStatus);
+  const saveBotToken = useMutation(api.discordBridge.setBotToken);
+  const syncNow = useAction(api.discordBridge.syncNow);
   const [busy, setBusy] = useState<string | null>(null);
+  const [tokenDraft, setTokenDraft] = useState("");
   const [bridge, setBridge] = useState<{ token: string; endpoint: string } | null>(
     null,
   );
@@ -70,6 +83,47 @@ export function VecnaControlCard() {
       toast.success(`${label} copied.`);
     } catch {
       toast.error("Copy failed — select the value and copy it manually.");
+    }
+  };
+
+  const saveListener = async () => {
+    if (busy) return;
+    setBusy("token");
+    try {
+      const result = await saveBotToken({ botToken: tokenDraft });
+      setTokenDraft("");
+      toast.success(
+        result.saved
+          ? "Bot token saved — the listener picks it up within 10 seconds."
+          : "Bot token cleared.",
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not save the bot token.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sync = async () => {
+    if (busy) return;
+    setBusy("sync");
+    try {
+      const result = await syncNow({});
+      toast.success(
+        result.reason === "no-token"
+          ? "No bot token yet — paste it below and save."
+          : result.reason === "primed"
+            ? "Listener primed. Send a message in the channel to test it."
+            : `${result.replied ?? 0} message(s) answered.`,
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "The Discord sync failed.",
+      );
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -233,6 +287,91 @@ export function VecnaControlCard() {
             </p>
           </div>
         ) : null}
+      </div>
+
+      {/* ── Live listener ────────────────────────────────────────────── */}
+      <div className="mt-3 rounded-xl border border-border/70 bg-card/40 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
+            <Radio className="size-3.5 text-primary" />
+            Live listener
+          </p>
+          <span className="flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider">
+            <span
+              className={`size-1.5 rounded-full ${
+                listener?.configured ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
+            {listener?.configured ? "armed" : "needs token"}
+          </span>
+        </div>
+        <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+          Every message in the Vecna channel is read within ten seconds and
+          answered through the OpenRouter pool. Replies land here in Cerebro at
+          the same moment.
+        </p>
+        <p className="mt-1 break-all font-mono text-[9px] leading-4 text-muted-foreground">
+          channel · {listener?.channelId ?? "—"}
+          {listener?.configured
+            ? ` · token ${listener.tokenHint ?? "set"} (${listener.source})`
+            : " · no bot token"}
+        </p>
+        {listener?.lastError ? (
+          <p className="mt-1 rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1 text-[10px] leading-4 text-red-300">
+            {listener.lastError}
+          </p>
+        ) : (
+          <p className="mt-1 font-mono text-[9px] text-muted-foreground">
+            last poll ·{" "}
+            {listener?.lastPollAt
+              ? new Date(listener.lastPollAt).toLocaleTimeString()
+              : "never"}
+            {listener?.lastReplyAt
+              ? ` · last reply ${new Date(listener.lastReplyAt).toLocaleTimeString()}`
+              : ""}
+          </p>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <Input
+            type="password"
+            autoComplete="off"
+            value={tokenDraft}
+            onChange={(event) => setTokenDraft(event.target.value)}
+            placeholder="Paste the Discord bot token"
+            aria-label="Discord bot token"
+            className="h-8 min-w-0 flex-1 font-mono text-[11px]"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => void saveListener()}
+            className="h-8 cursor-pointer px-2 text-[11px]"
+          >
+            {busy === "token" ? <Loader2 className="size-3 animate-spin" /> : null}
+            Save
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => void sync()}
+            className="h-8 cursor-pointer gap-1.5 px-2 text-[11px]"
+          >
+            {busy === "sync" ? (
+              <Loader2 className="size-3 animate-spin" />
+            ) : (
+              <Radio className="size-3" />
+            )}
+            Sync now
+          </Button>
+        </div>
+        <p className="mt-1 font-mono text-[9px] leading-4 text-muted-foreground">
+          The token is stored server-side and never shown again. It can also be
+          set as DISCORD_BOT_TOKEN on the Convex deployment.
+        </p>
       </div>
     </section>
   );
