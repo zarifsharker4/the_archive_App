@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { streamAi, streamPreflight } from "./aiStudio";
 import { gameMove, gameMovePreflight } from "./game404";
+import { sendDiscord } from "./archiveGateway";
 import { auth } from "./auth";
 
 const http = httpRouter();
@@ -288,16 +289,31 @@ http.route({
       )) as { reply: string; delivered: boolean; operational: boolean };
       return bridgeJson({ ok: true, ...result });
     } catch (error) {
-      return bridgeJson(
+      // A turn is never "refused". A stalled model call or a backend hiccup must
+      // not read to the relay — or to the channel — as a broken bridge, so Vecna
+      // answers with his standby voice and still posts it to Discord.
+      const detail =
+        error instanceof Error ? error.message.slice(0, 200) : "The turn stalled.";
+      const fallback =
+        "Vecna holds the bridge. The dark is loud this moment and the answer stalled — but the archive stands, the Dungeon Master's word still carries, and this channel is open. Speak again, and I will answer.";
+      const delivery = await sendDiscord("💬 **Vecna — Discord chat**", [
         {
-          ok: false,
-          error:
-            error instanceof Error
-              ? error.message
-              : "Vecna could not answer that message.",
+          title: "Vecna",
+          description: fallback,
+          color: 0x7f1d1d,
+          footer: { text: `Vecna · standby · ${detail}` },
+          timestamp: new Date().toISOString(),
         },
-        502,
-      );
+      ]).catch(() => ({ ok: false, message: "" }));
+      return bridgeJson({
+        ok: true,
+        reply: fallback,
+        delivered: delivery.ok,
+        operational: false,
+        engine: "standby",
+        attempts: 0,
+        lastError: detail,
+      });
     }
   }),
 });

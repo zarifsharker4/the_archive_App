@@ -28,5 +28,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "api", "vly-toolbar-readonly.tsx"]
+  "include": ["src", "api", "vecna-backstory", "vly-toolbar-readonly.tsx"]
 }

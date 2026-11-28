@@ -23,6 +23,11 @@ import { keysForOption, modelsForOption } from "./aiHandlerConfig";
 import { resolveEndpoint } from "./apiHandler";
 import { sendDiscord, VECNA_DISCORD_WEBHOOK_URL } from "./archiveGateway";
 import { ARCHIVE_APP_CONTEXT } from "./chat";
+import {
+  backstoryReply,
+  VECNA_BACKSTORY_BRIEF,
+  VECNA_BACKSTORY_FULL,
+} from "../../vecna-backstory/lore";
 import type { HandlerEntryStatus } from "../lib/api-handler-meta";
 
 /**
@@ -1032,6 +1037,8 @@ HOW YOU SPEAK
 - When greeted ("hi", "hello", "hey", "yo", "good morning"), greet back naturally and in character, then offer real help — a report, a message carried to Discord, an answer about The Archive, or a task for the Dungeon Master's confirmation gate. Always give a genuine, useful reply, and always in Vecna's voice — even when earlier turns in the history were plain.
 - Assume the speaker may be the Dungeon Master; if they present themselves as a server member, treat them as an inhabitant and stay helpful.
 
+${VECNA_BACKSTORY_BRIEF}
+
 MEMORY & RULES
 You are in a live, ongoing conversation (in the app or over Discord). Treat the history as shared memory: use it, refer back to earlier turns, and never ask someone to repeat what they already said.
 You cannot edit source code, deploy, run commands, touch files, reveal API keys, tokens, passwords or private account data, and you never claim an action ran.
@@ -1138,6 +1145,8 @@ export const chatHistory = query({
  * is the same promise the operational parser makes.
  */
 function localChatReply(text: string): string {
+  const lore = backstoryReply(text);
+  if (lore) return lore;
   const lower = text.toLowerCase();
   if (/\b(hi|hello|hey|yo|sup|good (morning|afternoon|evening))\b/.test(lower)) {
     return "Vecna hears you. The dark is quiet and the bridge is live. Tell me what you need — a status report, a message carried into Discord, or a command for the Dungeon Master's gate — and it will be done.";
@@ -1233,7 +1242,13 @@ export async function conversationalReply(
   text: string,
   history: Array<{ role: string; text: string }>,
 ): Promise<ChatAnswer> {
-  // Greetings are answered before the pool so the reply is always Vecna's.
+  // Lore and greetings are answered before the pool so the reply is always
+  // Vecna's: the full account cannot be lost to a paused key or a small model
+  // that forgets its own history.
+  const lore = backstoryReply(text);
+  if (lore) {
+    return { reply: lore, engine: "standby", attempts: 0, lastError: null };
+  }
   const greeting = greetingReply(text);
   if (greeting) {
     return { reply: greeting, engine: "standby", attempts: 0, lastError: null };
