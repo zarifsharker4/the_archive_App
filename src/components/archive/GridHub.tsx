@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Crown,
   Droplets,
+  Eye,
   Fingerprint,
   Flame,
   HardDrive,
@@ -48,6 +49,8 @@ interface Tile {
   subtitle?: string;
   /** Checked against the hidden-module registry (src/lib/module-visibility). */
   moduleKey?: string;
+  /** Dungeon Master only: hidden from every other account's Grid. */
+  exclusive?: boolean;
 }
 
 const TILES: Tile[] = [
@@ -68,10 +71,11 @@ const TILES: Tile[] = [
   { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },
-  // The two administrative tiles are pinned to the very bottom of The Grid and
+  // The administrative tiles are pinned to the very bottom of The Grid and
   // rendered for the Dungeon Master only — never for members or Co-Owners.
-  { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3, subtitle: "Exclusive for Dungeon Master" },
-  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame, subtitle: "Exclusive for Dungeon Master" },
+  { label: "Vecna", tag: "vecna", to: "/dashboard/vecna", accent: "pink", icon: Eye, subtitle: "Discord bridge · media · DM only", exclusive: true },
+  { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3, subtitle: "Exclusive for Dungeon Master", exclusive: true },
+  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame, subtitle: "Exclusive for Dungeon Master", exclusive: true },
 ];
 
 const ACCENTS = {
@@ -99,10 +103,7 @@ export function GridHub() {
   // security boundary itself.
   const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email);
   const tiles = TILES.filter(
-    (tile) =>
-      !isModuleHidden(tile.moduleKey) &&
-      (isMaster ||
-        (tile.tag !== "trash" && tile.tag !== "stats" && tile.tag !== "master")),
+    (tile) => !isModuleHidden(tile.moduleKey) && (isMaster || !tile.exclusive),
   );
 
   return (

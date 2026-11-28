@@ -884,8 +884,41 @@ const schema = defineSchema(
       role: v.union(v.literal("owner"), v.literal("vecna")),
       text: v.string(),
       source: v.union(v.literal("app"), v.literal("discord")),
+      // Media attached to a turn in the Grid's Vecna console. The bytes stay in
+      // Convex Storage; this is the metadata both surfaces render.
+      media: v.optional(
+        v.object({
+          mediaId: v.string(),
+          fileName: v.string(),
+          mime: v.string(),
+          kind: v.string(),
+          size: v.number(),
+          analysis: v.optional(v.string()),
+        }),
+      ),
       createdAt: v.number(),
     }).index("by_createdAt", ["createdAt"]),
+
+    // Uploads the Dungeon Master hands to Vecna inside The Grid. Each row points
+    // at the original bytes in Convex Storage plus an optional compact preview
+    // (a downscaled image, or one decoded video frame). The preview is what the
+    // vision model inspects, which keeps analysis inside API size limits while
+    // the original is what gets forwarded to Discord.
+    vecnaMedia: defineTable({
+      ownerId: v.id("users"),
+      storageId: v.id("_storage"),
+      previewStorageId: v.optional(v.id("_storage")),
+      fileName: v.string(),
+      mime: v.string(),
+      kind: v.union(v.literal("image"), v.literal("video"), v.literal("file")),
+      size: v.number(),
+      analysis: v.optional(v.string()),
+      analysisEngine: v.optional(v.string()),
+      forwardedAt: v.optional(v.number()),
+      createdAt: v.number(),
+    })
+      .index("by_owner", ["ownerId", "createdAt"])
+      .index("by_createdAt", ["createdAt"]),
 
     // One row per parsed command. Items are allow-listed operational actions;
     // `status` is the plan's lifecycle and each item is executed only after its

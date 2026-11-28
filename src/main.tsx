@@ -107,6 +107,13 @@ const MasterDashboardPage = lazy(() =>
     default: m.MasterDashboard,
   })),
 );
+// Vecna console — the Dungeon Master's Discord + media surface in The Grid.
+// The component and every backend function behind it re-check the owner tag.
+const VecnaConsolePage = lazy(() =>
+  import("./components/archive/VecnaConsole").then((m) => ({
+    default: m.VecnaConsole,
+  })),
+);
 
 /**
  * Trash & Quarantine / Master Controls — Dungeon Master only.
@@ -688,6 +695,17 @@ createRoot(document.getElementById("root")!).render(
                   element={
                     <MasterOnly>
                       <MasterDashboardPage />
+                    </MasterOnly>
+                  }
+                />
+                {/* Vecna — exclusive Dungeon Master console. The page renders
+                    its own sealed card for every other session, and the backend
+                    rejects the calls regardless. */}
+                <Route
+                  path="vecna"
+                  element={
+                    <MasterOnly>
+                      <VecnaConsolePage />
                     </MasterOnly>
                   }
                 />

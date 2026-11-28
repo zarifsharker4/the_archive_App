@@ -21,7 +21,7 @@ import {
 } from "./aiPool";
 import { keysForOption, modelsForOption } from "./aiHandlerConfig";
 import { resolveEndpoint } from "./apiHandler";
-import { sendDiscord } from "./archiveGateway";
+import { sendDiscord, VECNA_DISCORD_WEBHOOK_URL } from "./archiveGateway";
 import { ARCHIVE_APP_CONTEXT } from "./chat";
 import type { HandlerEntryStatus } from "../lib/api-handler-meta";
 
@@ -1032,17 +1032,28 @@ ${ARCHIVE_APP_CONTEXT}`;
 
 type ChatSource = "app" | "discord";
 
+const chatMediaValidator = v.object({
+  mediaId: v.string(),
+  fileName: v.string(),
+  mime: v.string(),
+  kind: v.string(),
+  size: v.number(),
+  analysis: v.optional(v.string()),
+});
+
 export const appendChatInternal = internalMutation({
   args: {
     role: v.union(v.literal("owner"), v.literal("vecna")),
     text: v.string(),
     source: v.union(v.literal("app"), v.literal("discord")),
+    media: v.optional(chatMediaValidator),
   },
-  handler: async (ctx, { role, text, source }) => {
+  handler: async (ctx, { role, text, source, media }) => {
     await ctx.db.insert("vecnaChat", {
       role,
       text: text.slice(0, 4000),
       source,
+      ...(media ? { media } : {}),
       createdAt: Date.now(),
     });
   },
@@ -1102,6 +1113,7 @@ export const chatHistory = query({
       role: row.role,
       text: row.text,
       source: row.source,
+      media: row.media ?? null,
       createdAt: row.createdAt,
     }));
   },
@@ -1140,7 +1152,7 @@ const CHAT_MODEL_LIMIT = 2;
 /** Turns of synced history sent to the model. */
 const CHAT_HISTORY_TURNS = 20;
 
-type ChatEngine = "openrouter" | "standby" | "blocked";
+export type ChatEngine = "openrouter" | "standby" | "blocked";
 
 type ChatAnswer = {
   reply: string;
@@ -1182,7 +1194,7 @@ function uniqueStrings(values: string[]): string[] {
  * The result says which engine answered so the bridge response and the Discord
  * footer are honest about a fallback instead of pretending the model replied.
  */
-async function conversationalReply(
+export async function conversationalReply(
   ctx: ActionCtx,
   text: string,
   history: Array<{ role: string; text: string }>,
