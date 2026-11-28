@@ -1,5 +1,5 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { query } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 import { mutation } from "./_generated/server";
 import {
   isQuarantined,
@@ -51,9 +51,12 @@ export const currentUser = query({
 
 /**
  * Verify an account by its registered email address.
- * Public mutation used by the sign-in flow to resolve a tag to a user.
+ *
+ * Internal only: the row carries `loginPinHash`, `proPinHash` and the other
+ * credential fields, so this must never be callable from a browser. Nothing in
+ * the app calls it — the sign-in flows resolve accounts server-side.
  */
-export const findByEmail = mutation({
+export const findByEmail = internalMutation({
   args: {
     email: v.string(),
   },
