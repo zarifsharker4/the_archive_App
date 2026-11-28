@@ -23,6 +23,7 @@ import { keysForOption, modelsForOption } from "./aiHandlerConfig";
 import { resolveEndpoint } from "./apiHandler";
 import { sendDiscord, VECNA_DISCORD_WEBHOOK_URL } from "./archiveGateway";
 import { ARCHIVE_APP_CONTEXT } from "./chat";
+import { gatherWebContext, webContextMessage, webDigestReply } from "./vecnaWeb";
 import {
   backstoryReply,
   VECNA_BACKSTORY_BRIEF,
@@ -1254,6 +1255,13 @@ export async function conversationalReply(
     return { reply: greeting, engine: "standby", attempts: 0, lastError: null };
   }
 
+  // Live internet access. Only a message that asks for current facts or carries
+  // a link reaches the network, the whole lookup has its own hard time budget,
+  // and every failure returns a note instead of throwing — a blocked host or a
+  // rate-limited search provider can never kill the turn.
+  const web = await gatherWebContext(text).catch(() => null);
+  const webMessage = webContextMessage(web);
+
   await ctx.runMutation(internal.aiPool.ensureSeeded, {}).catch(() => undefined);
 
   const config = await ctx
@@ -1274,7 +1282,7 @@ export async function conversationalReply(
 
   if (keys.length === 0 || models.length === 0) {
     return {
-      reply: localChatReply(text),
+      reply: webDigestReply(web) ?? localChatReply(text),
       engine: "standby",
       attempts: 0,
       lastError: "No attemptable key or model in the Vecna/System-Wide pool.",
@@ -1283,6 +1291,7 @@ export async function conversationalReply(
 
   const messages = [
     { role: "system", content: CHAT_SYSTEM },
+    ...(webMessage ? [{ role: "system", content: webMessage }] : []),
     ...history.slice(-CHAT_HISTORY_TURNS).map((row) => ({
       role: row.role === "owner" ? "user" : "assistant",
       content: row.text.slice(0, 1000),
@@ -1380,7 +1389,7 @@ export async function conversationalReply(
   }
 
   return {
-    reply: localChatReply(text),
+    reply: webDigestReply(web) ?? localChatReply(text),
     engine: "standby",
     attempts,
     lastError,
