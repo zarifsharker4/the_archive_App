@@ -5,6 +5,7 @@ import { streamAi, streamPreflight } from "./aiStudio";
 import { gameMove, gameMovePreflight } from "./game404";
 import { sendDiscord } from "./archiveGateway";
 import { auth } from "./auth";
+import { RELAY_HEALTH_PATH, RELAY_STALE_MS } from "./discordBridge";
 
 const http = httpRouter();
 
@@ -120,6 +121,15 @@ http.route({
       lastMessageAt: number | null;
       lastMessageText: string | null;
       botIdentity: string | null;
+      relayState: string | null;
+      relayTransport: string | null;
+      relayConnectedAt: number | null;
+      relayLastSeenAt: number | null;
+      relayReconnects: number | null;
+      relayRestarts: number | null;
+      relayHost: string | null;
+      relayVersion: string | null;
+      relayLastError: string | null;
     };
 
     const origin = new URL(request.url).origin;
@@ -135,6 +145,28 @@ http.route({
         lastPollAt: config.lastPollAt,
         lastPollOk: config.lastPollOk,
       },
+      // The optional long-running relay. `online: false` is not an error: the
+      // cron above answers the channel on its own, just without a live socket.
+      relay: {
+        online:
+          config.relayLastSeenAt !== null &&
+          Date.now() - config.relayLastSeenAt < RELAY_STALE_MS &&
+          (config.relayState === "online" || config.relayState === "polling"),
+        running:
+          config.relayLastSeenAt !== null &&
+          Date.now() - config.relayLastSeenAt < RELAY_STALE_MS,
+        state: config.relayState,
+        transport: config.relayTransport,
+        lastSeenAt: config.relayLastSeenAt,
+        connectedAt: config.relayConnectedAt,
+        reconnects: config.relayReconnects,
+        restarts: config.relayRestarts,
+        host: config.relayHost,
+        version: config.relayVersion,
+        error: config.relayLastError,
+        staleAfterMs: RELAY_STALE_MS,
+        healthEndpoint: `${origin}${RELAY_HEALTH_PATH}`,
+      },
       outboundWebhook: "compiled",
       lastReplyAt: config.lastReplyAt,
       lastMessageAt: config.lastMessageAt,
@@ -145,6 +177,148 @@ http.route({
         config.botToken.length > 0
           ? "The poller is armed. A new message in the channel is answered within ten seconds."
           : "No bot token: paste one in Master Controls → Vecna → Live listener. A Discord webhook can only post, so reading the channel needs a bot token.",
+    });
+  }),
+});
+
+/**
+ * RELAY LIVENESS — `POST /discord/vecna/health`.
+ *
+ * The long-running relay process (scripts/discord-vecna-relay.mjs) reports in
+ * every 20 seconds. This is the keep-alive the Dungeon Master can actually see:
+ * a stopped, crashed or wedged relay stops reporting, and Master Controls flips
+ * it to offline instead of quietly claiming the channel is wired.
+ *
+ * The body is liveness only — no reply, no model call, no token. It is public so
+ * a relay whose bridge key was rotated can still prove it is running; whether it
+ * presented a known key is stored as `verified` so the console can say so. The
+ * mutation throttles writes, so a retrying or duplicated relay costs nothing.
+ */
+http.route({
+  path: RELAY_HEALTH_PATH,
+  method: "OPTIONS",
+  handler: httpAction(
+    async () =>
+      new Response(null, { status: 204, headers: DISCORD_BRIDGE_CORS }),
+  ),
+});
+
+http.route({
+  path: RELAY_HEALTH_PATH,
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    let payload: Record<string, unknown> = {};
+    try {
+      const parsed = (await request.json()) as unknown;
+      if (parsed && typeof parsed === "object") {
+        payload = parsed as Record<string, unknown>;
+      }
+    } catch {
+      payload = {};
+    }
+
+    const text = (key: string): string | undefined => {
+      const value = payload[key];
+      return typeof value === "string" && value.trim() !== ""
+        ? value.trim()
+        : undefined;
+    };
+    const count = (key: string): number | undefined => {
+      const value = payload[key];
+      return typeof value === "number" && Number.isFinite(value)
+        ? Math.max(0, Math.round(value))
+        : undefined;
+    };
+
+    const expected = (await ctx.runQuery(
+      internal.vecna.bridgeTokenInternal,
+      {},
+    )) as string | null;
+    const config = (await ctx.runQuery(
+      internal.discordBridge.readConfigInternal,
+      {},
+    )) as { botToken: string };
+    const candidates = [expected, process.env.VECNA_BRIDGE_TOKEN, config.botToken]
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim())
+      .filter(Boolean);
+    const verified = suppliedCredentials(request, payload).some((value) =>
+      candidates.some((candidate) => safeEqual(value, candidate)),
+    );
+
+    const result = (await ctx.runMutation(
+      internal.discordBridge.recordRelayHeartbeatInternal,
+      {
+        state: text("state")?.slice(0, 40) ?? "online",
+        transport: text("transport"),
+        session: text("session"),
+        connectedAt: count("connectedAt"),
+        reconnects: count("reconnects"),
+        restarts: count("restarts"),
+        host: text("host"),
+        version: text("version"),
+        // `null` clears a stale relay error once the process is healthy again.
+        error: typeof payload.error === "string" ? payload.error : null,
+        verified,
+      },
+    )) as { ok: boolean; throttled: boolean; cleared: boolean };
+
+    return bridgeJson({
+      ok: result.ok,
+      relay: result.cleared ? "cleared" : "recorded",
+      throttled: result.throttled,
+      verified,
+    });
+  }),
+});
+
+/** Read-only relay liveness, for an uptime monitor or a browser tab. */
+http.route({
+  path: RELAY_HEALTH_PATH,
+  method: "GET",
+  handler: httpAction(async (ctx) => {
+    const config = (await ctx.runQuery(
+      internal.discordBridge.readConfigInternal,
+      {},
+    )) as {
+      relayState: string | null;
+      relayTransport: string | null;
+      relayConnectedAt: number | null;
+      relayLastSeenAt: number | null;
+      relayReconnects: number | null;
+      relayRestarts: number | null;
+      relayHost: string | null;
+      relayVersion: string | null;
+      relayLastError: string | null;
+      relayVerified: boolean | null;
+    };
+
+    const lastSeenAt = config.relayLastSeenAt;
+    const running = lastSeenAt !== null && Date.now() - lastSeenAt < RELAY_STALE_MS;
+    const online =
+      running && (config.relayState === "online" || config.relayState === "polling");
+    return bridgeJson({
+      ok: true,
+      service: "vecna-discord-relay-health",
+      online,
+      running,
+      state: config.relayState,
+      transport: config.relayTransport,
+      lastSeenAt,
+      ageMs: lastSeenAt !== null ? Date.now() - lastSeenAt : null,
+      connectedAt: config.relayConnectedAt,
+      reconnects: config.relayReconnects,
+      restarts: config.relayRestarts,
+      host: config.relayHost,
+      version: config.relayVersion,
+      verified: config.relayVerified === true,
+      error: config.relayLastError,
+      staleAfterMs: RELAY_STALE_MS,
+      hint: online
+        ? "The relay process is listening. Discord messages are answered over its live socket."
+        : running
+          ? "The relay process is reporting but reconnecting. The 10-second Convex poller answers the channel in the meantime."
+          : "No fresh heartbeat. The 10-second Convex poller still answers the channel; run the relay under scripts/vecna-relay-supervisor.mjs to restore the live socket.",
     });
   }),
 });

@@ -17,6 +17,8 @@
     "format": "prettier --write .",
     "preview": "vite preview",
     "typecheck": "tsc -b tsconfig.json",
+    "relay": "node scripts/discord-vecna-relay.mjs",
+    "relay:supervisor": "node scripts/vecna-relay-supervisor.mjs",
     "cap:sync": "npm run build && cap sync",
     "android:build": "npm run build && cap sync android && node scripts/build-android.mjs assembleDebug",
     "android:aab": "npm run build && cap sync android && node scripts/build-android.mjs bundleRelease",

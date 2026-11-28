@@ -875,6 +875,23 @@ const schema = defineSchema(
       lastMessageText: v.optional(v.string()),
       botIdentity: v.optional(v.string()),
 
+      // ── External relay process health ────────────────────────────────
+      // The optional long-running relay (scripts/discord-vecna-relay.mjs)
+      // reports in every 20 seconds. This is liveness only: it lets Master
+      // Controls say "the relay is online" or "the relay is stale" instead of
+      // guessing, and the Convex poller keeps answering if the relay is gone.
+      relayState: v.optional(v.string()),
+      relayTransport: v.optional(v.string()),
+      relaySession: v.optional(v.string()),
+      relayConnectedAt: v.optional(v.number()),
+      relayLastSeenAt: v.optional(v.number()),
+      relayReconnects: v.optional(v.number()),
+      relayRestarts: v.optional(v.number()),
+      relayHost: v.optional(v.string()),
+      relayVersion: v.optional(v.string()),
+      relayLastError: v.optional(v.string()),
+      relayVerified: v.optional(v.boolean()),
+
       // Safety budget for bridge turns that could not prove a shared key (see
       // `claimRelayTurnInternal`). A rolling hourly cap keeps a stale relay key
       // from silencing the channel while still bounding credit use.

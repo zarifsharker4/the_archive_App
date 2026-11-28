@@ -344,6 +344,32 @@ export function VecnaConsole() {
             tone: "text-amber-300",
           };
 
+  // Liveness of the optional long-running relay. A stale heartbeat means the
+  // cron is answering alone, not that the channel is dead.
+  const relayAge = listener?.relay?.ageMs ?? null;
+  const relayState = !listener?.relay?.seen
+    ? { label: "not running — cron only", tone: "text-muted-foreground" }
+    : listener.relay.online
+      ? {
+          label: `${listener.relay.transport ?? "gateway"} · ${
+            relayAge === null ? "just now" : `${Math.round(relayAge / 1000)}s ago`
+          }${listener.relay.restarts ? ` · ${listener.relay.restarts} restarts` : ""}`,
+          tone: "text-emerald-300",
+        }
+      : listener.relay.running
+        ? {
+            label: `${listener.relay.state ?? "reconnecting"} · ${
+              relayAge === null ? "just now" : `${Math.round(relayAge / 1000)}s ago`
+            } — cron still answers`,
+            tone: "text-amber-300",
+          }
+        : {
+            label: `offline ${
+              relayAge === null ? "" : `${Math.round(relayAge / 1000)}s ago`
+            } — cron still answers`,
+            tone: "text-amber-300",
+          };
+
   const sync = async () => {
     if (syncing) return;
     setSyncing(true);
@@ -438,6 +464,12 @@ export function VecnaConsole() {
           <div className="flex gap-1.5">
             <dt className="w-[52px] shrink-0 uppercase tracking-wider">poller</dt>
             <dd className={cn("min-w-0 flex-1", pollState.tone)}>{pollState.label}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">relay</dt>
+            <dd className={cn("min-w-0 flex-1 break-all", relayState.tone)}>
+              {relayState.label}
+            </dd>
           </div>
           <div className="flex gap-1.5">
             <dt className="w-[52px] shrink-0 uppercase tracking-wider">received</dt>

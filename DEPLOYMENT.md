@@ -251,6 +251,51 @@ npx @capgo/cli@latest bundle upload --apikey "$CAPGO_API_KEY" --path ./dist --ch
 
 Scope: Capgo replaces HTML/JS/CSS/assets only. Native plugin, permission or SDK changes still need a fresh binary from the Android/iOS jobs.
 
+## Vecna Discord relay (always-on process)
+
+The Convex cron in `src/convex/crons.ts` polls `#the_archive` every 10 seconds,
+so the channel is answered even when no relay process is running. The optional
+long-running relay (`scripts/discord-vecna-relay.mjs`) adds a live gateway
+socket: sub-second delivery, resume after a drop, and media-forwarding reach.
+
+```sh
+npm run relay              # the relay on its own
+npm run relay:supervisor   # the relay under a restarting supervisor (use this)
+```
+
+Required environment: `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`,
+`VECNA_BRIDGE_URL` (`https://<deployment>.convex.site/discord/vecna`) and
+`VECNA_BRIDGE_TOKEN` (Master Controls → Vecna). Optional: `RELAY_HEALTH_PORT`
+to serve `/healthz`, `RELAY_HEALTH_FILE` for the JSON snapshot, and
+`DISCORD_OWNER_ID` to relay one person.
+
+How it stays online — all of this is in the relay, not in the host:
+
+- **Resume, not replay.** A reconnect sends op 6 with the stored session and
+  sequence, so messages sent during the outage are still delivered.
+- **Heartbeat ACK watchdog.** A socket that stops being acknowledged is a
+  zombie: open, silent, and the usual reason a bot "goes offline" while the
+  process is still alive. The relay drops it and resumes.
+- **Connect deadline.** A socket that never reaches READY is replaced after 25s.
+- **No fatal close codes.** A rejected token (4004) or refused intent (4013/4014)
+  is logged and retried forever, so pasting a fresh token is the whole fix.
+- **Global error traps.** A bad payload, a rejected promise or a stalled fetch is
+  logged instead of terminating the process. Turns are queued in order.
+- **Supervisor.** `npm run relay:supervisor` restarts the process on any exit
+  with jittered backoff (1s → 60s, reset after 5 minutes of uptime) and forwards
+  SIGTERM so a stop is a clean shutdown.
+- **systemd** (VPS): `deploy/vecna-relay/vecna-relay.service` runs the
+  supervisor and restarts it after a crash, an OOM kill or a reboot.
+- **REST fallback.** On a Node runtime with no WebSocket client the relay polls
+  the channel over REST instead of crash-looping at startup.
+
+Liveness is visible without shell access: the relay POSTs to
+`/discord/vecna/health` every 20 seconds, and that URL also answers `GET` with
+`{ online, state, transport, lastSeenAt, reconnects, restarts, host, version }`.
+Master Controls → Vecna and the Vecna console show it as a `relay` row, so an
+offline process is stated plainly instead of looking like a dead channel. A
+heartbeat older than 90 seconds counts as offline; the cron keeps answering.
+
 ## Notes on env var scope
 - `VITE_*` variables are client/build-time only. They do not reach Convex functions.
 - Convex functions read deployment env vars via `process.env` on the server side.

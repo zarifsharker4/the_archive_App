@@ -78,6 +78,100 @@ export function inboundEndpoint(): string {
   return `${siteOrigin()}${INBOUND_PATH}`;
 }
 
+/** Where the optional external relay reports that its process is alive. */
+export const RELAY_HEALTH_PATH = "/discord/vecna/health";
+
+/**
+ * How long a relay heartbeat stays meaningful.
+ *
+ * The relay reports every 20 seconds, so 90 seconds of silence means it is
+ * stopped, crashed, mid-redeploy or wedged. The Convex poller keeps answering
+ * either way: the relay is speed and media reach, never the only path.
+ */
+export const RELAY_STALE_MS = 90_000;
+
+/**
+ * Minimum gap between two heartbeat writes. Two relay replicas, a retrying
+ * report and a browser hitting the health URL must not turn liveness into a
+ * write storm on the settings row.
+ */
+const RELAY_WRITE_FLOOR_MS = 5_000;
+
+export const recordRelayHeartbeatInternal = internalMutation({
+  args: {
+    state: v.string(),
+    transport: v.optional(v.string()),
+    session: v.optional(v.string()),
+    connectedAt: v.optional(v.number()),
+    reconnects: v.optional(v.number()),
+    restarts: v.optional(v.number()),
+    host: v.optional(v.string()),
+    version: v.optional(v.string()),
+    error: v.optional(v.union(v.string(), v.null())),
+    verified: v.optional(v.boolean()),
+  },
+  handler: async (ctx, beat) => {
+    const row = await readConfigRow(ctx);
+    const now = Date.now();
+    if (row?.relayLastSeenAt && now - row.relayLastSeenAt < RELAY_WRITE_FLOOR_MS) {
+      return { ok: true, throttled: true, cleared: false };
+    }
+
+    // A clean shutdown says so, so the console flips to "not running" at once
+    // instead of reporting a heartbeat that is only going to go stale. A crash
+    // cannot report, which is exactly why staleness is the fallback.
+    if (beat.state === "stopped") {
+      if (row) {
+        await ctx.db.patch(row._id, {
+          updatedAt: now,
+          relayState: undefined,
+          relayTransport: undefined,
+          relaySession: undefined,
+          relayConnectedAt: undefined,
+          relayLastSeenAt: undefined,
+          relayReconnects: undefined,
+          relayRestarts: undefined,
+          relayHost: undefined,
+          relayVersion: undefined,
+          relayLastError: undefined,
+          relayVerified: undefined,
+        });
+      }
+      return { ok: true, throttled: false, cleared: true };
+    }
+
+    const patch = {
+      relayState: beat.state.slice(0, 40),
+      relayTransport: beat.transport?.slice(0, 20),
+      relaySession: beat.session?.slice(0, 64),
+      relayConnectedAt: beat.connectedAt,
+      relayReconnects: beat.reconnects,
+      relayRestarts: beat.restarts,
+      relayHost: beat.host?.slice(0, 80),
+      relayVersion: beat.version?.slice(0, 20),
+      relayLastSeenAt: now,
+      relayVerified: beat.verified ?? false,
+      ...(beat.error
+        ? { relayLastError: beat.error.slice(0, 200) }
+        : beat.error === null
+          ? { relayLastError: undefined }
+          : {}),
+    };
+
+    if (row) {
+      await ctx.db.patch(row._id, { ...patch, updatedAt: now });
+    } else {
+      await ctx.db.insert("vecnaSettings", {
+        key: CONFIG_KEY,
+        enabled: true,
+        updatedAt: now,
+        ...patch,
+      });
+    }
+    return { ok: true, throttled: false, cleared: false };
+  },
+});
+
 function normalizeChannelId(raw: string | undefined | null): string {
   const value = String(raw ?? "").trim();
   return /^\d{5,25}$/.test(value) ? value : DEFAULT_CHANNEL_ID;
@@ -113,6 +207,17 @@ export const readConfigInternal = internalQuery({
       lastMessageAt: row?.lastMessageAt ?? null,
       lastMessageText: row?.lastMessageText ?? null,
       botIdentity: row?.botIdentity ?? null,
+      relayState: row?.relayState ?? null,
+      relayTransport: row?.relayTransport ?? null,
+      relaySession: row?.relaySession ?? null,
+      relayConnectedAt: row?.relayConnectedAt ?? null,
+      relayLastSeenAt: row?.relayLastSeenAt ?? null,
+      relayReconnects: row?.relayReconnects ?? null,
+      relayRestarts: row?.relayRestarts ?? null,
+      relayHost: row?.relayHost ?? null,
+      relayVersion: row?.relayVersion ?? null,
+      relayLastError: row?.relayLastError ?? null,
+      relayVerified: row?.relayVerified ?? null,
     };
   },
 });
@@ -536,6 +641,55 @@ export const cerebroAccessInternal = internalQuery({
 });
 
 /**
+ * One shape for the relay's liveness, whether or not a heartbeat exists.
+ *
+ * `online` is a judgement with a stated window instead of a raw timestamp: a
+ * relay that reported three minutes ago is offline even though a field says
+ * "last seen". `staleAfterMs` is returned so the console never hardcodes it.
+ */
+function relaySnapshot(
+  row: {
+    relayState?: string;
+    relayTransport?: string;
+    relaySession?: string;
+    relayConnectedAt?: number;
+    relayLastSeenAt?: number;
+    relayReconnects?: number;
+    relayRestarts?: number;
+    relayHost?: string;
+    relayVersion?: string;
+    relayLastError?: string;
+    relayVerified?: boolean;
+  } | null,
+) {
+  const lastSeenAt = row?.relayLastSeenAt ?? null;
+  const fresh = lastSeenAt !== null && Date.now() - lastSeenAt < RELAY_STALE_MS;
+  // A process that is reporting but reconnecting is alive, not online. Both
+  // facts matter: "reconnecting" explains a gap without reading as a dead
+  // channel, and "online" is only claimed when the socket (or REST poller)
+  // is actually listening.
+  const healthy = row?.relayState === "online" || row?.relayState === "polling";
+  return {
+    seen: lastSeenAt !== null,
+    running: fresh,
+    online: fresh && healthy,
+    state: row?.relayState ?? null,
+    transport: row?.relayTransport ?? null,
+    session: row?.relaySession ?? null,
+    connectedAt: row?.relayConnectedAt ?? null,
+    lastSeenAt,
+    ageMs: lastSeenAt !== null ? Date.now() - lastSeenAt : null,
+    reconnects: row?.relayReconnects ?? null,
+    restarts: row?.relayRestarts ?? null,
+    host: row?.relayHost ?? null,
+    version: row?.relayVersion ?? null,
+    error: row?.relayLastError ?? null,
+    verified: row?.relayVerified ?? false,
+    staleAfterMs: RELAY_STALE_MS,
+  };
+}
+
+/**
  * Listener status for Master Controls. Never returns the token in full.
  *
  * Everything the Dungeon Master needs to tell a dead channel from a paused one
@@ -562,8 +716,10 @@ export const bridgeStatus = query({
       lastMessageText: null,
       botIdentity: null,
       endpoint: inboundEndpoint(),
+      healthEndpoint: `${siteOrigin()}${RELAY_HEALTH_PATH}`,
       outboundWebhook: "compiled" as const,
       pollIntervalSeconds: 10,
+      relay: relaySnapshot(null),
     };
     const userId = await getAuthUserId(ctx);
     if (!userId) return denied;
@@ -597,10 +753,15 @@ export const bridgeStatus = query({
       // posts Vecna's replies. Both are shown so the two halves are never
       // confused when one of them is silent.
       endpoint: inboundEndpoint(),
+      healthEndpoint: `${siteOrigin()}${RELAY_HEALTH_PATH}`,
       outboundWebhook: process.env.VECNA_DISCORD_WEBHOOK
         ? ("override" as const)
         : ("compiled" as const),
       pollIntervalSeconds: 10,
+      // The long-running relay process (if one is deployed). A stale heartbeat
+      // is the difference between "the poller is the only listener" and "the
+      // fast listener dropped offline again".
+      relay: relaySnapshot(row),
     };
   },
 });

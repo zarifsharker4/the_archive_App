@@ -67,6 +67,33 @@ export function VecnaControlCard() {
             tone: "text-amber-300",
           };
 
+  // The optional long-running relay process. "Offline" here is not a broken
+  // channel: the cron above still answers. It tells the owner whether the fast
+  // socket is up or whether they are running on the fallback alone.
+  const relayAge = listener?.relay?.ageMs ?? null;
+  const relay = !listener?.relay?.seen
+    ? { label: "not running — cron is the only listener", tone: "text-muted-foreground" }
+    : listener.relay.online
+      ? {
+          label: `${listener.relay.transport ?? "gateway"} · heartbeat ${
+            relayAge === null ? "now" : `${Math.round(relayAge / 1000)}s ago`
+          }${listener.relay.restarts ? ` · ${listener.relay.restarts} restarts` : ""}`,
+          tone: "text-emerald-300",
+        }
+      : listener.relay.running
+        ? {
+            label: `${listener.relay.state ?? "reconnecting"} · heartbeat ${
+              relayAge === null ? "now" : `${Math.round(relayAge / 1000)}s ago`
+            } — cron still answers`,
+            tone: "text-amber-300",
+          }
+            : {
+              label: `offline · last heartbeat ${
+                relayAge === null ? "never" : `${Math.round(relayAge / 1000)}s ago`
+              }${listener.relay.error ? ` · ${listener.relay.error}` : " — cron still answers"}`,
+              tone: "text-amber-300",
+            };
+
   const toggle = async (next: boolean) => {
     if (busy) return;
     setBusy("toggle");
@@ -409,6 +436,10 @@ export function VecnaControlCard() {
           <div className="flex gap-1.5">
             <dt className="w-[52px] shrink-0 uppercase tracking-wider">poller</dt>
             <dd className={`min-w-0 flex-1 ${poller.tone}`}>{poller.label}</dd>
+          </div>
+          <div className="flex gap-1.5">
+            <dt className="w-[52px] shrink-0 uppercase tracking-wider">relay</dt>
+            <dd className={`min-w-0 flex-1 break-all ${relay.tone}`}>{relay.label}</dd>
           </div>
           <div className="flex gap-1.5">
             <dt className="w-[52px] shrink-0 uppercase tracking-wider">received</dt>
