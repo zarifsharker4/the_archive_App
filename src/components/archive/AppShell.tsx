@@ -50,6 +50,7 @@ import {
 } from "@/components/ui/drawer";
 import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
+import { FloatingAdBanner } from "@/components/archive/AdSlots";
 import { ChatPanel } from "./ChatPanel";
 import { AmbientMuteButton } from "./AudioControls";
 import { getAmbientEngine } from "@/lib/audio";
@@ -227,6 +228,9 @@ function Shell() {
   // fake developer view from Settings, and no decoy dashboard survives.
   return (
     <div className="min-h-dvh bg-background text-foreground">
+      {/* Floating / overlay ad banner — zero permanent layout space, hidden
+          entirely for Dungeon Master and Co-Owner accounts (server-exempt). */}
+      <FloatingAdBanner />
       {/* ── Desktop: top menu bar + multi-column workspace ──────────────── */}
       <div className="flex h-dvh max-lg:hidden flex-col">
         <DesktopMenubar

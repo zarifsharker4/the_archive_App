@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { Archive_ai, Henderson } from "./Chatbots";
 import { useAuth } from "@/hooks/use-auth";
 import { entitlementOf } from "@/lib/entitlements";
@@ -74,6 +76,12 @@ const HARRINGTON_CAPABILITIES = [
 
 export function AIHub({ initial }: { initial?: AiBotId }) {
   const [active, setActive] = useState<AiBotId>(initial ?? "henderson");
+  // Server-resolved access: Free accounts get the locked hub with Henderson AI
+  // (always unlimited) and an upgrade path; Pro/Ultra and the Dungeon Master /
+  // Co-Owner open the full hub. The backend enforces the same rule, so this is
+  // presentation, not the security boundary.
+  const planStatus = useQuery(api.monetization.planStatus);
+  const hubLocked = planStatus ? !planStatus.aiHubUnlocked : false;
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-8 pt-4">
@@ -84,7 +92,28 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
         </p>
       </header>
 
+      {hubLocked && (
+        <section className="rounded-2xl border border-border bg-card/50 p-3">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <Lock className="size-4 text-muted-foreground" />
+            AI Hub is locked on {planStatus?.label ?? "Free"}
+          </p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            Henderson AI stays unlimited on every tier and is open below.
+            Harrington AI, Cerebro Studio and the Zcode terminal are part of
+            Pro and Ultra — 25 ads/day, 20 or 35 instant skips.
+          </p>
+          <Link
+            to="/dashboard/settings"
+            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 text-xs font-bold text-primary"
+          >
+            <Crown className="size-3.5" /> See plans &amp; perks
+          </Link>
+        </section>
+      )}
+
       {/* The three top controls — compact, equal, one row on every screen. */}
+      {!hubLocked && (
       <div
         role="tablist"
         aria-label="AI Hub assistants"
@@ -116,8 +145,13 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
           );
         })}
       </div>
+      )}
 
-      {active === "harrington" ? (
+      {hubLocked ? (
+        <div className="h-[62dvh] min-h-80">
+          <Henderson key="henderson-free" />
+        </div>
+      ) : active === "harrington" ? (
         <HarringtonPanel />
       ) : (
         /* The active assistant. `key` remounts so each bot keeps its own thread. */

@@ -143,6 +143,24 @@ const ForumsHubPage = lazy(() =>
 const AIHubPage = lazy(() =>
   import("./components/archive/AIHub.tsx").then((m) => ({ default: m.AIHub })),
 );
+// Zcode terminal — the Pro/Ultra coding bay. The page carries the plan gate.
+const ZcodeTerminalPage = lazy(() =>
+  import("./components/archive/ZcodeTerminal.tsx").then((m) => ({
+    default: m.ZcodeTerminal,
+  })),
+);
+// Link-only invitation landing (`/invite/<token>`; `/?invite=<token>` is
+// forwarded here by `InviteQueryBridge`). No PIN is ever involved.
+const InviteRedeemPage = lazy(() =>
+  import("./components/archive/InviteRedeem.tsx").then((m) => ({
+    default: m.InviteRedeemPage,
+  })),
+);
+const InviteQueryBridge = lazy(() =>
+  import("./components/archive/InviteRedeem.tsx").then((m) => ({
+    default: m.InviteQueryBridge,
+  })),
+);
 // Harrington AI — the premium multimodal builder. The component itself is the
 // Pro gate (it renders the upgrade surface for a free/non-Pro session), and
 // `/ai/stream` refuses the provider server-side.
@@ -611,6 +629,11 @@ createRoot(document.getElementById("root")!).render(
           {/* Guest sessions are session-bound: wipe on unload and on the next
               document load. */}
           <GuestSessionGuard />
+          {/* `?invite=<token>` → `/invite/<token>` so a shared link always
+              lands on the claim screen. */}
+          <Suspense fallback={null}>
+            <InviteQueryBridge />
+          </Suspense>
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<AutoHome />} />
@@ -641,6 +664,8 @@ createRoot(document.getElementById("root")!).render(
               {/* web+archive:// deep links (see protocol_handlers). */}
               <Route path="/open" element={<PwaOpenPage />} />
               <Route path="/beyond-the-gate" element={<BeyondTheGatePage />} />
+              {/* Link-only invitation — opening it applies Pro/Ultra at once. */}
+              <Route path="/invite/:token" element={<InviteRedeemPage />} />
               <Route
                 path="/dashboard"
                 element={
@@ -684,6 +709,7 @@ createRoot(document.getElementById("root")!).render(
                     The component itself carries the server-backed Pro gate. */}
                 <Route path="tools/voice" element={<ToolRoute toolKey="voice"><VoiceNotebook /></ToolRoute>} />
                 <Route path="tools/harrington" element={<ToolRoute toolKey="harrington"><HarringtonAIPage /></ToolRoute>} />
+                <Route path="tools/zcode" element={<ZcodeTerminalPage />} />
                 <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />
                 <Route path="tools/shield" element={<ToolRoute toolKey="shield"><StegoShield /></ToolRoute>} />
                 <Route path="community" element={<CommunityPage />} />

@@ -62,6 +62,7 @@ import type * as masterApiKey from "../masterApiKey.js";
 import type * as masterProvision from "../masterProvision.js";
 import type * as masterPurge from "../masterPurge.js";
 import type * as messages from "../messages.js";
+import type * as monetization from "../monetization.js";
 import type * as music from "../music.js";
 import type * as notes from "../notes.js";
 import type * as openrouterPoolSeed from "../openrouterPoolSeed.js";
@@ -144,6 +145,7 @@ declare const fullApi: ApiFromModules<{
   masterProvision: typeof masterProvision;
   masterPurge: typeof masterPurge;
   messages: typeof messages;
+  monetization: typeof monetization;
   music: typeof music;
   notes: typeof notes;
   openrouterPoolSeed: typeof openrouterPoolSeed;

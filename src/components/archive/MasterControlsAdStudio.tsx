@@ -1,0 +1,822 @@
+import { useMutation, useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import {
+  BadgeCheck,
+  Code2,
+  Copy,
+  CreditCard,
+  Crown,
+  Globe2,
+  LayoutTemplate,
+  Link2,
+  Loader2,
+  Megaphone,
+  MonitorSmartphone,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Smartphone,
+  Sparkles,
+  Timer,
+  Users2,
+} from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import {
+  AD_MODES,
+  AD_SLOTS,
+  AD_TIMER_SECONDS,
+  FREE_CAP_MAX,
+  FREE_CAP_MIN,
+  PRO_DAILY_SKIPS,
+  ULTRA_DAILY_SKIPS,
+  checkBrandSafe,
+  normalizeAdConfig,
+  type AdConfig,
+  type AdMode,
+  type AdPlacementConfig,
+  type AdSlotId,
+} from "@/lib/adManager";
+import { cn } from "@/lib/utils";
+
+/**
+ * Master Controls → Ad Studio & Ad Settings.
+ *
+ * Everything the Dungeon Master needs, in one place, with no runtime automation
+ * behind it:
+ *
+ *   - one mode selector per placement plus a global default mode;
+ *   - AdSense client + per-slot IDs, AdMob app/banner/interstitial IDs and a raw
+ *     snippet box per placement, pasted and saved directly here;
+ *   - the calibrated caps (Free 25–40, Pro 25, Ultra 25) and skip allowances
+ *     (Pro 20, Ultra 35);
+ *   - the Plan & Perks view (Free · Pro · Ultra) with a Connect Card placeholder;
+ *   - link-only invitation minting (no PINs) and direct tier switching.
+ *
+ * Every save is re-checked server-side (`monetization.saveAdConfig`): owner
+ * only, brand-safety scanned, caps clamped. Nothing is injected anywhere else.
+ */
+
+const inputClass =
+  "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary";
+const monoLabel =
+  "font-mono text-[10px] uppercase tracking-widest text-muted-foreground";
+
+const MODE_TONE: Record<AdMode, string> = {
+  disabled: "border-border text-muted-foreground",
+  "house-safe": "border-primary/50 text-primary",
+  "adsense-code": "border-amber-400/50 text-amber-300",
+  "admob-config": "border-emerald-400/50 text-emerald-300",
+  "custom-snippet": "border-[var(--neon-2)]/50 text-[var(--neon-2)]",
+};
+
+export function MasterControlsAdStudio() {
+  const record = useQuery(api.monetization.getAdConfig);
+  const overview = useQuery(api.monetization.adOverview);
+  const save = useMutation(api.monetization.saveAdConfig);
+  const reset = useMutation(api.monetization.resetAdConfig);
+  const mint = useMutation(api.monetization.mintInvite);
+  const revoke = useMutation(api.monetization.revokeInvite);
+  const setPlan = useMutation(api.monetization.setUserPlan);
+
+  const [draft, setDraft] = useState<AdConfig | null>(null);
+  const [busy, setBusy] = useState<"save" | "reset" | "invite" | "plan" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const base = normalizeAdConfig(record?.config ?? null);
+  const value: AdConfig = { ...base, ...(draft ?? {}) };
+  const activePlacements: AdPlacementConfig[] = AD_SLOTS.map((slot) => {
+    const fromValue = value.placements.find((p) => p.slot === slot.id);
+    const fromBase = base.placements.find((p) => p.slot === slot.id)!;
+    return { ...fromBase, ...(fromValue ?? {}), slot: slot.id };
+  });
+
+  const [invitePlan, setInvitePlan] = useState<"pro" | "ultra">("pro");
+  const [inviteUses, setInviteUses] = useState(1);
+  const [freshLink, setFreshLink] = useState<string | null>(null);
+  const [planTag, setPlanTag] = useState("");
+  const [planChoice, setPlanChoice] = useState<"free" | "pro" | "ultra">("pro");
+  const [cardNote, setCardNote] = useState<string | null>(null);
+
+  const setField = <K extends keyof AdConfig>(key: K, next: AdConfig[K]) => {
+    setDraft((prev) => ({ ...(prev ?? base), [key]: next }));
+  };
+
+  const setPlacement = (slot: AdSlotId, patch: Partial<AdPlacementConfig>) => {
+    const next = activePlacements.map((placement) =>
+      placement.slot === slot ? { ...placement, ...patch } : placement,
+    );
+    setDraft((prev) => ({ ...(prev ?? base), placements: next }));
+  };
+
+  const submit = async () => {
+    if (busy) return;
+    setBusy("save");
+    setError(null);
+    try {
+      // Local pre-flight so the owner sees the exact slot that failed before
+      // the round trip; the backend repeats the same check as the authority.
+      for (const placement of activePlacements) {
+        const safety = checkBrandSafe(
+          placement.code,
+          placement.headline,
+          placement.body,
+          placement.ctaLabel,
+        );
+        if (!safety.safe) {
+          const meta = AD_SLOTS.find((slot) => slot.id === placement.slot);
+          throw new Error(
+            `${meta?.label ?? placement.slot}: brand-safe policy rejected ${safety.reason}.`,
+          );
+        }
+      }
+      if (value.freeDailyCap < FREE_CAP_MIN || value.freeDailyCap > FREE_CAP_MAX) {
+        throw new Error(`The Free cap must stay between ${FREE_CAP_MIN} and ${FREE_CAP_MAX}.`);
+      }
+      await save({
+        globalMode: value.globalMode,
+        adsenseClient: value.adsenseClient,
+        adsenseSlotBanner: value.adsenseSlotBanner,
+        adsenseSlotManifesto: value.adsenseSlotManifesto,
+        adsenseSlotVideoExport: value.adsenseSlotVideoExport,
+        adsenseSlotFileVault: value.adsenseSlotFileVault,
+        admobAppId: value.admobAppId,
+        admobBannerId: value.admobBannerId,
+        admobInterstitialId: value.admobInterstitialId,
+        customScriptUrl: value.customScriptUrl,
+        freeDailyCap: value.freeDailyCap,
+        proDailySkips: value.proDailySkips,
+        ultraDailySkips: value.ultraDailySkips,
+        placements: activePlacements.map((placement) => ({ ...placement })),
+      });
+      setDraft(null);
+      toast.success("Ad Studio saved — every placement reads this configuration live");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save the Ad Studio");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const restoreDefaults = async () => {
+    if (busy) return;
+    setBusy("reset");
+    setError(null);
+    try {
+      await reset({});
+      setDraft(null);
+      toast.success("Ad Studio reset to the shipped defaults");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reset the Ad Studio");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const createInvite = async () => {
+    if (busy) return;
+    setBusy("invite");
+    setError(null);
+    try {
+      const result = await mint({ plan: invitePlan, maxUses: inviteUses });
+      const url = `${window.location.origin}/invite/${result.token}`;
+      setFreshLink(url);
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success(`${invitePlan.toUpperCase()} invitation link created and copied`);
+      } catch {
+        toast.success(`${invitePlan.toUpperCase()} invitation link created`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not mint an invitation");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const switchPlan = async () => {
+    if (busy || !planTag.trim()) return;
+    setBusy("plan");
+    setError(null);
+    try {
+      const result = await setPlan({ tag: planTag, plan: planChoice });
+      toast.success(`${result.tag} is now ${result.plan.toUpperCase()}`);
+      setPlanTag("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not switch that plan");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="glass space-y-5 rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
+      <header className="flex flex-wrap items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
+          <Megaphone className="size-5" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-base font-semibold">Ad Studio &amp; Ad Settings</h2>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            Manual control over every placement, mode and code snippet. Paste
+            AdSense / AdMob / custom code here and save — the app renders exactly
+            this configuration and invents no ad network of its own. Dungeon
+            Master and Co-Owner accounts are permanently exempt.
+          </p>
+          <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+            status: {record === undefined
+              ? "loading…"
+              : record.isCustom
+                ? `saved · ${record.updatedAt ? new Date(record.updatedAt).toLocaleString() : "just now"}${record.updatedBy ? ` by ${record.updatedBy}` : ""}`
+                : "shipped defaults (nothing saved yet)"}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void submit()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+          >
+            {busy === "save" ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}
+            {busy === "save" ? "Saving…" : "Save Ad Studio"}
+          </button>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void restoreDefaults()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-2 font-mono text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-40"
+          >
+            {busy === "reset" ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+            Reset
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+
+      {/* Global mode */}
+      <div className="rounded-xl border border-border bg-card/40 p-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <ShieldCheck className="size-3.5 text-primary" /> Global default mode
+        </p>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">
+          The fallback every placement starts from. Each slot can still override
+          it below. Brand-safe rules are enforced for every mode.
+        </p>
+        <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
+          {AD_MODES.map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              title={mode.hint}
+              onClick={() => setField("globalMode", mode.id)}
+              className={cn(
+                "cursor-pointer rounded-lg border px-2 py-1.5 font-mono text-[10px] font-semibold transition-colors",
+                value.globalMode === mode.id
+                  ? "border-primary/70 bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:border-primary/40",
+              )}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Placement cards */}
+      <div className="space-y-3">
+        {AD_SLOTS.map((slotMeta) => {
+          const placement = activePlacements.find((p) => p.slot === slotMeta.id)!;
+          return (
+            <div key={slotMeta.id} className="rounded-xl border border-border bg-card/40 p-3">
+              <div className="flex flex-wrap items-start gap-2">
+                <label className="flex min-w-0 flex-1 items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={placement.enabled}
+                    onChange={(event) =>
+                      setPlacement(slotMeta.id, { enabled: event.target.checked })
+                    }
+                    className="mt-0.5 size-4 accent-[var(--primary)]"
+                  />
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                      {slotMeta.label}
+                      {slotMeta.timed && (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-border px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                          <Timer className="size-2.5" /> {AD_TIMER_SECONDS}s
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                      {slotMeta.where}
+                    </span>
+                  </span>
+                </label>
+                <span
+                  className={cn(
+                    "shrink-0 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase",
+                    placement.enabled
+                      ? MODE_TONE[placement.mode]
+                      : "border-border text-muted-foreground",
+                  )}
+                >
+                  {placement.enabled ? placement.mode : "off"}
+                </span>
+              </div>
+
+              <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
+                {AD_MODES.map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    title={mode.hint}
+                    onClick={() => setPlacement(slotMeta.id, { mode: mode.id })}
+                    className={cn(
+                      "cursor-pointer rounded-lg border px-2 py-1.5 font-mono text-[10px] transition-colors",
+                      placement.mode === mode.id
+                        ? "border-primary/70 bg-primary/10 text-primary"
+                        : "border-border text-muted-foreground hover:border-primary/40",
+                    )}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <label className="block">
+                  <span className={monoLabel}>House headline</span>
+                  <input
+                    value={placement.headline}
+                    maxLength={120}
+                    onChange={(event) =>
+                      setPlacement(slotMeta.id, { headline: event.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </label>
+                <label className="block">
+                  <span className={monoLabel}>House copy</span>
+                  <input
+                    value={placement.body}
+                    maxLength={400}
+                    onChange={(event) =>
+                      setPlacement(slotMeta.id, { body: event.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </label>
+                <label className="block">
+                  <span className={monoLabel}>CTA label</span>
+                  <input
+                    value={placement.ctaLabel}
+                    maxLength={40}
+                    onChange={(event) =>
+                      setPlacement(slotMeta.id, { ctaLabel: event.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </label>
+                <label className="block">
+                  <span className={monoLabel}>CTA destination (/path or https://)</span>
+                  <input
+                    value={placement.ctaHref}
+                    onChange={(event) =>
+                      setPlacement(slotMeta.id, { ctaHref: event.target.value })
+                    }
+                    placeholder="/dashboard"
+                    className={inputClass}
+                  />
+                </label>
+              </div>
+
+              <label className="mt-2 block">
+                <span className={monoLabel}>
+                  Pasted ad code / unit config for this placement
+                </span>
+                <textarea
+                  value={placement.code}
+                  onChange={(event) =>
+                    setPlacement(slotMeta.id, { code: event.target.value })
+                  }
+                  rows={3}
+                  spellCheck={false}
+                  placeholder={
+                    placement.mode === "adsense-code"
+                      ? "<ins class=\"adsbygoogle\" …> or a full AdSense <script> snippet"
+                      : placement.mode === "admob-config"
+                        ? "{ \"unit\": \"ca-app-pub-…/…\", \"format\": \"banner\" }"
+                        : placement.mode === "custom-snippet"
+                          ? "<div>…approved HTML/JS…</div>"
+                          : "House-safe mode does not use code"
+                  }
+                  className={cn(inputClass, "font-mono text-[11px] leading-5")}
+                />
+              </label>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* AdSense + AdMob IDs */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-xl border border-border bg-card/40 p-3">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
+            <Globe2 className="size-3.5 text-amber-300" /> Google AdSense
+          </p>
+          <label className="mt-2 block">
+            <span className={monoLabel}>Client ID (ca-pub-…)</span>
+            <input
+              value={value.adsenseClient}
+              onChange={(event) => setField("adsenseClient", event.target.value)}
+              placeholder="ca-pub-0000000000000000"
+              className={inputClass}
+            />
+          </label>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["adsenseSlotBanner", "Floating banner slot"],
+                ["adsenseSlotManifesto", "Manifesto slot"],
+                ["adsenseSlotVideoExport", "Video export slot"],
+                ["adsenseSlotFileVault", "File vault slot"],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className="block">
+                <span className={monoLabel}>{label}</span>
+                <input
+                  value={value[key]}
+                  onChange={(event) => setField(key, event.target.value)}
+                  placeholder="1234567890"
+                  className={inputClass}
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card/40 p-3">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
+            <Smartphone className="size-3.5 text-emerald-300" /> Google AdMob
+          </p>
+          <label className="mt-2 block">
+            <span className={monoLabel}>App ID</span>
+            <input
+              value={value.admobAppId}
+              onChange={(event) => setField("admobAppId", event.target.value)}
+              placeholder="ca-app-pub-0000000000000000~0000000000"
+              className={inputClass}
+            />
+          </label>
+          <label className="mt-2 block">
+            <span className={monoLabel}>Banner unit ID</span>
+            <input
+              value={value.admobBannerId}
+              onChange={(event) => setField("admobBannerId", event.target.value)}
+              placeholder="ca-app-pub-…/…"
+              className={inputClass}
+            />
+          </label>
+          <label className="mt-2 block">
+            <span className={monoLabel}>Interstitial / rewarded unit ID</span>
+            <input
+              value={value.admobInterstitialId}
+              onChange={(event) => setField("admobInterstitialId", event.target.value)}
+              placeholder="ca-app-pub-…/…"
+              className={inputClass}
+            />
+          </label>
+        </div>
+      </div>
+
+      <label className="block rounded-xl border border-border bg-card/40 p-3">
+        <span className={monoLabel}>Global custom ad script URL (optional)</span>
+        <input
+          value={value.customScriptUrl}
+          onChange={(event) => setField("customScriptUrl", event.target.value)}
+          placeholder="https://cdn.example.com/approved-ads.js"
+          className={inputClass}
+        />
+        <span className="mt-1 block font-mono text-[10px] text-muted-foreground">
+          Build-time fallbacks VITE_ADSENSE_* / VITE_ADMOB_* / VITE_CUSTOM_AD_SCRIPT_URL
+          only fill fields left empty here.
+        </span>
+      </label>
+
+      {/* Caps & skips */}
+      <div className="rounded-xl border border-border bg-card/40 p-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <Timer className="size-3.5 text-primary" /> Calibrated daily caps &amp; instant skips
+        </p>
+        <div className="mt-2 grid gap-3 sm:grid-cols-3">
+          <label className="block">
+            <span className={monoLabel}>Free cap · {FREE_CAP_MIN}–{FREE_CAP_MAX}</span>
+            <input
+              type="number"
+              min={FREE_CAP_MIN}
+              max={FREE_CAP_MAX}
+              value={value.freeDailyCap}
+              onChange={(event) =>
+                setField(
+                  "freeDailyCap",
+                  Math.max(
+                    FREE_CAP_MIN,
+                    Math.min(FREE_CAP_MAX, Number(event.target.value) || FREE_CAP_MIN),
+                  ),
+                )
+              }
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Pro cap (fixed)</span>
+            <input value={25} readOnly aria-readonly className={cn(inputClass, "opacity-70")} />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Ultra cap (fixed)</span>
+            <input value={25} readOnly aria-readonly className={cn(inputClass, "opacity-70")} />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Pro instant skips</span>
+            <input
+              type="number"
+              min={0}
+              max={200}
+              value={value.proDailySkips}
+              onChange={(event) => setField("proDailySkips", Number(event.target.value) || 0)}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Ultra instant skips</span>
+            <input
+              type="number"
+              min={0}
+              max={400}
+              value={value.ultraDailySkips}
+              onChange={(event) => setField("ultraDailySkips", Number(event.target.value) || 0)}
+              className={inputClass}
+            />
+          </label>
+          <div className="rounded-lg border border-border bg-background/60 p-2 font-mono text-[10px] leading-4 text-muted-foreground">
+            Free 0 skips · Pro {PRO_DAILY_SKIPS} · Ultra {ULTRA_DAILY_SKIPS} (defaults)
+          </div>
+        </div>
+      </div>
+
+      {/* Plan & Perks */}
+      <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
+        <p className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+          <Crown className="size-3.5 text-primary" /> Plan &amp; Perks
+          <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] uppercase text-primary">
+            Free · Pro · Ultra
+          </span>
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          {[
+            {
+              plan: "Free",
+              cap: `${FREE_CAP_MIN}–${FREE_CAP_MAX} ads/day`,
+              skips: "0 instant skips",
+              access: "Henderson AI unlimited · AI Hub, Harrington, Cerebro, Zcode locked",
+            },
+            {
+              plan: "Pro",
+              cap: "25 ads/day",
+              skips: `${PRO_DAILY_SKIPS} instant skips/day`,
+              access: "AI Hub always open · Harrington · Cerebro · Zcode · Henderson unlimited",
+            },
+            {
+              plan: "Ultra",
+              cap: "25 ads/day",
+              skips: `${ULTRA_DAILY_SKIPS} instant skips/day`,
+              access: "Everything in Pro, max skips and priority perks",
+            },
+          ].map((tier) => (
+            <div
+              key={tier.plan}
+              className={cn(
+                "rounded-lg border bg-background/60 p-2.5",
+                tier.plan === "Ultra" ? "border-[var(--neon-2)]/40" : "border-border",
+              )}
+            >
+              <p className="font-mono text-[11px] font-bold uppercase text-primary">
+                {tier.plan}
+              </p>
+              <p className="mt-1 font-mono text-[10px] text-foreground">{tier.cap}</p>
+              <p className="font-mono text-[10px] text-foreground">{tier.skips}</p>
+              <p className="mt-1 text-[10px] leading-4 text-muted-foreground">
+                {tier.access}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/60 p-2.5">
+          <CreditCard className="size-4 shrink-0 text-muted-foreground" />
+          <p className="min-w-0 flex-1 text-[11px] leading-4 text-muted-foreground">
+            Billing is not connected yet. Card and payment method connection is a
+            placeholder — invitations and Master Controls tier switching grant
+            plans today without any PIN or card.
+          </p>
+          <button
+            type="button"
+            onClick={() =>
+              setCardNote(
+                "Payment-method connection is a placeholder in this build. Plans are granted by link-only invitation or from Master Controls.",
+              )
+            }
+            className="cursor-pointer rounded-lg border border-border px-2.5 py-1.5 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+          >
+            Connect Card
+          </button>
+        </div>
+        {cardNote && (
+          <p className="mt-2 rounded-lg border border-border bg-background/60 px-2.5 py-2 font-mono text-[10px] leading-4 text-muted-foreground">
+            {cardNote}
+          </p>
+        )}
+      </div>
+
+      {/* Link-only invitations */}
+      <div className="rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <Link2 className="size-3.5 text-[var(--neon-2)]" /> Link-only invitations · no PINs
+        </p>
+        <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+          Opening the link applies the plan immediately. No PIN is generated,
+          asked for or stored anywhere.
+        </p>
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          <label className="block">
+            <span className={monoLabel}>Plan</span>
+            <select
+              value={invitePlan}
+              onChange={(event) => setInvitePlan(event.target.value as "pro" | "ultra")}
+              className={inputClass}
+            >
+              <option value="pro">Pro</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Max uses</span>
+            <input
+              type="number"
+              min={1}
+              max={10000}
+              value={inviteUses}
+              onChange={(event) => setInviteUses(Math.max(1, Number(event.target.value) || 1))}
+              className={cn(inputClass, "w-28")}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void createInvite()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs font-semibold text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
+          >
+            {busy === "invite" ? <Loader2 className="size-3.5 animate-spin" /> : <Link2 className="size-3.5" />}
+            Create invitation link
+          </button>
+        </div>
+
+        {freshLink && (
+          <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-background p-2">
+            <input
+              readOnly
+              value={freshLink}
+              aria-label="Fresh invitation link"
+              onFocus={(event) => event.currentTarget.select()}
+              className="min-w-0 flex-1 bg-transparent px-1 font-mono text-[11px] outline-none"
+            />
+            <button
+              type="button"
+              aria-label="Copy invitation link"
+              onClick={() => {
+                void navigator.clipboard.writeText(freshLink);
+                toast.success("Copied");
+              }}
+              className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground hover:text-primary"
+            >
+              <Copy className="size-3" />
+            </button>
+          </div>
+        )}
+
+        {overview && overview.invites.length > 0 ? (
+          <ul className="mt-2 space-y-1">
+            {overview.invites.map((invite) => (
+              <li
+                key={invite._id}
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-1.5 font-mono text-[10px]"
+              >
+                <span className="font-semibold text-foreground">
+                  {invite.plan.toUpperCase()}
+                </span>
+                <span className="truncate text-muted-foreground">{invite.label}</span>
+                <span
+                  className={
+                    invite.revoked
+                      ? "text-destructive"
+                      : invite.uses >= invite.maxUses
+                        ? "text-muted-foreground"
+                        : "text-emerald-400"
+                  }
+                >
+                  {invite.revoked
+                    ? "revoked"
+                    : invite.uses >= invite.maxUses
+                      ? "fully claimed"
+                      : `${invite.uses}/${invite.maxUses} used`}
+                </span>
+                <span className="text-muted-foreground">
+                  {new Date(invite.createdAt).toLocaleDateString()}
+                </span>
+                {!invite.revoked && invite.uses < invite.maxUses && (
+                  <button
+                    type="button"
+                    onClick={() => void revoke({ id: invite._id })}
+                    className="ml-auto cursor-pointer rounded border border-destructive/40 px-1.5 py-0.5 text-destructive hover:bg-destructive/10"
+                  >
+                    revoke
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+            No invitation links yet.
+          </p>
+        )}
+      </div>
+
+      {/* Master tier switch */}
+      <div className="rounded-xl border border-border bg-card/40 p-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <Users2 className="size-3.5 text-primary" /> Switch an account's plan
+        </p>
+        <div className="mt-2 flex flex-wrap items-end gap-2">
+          <label className="block min-w-[10rem] flex-1">
+            <span className={monoLabel}>@tag</span>
+            <input
+              value={planTag}
+              onChange={(event) => setPlanTag(event.target.value)}
+              placeholder="@member"
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className={monoLabel}>Plan</span>
+            <select
+              value={planChoice}
+              onChange={(event) =>
+                setPlanChoice(event.target.value as "free" | "pro" | "ultra")
+              }
+              className={inputClass}
+            >
+              <option value="free">Free</option>
+              <option value="pro">Pro</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={busy !== null || !planTag.trim()}
+            onClick={() => void switchPlan()}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+          >
+            {busy === "plan" ? <Loader2 className="size-3.5 animate-spin" /> : <BadgeCheck className="size-3.5" />}
+            Apply
+          </button>
+        </div>
+        <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+          Dungeon Master and Co-Owner accounts ignore this: they are always Ultra
+          and always ad-exempt.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 font-mono text-[10px] text-muted-foreground">
+        <span className="inline-flex items-center gap-1">
+          <LayoutTemplate className="size-3" /> 4 placements
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <MonitorSmartphone className="size-3" /> web · native shells
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Code2 className="size-3" /> AdSense + AdMob + raw snippets
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Sparkles className="size-3" /> brand-safe policy enforced
+        </span>
+      </div>
+    </section>
+  );
+}

@@ -28,6 +28,7 @@ import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { isModuleHidden } from "@/lib/module-visibility";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
 import { SignInCredentials } from "@/components/archive/SignInCredentials";
+import { PlanPerksCard } from "@/components/archive/PlanPerks";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
@@ -368,6 +369,10 @@ export function SettingsHub() {
           </p>
         )}
       </section>
+
+      {/* Plan & Perks — Free / Pro / Ultra, today's ad budget and skips, the
+          Connect Card placeholder and the link-only invitation note. */}
+      <PlanPerksCard />
 
       {mode === "standard" ? (
         <AccountSwitcher currentId={me?.ownerId} currentTag={me?.tag} />

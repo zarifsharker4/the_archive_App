@@ -29,6 +29,7 @@ import {
   ProReferralLinkCard,
   StandardUserModeSwitch,
 } from "@/components/archive/MasterControls";
+import { MasterControlsAdStudio } from "@/components/archive/MasterControlsAdStudio";
 import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
@@ -126,6 +127,7 @@ export function MasterDashboard() {
       <ProIssuanceGuide />
       <ProAccessPinCard />
       <ProReferralLinkCard />
+      <MasterControlsAdStudio />
       <MasterMemberAdmin />
       <ThemeCustomizer />
       <MasterKeySection />

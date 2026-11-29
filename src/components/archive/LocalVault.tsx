@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useTimedAdGate } from "@/components/archive/AdSlots";
 import {
   DeviceUnlockEnrollment,
   DeviceUnlockPanel,
@@ -46,6 +47,9 @@ import {
 type Phase = "loading" | "create" | "locked" | "open";
 
 export function LocalVault() {
+  // 5-second open/download gate for eligible accounts; never for the Dungeon
+  // Master or Co-Owner, who resolve immediately with no timer and no counter.
+  const vaultAd = useTimedAdGate("vault_gate");
   const [phase, setPhase] = useState<Phase>("loading");
   const [pin, setPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
@@ -167,6 +171,7 @@ export function LocalVault() {
   };
 
   const download = async (file: SecureVaultFile) => {
+    if (!(await vaultAd.request())) return;
     try {
       const blob = await readVaultFile(file.id);
       if (!blob) {
@@ -271,6 +276,7 @@ export function LocalVault() {
 
   return (
     <section className="glass space-y-4 rounded-2xl p-4 sm:p-5" aria-label="Vault">
+      {vaultAd.overlay}
       {header}
 
       {error && (

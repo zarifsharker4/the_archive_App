@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/archive/AppShell";
+import { InlineAdSlot } from "@/components/archive/AdSlots";
 import { BeyondTheGateButton } from "@/components/archive/BeyondTheGate";
 import { DropDialog } from "@/components/archive/DropDialog";
 import { GridHub } from "@/components/archive/GridHub";
@@ -59,6 +60,13 @@ export function GridPage() {
     <div className="px-4 pt-6 sm:px-6">
       <GridHub />
       <BeyondTheGateButton className="mx-auto mt-3 w-full max-w-5xl" />
+      {/* Static inline ad slot under the brand manifesto. The container always
+          exists so the layout geometry is identical for exempt accounts, which
+          render nothing inside it. */}
+      <InlineAdSlot
+        slot="manifesto_inline"
+        className="mx-auto mt-3 w-full max-w-5xl"
+      />
     </div>
   );
 }

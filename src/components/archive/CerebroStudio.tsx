@@ -5,6 +5,7 @@ import { api } from "@/convex/_generated/api";
 import { useAction } from "convex/react";
 import { formatBytes } from "@/lib/format";
 import { saveExport } from "@/lib/native-save";
+import { useTimedAdGate } from "@/components/archive/AdSlots";
 import {
   AudioLines,
   Clapperboard,
@@ -1061,6 +1062,9 @@ async function renderMusicLoop(kind: MusicLoopId): Promise<Blob> {
 // ── Component ────────────────────────────────────────────────────────────────
 
 export function CerebroStudio() {
+  // 5-second export ad. Exempt accounts (Dungeon Master / Co-Owner) resolve
+  // immediately and see nothing; Pro/Ultra can spend an instant skip.
+  const exportAd = useTimedAdGate("studio_export");
   const [clips, setClips] = useState<Clip[]>([
     baseClip({ track: "video", name: "V1 · main", start: 0, duration: 120 }),
   ]);
@@ -2937,6 +2941,9 @@ export function CerebroStudio() {
   const exportMovie = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    // The export/download unlocks after the 5-second window (or instantly with
+    // an available daily Ad-Skip perk). Nothing renders for exempt accounts.
+    if (!(await exportAd.request())) return;
     ensureAudioGraph();
     setExporting(true);
     setPlaying(false);
@@ -3011,6 +3018,7 @@ export function CerebroStudio() {
 
   return (
     <div className="flex min-h-[70dvh] flex-col gap-3 px-2 py-4 sm:px-4">
+      {exportAd.overlay}
       {/* ── Top bar: project title + free-tier badge + export cluster ─── */}
       <header className="glass flex flex-wrap items-center gap-3 rounded-2xl px-3 py-2.5">
         <span className="flex size-8 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary">

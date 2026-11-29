@@ -96,6 +96,19 @@ const schema = defineSchema(
       // Epoch ms the current grant was applied (distinct from row creation).
       proGrantedAt: v.optional(v.number()),
 
+      // ── Plan tier (`free` | `pro` | `ultra`) ─────────────────────────
+      // Written by a link-only invitation (or by Master Controls). Absent
+      // means the plan is derived from the legacy Pro grant, so existing
+      // accounts keep working without a migration. Dungeon Master and
+      // Co-Owner rows ignore this field entirely: they resolve to `ultra`
+      // with the zero-ad exemption from their identity, not from storage.
+      adPlan: v.optional(
+        v.union(v.literal("free"), v.literal("pro"), v.literal("ultra")),
+      ),
+      // How the plan was granted: `invite`, `master`, or absent.
+      adPlanSource: v.optional(v.string()),
+      adPlanGrantedAt: v.optional(v.number()),
+
       // ── Dual authentication: account login PIN ───────────────────────
       // A 4-digit PIN that is a full sign-in credential for this account
       // (email OTP OR this PIN, either grants complete access). Stored as
@@ -998,6 +1011,75 @@ const schema = defineSchema(
       updatedAt: v.number(),
       updatedBy: v.optional(v.string()),
     }).index("by_key", ["key"]),
+
+    // ── Ad Studio (see `monetization.ts`) ────────────────────────────────
+    // One row, keyed `global`, holds every ad mode, code snippet, placement
+    // and daily-cap value the Master Owner edits in Master Controls. Nothing
+    // in the app invents an ad config: the UI reads this row (or the shipped
+    // defaults when it is absent) and the build-time VITE_* values only fill
+    // fields the owner left empty.
+    adConfig: defineTable({
+      key: v.string(),
+      globalMode: v.string(),
+      adsenseClient: v.string(),
+      adsenseSlotBanner: v.string(),
+      adsenseSlotManifesto: v.string(),
+      adsenseSlotVideoExport: v.string(),
+      adsenseSlotFileVault: v.string(),
+      admobAppId: v.string(),
+      admobBannerId: v.string(),
+      admobInterstitialId: v.string(),
+      customScriptUrl: v.string(),
+      freeDailyCap: v.number(),
+      proDailyCap: v.number(),
+      ultraDailyCap: v.number(),
+      proDailySkips: v.number(),
+      ultraDailySkips: v.number(),
+      placements: v.array(
+        v.object({
+          slot: v.string(),
+          enabled: v.boolean(),
+          mode: v.string(),
+          code: v.string(),
+          headline: v.string(),
+          body: v.string(),
+          ctaLabel: v.string(),
+          ctaHref: v.string(),
+        }),
+      ),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
+    // Per-account, per-UTC-day ad counters. The row is reset in place when the
+    // day key changes, so a tier can never carry yesterday's impressions into
+    // today and the table stays one row per account.
+    adUserState: defineTable({
+      userId: v.id("users"),
+      /** `YYYY-MM-DD` in UTC. */
+      dayKey: v.string(),
+      adsShown: v.number(),
+      skipsUsed: v.number(),
+      updatedAt: v.number(),
+    }).index("by_userId", ["userId"]),
+
+    // Link-only invitations (no PIN anywhere). A token grants its plan the
+    // moment an account opens it; `maxUses` bounds a shareable link, and the
+    // owner can revoke it from Master Controls at any time.
+    adInvites: defineTable({
+      token: v.string(),
+      plan: v.union(v.literal("pro"), v.literal("ultra")),
+      label: v.string(),
+      maxUses: v.number(),
+      uses: v.number(),
+      revoked: v.boolean(),
+      createdAt: v.number(),
+      createdBy: v.optional(v.string()),
+      lastRedeemedAt: v.optional(v.number()),
+      lastRedeemedBy: v.optional(v.string()),
+    })
+      .index("by_token", ["token"])
+      .index("by_createdAt", ["createdAt"]),
 
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as

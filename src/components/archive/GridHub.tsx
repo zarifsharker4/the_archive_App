@@ -1,3 +1,5 @@
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { Link } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
 import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
@@ -12,9 +14,11 @@ import {
   Fingerprint,
   Flame,
   HardDrive,
+  Lock,
   MessageSquare,
   Radar,
   Sparkles,
+  Terminal,
   Users,
   Wand2,
 } from "lucide-react";
@@ -60,6 +64,10 @@ const TILES: Tile[] = [
   // One AI entry for every assistant. The AI Hub page links Harrington AI,
   // Cerebro Studio and Cerebro messages so no route is orphaned.
   { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Harrington · Cerebro" },
+  // Zcode terminal — Pro/Ultra coding bay. Free accounts see the tile locked
+  // and the page itself refuses to mount an editor for them (server-gated by
+  // `monetization.planStatus`).
+  { label: "Zcode terminal", tag: "zcode", to: "/dashboard/tools/zcode", accent: "emerald", icon: Terminal, subtitle: "Pro & Ultra · Harrington editor" },
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
@@ -102,6 +110,10 @@ export function GridHub() {
   // them is gated the same way, so hiding the tiles is presentation, not the
   // security boundary itself.
   const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email);
+  // Server-resolved plan: Free accounts never open Zcode terminal, while Pro,
+  // Ultra, Dungeon Master and Co-Owner do. The tile still renders for everyone
+  // so the product surface is discoverable.
+  const planStatus = useQuery(api.monetization.planStatus);
   const tiles = TILES.filter(
     (tile) => !isModuleHidden(tile.moduleKey) && (isMaster || !tile.exclusive),
   );
@@ -150,6 +162,7 @@ export function GridHub() {
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {tiles.map((tile) => {
           const Icon = tile.icon;
+          const locked = tile.tag === "zcode" && planStatus ? !planStatus.zcodeUnlocked : false;
           return (
             <Link
               key={`${tile.tag}-${tile.to}`}
@@ -172,10 +185,14 @@ export function GridHub() {
                   {tile.label}
                 </span>
                 <span className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground">
-                  {tile.subtitle ?? tile.tag}
+                  {locked ? "Pro & Ultra · locked on Free" : (tile.subtitle ?? tile.tag)}
                 </span>
               </span>
-              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" />
+              {locked ? (
+                <Lock className="size-3.5 shrink-0 text-muted-foreground" />
+              ) : (
+                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary" />
+              )}
             </Link>
           );
         })}
