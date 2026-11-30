@@ -189,6 +189,7 @@ export const getAdConfig = query({
  */
 export const saveAdConfig = mutation({
   args: {
+    enabled: v.boolean(),
     globalMode: v.string(),
     adsenseClient: v.string(),
     adsenseSlotBanner: v.string(),
@@ -288,6 +289,7 @@ export const saveAdConfig = mutation({
 
     const doc = {
       key: AD_CONFIG_KEY,
+      enabled: args.enabled === true,
       globalMode: args.globalMode,
       adsenseClient: args.adsenseClient.trim(),
       adsenseSlotBanner: args.adsenseSlotBanner.trim(),
@@ -358,9 +360,11 @@ export const planStatus = query({
         aiHubUnlocked: false,
         harringtonUnlocked: false,
         cerebroUnlocked: false,
-        zcodeUnlocked: false,
+        // Zcode terminal is a free code editor; only its Harrington AI
+        // add-on is Pro/Ultra.
+        zcodeUnlocked: true,
         hendersonUnlimited: true,
-        adsEnabled: true,
+        adsEnabled: config.enabled === true,
         timerSeconds: AD_TIMER_SECONDS,
         resetsAt: null as number | null,
       };
@@ -389,9 +393,9 @@ export const planStatus = query({
       aiHubUnlocked: proSurface,
       harringtonUnlocked: proSurface,
       cerebroUnlocked: proSurface,
-      zcodeUnlocked: proSurface,
+      zcodeUnlocked: true,
       hendersonUnlimited: true,
-      adsEnabled: true,
+      adsEnabled: config.enabled === true,
       timerSeconds: AD_TIMER_SECONDS,
       resetsAt: Date.parse(`${today}T23:59:59.999Z`),
     };
@@ -426,6 +430,12 @@ export const beginAd = mutation({
         plan: resolved.plan,
         exempt: true,
       };
+    }
+
+    // Master Ad Mode switch: OFF means nothing renders anywhere and no
+    // impression is counted, while every structural slot stays in place.
+    if (config.enabled !== true) {
+      return { show: false as const, reason: "ads_off", plan: resolved.plan };
     }
 
     const placementId = slot as AdSlotId;
@@ -511,8 +521,10 @@ export const adOverview = query({
       .withIndex("by_createdAt")
       .order("desc")
       .take(25);
+    const pins = invites.filter((row) => row.kind === "pin");
     return {
       isCustom: configRow.isCustom,
+      enabled: configRow.config.enabled === true,
       updatedAt: configRow.updatedAt,
       updatedBy: configRow.updatedBy,
       freeDailyCap: configRow.config.freeDailyCap,
@@ -520,16 +532,29 @@ export const adOverview = query({
       ultraDailyCap: configRow.config.ultraDailyCap,
       proDailySkips: configRow.config.proDailySkips,
       ultraDailySkips: configRow.config.ultraDailySkips,
-      invites: invites.map((invite) => ({
-        _id: invite._id,
-        token: invite.token,
-        plan: invite.plan,
-        label: invite.label,
-        maxUses: invite.maxUses,
-        uses: invite.uses,
-        revoked: invite.revoked,
-        createdAt: invite.createdAt,
-        lastRedeemedAt: invite.lastRedeemedAt ?? null,
+      invites: invites
+        .filter((invite) => invite.kind !== "pin")
+        .map((invite) => ({
+          _id: invite._id,
+          token: invite.token,
+          plan: invite.plan,
+          label: invite.label,
+          maxUses: invite.maxUses,
+          uses: invite.uses,
+          revoked: invite.revoked,
+          createdAt: invite.createdAt,
+          lastRedeemedAt: invite.lastRedeemedAt ?? null,
+        })),
+      pins: pins.map((pin) => ({
+        _id: pin._id,
+        pin: pin.pin ?? "",
+        plan: pin.plan,
+        uses: pin.uses,
+        maxUses: pin.maxUses,
+        revoked: pin.revoked,
+        createdAt: pin.createdAt,
+        lastRedeemedAt: pin.lastRedeemedAt ?? null,
+        lastRedeemedBy: pin.lastRedeemedBy ?? null,
       })),
     };
   },
@@ -569,8 +594,85 @@ export const mintInvite = mutation({
   },
 });
 
-/** Revoke a link (it stops redeeming immediately; uses already granted stay). */
-export const revokeInvite = mutation({
+/**
+ * Mint a single-use four-digit Pro or Ultra PIN.
+ *
+ * PINs share the invitation table so one list/revoke surface governs both
+ * workflows. The PIN is stored in plain form (it is a short, one-use code the
+ * owner must read back and share) and is consumed on first redemption.
+ */
+export const mintAccessPin = mutation({
+  args: { plan: v.union(v.literal("pro"), v.literal("ultra")) },
+  handler: async (ctx, { plan }) => {
+    const owner = await requireOwner(ctx);
+    let pin = "";
+    for (let attempt = 0; attempt < 40 && !pin; attempt++) {
+      const candidate = String(Math.floor(1000 + Math.random() * 9000));
+      const clash = await ctx.db
+        .query("adInvites")
+        .withIndex("by_pin", (q) => q.eq("pin", candidate))
+        .first();
+      if (!clash) pin = candidate;
+    }
+    if (!pin) {
+      throw new Error("Could not allocate a free PIN. Revoke an unused one and try again.");
+    }
+    const now = Date.now();
+    await ctx.db.insert("adInvites", {
+      token: `pin:${pin}:${randomToken().slice(0, 12)}`,
+      plan,
+      label: `${plan === "ultra" ? "Ultra" : "Pro"} PIN`,
+      maxUses: 1,
+      uses: 0,
+      revoked: false,
+      createdAt: now,
+      createdBy: owner.tag ?? owner.email ?? "master",
+      kind: "pin",
+      pin,
+    });
+    return { pin, plan };
+  },
+});
+
+/** Redeem a Pro/Ultra PIN on the signed-in account. Idempotent on Ultra. */
+export const redeemAccessPin = mutation({
+  args: { pin: v.string() },
+  handler: async (ctx, { pin }) => {
+    const { userId, user } = await requireUser(ctx);
+    const clean = pin.trim();
+    if (!/^\d{4}$/.test(clean)) throw new Error("A PIN is exactly four digits.");
+    const row = await ctx.db
+      .query("adInvites")
+      .withIndex("by_pin", (q) => q.eq("pin", clean))
+      .first();
+    if (!row || row.kind !== "pin") throw new Error("That PIN is not valid.");
+    if (row.revoked) throw new Error("That PIN has been revoked.");
+    if (row.uses >= row.maxUses) throw new Error("That PIN has already been used.");
+
+    const resolved = resolvePlan(user as PlanUser);
+    if (resolved.plan === "ultra" && row.plan === "pro") {
+      return { applied: false as const, plan: resolved.plan, label: "Ultra" };
+    }
+
+    await ctx.db.patch(userId, {
+      adPlan: row.plan,
+      adPlanSource: "pin",
+      adPlanGrantedAt: Date.now(),
+    });
+    await ctx.db.patch(row._id, {
+      uses: row.uses + 1,
+      lastRedeemedAt: Date.now(),
+      lastRedeemedBy: user.tag ?? user.email ?? "member",
+    });
+    return {
+      applied: true as const,
+      plan: row.plan,
+      label: row.plan === "ultra" ? "Ultra" : "Pro",
+    };
+  },
+});
+
+/** Revoke a link (it stops redeeming immediately; uses already granted stay). */export const revokeInvite = mutation({
   args: { id: v.id("adInvites") },
   handler: async (ctx, { id }) => {
     await requireOwner(ctx);

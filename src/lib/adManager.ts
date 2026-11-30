@@ -108,6 +108,12 @@ export interface AdPlacementConfig {
 }
 
 export interface AdConfig {
+  /**
+   * Master Ad Mode switch. Ads only render when this is ON; turning it off
+   * leaves every structural slot in place but shows nothing and counts no
+   * impression. Exempt accounts are unaffected either way.
+   */
+  enabled: boolean;
   globalMode: AdMode;
   adsenseClient: string;
   adsenseSlotBanner: string;
@@ -183,6 +189,10 @@ function defaultPlacement(slot: AdSlotId): AdPlacementConfig {
 }
 
 export const DEFAULT_AD_CONFIG: AdConfig = {
+  // Ad Mode starts OFF: nothing renders until the Dungeon Master turns it on
+  // in Master Controls. Turning it on ships clean House-Safe archive promos
+  // until real AdSense/AdMob IDs are pasted.
+  enabled: false,
   globalMode: "house-safe",
   adsenseClient: "",
   adsenseSlotBanner: "",

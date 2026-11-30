@@ -53,6 +53,7 @@ import type * as harringtonAgents from "../harringtonAgents.js";
 import type * as hellfire from "../hellfire.js";
 import type * as http from "../http.js";
 import type * as inboxSettings from "../inboxSettings.js";
+import type * as keyProbe from "../keyProbe.js";
 import type * as lighthouse from "../lighthouse.js";
 import type * as loginPin from "../loginPin.js";
 import type * as magicLink from "../magicLink.js";
@@ -136,6 +137,7 @@ declare const fullApi: ApiFromModules<{
   hellfire: typeof hellfire;
   http: typeof http;
   inboxSettings: typeof inboxSettings;
+  keyProbe: typeof keyProbe;
   lighthouse: typeof lighthouse;
   loginPin: typeof loginPin;
   magicLink: typeof magicLink;

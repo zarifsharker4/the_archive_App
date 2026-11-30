@@ -2,7 +2,7 @@ import { CerebroAI, type CerebroAiClipSpec, type CerebroAiPatchSpec } from "./Ce
 import { CerebroMarketplace } from "./CerebroMarketplace";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
-import { useAction } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import { formatBytes } from "@/lib/format";
 import { saveExport } from "@/lib/native-save";
 import { useTimedAdGate } from "@/components/archive/AdSlots";
@@ -10,12 +10,14 @@ import {
   AudioLines,
   Clapperboard,
   Columns2,
+  Crown,
   Download,
   Drama,
   Film,
   Image as ImageIcon,
   KeyRound,
   Layers,
+  Lock,
   Maximize,
   Mic,
   Move,
@@ -33,16 +35,19 @@ import {
   Waves,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 /**
  * CEREBRO STUDIO — the Archive's CapCut-Pro-class editing engine.
  *
- * Every professional feature is unlocked for FREE, for every account — there
- * is no Pro gate anywhere in this module. (The standalone VFX Studio module
- * was merged into this studio and permanently deleted; its layer effects and
- * sticker/trim workflow live here now.)
+ * A CapCut-Pro-class workspace for Pro and Ultra accounts (Dungeon Master and
+ * Co-Owners always pass). Every standard and Pro tool lives here: media, text,
+ * stickers, SFX, effects, AI suite, masks, LUTs, keyframes, multi-track
+ * timeline and export — plus a canvas aspect-ratio bar and safe-zone guides.
+ * (The standalone VFX Studio module was merged into this studio and
+ * permanently deleted; its layer effects live here now.)
  *
  * Layout: a CapCut Pro-style dark workspace — slim media tool rail, centered
  * preview with transport, clip inspector on the right, and a zoomable
@@ -278,6 +283,33 @@ const EXPORT_PRESETS = [
   { label: "2160p 4K UHD", width: 3840, height: 2160 },
 ] as const;
 const EXPORT_FPS = [24, 25, 30, 60] as const;
+
+/** CapCut-style canvas aspect presets. */
+type AspectId = "16:9" | "9:16" | "1:1" | "4:5" | "21:9";
+const ASPECT_OPTIONS: { id: AspectId; label: string }[] = [
+  { id: "16:9", label: "16:9" },
+  { id: "9:16", label: "9:16" },
+  { id: "1:1", label: "1:1" },
+  { id: "4:5", label: "4:5" },
+  { id: "21:9", label: "21:9" },
+];
+const ASPECT_RATIO: Record<AspectId, number> = {
+  "16:9": 16 / 9,
+  "9:16": 9 / 16,
+  "1:1": 1,
+  "4:5": 4 / 5,
+  "21:9": 21 / 9,
+};
+
+/** Resolve export/preview dimensions for the chosen canvas ratio. */
+function aspectDimsFor(
+  preset: { width: number; height: number },
+  aspect: AspectId,
+): { width: number; height: number } {
+  if (aspect === "16:9") return { width: preset.width, height: preset.height };
+  const width = Math.round((preset.height * ASPECT_RATIO[aspect]) / 2) * 2;
+  return { width: Math.max(2, width), height: preset.height };
+}
 
 const STICKER_SET = ["👻", "🔥", "⚡", "❤️", "😂", "🎉", "🌙", "⭐", "💀", "🎙️"];
 
@@ -1061,7 +1093,64 @@ async function renderMusicLoop(kind: MusicLoopId): Promise<Blob> {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
+/**
+ * Cerebro Studio gate — Pro/Ultra only, with a clean upgrade card for Free.
+ * Dungeon Master and Co-Owner accounts always pass with every tool unlocked.
+ */
 export function CerebroStudio() {
+  const plan = useQuery(api.monetization.planStatus);
+  if (plan === undefined) {
+    return (
+      <div className="mx-auto w-full max-w-xl px-4 py-16 text-center">
+        <p className="font-mono text-xs text-muted-foreground">Checking your plan…</p>
+      </div>
+    );
+  }
+  if (!plan.cerebroUnlocked) {
+    return (
+      <div className="mx-auto w-full max-w-xl px-4 py-12">
+        <section className="glass rounded-2xl border-primary/30 p-6 text-center">
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl border border-border bg-muted/40 text-muted-foreground">
+            <Lock className="size-5" />
+          </span>
+          <h1 className="mt-3 flex items-center justify-center gap-2 text-xl font-bold">
+            <Film className="size-5 text-primary" /> Cerebro Studio
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Cerebro Studio is part of Pro and Ultra. Your current plan is{" "}
+            <strong className="text-foreground">{plan.label}</strong>.
+          </p>
+          <div className="mt-4 space-y-2 text-left text-xs text-muted-foreground">
+            <p className="rounded-lg border border-border bg-card/50 px-3 py-2">
+              · Pro — 25 ads/day · 20 skips · Cerebro Studio, AI Hub, Harrington,
+              Zcode + Harrington.
+            </p>
+            <p className="rounded-lg border border-border bg-card/50 px-3 py-2">
+              · Ultra — 25 ads/day · 35 skips · everything in Pro, max perks.
+            </p>
+          </div>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link
+              to="/dashboard/settings"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground"
+            >
+              <Crown className="size-4" /> Unlock Pro
+            </Link>
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-muted-foreground"
+            >
+              Back to The Grid
+            </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+  return <CerebroStudioInner />;
+}
+
+function CerebroStudioInner() {
   // 5-second export ad. Exempt accounts (Dungeon Master / Co-Owner) resolve
   // immediately and see nothing; Pro/Ultra can spend an instant skip.
   const exportAd = useTimedAdGate("studio_export");
@@ -1078,6 +1167,8 @@ export function CerebroStudio() {
   const [exportPresetIdx, setExportPresetIdx] = useState(0);
   const [exportFpsIdx, setExportFpsIdx] = useState(2); // default 30fps
   const [exportHdr, setExportHdr] = useState(false);
+  const [studioAspect, setStudioAspect] = useState<AspectId>("16:9");
+  const [safeZone, setSafeZone] = useState(true);
   const [pxPerFrame, setPxPerFrame] = useState(9); // timeline zoom
   const [railTool, setRailTool] = useState<
     "media" | "text" | "sticker" | "sfx" | "fx" | "ai"
@@ -1839,16 +1930,16 @@ export function CerebroStudio() {
     }
   }, [frame, clips, playing, drawFrame, syncMedia]);
 
-  // Export/preview canvas resolution follows the selected export preset.
+  // Export/preview canvas resolution follows the export preset + canvas ratio.
   useEffect(() => {
     const canvas = canvasRef.current;
-    const preset = EXPORT_PRESETS[exportPresetIdx];
-    if (canvas && (canvas.width !== preset.width || canvas.height !== preset.height)) {
-      canvas.width = preset.width;
-      canvas.height = preset.height;
+    const dims = aspectDimsFor(EXPORT_PRESETS[exportPresetIdx], studioAspect);
+    if (canvas && (canvas.width !== dims.width || canvas.height !== dims.height)) {
+      canvas.width = dims.width;
+      canvas.height = dims.height;
       sporesRef.current = null; // reseeds spores for the new canvas size
     }
-  }, [exportPresetIdx]);
+  }, [exportPresetIdx, studioAspect]);
 
   // Playback loop.
   useEffect(() => {
@@ -2952,11 +3043,12 @@ export function CerebroStudio() {
     try {
       const exportFps = EXPORT_FPS[exportFpsIdx];
       const preset = EXPORT_PRESETS[exportPresetIdx];
+      const dims = aspectDimsFor(preset, studioAspect);
       // HDR export: recorded bitrate scales with the pixel budget so the
       // 4K/60 or HDR tier keeps detail instead of crushing to the average.
       const hdr = exportHdr;
       const bitsPerSecond = Math.round(
-        Math.min(80_000_000, (preset.width * preset.height * exportFps) / (hdr ? 3.2 : 6)),
+        Math.min(80_000_000, (dims.width * dims.height * exportFps) / (hdr ? 3.2 : 6)),
       );
       const stream = canvas.captureStream(exportFps);
       const dest = destStreamRef.current;
@@ -3028,7 +3120,7 @@ export function CerebroStudio() {
           <h1 className="flex items-baseline gap-2 text-lg font-black tracking-tight">
             Cerebro <span className="text-primary">Studio</span>
             <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-widest text-primary">
-              all pro · free
+              pro · ultra · all tools
             </span>
           </h1>
           <p className="font-mono text-[10px] text-muted-foreground">
@@ -3036,6 +3128,28 @@ export function CerebroStudio() {
           </p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Canvas aspect ratio"
+            className="flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5"
+          >
+            {ASPECT_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={studioAspect === option.id}
+                onClick={() => setStudioAspect(option.id)}
+                className={cn(
+                  "cursor-pointer rounded-md px-1.5 py-1 font-mono text-[10px] transition-colors",
+                  studioAspect === option.id
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
           <select
             value={exportPresetIdx}
             onChange={(e) => setExportPresetIdx(Number(e.target.value))}
@@ -3074,12 +3188,71 @@ export function CerebroStudio() {
           >
             HDR
           </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={safeZone}
+            aria-label="Safe zone guides"
+            onClick={() => setSafeZone((v) => !v)}
+            className={
+              "cursor-pointer rounded-lg border px-2.5 py-1.5 font-mono text-[11px] transition-colors " +
+              (safeZone
+                ? "border-primary/60 bg-primary/10 text-primary"
+                : "border-border bg-card/50 text-muted-foreground hover:text-foreground")
+            }
+          >
+            Safe zone
+          </button>
           <Button size="sm" className="font-bold" onClick={() => void exportMovie()} disabled={exporting}>
             {exporting ? <Square className="size-3.5 animate-pulse" /> : <Download className="size-3.5" />}
             {exporting ? "Rendering…" : "Export"}
           </Button>
         </div>
       </header>
+
+      {/* ── CapCut-style pro command strip ──────────────────────────────── */}
+      <div className="glass flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2">
+        <span className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+          pro toolkit
+        </span>
+        {[
+          { label: "Stabilize", pro: true, onClick: () => {
+              if (!selected) { toast.error("Select a video clip first"); return; }
+              patchClip(selected.id, { opticalFlow: true });
+              toast.success("Stabilized · optical-flow smoothing on this clip");
+            } },
+          { label: "Motion blur", pro: true, onClick: () => {
+              if (!selected) { toast.error("Select a clip first"); return; }
+              patchClip(selected.id, { vfx: Array.from(new Set([...(selected.vfx ?? []), "softblur"])) });
+              toast.success("Motion blur added to this clip");
+            } },
+          { label: "Auto cutout", pro: true, onClick: () => aiSmartCutout() },
+          { label: "Noise reduction", pro: true, onClick: () => {
+              if (!selected) { toast.error("Select an audio or video clip first"); return; }
+              patchClip(selected.id, { denoise: true });
+              toast.success("Noise reduction enabled for this clip");
+            } },
+          { label: "Keyframe", pro: false, onClick: () => addKeyframe() },
+          { label: "Split", pro: false, onClick: () => splitSelected() },
+        ].map((tool) => (
+          <button
+            key={tool.label}
+            type="button"
+            onClick={tool.onClick}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-background/60 px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            {tool.label}
+            {tool.pro && (
+              <span className="rounded-full border border-[var(--neon-2)]/40 px-1 text-[8px] uppercase text-[var(--neon-2)]">
+                pro
+              </span>
+            )}
+          </button>
+        ))}
+        <span className="ml-auto font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+          {studioAspect} · {aspectDimsFor(EXPORT_PRESETS[exportPresetIdx], studioAspect).width}×{aspectDimsFor(EXPORT_PRESETS[exportPresetIdx], studioAspect).height}
+        </span>
+      </div>
 
       {/* ── Workspace: media rail · preview · inspector ─────────────────── */}
       <div className="grid gap-3 lg:grid-cols-[64px_minmax(0,1fr)_280px]">
@@ -3531,6 +3704,14 @@ export function CerebroStudio() {
                 className="mx-auto w-full"
                 aria-label="Cerebro Studio preview"
               />
+              {safeZone && (
+                <div className="pointer-events-none absolute inset-0">
+                  <div className="absolute inset-[5%] rounded-sm border border-white/25" />
+                  <div className="absolute left-1/3 right-1/3 top-0 bottom-0 border-x border-white/15" />
+                  <div className="absolute top-1/3 bottom-1/3 left-0 right-0 border-y border-white/15" />
+                  <div className="absolute left-1/2 top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/30" />
+                </div>
+              )}
               {listening && (
                 <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-background/80 px-2 py-1 font-mono text-[10px] font-bold text-primary">
                   <span className="size-1.5 animate-pulse rounded-full bg-primary" /> captions listening

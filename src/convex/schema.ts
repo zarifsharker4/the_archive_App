@@ -259,6 +259,8 @@ const schema = defineSchema(
       fileName: v.string(),
       mime: v.string(),
       caption: v.optional(v.string()),
+      /** Pure text post body (Feed text posts, no attachment). */
+      text: v.optional(v.string()),
       originalSize: v.number(),
       compressedSize: v.number(),
       thumb: v.optional(v.string()),
@@ -1077,8 +1079,13 @@ const schema = defineSchema(
       createdBy: v.optional(v.string()),
       lastRedeemedAt: v.optional(v.number()),
       lastRedeemedBy: v.optional(v.string()),
+      /** "link" (default) or "pin" — PIN grants still live in this table. */
+      kind: v.optional(v.string()),
+      /** Four-digit redeemable PIN, present only for `kind: "pin"` rows. */
+      pin: v.optional(v.string()),
     })
       .index("by_token", ["token"])
+      .index("by_pin", ["pin"])
       .index("by_createdAt", ["createdAt"]),
 
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,

@@ -5,6 +5,7 @@ import {
   Ban,
   Check,
   Cpu,
+  Eye,
   KeyRound,
   Layers,
   Pause,
@@ -22,7 +23,9 @@ import {
   HANDLER_OPTIONS,
   OPTION_META,
   STATUS_LABEL,
+  detectProvider,
   maskKey,
+  parseKeyList,
   type HandlerEntryStatus,
   type HandlerKeyEntry,
   type HandlerOption,
@@ -93,6 +96,10 @@ function KeyRow({
   onRemove: () => void;
 }) {
   const parked = entry.status === "paused" || entry.status === "revoked";
+  const [revealClicks, setRevealClicks] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const provider = detectProvider(entry.value);
+  const revealNeeded = 4 - revealClicks;
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-2">
       <button
@@ -111,17 +118,46 @@ function KeyRow({
         <Check className="size-3" />
       </button>
 
-      <span className="min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={() => {
+          if (revealed) {
+            setRevealed(false);
+            setRevealClicks(0);
+            return;
+          }
+          const next = revealClicks + 1;
+          if (next >= 4) {
+            setRevealed(true);
+            setRevealClicks(0);
+          } else {
+            setRevealClicks(next);
+          }
+        }}
+        title={
+          revealed
+            ? "Click to re-hide and re-lock this key"
+            : `Click ${revealNeeded} more time${revealNeeded === 1 ? "" : "s"} to reveal`
+        }
+        aria-label={revealed ? "Hide API key" : `Reveal API key (${revealNeeded} clicks left)`}
+        className="min-w-0 flex-1 rounded-lg border border-border/60 bg-background/70 px-2 py-1 text-left transition-colors hover:border-primary/40"
+      >
         <span className="block truncate font-mono text-[11px] text-foreground">
-          {maskKey(entry.value)}
+          {revealed ? entry.value : maskKey(entry.value)}
         </span>
-        <span className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-          {active ? "primary · " : ""}
-          {entry.uses} ok · {entry.failures} failed
-          {entry.label ? ` · ${entry.label}` : ""}
-          {entry.lastError ? ` · ${entry.lastError.slice(0, 44)}` : ""}
+        <span className="flex flex-wrap items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+          <span className="rounded-full bg-primary/10 px-1.5 text-primary">
+            {provider.label}
+          </span>
+          {revealed ? (
+            <span className="text-amber-300">click to hide</span>
+          ) : (
+            <span>{revealNeeded} click{revealNeeded === 1 ? "" : "s"} to reveal</span>
+          )}
+          <span>· {entry.uses} ok · {entry.failures} failed</span>
+          {entry.label ? <span>· {entry.label}</span> : null}
         </span>
-      </span>
+      </button>
 
       <StatusChip status={entry.status} />
 
@@ -212,12 +248,17 @@ function OptionPanel({
   const resumeKey = useMutation(api.aiApiHandler.resumeKey);
   const revokeKey = useMutation(api.aiApiHandler.revokeKey);
   const testHealth = useAction(api.aiPoolHealth.testHealth);
+  const probeProviders = useAction(api.keyProbe.probeProviders);
 
   const [keyDraft, setKeyDraft] = useState("");
   const [keyLabel, setKeyLabel] = useState("");
   const [modelDraft, setModelDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [probe, setProbe] = useState<
+    { label: string; ok: boolean; detail: string } | null
+  >(null);
 
   const run = async (label: string, task: () => Promise<unknown>, success: string) => {
     if (busy) return;
@@ -310,6 +351,50 @@ function OptionPanel({
             maxLength={60}
             className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2 text-[11px] outline-none focus:border-primary"
           />
+          {keyDraft.trim() && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/60 px-2 py-1.5 font-mono text-[10px]">
+              <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-primary">
+                auto-detected · {detectProvider(parseKeyList(keyDraft)[0] ?? keyDraft).label}
+              </span>
+              <button
+                type="button"
+                disabled={probing || busy !== null}
+                onClick={() => {
+                  const candidate = parseKeyList(keyDraft)[0] ?? keyDraft.trim();
+                  if (!candidate) return;
+                  setProbing(true);
+                  setProbe(null);
+                  void probeProviders({ key: candidate })
+                    .then((result) => {
+                      setProbe({
+                        label: result.label,
+                        ok: Boolean(result.detected),
+                        detail: result.results
+                          .map((row) => `${row.label}: ${row.ok ? "ok" : row.note}`)
+                          .join(" · "),
+                      });
+                    })
+                    .catch((error) => {
+                      setProbe({
+                        label: "Unverified",
+                        ok: false,
+                        detail:
+                          error instanceof Error ? error.message : "Probe failed.",
+                      });
+                    })
+                    .finally(() => setProbing(false));
+                }}
+                className="cursor-pointer rounded-full border border-border px-2 py-0.5 text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
+              >
+                {probing ? "testing…" : "test provider"}
+              </button>
+              {probe && (
+                <span className={probe.ok ? "text-emerald-300" : "text-amber-300"}>
+                  {probe.ok ? `verified ${probe.label}` : `no provider accepted it`} · {probe.detail}
+                </span>
+              )}
+            </div>
+          )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"

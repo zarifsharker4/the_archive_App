@@ -322,6 +322,56 @@ export function nextAttemptableId<
   return next?.id;
 }
 
+/**
+ * Provider detection from the key's own format.
+ *
+ * The owner never picks a provider: the shape of the credential is the first
+ * and strongest signal. Google keys (`AIza…`, `AQ.…`) are matched BEFORE the
+ * generic `sk-` rule so a Google key can never be mislabelled OpenRouter.
+ */
+export type DetectedProvider =
+  | "google"
+  | "openrouter"
+  | "openai"
+  | "anthropic"
+  | "unknown";
+
+export interface ProviderCandidate {
+  id: DetectedProvider;
+  label: string;
+}
+
+const PROVIDER_LABELS: Record<DetectedProvider, string> = {
+  google: "Google Gemini",
+  openrouter: "OpenRouter",
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  unknown: "Unknown",
+};
+
+/** Ordered, primary-first candidate list for a pasted credential. */
+export function providerCandidates(raw: string): ProviderCandidate[] {
+  const key = (raw ?? "").trim();
+  const order: DetectedProvider[] = [];
+  // Google first: `AIza…` (AI Studio) and `AQ.…` are unambiguous.
+  if (/^AIza[0-9A-Za-z_-]{20,}$/.test(key) || /^AQ\.[0-9A-Za-z_-]{10,}$/.test(key)) {
+    order.push("google");
+  }
+  if (/^sk-or-(v1-)?/i.test(key)) order.push("openrouter");
+  if (/^sk-ant-/i.test(key)) order.push("anthropic");
+  if (/^sk-(?!or-|ant-)/i.test(key)) order.push("openai");
+  // Fallback chain: try the remaining plausible transports before giving up.
+  for (const provider of ["openrouter", "openai", "google", "anthropic"] as const) {
+    if (!order.includes(provider)) order.push(provider);
+  }
+  return order.map((id) => ({ id, label: PROVIDER_LABELS[id] }));
+}
+
+/** The single best-matching provider for a credential, without any network call. */
+export function detectProvider(raw: string): ProviderCandidate {
+  return providerCandidates(raw)[0];
+}
+
 /** `sk-or-v1-abcd…wxyz` — safe to render in a dashboard row. */
 export function maskKey(value: string): string {
   const key = (value ?? "").trim();

@@ -270,9 +270,15 @@ function Tile({
           }}
         >
           <Icon className="size-8 opacity-90" style={{ color: meta.from }} />
-          <p className="line-clamp-2 break-all text-center font-mono text-[10px] text-muted-foreground">
-            {post.fileName}
-          </p>
+          {post.text ? (
+            <p className="line-clamp-6 whitespace-pre-wrap break-words text-center text-[11px] leading-4 text-foreground/90">
+              {post.text}
+            </p>
+          ) : (
+            <p className="line-clamp-2 break-all text-center font-mono text-[10px] text-muted-foreground">
+              {post.fileName}
+            </p>
+          )}
         </div>
       )}
 
@@ -370,8 +376,8 @@ export function DropListRow({
         </span>
       )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-mono text-xs font-medium">
-          {post.fileName}
+        <span className={cn("block font-mono text-xs font-medium", post.text ? "line-clamp-2 whitespace-pre-wrap" : "truncate")}>
+          {post.text ?? post.fileName}
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-1.5">
           <MetricChip>{formatBytes(post.compressedSize)}</MetricChip>

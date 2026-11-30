@@ -19,16 +19,13 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 /**
- * `Zcode terminal` — the Pro/Ultra coding bay inside The Grid.
+ * `Zcode terminal` — the free code editor inside The Grid.
  *
- * A single-document code editor (HTML · CSS · JS) with a live preview, a
- * Harrington-assisted rewrite box, and a button layout deliberately different
- * from AI Hub's tab row: a compact vertical tool rail on the left and a
- * horizontal action bar above the preview.
- *
- * Access is resolved server-side by `monetization.planStatus`: Free accounts
- * get `zcodeUnlocked: false` and this page renders its locked card without
- * mounting an editor at all. Dungeon Master and Co-Owners always pass.
+ * A single-document code editor (HTML · CSS · JS) with a live preview and a
+ * compact vertical tool rail on the left. Opening and editing the document is
+ * free for every account; the Harrington AI rewrite box is the Pro/Ultra
+ * add-on and is gated server-side by `monetization.planStatus`.
+ * Dungeon Master and Co-Owners always get both.
  *
  * The preview is theme-adaptive: before every render it reads the Archive's
  * live CSS variables, so the sandbox matches whatever theme is active.
@@ -127,50 +124,6 @@ export function ZcodeTerminal() {
     );
   }
 
-  if (!status.zcodeUnlocked) {
-    return (
-      <div className="mx-auto w-full max-w-xl px-4 py-12">
-        <section className="glass rounded-2xl border-primary/30 p-6 text-center">
-          <span className="mx-auto grid size-12 place-items-center rounded-2xl border border-border bg-muted/40 text-muted-foreground">
-            <Lock className="size-5" />
-          </span>
-          <h1 className="mt-3 flex items-center justify-center gap-2 text-xl font-bold">
-            <Terminal className="size-5 text-primary" /> Zcode terminal
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Zcode terminal is part of Pro and Ultra. Your current plan is{" "}
-            <strong className="text-foreground">{status.label}</strong> — no
-            editor is opened and no request is sent on a Free account.
-          </p>
-          <div className="mt-4 space-y-2 text-left text-xs text-muted-foreground">
-            <p className="rounded-lg border border-border bg-card/50 px-3 py-2">
-              · Pro — 25 ads/day · 20 instant skips · AI Hub, Harrington AI,
-              Cerebro Studio and Zcode terminal.
-            </p>
-            <p className="rounded-lg border border-border bg-card/50 px-3 py-2">
-              · Ultra — 25 ads/day · 35 instant skips · everything in Pro, max
-              perks.
-            </p>
-          </div>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Link
-              to="/dashboard/settings"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground"
-            >
-              <Crown className="size-4" /> Unlock Pro
-            </Link>
-            <Link
-              to="/dashboard"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-muted-foreground"
-            >
-              <ArrowLeft className="size-4" /> Back to The Grid
-            </Link>
-          </div>
-        </section>
-      </div>
-    );
-  }
-
   const runHarrington = async () => {
     const instruction = prompt.trim();
     if (!instruction || busy) return;
@@ -209,7 +162,10 @@ export function ZcodeTerminal() {
           <Terminal className="size-5 text-primary" /> Zcode terminal
         </h1>
         <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-primary">
-          {status.label}
+          free editor · {status.label}
+        </span>
+        <span className="rounded-full border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[var(--neon-2)]">
+          Harrington {status.harringtonUnlocked ? "attached" : "add-on"}
         </span>
         <Link
           to="/dashboard"
@@ -263,33 +219,53 @@ export function ZcodeTerminal() {
             aria-label="Zcode document editor"
             className="min-h-[320px] flex-1 resize-y rounded-xl border border-border bg-background/80 p-3 font-mono text-[12px] leading-5 outline-none focus:border-primary"
           />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <input
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void runHarrington();
-                }
-              }}
-              placeholder="Tell Harrington what to build…"
-              aria-label="Harrington instruction"
-              className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
-            />
-            <button
-              type="button"
-              disabled={busy || !prompt.trim()}
-              onClick={() => void runHarrington()}
-              className={cn(
-                "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs font-semibold text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20",
-                "disabled:cursor-not-allowed disabled:opacity-40",
-              )}
-            >
-              {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
-              {busy ? "Harrington…" : "Build"}
-            </button>
-          </div>
+          {status.harringtonUnlocked ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <input
+                value={prompt}
+                onChange={(event) => setPrompt(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    void runHarrington();
+                  }
+                }}
+                placeholder="Tell Harrington what to build…"
+                aria-label="Harrington instruction"
+                className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+              />
+              <button
+                type="button"
+                disabled={busy || !prompt.trim()}
+                onClick={() => void runHarrington()}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs font-semibold text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20",
+                  "disabled:cursor-not-allowed disabled:opacity-40",
+                )}
+              >
+                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
+                {busy ? "Harrington…" : "Build"}
+              </button>
+            </div>
+          ) : (
+            <div className="mt-2 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-2.5">
+              <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
+                <Lock className="size-3" /> Harrington AI · Pro / Ultra add-on
+              </p>
+              <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                The editor, tabs and live preview are free. Harrington AI —
+                generate, refactor and debug the document for you — is a Pro and
+                Ultra add-on. Redeem an invitation link or a Pro PIN in Settings
+                to attach it here.
+              </p>
+              <Link
+                to="/dashboard/settings"
+                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/50 bg-[var(--neon-2)]/10 px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[var(--neon-2)]"
+              >
+                <Crown className="size-3" /> Unlock Harrington
+              </Link>
+            </div>
+          )}
         </section>
 
         {/* Preview column */}

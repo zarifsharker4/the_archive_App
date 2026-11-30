@@ -24,9 +24,6 @@ import {
   DeploymentResetCard,
   FooterCreditsCard,
   MasterKeySection,
-  ProAccessPinCard,
-  ProIssuanceGuide,
-  ProReferralLinkCard,
   StandardUserModeSwitch,
 } from "@/components/archive/MasterControls";
 import { MasterControlsAdStudio } from "@/components/archive/MasterControlsAdStudio";
@@ -113,8 +110,8 @@ export function MasterDashboard() {
           The Ascendant Directive · restricted to @Zarif_Sarker
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Every master-privilege surface lives here and only here: bulk Pro PINs
-          and single-use referral links, member tags, restrict/ban controls,
+          Every master-privilege surface lives here and only here: Pro / Ultra
+          links and PINs (inside Ad Studio), member tags, restrict/ban controls,
           Co-Owner promotion, the theme customizer/renamer, the Hellfire wipe
           engine, Tag Pins, system-wide API keys and the display commands.
           Turning to standard user mode leaves this panel behind — Settings then
@@ -124,9 +121,6 @@ export function MasterDashboard() {
 
       {/* ── Dungeon Master toolbelt (moved out of Settings exclusively) ─────── */}
       <StandardUserModeSwitch />
-      <ProIssuanceGuide />
-      <ProAccessPinCard />
-      <ProReferralLinkCard />
       <MasterControlsAdStudio />
       <MasterMemberAdmin />
       <ThemeCustomizer />
