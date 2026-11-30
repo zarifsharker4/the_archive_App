@@ -119,6 +119,37 @@ export function resolveWireProvider(
   return detectWireProvider(key);
 }
 
+/**
+ * Wire dialect a candidate key must use for a plan whose OpenAI-compatible
+ * endpoint is `planUrl`, or `null` to keep that endpoint.
+ *
+ * An explicit owner choice always wins. Without one the *key's own format*
+ * decides, which is the difference between a working Google key and the
+ * "HTTP 402 / OpenRouter rejected the key" report: a key pasted on
+ * "Auto-detect" (or bound as a deployment secret) used to be POSTed to the
+ * plan's OpenRouter endpoint, where it is not an OpenRouter credential at all.
+ *
+ * OpenRouter keys keep the plan endpoint when it already points at OpenRouter,
+ * so a deployment URL override still applies; everywhere else they are routed
+ * to the real OpenRouter route instead of a Google surface.
+ */
+export function resolveWireForPlan(
+  explicit: string | null | undefined,
+  key: string,
+  planUrl: string,
+): WireProvider | null {
+  const chosen = (explicit ?? "").trim().toLowerCase();
+  if ((WIRE_PROVIDER_IDS as string[]).includes(chosen)) {
+    return chosen as WireProvider;
+  }
+  const detected = detectWireProvider(key);
+  if (!detected) return null;
+  if (detected === "openrouter") {
+    return /openrouter\.ai/i.test(planUrl) ? null : "openrouter";
+  }
+  return detected;
+}
+
 export interface WireRequestArgs {
   provider: WireProvider;
   key: string;

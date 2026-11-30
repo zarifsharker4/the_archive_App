@@ -9,7 +9,7 @@ import {
   buildWireRequest,
   extractWireDelta,
   extractWireText,
-  resolveWireProvider,
+  resolveWireForPlan,
   wireErrorReason,
   wireModels,
   type WireProvider,
@@ -72,6 +72,18 @@ const MAX_PROMPT_CHARS = 24000;
 /** Harrington is a builder: one prompt legitimately carries a whole project. */
 const MAX_HARRINGTON_PROMPT_CHARS = 120_000;
 const MAX_SYSTEM_CHARS = 8000;
+/** At most this many images ride one Harrington request. */
+/**
+ * Requested completion length for one reply.
+ *
+ * OpenRouter pre-authorises a request against the key's remaining credit and
+ * answers 402 when the *requested* length is unaffordable ("You requested up to
+ * 16384 tokens, but can only afford 1989"). Leaving `max_tokens` unset made a
+ * funded key look like "HTTP 402: insufficient credits"; an affordability 402
+ * now retries once with `RETRY_MAX_TOKENS`.
+ */
+const DEFAULT_MAX_TOKENS = 1600;
+const RETRY_MAX_TOKENS = 512;
 /** At most this many images ride one Harrington request. */
 const MAX_ATTACHMENTS = 4;
 /** A single image data URL may not exceed this many characters (~6 MB). */
@@ -510,6 +522,7 @@ export const streamAi = httpAction(async (ctx, request) => {
                   prompt,
                   images,
                   stream: false,
+                  maxTokens: DEFAULT_MAX_TOKENS,
                 })
               : {
                   url: spec.url,
@@ -520,6 +533,7 @@ export const streamAi = httpAction(async (ctx, request) => {
                   body: JSON.stringify({
                     model: spec.model,
                     stream: false,
+                    max_tokens: DEFAULT_MAX_TOKENS,
                     messages: [
                       { role: "system", content: system },
                       { role: "user", content: userContent },
@@ -584,6 +598,7 @@ export const streamAi = httpAction(async (ctx, request) => {
           model: string,
           controller: AbortController,
           wire: WireProvider | null,
+          maxTokens: number = DEFAULT_MAX_TOKENS,
         ): Promise<{
           ok: boolean;
           response: Response | null;
@@ -603,6 +618,7 @@ export const streamAi = httpAction(async (ctx, request) => {
                   prompt,
                   images,
                   stream: true,
+                  maxTokens,
                 })
               : {
                   url,
@@ -613,6 +629,7 @@ export const streamAi = httpAction(async (ctx, request) => {
                   body: JSON.stringify({
                     model,
                     stream: true,
+                    max_tokens: maxTokens,
                     messages: [
                       { role: "system", content: system },
                       { role: "user", content: userContent },
@@ -664,9 +681,11 @@ export const streamAi = httpAction(async (ctx, request) => {
           lastOption = plan.option ?? undefined;
           for (const candidate of plan.keys) {
             if (candidate.label) lastKeyLabel = candidate.label;
-            const wire = candidate.provider
-              ? resolveWireProvider(candidate.provider, candidate.key)
-              : null;
+            const wire = resolveWireForPlan(
+              candidate.provider,
+              candidate.key,
+              plan.url,
+            );
             const models = wire ? wireModels(wire, plan.models) : plan.models;
             if (wire) lastLabel = WIRE_PROVIDERS[wire].label;
             if (plan.concurrent) {
@@ -753,13 +772,30 @@ export const streamAi = httpAction(async (ctx, request) => {
 
             for (const model of models) {
               attempts += 1;
-              const outcome = await sendAttempt(
+              let outcome = await sendAttempt(
                 plan.url,
                 candidate.key,
                 model,
                 abort,
                 wire,
               );
+              // The credential is healthy but the requested completion was too
+              // long for its credit: retry the same model with a smaller cap
+              // instead of reporting "insufficient credits" (HTTP 402).
+              if (
+                !outcome.ok &&
+                outcome.status === 402 &&
+                /afford|max_tokens|fewer tokens/i.test(outcome.detail)
+              ) {
+                outcome = await sendAttempt(
+                  plan.url,
+                  candidate.key,
+                  model,
+                  abort,
+                  wire,
+                  RETRY_MAX_TOKENS,
+                );
+              }
 
               if (outcome.ok && outcome.response) {
                 upstream = outcome.response;

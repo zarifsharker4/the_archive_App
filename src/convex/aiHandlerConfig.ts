@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { resolveWireProvider, type WireProvider } from "./aiTransport";
 import {
   HANDLER_OPTIONS,
   OPTION_META,
@@ -312,6 +313,50 @@ export function keysForOption(
     keys.push({ key: deployment, source: "deployment" });
   }
   return keys;
+}
+
+/**
+ * Handler keys that can actually be sent to an OpenRouter-only module.
+ *
+ * The grammar fixer, the 404 Game and Cerebro images speak the OpenRouter
+ * chat-completions shape only. A Google/Anthropic/OpenAI key assigned to those
+ * options used to be POSTed to openrouter.ai, which answered with a rejection
+ * or an out-of-credit 402 — an error about the wrong credential entirely. Such
+ * keys are skipped here so the next real OpenRouter key (or the deployment's
+ * env key) serves the request.
+ */
+export function openRouterKeysForOption(
+  option: HandlerOption,
+  config: HandlerOptionConfig,
+): PlanKey[] {
+  return keysForOption(option, config).filter((entry) => {
+    const provider = resolveWireProvider(entry.provider, entry.key);
+    return provider === null || provider === "openrouter";
+  });
+}
+
+/**
+ * First key in rotation that really belongs to `provider`.
+ *
+ * Legacy single-key slots (`users.openrouterApiKey`, `users.harringtonApiKey`)
+ * are typed by provider: an OpenRouter slot may only ever hold an OpenRouter
+ * credential, a Harrington slot only a Google one. Without this filter the
+ * first key of *any* provider was mirrored into the OpenRouter slot, so adding
+ * a Google key to System-Wide AI made every OpenRouter-only module (grammar
+ * fixer, Cerebro images, Vecna) send a Gemini key to openrouter.ai and report a
+ * rejected key or an out-of-credit 402.
+ */
+export function firstKeyForProvider(
+  config: HandlerOptionConfig,
+  provider: WireProvider,
+): string | undefined {
+  for (const entry of orderedEntries(config.keys, config.activeKeyId)) {
+    if (!isEntryAttemptable(entry)) continue;
+    if (resolveWireProvider(entry.provider, entry.value) === provider) {
+      return entry.value;
+    }
+  }
+  return undefined;
 }
 
 /** Models for one option: handler order first, then the option defaults. */

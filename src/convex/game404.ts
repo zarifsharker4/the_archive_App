@@ -1,6 +1,6 @@
 import { internal } from "./_generated/api";
 import { httpAction, type ActionCtx } from "./_generated/server";
-import { keysForOption, modelsForOption } from "./aiHandlerConfig";
+import { modelsForOption, openRouterKeysForOption } from "./aiHandlerConfig";
 import type { ApiHandlerConfig } from "../lib/api-handler-meta";
 import {
   buildGamePrompt,
@@ -118,7 +118,7 @@ interface AttemptPlan {
  */
 function buildPlans(config: ApiHandlerConfig): AttemptPlan[] {
   const plans: AttemptPlan[] = [];
-  const ownKeys = keysForOption("game404", config.game404);
+  const ownKeys = openRouterKeysForOption("game404", config.game404);
   if (ownKeys.length > 0) {
     plans.push({
       option: "game404",
@@ -132,7 +132,7 @@ function buildPlans(config: ApiHandlerConfig): AttemptPlan[] {
     });
   }
 
-  const systemKeys = keysForOption("system", config.system);
+  const systemKeys = openRouterKeysForOption("system", config.system);
   if (systemKeys.length > 0) {
     plans.push({
       option: "system",

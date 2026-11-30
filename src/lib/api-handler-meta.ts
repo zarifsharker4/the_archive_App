@@ -187,7 +187,7 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
     keyHint: "AQ.… / AIza… (Google AI Studio) or sk-or-v1-… — one per line.",
     defaultModels: [
       "gemini-flash-latest",
-      "gemini-3.1-pro-preview",
+      "gemini-pro-latest",
       "gemini-2.5-flash",
     ],
   },

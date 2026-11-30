@@ -92,9 +92,12 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
     // keeps working across renames. `GEMINI_MODEL` may pin one explicitly.
     models: [
       ...(process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : []),
+      // The `-latest` aliases track whatever Google currently serves, so a
+      // retirement cannot 404 the studio. A retired slug is also no longer
+      // allowed to mark the credential itself invalid (see `markKeyResult`).
       "gemini-flash-latest",
-      "gemini-3.8-flash",
-      "gemini-3.1-pro-preview",
+      "gemini-pro-latest",
+      "gemini-2.5-flash",
     ],
     persona:
       "You are Cerebro AI, the editing brain inside Cerebro Studio, a " +

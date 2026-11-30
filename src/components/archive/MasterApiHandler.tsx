@@ -208,7 +208,7 @@ function KeyRow({
         type="button"
         onClick={onTest}
         disabled={busy}
-        title="Test this key with OpenRouter"
+        title="Test this key with its own provider (Google, OpenRouter, Anthropic…)"
         aria-label="Test key health"
         className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-sky-400/60 hover:text-sky-300 disabled:opacity-40"
       >

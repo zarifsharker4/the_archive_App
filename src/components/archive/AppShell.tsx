@@ -71,7 +71,9 @@ const NAV = (
     // The Feed is its own view (posts, notes and uploads), so it gets a primary
     // entry in the rail and the mobile drawer instead of being buried in a tile.
     { to: "/dashboard/feed", label: "Feed", icon: Droplets, end: true, moduleKey: "feed" },
-    { to: "/dashboard/messages", label: "Cerebro", icon: MessageSquare, end: true, moduleKey: "dms" },
+    // Distinct from Cerebro Studio below: two rail entries both titled
+    // "Cerebro" made the navigation ambiguous.
+    { to: "/dashboard/messages", label: "Messages", icon: MessageSquare, end: true, moduleKey: "dms" },
     { to: "/dashboard/ai", label: "AI Studio", icon: Bot, end: true, moduleKey: "ai" },
     { to: "/dashboard/nina", label: "Nina Project", icon: Ghost, end: true, moduleKey: "nina" },
     { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true, moduleKey: "forums" },

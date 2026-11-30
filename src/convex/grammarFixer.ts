@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import { action, type ActionCtx } from "./_generated/server";
 import { aiFailureMessage } from "./aiKeys";
 import { looksLikeKeyRejection, sanitizeKey } from "./aiProviders";
-import { keysForOption, modelsForOption } from "./aiHandlerConfig";
+import { modelsForOption, openRouterKeysForOption } from "./aiHandlerConfig";
 import { resolveEndpoint } from "./apiHandler";
 import type { ApiHandlerConfig } from "../lib/api-handler-meta";
 
@@ -167,7 +167,7 @@ async function resolveKeys(ctx: ActionCtx): Promise<KeyCandidate[]> {
   // Pool first: the Master Owner's credentials are the system-wide defaults.
   if (handlerConfig) {
     for (const option of ["cerebro", "system"] as const) {
-      for (const entry of keysForOption(option, handlerConfig[option])) {
+      for (const entry of openRouterKeysForOption(option, handlerConfig[option])) {
         push(entry.key, "system", {
           ...(entry.keyId ? { keyId: entry.keyId } : {}),
           option,

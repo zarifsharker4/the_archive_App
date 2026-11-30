@@ -9,7 +9,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { findOwnerUser, isOwnerTag } from "./util";
-import { normalizeConfig } from "./aiHandlerConfig";
+import { firstKeyForProvider, normalizeConfig } from "./aiHandlerConfig";
 import {
   attemptableEntries,
   defaultHandlerConfig,
@@ -71,10 +71,9 @@ async function mirrorLegacyKey(
 ): Promise<void> {
   const owner = await findOwnerUser(ctx.db);
   if (!owner) return;
-  const systemKey = attemptableEntries(
-    config.system.keys,
-    config.system.activeKeyId,
-  )[0]?.value;
+  // Only a real OpenRouter credential may land in the OpenRouter slot: a Google
+  // key mirrored here is sent to openrouter.ai by every OpenRouter-only module.
+  const systemKey = firstKeyForProvider(config.system, "openrouter");
   await ctx.db.patch(owner._id, { openrouterApiKey: systemKey || undefined });
 }
 
@@ -243,12 +242,25 @@ export const readKeyForProbeInternal = internalQuery({
     if (!row) return null;
     const config = normalizeConfig(row.options) as unknown as Record<
       string,
-      { keys: Array<{ id: string; value: string; label?: string }> }
+      {
+        keys: Array<{
+          id: string;
+          value: string;
+          label?: string;
+          provider?: string;
+        }>;
+      }
     >;
     const bucket = config[option];
     const entry = bucket?.keys.find((key) => key.id === id);
     if (!entry) return null;
-    return { value: entry.value, label: entry.label ?? null };
+    // The owner-assigned provider travels with the key so the health probe
+    // tests it against the provider it is actually routed to.
+    return {
+      value: entry.value,
+      label: entry.label ?? null,
+      provider: entry.provider ?? null,
+    };
   },
 });
 
@@ -289,8 +301,12 @@ export const recordProbe = internalMutation({
     let next: HandlerEntryStatus = entry.status;
     if (args.ok) {
       next = parked ? entry.status : "active";
-    } else if (args.status === 401 || args.status === 403 || args.status === 404) {
+    } else if (args.status === 401 || args.status === 403) {
       next = "invalid";
+    } else if (args.status === 404) {
+      // A 404 from a probe route is a routing/model detail, never proof that
+      // the credential itself is bad — keep the key usable.
+      next = entry.status;
     } else if (args.status === 429) {
       next = "rate_limited";
     } else if (args.status === 402) {

@@ -17,7 +17,7 @@ import {
   WIRE_PROVIDERS,
   buildWireRequest,
   extractWireText,
-  resolveWireProvider,
+  resolveWireForPlan,
   wireErrorReason,
   wireModels,
 } from "./aiTransport";
@@ -64,6 +64,10 @@ import {
 
 const MAX_TEXT_CHARS = 4000;
 const MAX_ROLE_CHARS = 300;
+/** Requested completion length for one buffered reply. */
+const DEFAULT_MAX_TOKENS = 1600;
+/** Cap used when a provider says the requested length is unaffordable. */
+const RETRY_MAX_TOKENS = 512;
 
 /**
  * Fixed persona for Archive AI, enforced here on the server so the client's
@@ -253,66 +257,107 @@ export const send = action({
       lastOption = plan.provider;
       for (const candidate of plan.keys) {
         if (candidate.label) lastKeyLabel = candidate.label;
-        // A handler key with an explicit provider is routed to that provider's
-        // real endpoint, auth header and payload — and only that provider's
-        // models. This is the fix for "the provider dismissed the request": a
-        // Google or Anthropic key is never POSTed to an OpenAI-shaped URL.
-        const wire = candidate.provider
-          ? resolveWireProvider(candidate.provider, candidate.key)
-          : null;
+        // A key is routed to its own provider's real endpoint, auth header and
+        // payload — and only that provider's models. This is the fix for "the
+        // provider dismissed the request": a Google or Anthropic key is never
+        // POSTed to an OpenAI-shaped URL, even when it was pasted on
+        // auto-detect or came from a deployment secret.
+        const wire = resolveWireForPlan(candidate.provider, candidate.key, plan.url);
         const models = wire ? wireModels(wire, plan.models) : plan.models;
         if (wire) lastLabel = WIRE_PROVIDERS[wire].label;
 
         for (const model of models) {
-          let response: Response;
-          const request = wire
-            ? buildWireRequest({
-                provider: wire,
-                key: candidate.key,
-                model,
-                system,
-                prompt,
-                stream: false,
-              })
-            : {
-                url: plan.url,
-                headers: {
-                  Authorization: `Bearer ${candidate.key}`,
-                  "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
+          /**
+           * A completion cap is mandatory, not cosmetic.
+           *
+           * OpenRouter pre-authorises every request against the key's remaining
+           * credit and answers 402 when the *requested* completion length is
+           * unaffordable — "You requested up to 16384 tokens, but can only
+           * afford 1989". Without `max_tokens` the model default is used, so a
+           * valid key looked like "HTTP 402: insufficient credits". Stating a
+           * modest cap keeps a funded key serving replies, and an affordability
+           * 402 retries once with a smaller one instead of failing the turn.
+           */
+          const send = async (maxTokens: number): Promise<Response> => {
+            const request = wire
+              ? buildWireRequest({
+                  provider: wire,
+                  key: candidate.key,
                   model,
-                  messages: [
-                    { role: "system", content: system },
-                    { role: "user", content: prompt },
-                  ],
-                }),
-              };
-          try {
-            response = await fetch(request.url, {
+                  system,
+                  prompt,
+                  stream: false,
+                  maxTokens,
+                })
+              : {
+                  url: plan.url,
+                  headers: {
+                    Authorization: `Bearer ${candidate.key}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    model,
+                    max_tokens: maxTokens,
+                    messages: [
+                      { role: "system", content: system },
+                      { role: "user", content: prompt },
+                    ],
+                  }),
+                };
+            return await fetch(request.url, {
               method: "POST",
               headers: request.headers,
               body: request.body,
             });
+          };
+
+          let response: Response;
+          try {
+            response = await send(DEFAULT_MAX_TOKENS);
           } catch {
             lastStatus = 0;
             lastDetail = "could not reach the provider";
             continue;
           }
 
+          let detail = "";
           if (!response.ok) {
-            lastStatus = response.status;
             // Read the failure body once (which also releases the socket): Google
             // reports an invalid key as a 400 "API key not valid", and treating
             // that as a model problem burned one request per model before giving
             // up, while surfacing it as "HTTP 400" instead of "key rejected".
-            const detail = await response
+            detail = await response
               .text()
               .catch(() => "")
               .then((text) => text.slice(0, 1200));
-            lastDetail = wire
-              ? wireErrorReason(wire, detail)
-              : detail.replace(/\s+/g, " ").slice(0, 140);
+
+            // The key is fine; the requested completion was too long for its
+            // credit. Retry the same model once with a smaller cap.
+            if (
+              response.status === 402 &&
+              /afford|max_tokens|fewer tokens/i.test(detail)
+            ) {
+              try {
+                const retry = await send(RETRY_MAX_TOKENS);
+                if (retry.ok) {
+                  response = retry;
+                  detail = "";
+                } else {
+                  response = retry;
+                  detail = await retry
+                    .text()
+                    .catch(() => "")
+                    .then((text) => text.slice(0, 1200));
+                }
+              } catch {
+                /* keep the original 402 below */
+              }
+            }
+          }
+
+          if (!response.ok) {
+            lastStatus = response.status;
+            lastDetail = wireErrorReason(wire ?? "openrouter", detail);
             if (looksLikeKeyRejection(response.status, detail)) break;
             if (response.status === 402) break;
             continue;

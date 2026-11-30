@@ -13,8 +13,9 @@ import { findOwnerUser, isOwnerTag } from "./util";
 import {
   apiHandlerConfigValidator,
   deploymentKeyReport,
+  firstKeyForProvider,
   isHandlerOption,
-  keysForOption,
+  openRouterKeysForOption,
   modelsForOption,
   normalizeConfig,
   handlerStatusValidator,
@@ -112,14 +113,11 @@ async function syncLegacyKeys(
 ): Promise<void> {
   const owner = await findOwnerUser(ctx.db);
   if (!owner) return;
-  const systemKey = attemptableEntries(
-    config.system.keys,
-    config.system.activeKeyId,
-  )[0]?.value;
-  const harringtonKey = attemptableEntries(
-    config.harrington.keys,
-    config.harrington.activeKeyId,
-  )[0]?.value;
+  // Each legacy slot is provider-typed: mirroring a Gemini key into the
+  // OpenRouter slot is what produced "OpenRouter rejected this key" / HTTP 402
+  // even though the Google credential was perfectly valid.
+  const systemKey = firstKeyForProvider(config.system, "openrouter");
+  const harringtonKey = firstKeyForProvider(config.harrington, "google");
   await ctx.db.patch(owner._id, {
     openrouterApiKey: systemKey || undefined,
     harringtonApiKey: harringtonKey || undefined,
@@ -176,8 +174,8 @@ export const gameStatus = query({
   args: {},
   handler: async (ctx) => {
     const config = await loadConfig(ctx);
-    const ownKeys = keysForOption("game404", config.game404);
-    const systemKeys = keysForOption("system", config.system);
+    const ownKeys = openRouterKeysForOption("game404", config.game404);
+    const systemKeys = openRouterKeysForOption("system", config.system);
     const source: "handler" | "deployment" | "system" | "none" =
       ownKeys.length > 0
         ? "handler"
@@ -613,11 +611,14 @@ export const markKeyResult = internalMutation({
     const statusForFailure = (
       existing: HandlerEntryStatus,
       httpStatus?: number,
+      isModel = false,
     ): HandlerEntryStatus => {
       if (args.ok) return "active";
-      if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
-        return "invalid";
-      }
+      // 404 is a retired/unknown MODEL, not a bad credential. Marking the key
+      // invalid here is why a valid Google key showed as invalid: one 404 on a
+      // renamed Gemini slug retired the whole credential.
+      if (httpStatus === 401 || httpStatus === 403) return "invalid";
+      if (httpStatus === 404) return isModel ? "invalid" : existing;
       if (httpStatus === 429) return "rate_limited";
       if (httpStatus === 402) return "exhausted";
       return existing;
@@ -641,7 +642,7 @@ export const markKeyResult = internalMutation({
       if (entry.id !== args.modelId) return entry;
       return {
         ...entry,
-        status: statusForFailure(entry.status, args.status),
+        status: statusForFailure(entry.status, args.status, true),
         lastUsedAt: now,
         lastError: args.ok ? undefined : args.error?.slice(0, 180),
         uses: entry.uses + (args.ok ? 1 : 0),
