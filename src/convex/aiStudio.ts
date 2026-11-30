@@ -419,6 +419,9 @@ export const streamAi = httpAction(async (ctx, request) => {
       try {
         let upstream: Response | null = null;
         let lastStatus = 0;
+        // The exact model that actually answered, reported at the end of the
+        // reply so a member always knows which AI produced the response.
+        let usedModel = "";
         let attempts = 0;
         let lastSource: AttemptKey["source"] = "deployment";
 
@@ -575,6 +578,7 @@ export const streamAi = httpAction(async (ctx, request) => {
 
               if (winner) {
                 upstream = winner.response;
+                usedModel = winner.model;
                 recordHandlerOutcome(
                   plan.option,
                   candidate.keyId,
@@ -600,6 +604,7 @@ export const streamAi = httpAction(async (ctx, request) => {
 
               if (outcome.ok && outcome.response) {
                 upstream = outcome.response;
+                usedModel = model;
                 recordHandlerOutcome(
                   plan.option,
                   candidate.keyId,
@@ -689,6 +694,13 @@ export const streamAi = httpAction(async (ctx, request) => {
           }
         }
 
+        if (usedModel) {
+          // Append the model identity to both the streamed text and the final
+          // payload, so the chat transcript names the exact model that answered.
+          const attribution = `\n\n— Responded as model: ${usedModel}`;
+          send({ delta: attribution });
+          text += attribution;
+        }
         send({ done: true, text });
       } catch (error) {
         if (!abort.signal.aborted) {

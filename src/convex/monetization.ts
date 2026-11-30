@@ -411,8 +411,8 @@ export const planStatus = query({
  * reached. Only an actual `show: true` increments the counter.
  */
 export const beginAd = mutation({
-  args: { slot: v.string() },
-  handler: async (ctx, { slot }) => {
+  args: { slot: v.string(), preview: v.optional(v.boolean()) },
+  handler: async (ctx, { slot, preview }) => {
     const configRow = await readConfig(ctx);
     const config = configRow.config;
     const userId = await getAuthUserId(ctx);
@@ -424,6 +424,26 @@ export const beginAd = mutation({
 
     const resolved = resolvePlan(user);
     if (resolved.exempt) {
+      // Master Owner preview: the Dungeon Master can render and test the
+      // configured creative (house-safe or provider) without spending an ad,
+      // counting an impression, or losing their permanent exemption. Nothing
+      // is counted for anyone in this path.
+      if (preview === true) {
+        const placementCheck = placementIsLive(config, slot as AdSlotId);
+        if (!placementCheck.live) {
+          return { show: false as const, reason: "disabled", plan: resolved.plan };
+        }
+        return {
+          show: true as const,
+          reason: "preview",
+          plan: resolved.plan,
+          preview: true,
+          adsShown: 0,
+          dailyCap: 0,
+          skipsRemaining: 0,
+          timerSeconds: AD_TIMER_SECONDS,
+        };
+      }
       return {
         show: false as const,
         reason: "exempt",

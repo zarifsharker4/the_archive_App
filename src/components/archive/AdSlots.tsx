@@ -57,16 +57,65 @@ declare global {
   }
 }
 
+/**
+ * Master Owner ad preview.
+ *
+ * The Dungeon Master is permanently ad-exempt server-side. To inspect exactly
+ * what members see, Master Controls sets this local flag: every placement then
+ * asks `beginAd` with `preview: true`, which renders the configured creative
+ * without counting an impression or spending a skip. Co-Owners and members
+ * never get the flag applied — their exemption is untouched.
+ */
+const AD_PREVIEW_KEY = "archive.adPreview";
+const AD_PREVIEW_EVENT = "archive-ad-preview";
+
+export function setAdPreviewEnabled(on: boolean): void {
+  try {
+    window.localStorage.setItem(AD_PREVIEW_KEY, on ? "1" : "0");
+    window.dispatchEvent(new Event(AD_PREVIEW_EVENT));
+  } catch {
+    /* private mode: preview simply stays off */
+  }
+}
+
+export function readAdPreviewEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(AD_PREVIEW_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function useAdPreviewEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const sync = () => setOn(readAdPreviewEnabled());
+    sync();
+    window.addEventListener(AD_PREVIEW_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(AD_PREVIEW_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  return on;
+}
+
 /** Inject an AdSense unit exactly as configured (client + slot). */
 function AdsenseUnit({
   client,
   slot,
   className,
+  fallback,
 }: {
   client: string;
   slot: string;
   className?: string;
+  /** Rendered when the unit stays empty (no fill / blocked / offline). */
+  fallback?: ReactNode;
 }) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [filled, setFilled] = useState(true);
   useEffect(() => {
     if (!client || !slot) return;
     const scriptId = "archive-adsense-loader";
@@ -84,17 +133,33 @@ function AdsenseUnit({
     } catch {
       /* the loader may not have finished; the unit retries on its own */
     }
+    // A provider unit that never fills leaves an empty <ins>; after a short
+    // grace period the safe house fallback takes its place instead of leaving
+    // a blank rectangle in the layout.
+    setFilled(true);
+    const check = window.setTimeout(() => {
+      const el = wrapRef.current;
+      if (!el) return;
+      const ins = el.querySelector("ins");
+      const isEmpty =
+        (ins instanceof HTMLElement && ins.offsetHeight < 12) || !ins;
+      if (isEmpty) setFilled(false);
+    }, 4_500);
+    return () => window.clearTimeout(check);
   }, [client, slot]);
 
   return (
-    <ins
-      className={cn("adsbygoogle block w-full", className)}
-      style={{ display: "block" }}
-      data-ad-client={client}
-      data-ad-slot={slot}
-      data-ad-format="auto"
-      data-full-width-responsive="true"
-    />
+    <div ref={wrapRef} className="w-full">
+      <ins
+        className={cn("adsbygoogle block w-full", className)}
+        style={{ display: "block" }}
+        data-ad-client={client}
+        data-ad-slot={slot}
+        data-ad-format="auto"
+        data-full-width-responsive="true"
+      />
+      {!filled && fallback ? <div className="mt-2">{fallback}</div> : null}
+    </div>
   );
 }
 
@@ -125,8 +190,45 @@ function CustomSnippet({ code }: { code: string }) {
   return <div ref={container} className="w-full overflow-hidden" />;
 }
 
-/** The creative inside a gate or slot. */
-function AdCreative({
+/** The clean house-safe card — also the fallback for an unfilled unit. */
+function HouseSafeCard({
+  placement,
+  compact,
+}: {
+  placement: AdPlacementConfig;
+  compact?: boolean;
+}) {
+  const house = HOUSE_ADS[0];
+  const headline = placement.headline || house.headline;
+  const body = placement.body || house.body;
+  const href = placement.ctaHref || house.ctaHref;
+  const label = placement.ctaLabel || "Open";
+  return (
+    <div
+      className={cn(
+        "w-full rounded-xl border border-primary/30 bg-primary/5 p-3",
+        compact && "p-2.5",
+      )}
+    >
+      <p className="font-mono text-[9px] uppercase tracking-widest text-primary">
+        Advertisement · House
+      </p>
+      <p className="mt-1 text-sm font-semibold">{headline}</p>
+      <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{body}</p>
+      <a
+        href={href}
+        target={href.startsWith("http") ? "_blank" : undefined}
+        rel={href.startsWith("http") ? "noopener noreferrer" : undefined}
+        className="mt-2 inline-block rounded-lg border border-primary/50 bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold text-primary"
+      >
+        {label}
+      </a>
+    </div>
+  );
+}
+
+/** The creative inside a gate or slot. Exported for the Master preview. */
+export function AdCreative({
   config,
   placement,
   compact,
@@ -143,7 +245,11 @@ function AdCreative({
           <p className="mb-1 font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
             Advertisement · AdSense
           </p>
-          <AdsenseUnit client={config.adsenseClient} slot={slot} />
+          <AdsenseUnit
+            client={config.adsenseClient}
+            slot={slot}
+            fallback={<HouseSafeCard placement={placement} compact={compact} />}
+          />
         </div>
       );
     }
@@ -162,6 +268,11 @@ function AdCreative({
         <p className="mt-1 font-mono text-[9px] text-muted-foreground">
           {unit ? `unit · ${unit.slice(-8)}` : "no AdMob unit configured yet"}
         </p>
+        {!unit && (
+          <div className="mt-2">
+            <HouseSafeCard placement={placement} compact={compact} />
+          </div>
+        )}
       </div>
     );
   }
@@ -177,36 +288,7 @@ function AdCreative({
     );
   }
 
-  // House-safe card (also the fallback when a network unit is unconfigured).
-  const house = HOUSE_ADS[0];
-  return (
-    <div
-      className={cn(
-        "w-full rounded-xl border border-primary/30 bg-primary/5 p-3",
-        compact && "p-2.5",
-      )}
-    >
-      <p className="font-mono text-[9px] uppercase tracking-widest text-primary">
-        {placement.headline ? "Advertisement · House" : "Advertisement"}
-      </p>
-      <p className="mt-1 text-sm font-semibold">
-        {placement.headline || house.headline}
-      </p>
-      <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-        {placement.body || house.body}
-      </p>
-      {placement.ctaHref && placement.ctaLabel ? (
-        <a
-          href={placement.ctaHref}
-          target={placement.ctaHref.startsWith("http") ? "_blank" : undefined}
-          rel={placement.ctaHref.startsWith("http") ? "noopener noreferrer" : undefined}
-          className="mt-2 inline-block rounded-lg border border-primary/50 bg-primary/10 px-2.5 py-1 font-mono text-[10px] font-semibold text-primary"
-        >
-          {placement.ctaLabel}
-        </a>
-      ) : null}
-    </div>
-  );
+  return <HouseSafeCard placement={placement} compact={compact} />;
 }
 
 interface GateState {
@@ -293,7 +375,12 @@ function TimedAdModal({
  * disabled placement, cap reached, or the 5 seconds elapsed) and `false` when
  * the visitor abandoned the gate. Render `overlay` beside the component.
  */
-export function useTimedAdGate(slot: AdSlotId) {
+export function useTimedAdGate(
+  slot: AdSlotId,
+  options?: { preview?: boolean },
+) {
+  const globalPreview = useAdPreviewEnabled();
+  const preview = options?.preview ?? globalPreview;
   const begin = useMutation(api.monetization.beginAd);
   const spendSkip = useMutation(api.monetization.spendAdSkip);
   const status = useQuery(api.monetization.planStatus);
@@ -302,13 +389,14 @@ export function useTimedAdGate(slot: AdSlotId) {
 
   const request = useCallback(async (): Promise<boolean> => {
     if (!config || !status) return true;
-    if (!status.signedIn || status.exempt) return true;
+    if (!status.signedIn) return true;
+    if (status.exempt && !preview) return true;
     const { live, placement } = placementIsLive(config, slot);
     if (!live) return true;
     if (status.adsShownToday >= status.dailyCap) return true;
 
     try {
-      const result = await begin({ slot });
+      const result = await begin({ slot, ...(preview ? { preview: true } : {}) });
       if (!result.show) return true;
       return await new Promise<boolean>((resolve) => {
         setGate({
@@ -323,7 +411,7 @@ export function useTimedAdGate(slot: AdSlotId) {
       // Never block real work because an ad call failed.
       return true;
     }
-  }, [begin, config, slot, status]);
+  }, [begin, config, preview, slot, status]);
 
   const finish = useCallback(
     (ok: boolean) => {
@@ -363,6 +451,7 @@ export function useTimedAdGate(slot: AdSlotId) {
  * seconds before revealing its ✕, and can be skipped instantly with a perk.
  */
 export function FloatingAdBanner() {
+  const preview = useAdPreviewEnabled();
   const status = useQuery(api.monetization.planStatus);
   const begin = useMutation(api.monetization.beginAd);
   const spendSkip = useMutation(api.monetization.spendAdSkip);
@@ -382,7 +471,8 @@ export function FloatingAdBanner() {
   // Wait a few seconds after the dashboard mounts, then resurface every three
   // minutes while the view stays open.
   useEffect(() => {
-    if (!placement || !live || !status || !status.signedIn || status.exempt) return;
+    if (!placement || !live || !status || !status.signedIn) return;
+    if (status.exempt && !preview) return;
     if (dismissed) return;
     let cancelled = false;
     let timer = 0;
@@ -391,7 +481,10 @@ export function FloatingAdBanner() {
       if (cancelled) return;
       if (status.adsShownToday >= status.dailyCap) return;
       try {
-        const result = await begin({ slot: "floating_banner" });
+        const result = await begin({
+          slot: "floating_banner",
+          ...(preview ? { preview: true } : {}),
+        });
         if (cancelled || !result.show) return;
         setSkips(result.skipsRemaining ?? 0);
         setRemaining(result.timerSeconds ?? AD_TIMER_SECONDS);
@@ -409,7 +502,7 @@ export function FloatingAdBanner() {
       window.clearTimeout(timer);
       window.clearInterval(repeat);
     };
-  }, [begin, dismissed, live, placement, status]);
+  }, [begin, dismissed, live, placement, preview, status]);
 
   useEffect(() => {
     if (!visible || remaining <= 0) return;
@@ -483,6 +576,7 @@ export function InlineAdSlot({
   className?: string;
   children?: ReactNode;
 }) {
+  const preview = useAdPreviewEnabled();
   const status = useQuery(api.monetization.planStatus);
   const begin = useMutation(api.monetization.beginAd);
   const { config } = useAdSource();
@@ -492,7 +586,7 @@ export function InlineAdSlot({
 
   useEffect(() => {
     if (!status || !liveInfo) return;
-    if (!status.signedIn || status.exempt || !liveInfo.live) {
+    if (!status.signedIn || (status.exempt && !preview) || !liveInfo.live) {
       setAllowed(false);
       return;
     }
@@ -501,7 +595,7 @@ export function InlineAdSlot({
       return;
     }
     let cancelled = false;
-    void begin({ slot })
+    void begin({ slot, ...(preview ? { preview: true } : {}) })
       .then((result) => {
         if (!cancelled) setAllowed(!!result.show);
       })
@@ -511,7 +605,7 @@ export function InlineAdSlot({
     return () => {
       cancelled = true;
     };
-  }, [begin, liveInfo, slot, status]);
+  }, [begin, liveInfo, preview, slot, status]);
 
   // Structural slot: always present, so exempt accounts keep identical geometry.
   return (

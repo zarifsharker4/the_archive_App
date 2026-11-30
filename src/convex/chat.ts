@@ -170,7 +170,10 @@ export const send = action({
     text: v.string(),
     role: v.string(),
   },
-  handler: async (ctx, { bot, text, role }) => {
+  handler: async (
+    ctx,
+    { bot, text, role },
+  ): Promise<{ text: string; model: string }> => {
     const userId = await getAuthUserId(ctx);
     if (!userId) {
       throw new ConvexError("Sign in to use the AI assistants.");
@@ -276,7 +279,15 @@ export const send = action({
           }
 
           const reply = data.choices?.[0]?.message?.content?.trim();
-          if (reply) return { text: reply };
+          // Every assistant reply names the exact model that produced it, so a
+          // member never has to guess which key/model answered. The model slug
+          // is the one actually sent to the provider in this iteration.
+          if (reply) {
+            return {
+              text: `${reply}\n\n— Responded as model: ${model}`,
+              model,
+            };
+          }
 
           // An empty completion with no error field: try the next model rather than
           // failing the whole request.

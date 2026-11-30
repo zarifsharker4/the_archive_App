@@ -31,7 +31,9 @@ import {
   FREE_CAP_MIN,
   PRO_DAILY_SKIPS,
   ULTRA_DAILY_SKIPS,
+  applyDeliveryMode,
   checkBrandSafe,
+  deliveryModeOf,
   normalizeAdConfig,
   type AdConfig,
   type AdMode,
@@ -39,6 +41,11 @@ import {
   type AdSlotId,
 } from "@/lib/adManager";
 import { cn } from "@/lib/utils";
+import {
+  AdCreative,
+  setAdPreviewEnabled,
+  useAdPreviewEnabled,
+} from "@/components/archive/AdSlots";
 
 /**
  * Master Controls → Ad Studio & Ad Settings.
@@ -82,6 +89,13 @@ export function MasterControlsAdStudio() {
   const setPlan = useMutation(api.monetization.setUserPlan);
 
   const [draft, setDraft] = useState<AdConfig | null>(null);
+  const [providerMode, setProviderMode] = useState<
+    "adsense-code" | "admob-config" | "custom-snippet"
+  >("adsense-code");
+  const [previewPlatform, setPreviewPlatform] = useState<
+    "web" | "desktop" | "mobile"
+  >("web");
+  const previewOn = useAdPreviewEnabled();
   const [busy, setBusy] = useState<"save" | "reset" | "invite" | "pin" | "plan" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -327,6 +341,124 @@ export function MasterControlsAdStudio() {
         </span>
       </div>
 
+      {/* Delivery mode switch — House-Safe ⇄ Ad Provider */}
+      <div className="rounded-xl border border-border bg-card/40 p-3">
+        <p className="flex items-center gap-1.5 text-xs font-semibold">
+          <Megaphone className="size-3.5 text-primary" /> Delivery mode
+        </p>
+        <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+          Switch the whole Ad Studio between promoting The Archive itself and
+          serving external provider units. The switch applies immediately to all
+          four placements — no code edits.
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {(
+            [
+              { id: "house-safe", label: "House-Safe Mode", hint: "The Archive promotes itself · clean cards · working Open action" },
+              { id: "provider", label: "Ad Provider Mode", hint: "AdSense / AdMob / custom units · safe house fallback on no-fill" },
+            ] as const
+          ).map((mode) => {
+            const active = deliveryModeOf(value) === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  if (mode.id === "house-safe") {
+                    setDraft((prev) => applyDeliveryMode(prev ?? base, "house-safe"));
+                  } else {
+                    setDraft((prev) => applyDeliveryMode(prev ?? base, "provider", providerMode));
+                  }
+                }}
+                className={cn(
+                  "cursor-pointer rounded-lg border px-3 py-2 text-left transition-colors",
+                  active
+                    ? "border-primary/70 bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                )}
+              >
+                <span className="block font-mono text-[11px] font-bold uppercase">
+                  {mode.label}
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-4 opacity-80">
+                  {mode.hint}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {deliveryModeOf(value) === "provider" && (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              provider
+            </span>
+            {(
+              [
+                ["adsense-code", "Google AdSense"],
+                ["admob-config", "Google AdMob"],
+                ["custom-snippet", "Custom snippet"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={providerMode === id}
+                onClick={() => {
+                  setProviderMode(id);
+                  setDraft((prev) => applyDeliveryMode(prev ?? base, "provider", id));
+                }}
+                className={cn(
+                  "cursor-pointer rounded-full border px-2.5 py-1 font-mono text-[10px] transition-colors",
+                  providerMode === id
+                    ? "border-primary/60 bg-primary/10 text-primary"
+                    : "border-border text-muted-foreground hover:border-primary/40",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Master Owner preview */}
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-2.5 py-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={previewOn}
+            aria-label="Preview ads on the Master account"
+            onClick={() => setAdPreviewEnabled(!previewOn)}
+            className={cn(
+              "relative h-6 w-11 shrink-0 cursor-pointer rounded-full border transition-colors",
+              previewOn
+                ? "border-[var(--neon-2)]/60 bg-[var(--neon-2)]/25"
+                : "border-border bg-muted",
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-0.5 size-4.5 rounded-full transition-all",
+                previewOn
+                  ? "left-[1.6rem] bg-[var(--neon-2)]"
+                  : "left-0.5 bg-muted-foreground",
+              )}
+            />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="font-mono text-[11px] font-semibold text-[var(--neon-2)]">
+              Master Owner preview {previewOn ? "ON" : "OFF"}
+            </p>
+            <p className="text-[10px] leading-4 text-muted-foreground">
+              Renders the live creative on this account without counting an
+              impression or spending a skip. Co-Owners and members keep their
+              normal exemption and caps.
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Global mode */}
       <div className="rounded-xl border border-border bg-card/40 p-3">
         <p className="flex items-center gap-1.5 text-xs font-semibold">
@@ -490,6 +622,104 @@ export function MasterControlsAdStudio() {
             </div>
           );
         })}
+      </div>
+
+      {/* Cross-platform appearance preview */}
+      <div className="rounded-xl border border-primary/30 bg-card/40 p-3">
+        <p className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+          <LayoutTemplate className="size-3.5 text-primary" /> Appearance preview
+          <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] uppercase text-primary">
+            {deliveryModeOf(value) === "house-safe" ? "house-safe" : "ad provider"}
+          </span>
+        </p>
+        <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
+          Exactly what the current draft renders across the four placements on
+          web, desktop (Windows · Linux) and mobile (Android · iOS).
+        </p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {(
+            [
+              ["web", "Web"],
+              ["desktop", "Desktop · Windows / Linux"],
+              ["mobile", "Mobile · Android / iOS"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={previewPlatform === id}
+              onClick={() => setPreviewPlatform(id)}
+              className={cn(
+                "cursor-pointer rounded-lg border px-2.5 py-1 font-mono text-[10px] transition-colors",
+                previewPlatform === id
+                  ? "border-primary/60 bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:border-primary/40",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          className={cn(
+            "mt-2 rounded-xl border border-border bg-background/60 p-2",
+            previewPlatform === "mobile" && "mx-auto max-w-xs",
+          )}
+        >
+          {previewPlatform === "desktop" && (
+            <div className="mb-2 flex items-center gap-1 rounded-t-lg border-b border-border pb-1.5">
+              <span className="size-2 rounded-full bg-rose-400/70" />
+              <span className="size-2 rounded-full bg-amber-400/70" />
+              <span className="size-2 rounded-full bg-emerald-400/70" />
+              <span className="ml-2 truncate font-mono text-[9px] text-muted-foreground">
+                The Archive · desktop shell
+              </span>
+            </div>
+          )}
+          {previewPlatform === "mobile" && (
+            <div className="mx-auto mb-2 h-1 w-12 rounded-full bg-muted-foreground/40" />
+          )}
+          <div className="grid gap-2 sm:grid-cols-2">
+            {AD_SLOTS.map((slotMeta) => {
+              const placement = activePlacements.find((p) => p.slot === slotMeta.id)!;
+              return (
+                <div
+                  key={slotMeta.id}
+                  className="rounded-lg border border-border/70 bg-card/50 p-2"
+                >
+                  <p className="flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                    {slotMeta.label}
+                    {slotMeta.timed && (
+                      <span className="rounded-full border border-border px-1 text-[8px]">
+                        5s
+                      </span>
+                    )}
+                  </p>
+                  <div className="mt-1.5">
+                    {placement.enabled ? (
+                      <div className={cn(previewPlatform === "mobile" && "text-[11px]")}>
+                        <AdCreative
+                          config={value}
+                          placement={placement}
+                          compact={slotMeta.id !== "manifesto_inline"}
+                        />
+                      </div>
+                    ) : (
+                      <p className="rounded-lg border border-dashed border-border px-2 py-3 text-center font-mono text-[10px] text-muted-foreground">
+                        slot off · nothing renders in this placement
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
+          Free 25–40 ads/day · Pro 25 · Ultra 25 · skips Pro 20 / Ultra 35 ·
+          Dungeon Master &amp; Co-Owner always ad-free.
+        </p>
       </div>
 
       {/* AdSense + AdMob IDs */}

@@ -189,10 +189,10 @@ function defaultPlacement(slot: AdSlotId): AdPlacementConfig {
 }
 
 export const DEFAULT_AD_CONFIG: AdConfig = {
-  // Ad Mode starts OFF: nothing renders until the Dungeon Master turns it on
-  // in Master Controls. Turning it on ships clean House-Safe archive promos
-  // until real AdSense/AdMob IDs are pasted.
-  enabled: false,
+  // House-Safe is the shipped default: Ad Mode is ON and every placement
+  // promotes The Archive itself. Switching to Ad Provider Mode in Master
+  // Controls starts serving the configured AdSense/AdMob/snippet units.
+  enabled: true,
   globalMode: "house-safe",
   adsenseClient: "",
   adsenseSlotBanner: "",
@@ -322,6 +322,63 @@ export function mergeAdEnv(config: AdConfig, env: AdEnv): AdConfig {
     admobInterstitialId: pick(config.admobInterstitialId, env.admobInterstitialId),
     customScriptUrl: pick(config.customScriptUrl, env.customScriptUrl),
   };
+}
+
+/** The two top-level delivery modes the Master switches between. */
+export type DeliveryMode = "house-safe" | "provider";
+
+export const DELIVERY_MODES: {
+  id: DeliveryMode;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    id: "house-safe",
+    label: "House-Safe Mode",
+    hint:
+      "The Archive promotes itself with clean brand-safe cards and a working Open action. No external ad code runs.",
+  },
+  {
+    id: "provider",
+    label: "Ad Provider Mode",
+    hint:
+      "Serves the AdSense / AdMob / custom provider units saved below, falling back to the house card when a unit cannot fill.",
+  },
+];
+
+/**
+ * Apply one delivery mode to the whole Ad Studio in a single intent.
+ *
+ * House-Safe forces every placement to the house card; Provider mode pushes
+ * the selected provider mode (AdSense, AdMob or custom snippet) into every
+ * placement. Per-placement overrides can still be tuned afterwards.
+ */
+export function applyDeliveryMode(
+  config: AdConfig,
+  mode: DeliveryMode,
+  providerMode: Exclude<AdMode, "disabled" | "house-safe"> = "adsense-code",
+): AdConfig {
+  const placementMode: AdMode =
+    mode === "house-safe" ? "house-safe" : providerMode;
+  return {
+    ...config,
+    enabled: true,
+    globalMode: placementMode,
+    placements: config.placements.map((placement) => ({
+      ...placement,
+      enabled: true,
+      mode: placementMode,
+    })),
+  };
+}
+
+/** Which top-level mode a saved config is effectively running. */
+export function deliveryModeOf(config: AdConfig): DeliveryMode {
+  const modes = config.placements.filter((p) => p.enabled).map((p) => p.mode);
+  if (modes.length === 0) return "house-safe";
+  return modes.every((mode) => mode === "house-safe")
+    ? "house-safe"
+    : "provider";
 }
 
 /** A placement only serves an ad when it is enabled and not disabled. */
