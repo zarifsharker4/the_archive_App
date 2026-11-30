@@ -8,6 +8,7 @@ import {
   WIRE_PROVIDERS,
   buildWireRequest,
   extractWireDelta,
+  extractWireText,
   resolveWireProvider,
   wireErrorReason,
   wireModels,
@@ -445,6 +446,17 @@ export const streamAi = httpAction(async (ctx, request) => {
         let activeWire: WireProvider | null = null;
         let usedModel = "";
         let attempts = 0;
+        // The plan/key/model that actually answered. A dropped stream retries
+        // this exact combination as one buffered completion instead of making
+        // the writer start over (or read a dead-end error).
+        let activeSpec: {
+          url: string;
+          key: string;
+          model: string;
+          wire: WireProvider | null;
+        } | null = null;
+        let lastKeyLabel: string | undefined;
+        let lastOption: string | undefined;
 
         /**
          * Report one attempt back to the API Handler so its rotation state is
@@ -474,6 +486,95 @@ export const streamAi = httpAction(async (ctx, request) => {
               ...(error ? { error } : {}),
             })
             .catch(() => undefined);
+        };
+
+        /** One buffered completion, used when a stream breaks mid-reply. */
+        const bufferedCompletion = async (spec: {
+          url: string;
+          key: string;
+          model: string;
+          wire: WireProvider | null;
+        }): Promise<{
+          ok: boolean;
+          text: string;
+          status: number;
+          detail: string;
+        }> => {
+          try {
+            const request = spec.wire
+              ? buildWireRequest({
+                  provider: spec.wire,
+                  key: spec.key,
+                  model: spec.model,
+                  system,
+                  prompt,
+                  images,
+                  stream: false,
+                })
+              : {
+                  url: spec.url,
+                  headers: {
+                    Authorization: `Bearer ${spec.key}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    model: spec.model,
+                    stream: false,
+                    messages: [
+                      { role: "system", content: system },
+                      { role: "user", content: userContent },
+                    ],
+                  }),
+                };
+            const response = await fetch(request.url, {
+              method: "POST",
+              headers: request.headers,
+              body: request.body,
+            });
+            if (!response.ok) {
+              const detail = await response
+                .text()
+                .catch(() => "")
+                .then((value) => value.slice(0, 600));
+              return {
+                ok: false,
+                text: "",
+                status: response.status,
+                detail: spec.wire
+                  ? wireErrorReason(spec.wire, detail)
+                  : detail.replace(/\s+/g, " ").slice(0, 140),
+              };
+            }
+            const data = (await response.json().catch(() => null)) as unknown;
+            if (!data) {
+              return {
+                ok: false,
+                text: "",
+                status: 502,
+                detail: "the provider returned a non-JSON reply",
+              };
+            }
+            const text = spec.wire
+              ? extractWireText(spec.wire, data)
+              : (((data as { choices?: { message?: { content?: string } }[] })
+                  .choices?.[0]?.message?.content ?? "") as string).trim();
+            if (!text) {
+              return {
+                ok: false,
+                text: "",
+                status: 502,
+                detail: "the provider returned an empty completion",
+              };
+            }
+            return { ok: true, text, status: 200, detail: "" };
+          } catch (error) {
+            return {
+              ok: false,
+              text: "",
+              status: 0,
+              detail: error instanceof Error ? error.message : "network error",
+            };
+          }
         };
 
         /** One streaming attempt against one model with one key. */
@@ -560,7 +661,9 @@ export const streamAi = httpAction(async (ctx, request) => {
         // rest are aborted so the owner is billed for one generation, not
         // several. All other options stay strictly sequential.
         keyLoop: for (const plan of usable) {
+          lastOption = plan.option ?? undefined;
           for (const candidate of plan.keys) {
+            if (candidate.label) lastKeyLabel = candidate.label;
             const wire = candidate.provider
               ? resolveWireProvider(candidate.provider, candidate.key)
               : null;
@@ -628,6 +731,12 @@ export const streamAi = httpAction(async (ctx, request) => {
                 upstream = winner.response;
                 activeWire = wire;
                 usedModel = winner.model;
+                activeSpec = {
+                  url: plan.url,
+                  key: candidate.key,
+                  model: winner.model,
+                  wire,
+                };
                 recordHandlerOutcome(
                   plan.option,
                   candidate.keyId,
@@ -656,6 +765,12 @@ export const streamAi = httpAction(async (ctx, request) => {
                 upstream = outcome.response;
                 activeWire = wire;
                 usedModel = model;
+                activeSpec = {
+                  url: plan.url,
+                  key: candidate.key,
+                  model,
+                  wire,
+                };
                 recordHandlerOutcome(
                   plan.option,
                   candidate.keyId,
@@ -685,8 +800,26 @@ export const streamAi = httpAction(async (ctx, request) => {
           }
         }
 
+        /** Log a failure for Master Controls. Never blocks the reply. */
+        const logFailure = async (
+          status: number,
+          reason: string,
+        ): Promise<void> => {
+          await ctx
+            .runMutation(internal.aiDiagnostics.record, {
+              provider: lastLabel,
+              status,
+              reason,
+              surface: "stream",
+              ...(lastKeyLabel ? { keyLabel: lastKeyLabel } : {}),
+              ...(lastOption ? { option: lastOption } : {}),
+            })
+            .catch(() => undefined);
+        };
+
         if (!upstream?.body) {
           void attempts;
+          await logFailure(lastStatus, lastDetail);
           send({ error: aiFailureDiagnostic(lastLabel, lastStatus, lastDetail) });
           return;
         }
@@ -696,55 +829,91 @@ export const streamAi = httpAction(async (ctx, request) => {
         let buffer = "";
         let text = "";
 
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
 
-          // SSE frames are newline-delimited; keep the trailing partial line
-          // in the buffer so a chunk split mid-line is not lost.
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
+            // SSE frames are newline-delimited; keep the trailing partial line
+            // in the buffer so a chunk split mid-line is not lost.
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
 
-          for (const raw of lines) {
-            const line = raw.trim();
-            if (!line.startsWith("data:")) continue;
-            const payload = line.slice(5).trim();
-            if (!payload || payload === "[DONE]") continue;
+            for (const raw of lines) {
+              const line = raw.trim();
+              if (!line.startsWith("data:")) continue;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === "[DONE]") continue;
 
-            let delta = "";
-            try {
-              const parsed = JSON.parse(payload) as {
+              type StreamFrame = {
                 choices?: {
                   delta?: { content?: string };
                   message?: { content?: string };
                 }[];
                 error?: { message?: string };
               };
-              if (parsed.error?.message) {
-                send({ error: parsed.error.message });
-                return;
+              let parsed: StreamFrame | null = null;
+              try {
+                parsed = JSON.parse(payload) as StreamFrame;
+              } catch {
+                // A keep-alive comment or a partial frame — skip it.
+                continue;
               }
-              delta = activeWire
+              if (!parsed) continue;
+
+              if (parsed.error?.message) {
+                // A terminal provider frame is a mid-stream failure: throw so
+                // the buffered retry below can still save the turn.
+                lastDetail = parsed.error.message.slice(0, 140);
+                throw new Error(parsed.error.message);
+              }
+
+              const delta = activeWire
                 ? extractWireDelta(activeWire, parsed)
                 : (parsed.choices?.[0]?.delta?.content ??
                    parsed.choices?.[0]?.message?.content ??
                    "");
-            } catch {
-              // A keep-alive comment or a partial frame — skip it.
-              continue;
-            }
 
-            if (delta) {
-              text += delta;
-              send({ delta });
+              if (delta) {
+                text += delta;
+                send({ delta });
+              }
             }
           }
-        }
 
-        void usedModel;
-        // Clean stream: no model-name footer is appended to the reply text.
-        send({ done: true, text });
+          void usedModel;
+          // Clean stream: no model-name footer is appended to the reply text.
+          send({ done: true, text });
+        } catch (streamError) {
+          // The stream dropped after the headers arrived (a proxy timeout, a
+          // terminated upstream, a terminal error frame). Retry the exact
+          // plan/key/model that answered as one buffered completion before the
+          // writer ever sees an error.
+          if (abort.signal.aborted) return;
+
+          const fallback = activeSpec
+            ? await bufferedCompletion(activeSpec)
+            : { ok: false, text: "", status: lastStatus, detail: lastDetail };
+
+          if (fallback.ok && fallback.text) {
+            // `reset` tells the client to replace any partial text with the
+            // recovered reply instead of appending to it.
+            send({ done: true, text: fallback.text, reset: true });
+            return;
+          }
+
+          const status = fallback.status || lastStatus;
+          const detail =
+            fallback.detail ||
+            lastDetail ||
+            (streamError instanceof Error
+              ? streamError.message
+              : "the stream ended early");
+          await logFailure(status, detail);
+          send({ error: aiFailureDiagnostic(lastLabel, status, detail) });
+          return;
+        }
       } catch (error) {
         if (!abort.signal.aborted) {
           send({

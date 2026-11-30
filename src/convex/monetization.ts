@@ -5,6 +5,7 @@ import {
   AD_TIMER_SECONDS,
   FREE_CAP_MAX,
   FREE_CAP_MIN,
+  MAX_BYPASS_CREDITS,
   PRO_DAILY_CAP,
   PRO_DAILY_SKIPS,
   ULTRA_DAILY_CAP,
@@ -132,46 +133,79 @@ async function requireOwner(ctx: any): Promise<Doc<"users">> {
   return user;
 }
 
+/**
+ * One account's ad counters for today plus its earned-bypass wallet.
+ *
+ * The two daily counters reset on the UTC boundary; `bypassCredits` is a wallet
+ * and deliberately survives the rollover, so a skip earned yesterday is still
+ * spendable today. `lastBypassClaim` is the day key that last paid out, which is
+ * what keeps the daily claim to once per day without a second table.
+ */
+interface AdState {
+  adsShown: number;
+  skipsUsed: number;
+  bypassCredits: number;
+  lastBypassClaim: string | null;
+}
+
+function clampCredits(value: unknown): number {
+  const credits = typeof value === "number" && Number.isFinite(value) ? value : 0;
+  return Math.max(0, Math.min(MAX_BYPASS_CREDITS, Math.round(credits)));
+}
+
 async function stateFor(
   ctx: any,
   userId: Id<"users">,
   today: string,
-): Promise<{ adsShown: number; skipsUsed: number }> {
+): Promise<AdState> {
   const row = await ctx.db
     .query("adUserState")
     .withIndex("by_userId", (q: any) => q.eq("userId", userId))
     .first();
-  if (!row || row.dayKey !== today) return { adsShown: 0, skipsUsed: 0 };
-  return { adsShown: row.adsShown ?? 0, skipsUsed: row.skipsUsed ?? 0 };
+  if (!row) {
+    return { adsShown: 0, skipsUsed: 0, bypassCredits: 0, lastBypassClaim: null };
+  }
+  const sameDay = row.dayKey === today;
+  return {
+    adsShown: sameDay ? (row.adsShown ?? 0) : 0,
+    skipsUsed: sameDay ? (row.skipsUsed ?? 0) : 0,
+    bypassCredits: clampCredits(row.bypassCredits),
+    lastBypassClaim: row.lastBypassClaim ?? null,
+  };
 }
 
+/** Merge a partial update into today's row, preserving the fields not named. */
 async function writeState(
   ctx: any,
   userId: Id<"users">,
   today: string,
-  next: { adsShown: number; skipsUsed: number },
-): Promise<void> {
+  next: Partial<AdState>,
+): Promise<AdState> {
   const row = await ctx.db
     .query("adUserState")
     .withIndex("by_userId", (q: any) => q.eq("userId", userId))
     .first();
+  const current = await stateFor(ctx, userId, today);
+  const merged: AdState = {
+    ...current,
+    ...next,
+    bypassCredits: clampCredits(next.bypassCredits ?? current.bypassCredits),
+  };
   const now = Date.now();
-  if (!row) {
-    await ctx.db.insert("adUserState", {
-      userId,
-      dayKey: today,
-      adsShown: next.adsShown,
-      skipsUsed: next.skipsUsed,
-      updatedAt: now,
-    });
-    return;
-  }
-  await ctx.db.patch(row._id, {
+  const doc = {
     dayKey: today,
-    adsShown: next.adsShown,
-    skipsUsed: next.skipsUsed,
+    adsShown: merged.adsShown,
+    skipsUsed: merged.skipsUsed,
+    bypassCredits: merged.bypassCredits,
+    ...(merged.lastBypassClaim ? { lastBypassClaim: merged.lastBypassClaim } : {}),
     updatedAt: now,
-  });
+  };
+  if (!row) {
+    await ctx.db.insert("adUserState", { userId, ...doc });
+    return merged;
+  }
+  await ctx.db.patch(row._id, doc);
+  return merged;
 }
 
 /** The live Ad Studio configuration plus its provenance. */
@@ -357,6 +391,8 @@ export const planStatus = query({
         dailySkips: 0,
         adsShownToday: 0,
         skipsRemaining: 0,
+        bypassCredits: 0,
+        canClaimDailyBypass: false,
         aiHubUnlocked: false,
         harringtonUnlocked: false,
         cerebroUnlocked: false,
@@ -390,6 +426,11 @@ export const planStatus = query({
       dailySkips,
       adsShownToday: resolved.exempt ? 0 : state.adsShown,
       skipsRemaining,
+      bypassCredits: resolved.exempt ? 0 : state.bypassCredits,
+      canClaimDailyBypass:
+        !resolved.exempt &&
+        state.lastBypassClaim !== today &&
+        state.bypassCredits < MAX_BYPASS_CREDITS,
       aiHubUnlocked: proSurface,
       harringtonUnlocked: proSurface,
       cerebroUnlocked: proSurface,
@@ -491,6 +532,7 @@ export const beginAd = mutation({
       adsShown: shown,
       dailyCap,
       skipsRemaining: Math.max(0, dailySkips - state.skipsUsed),
+      bypassCredits: state.bypassCredits,
       timerSeconds: AD_TIMER_SECONDS,
     };
   },
@@ -527,6 +569,80 @@ export const spendAdSkip = mutation({
       skipsUsed: state.skipsUsed + 1,
     });
     return { ok: true as const, exempt: false, skipsRemaining: remaining - 1 };
+  },
+});
+
+/**
+ * Claim today's earned bypass credit.
+ *
+ * The Free tier's non-payment progression: opening the app and claiming once a
+ * day banks one credit, up to `MAX_BYPASS_CREDITS`. A credit clears the full
+ * 60-second Cerebro gate, so a member who drops in daily can edit without
+ * watching anything. Exempt accounts have nothing to skip and are refused.
+ */
+export const claimDailyBypass = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { userId, user } = await requireUser(ctx);
+    const resolved = resolvePlan(user as PlanUser);
+    if (resolved.exempt) {
+      return { granted: false as const, reason: "exempt", bypassCredits: 0 };
+    }
+    const today = dayKey();
+    const state = await stateFor(ctx, userId, today);
+    if (state.lastBypassClaim === today) {
+      return {
+        granted: false as const,
+        reason: "claimed_today",
+        bypassCredits: state.bypassCredits,
+      };
+    }
+    if (state.bypassCredits >= MAX_BYPASS_CREDITS) {
+      return {
+        granted: false as const,
+        reason: "wallet_full",
+        bypassCredits: state.bypassCredits,
+      };
+    }
+    const next = await writeState(ctx, userId, today, {
+      bypassCredits: state.bypassCredits + 1,
+      lastBypassClaim: today,
+    });
+    return {
+      granted: true as const,
+      reason: "ok",
+      bypassCredits: next.bypassCredits,
+    };
+  },
+});
+
+/**
+ * Spend one earned bypass credit to clear the 60-second gate immediately.
+ *
+ * Spending is atomic server-side: two tabs cannot both spend the last credit,
+ * because the read and the decrement happen in one mutation.
+ */
+export const useBypassCredit = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { userId, user } = await requireUser(ctx);
+    const resolved = resolvePlan(user as PlanUser);
+    if (resolved.exempt) {
+      return { ok: true as const, exempt: true, bypassCredits: 0 };
+    }
+    const today = dayKey();
+    const state = await stateFor(ctx, userId, today);
+    if (state.bypassCredits <= 0) {
+      return { ok: false as const, exempt: false, bypassCredits: 0 };
+    }
+    const next = await writeState(ctx, userId, today, {
+      bypassCredits: state.bypassCredits - 1,
+    });
+    return {
+      ok: true as const,
+      exempt: false,
+      bypassCredits: next.bypassCredits,
+    };
   },
 });
 

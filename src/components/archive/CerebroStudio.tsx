@@ -6,6 +6,13 @@ import { api } from "@/convex/_generated/api";
 import { useAction, useQuery } from "convex/react";
 import { formatBytes } from "@/lib/format";
 import { saveExport } from "@/lib/native-save";
+import {
+  buildCerebroDraft,
+  clearCerebroDraft,
+  loadCerebroDraft,
+  saveCerebroDraft,
+  type CerebroDraft,
+} from "@/lib/cerebro-draft";
 import { useTimedAdGate } from "@/components/archive/AdSlots";
 import {
   AudioLines,
@@ -1203,6 +1210,8 @@ export function CerebroStudio() {
     return (
       <CerebroEntryGate
         planLabel={plan.label}
+        bypassCredits={plan.bypassCredits}
+        canClaimDailyBypass={plan.canClaimDailyBypass}
         onUnlocked={() => {
           setFreeUnlocked(true);
           try {
@@ -1223,6 +1232,18 @@ function CerebroStudioInner() {
   const exportAd = useTimedAdGate("studio_export");
   const plan = useQuery(api.monetization.planStatus);
   const [projectTitle, setProjectTitle] = useState("Untitled Archive edit");
+  // ── Crash-safe draft ────────────────────────────────────────────────────
+  // The studio autosaves the timeline every ten seconds and on unload. A draft
+  // left behind by a crash (or a reload) is offered back on the next entry so a
+  // long edit is never silently lost.
+  const [draftPrompt, setDraftPrompt] = useState<CerebroDraft | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const draftDirtyRef = useRef(false);
+  const draftReadyRef = useRef(false);
+  const titleRef = useRef(projectTitle);
+  // `studioAspect` is declared below; the effect that keeps this in sync runs
+  // before any draft can be written.
+  const aspectRef = useRef<AspectId>("16:9");
   // Undo / redo history over the whole timeline state.
   const historyRef = useRef<{ past: Clip[][]; future: Clip[][] }>({
     past: [],
@@ -1346,6 +1367,127 @@ function CerebroStudioInner() {
   }, []);
 
   void historyVersion;
+
+  // ── Draft autosave / recovery ───────────────────────────────────────────
+  useEffect(() => {
+    titleRef.current = projectTitle;
+  }, [projectTitle]);
+
+  useEffect(() => {
+    aspectRef.current = studioAspect;
+  }, [studioAspect]);
+
+  const persistDraft = useCallback(() => {
+    const draft = buildCerebroDraft(
+      clipsRef.current,
+      titleRef.current,
+      aspectRef.current,
+    );
+    void saveCerebroDraft(draft)
+      .then(() => setDraftSavedAt(draft.savedAt))
+      .catch(() => {
+        // A failed write leaves the flag set so the next tick retries.
+        draftDirtyRef.current = true;
+      });
+  }, []);
+
+  // Offer the last draft once, before autosave is allowed to overwrite it.
+  // A pristine timeline (one empty video clip, default title) is not worth a
+  // prompt, so the studio opens clean unless there is real work to recover.
+  useEffect(() => {
+    let cancelled = false;
+    void loadCerebroDraft()
+      .then((draft) => {
+        if (cancelled) return;
+        const worthwhile =
+          draft !== null &&
+          (draft.clips.length > 1 ||
+            draft.title.trim() !== "Untitled Archive edit");
+        if (draft && worthwhile) {
+          setDraftPrompt(draft);
+          return;
+        }
+        draftReadyRef.current = true;
+      })
+      .catch(() => {
+        if (!cancelled) draftReadyRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Any committed timeline change makes the draft stale again.
+  useEffect(() => {
+    if (!draftReadyRef.current) return;
+    draftDirtyRef.current = true;
+  }, [clips, projectTitle, studioAspect]);
+
+  // Ten-second autosave loop. It only writes after an actual edit, so an idle
+  // studio does not churn IndexedDB.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!draftReadyRef.current || !draftDirtyRef.current) return;
+      draftDirtyRef.current = false;
+      persistDraft();
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [persistDraft]);
+
+  // Closing the tab or backgrounding the app flushes immediately, so the ten
+  // second window is the most that can ever be lost.
+  useEffect(() => {
+    const flush = () => {
+      if (!draftReadyRef.current) return;
+      void saveCerebroDraft(
+        buildCerebroDraft(clipsRef.current, titleRef.current, aspectRef.current),
+      ).catch(() => undefined);
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, []);
+
+  const restoreDraft = useCallback(() => {
+    const draft = draftPrompt;
+    if (!draft) return;
+    const restored = (draft.clips as Clip[]).filter(
+      (clip) => clip && typeof clip === "object" && typeof clip.id === "string",
+    );
+    // A restore is not an undoable edit: reset history to the recovered state.
+    skipHistoryRef.current = true;
+    lastClipsRef.current = restored;
+    historyRef.current = { past: [], future: [] };
+    setClips(restored);
+    setProjectTitle(draft.title || "Untitled Archive edit");
+    if (ASPECT_OPTIONS.some((option) => option.id === draft.aspect)) {
+      setStudioAspect(draft.aspect as AspectId);
+    }
+    draftReadyRef.current = true;
+    draftDirtyRef.current = true;
+    setDraftSavedAt(draft.savedAt);
+    setDraftPrompt(null);
+    toast.success(
+      draft.droppedMedia > 0
+        ? `Draft restored — re-add ${draft.droppedMedia} local media file${draft.droppedMedia === 1 ? "" : "s"}.`
+        : "Draft restored.",
+    );
+  }, [draftPrompt]);
+
+  const discardDraft = useCallback(() => {
+    void clearCerebroDraft();
+    draftReadyRef.current = true;
+    draftDirtyRef.current = false;
+    setDraftPrompt(null);
+    setDraftSavedAt(null);
+    toast.success("Draft discarded — starting a clean timeline.");
+  }, []);
 
   const patchClip = useCallback((id: string, patch: Partial<Clip>) => {
     setClips((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)));
@@ -3267,6 +3409,51 @@ function CerebroStudioInner() {
   return (
     <div className="flex min-h-[70dvh] flex-col gap-3 px-2 py-4 sm:px-4">
       {exportAd.overlay}
+      {/* Draft recovery — offered before the timeline can be autosaved over. */}
+      {draftPrompt && (
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cerebro-draft-title"
+          className="glass rounded-2xl border-primary/50 p-4"
+        >
+          <div className="flex flex-wrap items-start gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
+              <Clapperboard className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 id="cerebro-draft-title" className="text-sm font-black tracking-tight">
+                Unsaved edit recovered
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                “{draftPrompt.title || "Untitled Archive edit"}” ·{" "}
+                {draftPrompt.clips.length} clip
+                {draftPrompt.clips.length === 1 ? "" : "s"} · last saved{" "}
+                {new Date(draftPrompt.savedAt).toLocaleString()}
+              </p>
+              {draftPrompt.droppedMedia > 0 && (
+                <p className="mt-1 text-[11px] leading-5 text-amber-300">
+                  {draftPrompt.droppedMedia} media file
+                  {draftPrompt.droppedMedia === 1 ? "" : "s"} added from this device
+                  cannot be stored in a draft — re-add them after restoring.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" className="font-bold" onClick={restoreDraft}>
+                Restore draft
+              </Button>
+              <button
+                type="button"
+                onClick={discardDraft}
+                className="cursor-pointer rounded-lg border border-border px-3 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
       {/* ── Top bar: project title + free-tier badge + export cluster ─── */}
       <header className="glass flex flex-wrap items-center gap-3 rounded-2xl px-3 py-2.5">
         <span className="flex size-8 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary">
@@ -3291,6 +3478,15 @@ function CerebroStudioInner() {
             <span className="font-mono text-[10px] text-muted-foreground">
               · {FPS} fps · {TIMELINE_SECONDS}s · frame {frame}
             </span>
+            {draftSavedAt !== null && (
+              <span
+                className="font-mono text-[10px] text-emerald-300/80"
+                aria-live="polite"
+                title="The timeline autosaves every 10 seconds and on close"
+              >
+                · draft saved {new Date(draftSavedAt).toLocaleTimeString()}
+              </span>
+            )}
           </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">

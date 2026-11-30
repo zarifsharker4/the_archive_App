@@ -716,6 +716,89 @@ function OptionPanel({
   );
 }
 
+/**
+ * "Why did this fail" — the newest AI failures across both transports.
+ *
+ * Each row is the exact diagnostic the caller saw (`Provider (HTTP nnn):
+ * reason`), plus the key label and the surface that produced it. It turns
+ * "the assistant is broken" into a named key and a status code the owner can
+ * act on without guessing, and Clear empties the table.
+ */
+function AiFailureLog() {
+  const entries = useQuery(api.aiDiagnostics.recent);
+  const clearLog = useMutation(api.aiDiagnostics.clear);
+  const [clearing, setClearing] = useState(false);
+
+  // Null means "not the owner" — the whole panel is already hidden in that case.
+  if (entries === undefined || entries === null) return null;
+
+  return (
+    <div className="mt-4 rounded-xl border border-border bg-card/40 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+          <AlertTriangle className="size-4 text-amber-400" />
+          Why did this fail
+        </h3>
+        <span className="rounded-full bg-amber-400/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-300">
+          last {entries.length}
+        </span>
+        <button
+          type="button"
+          disabled={clearing || entries.length === 0}
+          onClick={() => {
+            setClearing(true);
+            void clearLog({})
+              .then((result) => toast.success(`Cleared ${result.removed} log entr${result.removed === 1 ? "y" : "ies"}.`))
+              .catch((error) =>
+                toast.error(error instanceof Error ? error.message : "Could not clear the log."),
+              )
+              .finally(() => setClearing(false));
+          }}
+          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Trash2 className="size-3" /> Clear log
+        </button>
+      </div>
+
+      {entries.length === 0 ? (
+        <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70">
+          No failures recorded. Keys and models are answering.
+        </p>
+      ) : (
+        <ul className="mt-2 divide-y divide-border/60">
+          {entries.map((entry) => (
+            <li key={entry.id} className="flex flex-wrap items-start gap-2 py-1.5">
+              <span className="w-24 shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                {new Date(entry.at).toLocaleString()}
+              </span>
+              <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                {entry.surface}
+              </span>
+              <span className="min-w-0 flex-1 font-mono text-[11px] leading-5 text-foreground">
+                <span className="font-semibold">{entry.provider}</span>
+                {entry.status > 0 && (
+                  <span className="text-amber-300"> · HTTP {entry.status}</span>
+                )}
+                <span className="text-muted-foreground"> — {entry.reason}</span>
+                {(entry.keyLabel || entry.option) && (
+                  <span className="block text-[10px] text-muted-foreground/70">
+                    {entry.keyLabel ? `key: ${entry.keyLabel}` : "key: unnamed"}
+                    {entry.option ? ` · option: ${entry.option}` : ""}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
+        A dropped stream is retried once as a buffered completion before it is
+        logged, so a row here means both transports failed for that turn.
+      </p>
+    </div>
+  );
+}
+
 export function MasterApiHandler() {
   const data = useQuery(api.aiApiHandler.getHandler);
   const summary = useQuery(api.aiPool.poolSummary);
@@ -863,6 +946,8 @@ export function MasterApiHandler() {
         config={config}
         deploymentKey={Boolean(data.deployment[selected])}
       />
+
+      <AiFailureLog />
 
       <p className="mt-4 flex items-start gap-1.5 border-t border-border pt-3 text-[10px] leading-4 text-muted-foreground">
         <Zap className="mt-0.5 size-3 shrink-0 text-primary" />

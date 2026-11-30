@@ -9,6 +9,7 @@
  */
 
 import type * as aiApiHandler from "../aiApiHandler.js";
+import type * as aiDiagnostics from "../aiDiagnostics.js";
 import type * as aiHandlerConfig from "../aiHandlerConfig.js";
 import type * as aiKeys from "../aiKeys.js";
 import type * as aiPool from "../aiPool.js";
@@ -94,6 +95,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   aiApiHandler: typeof aiApiHandler;
+  aiDiagnostics: typeof aiDiagnostics;
   aiHandlerConfig: typeof aiHandlerConfig;
   aiKeys: typeof aiKeys;
   aiPool: typeof aiPool;

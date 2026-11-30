@@ -245,8 +245,14 @@ export const send = action({
       config.provider === "archive" || config.provider === "henderson"
         ? "OpenRouter"
         : "Google Gemini";
+    // Carried into the failure log so Master Controls can name the key that was
+    // refused, not just the provider.
+    let lastKeyLabel: string | undefined;
+    let lastOption: string | undefined;
     for (const plan of plans) {
+      lastOption = plan.provider;
       for (const candidate of plan.keys) {
+        if (candidate.label) lastKeyLabel = candidate.label;
         // A handler key with an explicit provider is routed to that provider's
         // real endpoint, auth header and payload — and only that provider's
         // models. This is the fix for "the provider dismissed the request": a
@@ -337,6 +343,20 @@ export const send = action({
       }
     }
 
-    throw new ConvexError(aiFailureDiagnostic(lastLabel, lastStatus, lastDetail));
+    const diagnostic = aiFailureDiagnostic(lastLabel, lastStatus, lastDetail);
+    // Best-effort: a failed log write must never turn into a second error the
+    // caller has to read.
+    await ctx
+      .runMutation(internal.aiDiagnostics.record, {
+        provider: lastLabel,
+        status: lastStatus,
+        reason: lastDetail,
+        surface: "chat",
+        ...(lastKeyLabel ? { keyLabel: lastKeyLabel } : {}),
+        ...(lastOption ? { option: lastOption } : {}),
+      })
+      .catch(() => undefined);
+
+    throw new ConvexError(diagnostic);
   },
 });

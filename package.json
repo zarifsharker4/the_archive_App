@@ -12,7 +12,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "clean": "node scripts/clean-dist.mjs",
+    "build": "node scripts/clean-dist.mjs && vite build",
     "lint": "eslint .",
     "format": "prettier --write .",
     "preview": "vite preview",

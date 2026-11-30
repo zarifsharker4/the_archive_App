@@ -250,6 +250,11 @@ export default defineConfig({
           'framer-motion': ['framer-motion'],
           'charts': ['recharts'],
           'forms': ['react-hook-form', '@hookform/resolvers', 'zod'],
+          // Tools that only a lazy route imports (Studio, Vault, the AI hub).
+          // Splitting them keeps the first mobile paint free of the PDF engine,
+          // the archive/zip writer and the carousel runtime.
+          'pdf-vendor': ['pdfjs-dist', 'jspdf'],
+          'media-vendor': ['jszip', 'dexie', 'qrcode', 'embla-carousel-react'],
         },
         // Optimize chunk size
         chunkFileNames: 'assets/[name]-[hash].js',

@@ -1062,8 +1062,30 @@ const schema = defineSchema(
       dayKey: v.string(),
       adsShown: v.number(),
       skipsUsed: v.number(),
+      /**
+       * Earned 60-second bypass credits. Unlike the two counters above this is a
+       * wallet, not a daily budget: it survives the UTC day rollover and is only
+       * spent by the Free tier's Cerebro gate.
+       */
+      bypassCredits: v.optional(v.number()),
+      /** `YYYY-MM-DD` of the last daily bypass claim, so it pays once a day. */
+      lastBypassClaim: v.optional(v.string()),
       updatedAt: v.number(),
     }).index("by_userId", ["userId"]),
+
+    // Recent AI failures for Master Controls ("why did this fail"). Only the
+    // diagnostic line is stored — never a key, a prompt or a reply — and the
+    // rows are pruned to the newest sixty on every write.
+    aiFailureLog: defineTable({
+      provider: v.string(),
+      status: v.number(),
+      reason: v.string(),
+      keyLabel: v.optional(v.string()),
+      option: v.optional(v.string()),
+      /** "chat" (buffered action) or "stream" (/ai/stream). */
+      surface: v.string(),
+      at: v.number(),
+    }).index("by_at", ["at"]),
 
     // Link-only invitations (no PIN anywhere). A token grants its plan the
     // moment an account opens it; `maxUses` bounds a shareable link, and the

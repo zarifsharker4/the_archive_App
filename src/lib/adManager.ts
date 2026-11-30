@@ -151,6 +151,21 @@ export const ULTRA_DAILY_SKIPS = 35;
 /** Every timed gate counts down exactly five seconds. */
 export const AD_TIMER_SECONDS = 5;
 
+/**
+ * The Free tier's Cerebro Studio entry gate.
+ *
+ * A member picks how the minute is paid: one continuous 60-second House-Safe
+ * card, or three 20-second cards they can spread across the session. Both add
+ * up to the same minute and both count one impression per card, so the daily
+ * cap (25–40 on Free) still governs them exactly as before.
+ */
+export const CEREBRO_GATE_SECONDS = 60;
+export const CEREBRO_GATE_SEGMENT_SECONDS = 20;
+export const CEREBRO_GATE_SEGMENTS = 3;
+
+/** Earned bypass credits a Free account can hold at once. */
+export const MAX_BYPASS_CREDITS = 5;
+
 /** House cards shown when no network ad is configured. */
 export const HOUSE_ADS: { headline: string; body: string; ctaLabel: string; ctaHref: string }[] =
   [
