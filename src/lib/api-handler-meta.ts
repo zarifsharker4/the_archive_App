@@ -33,6 +33,47 @@ export type HandlerEntryStatus =
   | "invalid"
   | "exhausted";
 
+/**
+ * The provider an AI key belongs to.
+ *
+ * `auto` (the default) lets the key's own format decide. An explicit choice
+ * overrides detection, so the owner can point a key at the right endpoint even
+ * when its prefix is ambiguous — and the request then goes to that provider's
+ * real endpoint with that provider's auth header, never to a generic
+ * OpenAI-compatible proxy.
+ */
+export type HandlerKeyProvider =
+  | "auto"
+  | "google"
+  | "openai"
+  | "anthropic"
+  | "deepseek"
+  | "openrouter";
+
+export const KEY_PROVIDER_OPTIONS: {
+  id: HandlerKeyProvider;
+  label: string;
+  hint: string;
+}[] = [
+  { id: "auto", label: "Auto-detect", hint: "Classify from the key's own format" },
+  { id: "google", label: "Google (Gemini)", hint: "generativelanguage.googleapis.com · x-goog-api-key" },
+  { id: "openai", label: "OpenAI", hint: "api.openai.com/v1/chat/completions" },
+  { id: "anthropic", label: "Anthropic (Claude)", hint: "api.anthropic.com/v1/messages · x-api-key" },
+  { id: "deepseek", label: "DeepSeek", hint: "api.deepseek.com/chat/completions" },
+  { id: "openrouter", label: "OpenRouter", hint: "openrouter.ai/api/v1/chat/completions" },
+];
+
+/** Auto-resume cooldowns offered beside Pause / Revoke. */
+export const PAUSE_PRESETS: { minutes: number | null; label: string }[] = [
+  { minutes: null, label: "Until manual resume" },
+  { minutes: 15, label: "15 minutes" },
+  { minutes: 30, label: "30 minutes" },
+  { minutes: 60, label: "1 hour" },
+  { minutes: 360, label: "6 hours" },
+  { minutes: 720, label: "12 hours" },
+  { minutes: 1440, label: "24 hours" },
+];
+
 export interface HandlerKeyEntry {
   /** Stable id for edit/remove/activate operations. */
   id: string;
@@ -40,10 +81,16 @@ export interface HandlerKeyEntry {
   value: string;
   /** Optional owner note ("main", "backup batch 3", …). */
   label?: string;
+  /**
+   * Provider this key is routed to. Absent means auto-detect from the value.
+   */
+  provider?: HandlerKeyProvider;
   status: HandlerEntryStatus;
   addedAt: number;
   lastUsedAt?: number;
   lastError?: string;
+  /** When a paused/revoked key becomes active again (epoch ms). */
+  pausedUntil?: number;
   /** Successful calls attributed to this key. */
   uses: number;
   /** Failed calls attributed to this key. */
@@ -241,6 +288,43 @@ export function isAttemptable(status: HandlerEntryStatus): boolean {
   return status === "active" || status === "rate_limited";
 }
 
+/**
+ * Entry-level attemptability, including the auto-resume timer.
+ *
+ * A key the owner paused (or revoked) with a cooldown becomes usable again the
+ * moment `pausedUntil` passes — no manual step and, critically, no deletion. A
+ * pause without a cooldown stays parked until an explicit resume.
+ */
+export function isEntryAttemptable(
+  entry: { status: HandlerEntryStatus; pausedUntil?: number },
+  now = Date.now(),
+): boolean {
+  if (isAttemptable(entry.status)) return true;
+  if (entry.status !== "paused" && entry.status !== "revoked") return false;
+  return typeof entry.pausedUntil === "number" && entry.pausedUntil <= now;
+}
+
+/** Milliseconds until an auto-resume, or null when none is scheduled. */
+export function resumeInMs(
+  entry: { pausedUntil?: number },
+  now = Date.now(),
+): number | null {
+  if (typeof entry.pausedUntil !== "number") return null;
+  const remaining = entry.pausedUntil - now;
+  return remaining > 0 ? remaining : 0;
+}
+
+/** "59s" / "14m" / "3h 20m" — compact countdown for a key row. */
+export function formatResumeIn(ms: number): string {
+  const total = Math.ceil(ms / 1000);
+  if (total <= 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
+
 /** Explicitly parked by the owner: skipped until resumed. */
 export function isPaused(status: HandlerEntryStatus): boolean {
   return status === "paused";
@@ -299,20 +383,20 @@ export function orderedEntries<
   return [...entries.slice(index), ...entries.slice(0, index)];
 }
 
-/** Rotation order with dead entries removed. */
+/** Rotation order with dead entries removed (auto-resumed ones included). */
 export function attemptableEntries<
-  T extends { id: string; status: HandlerEntryStatus },
->(entries: readonly T[], activeId?: string): T[] {
+  T extends { id: string; status: HandlerEntryStatus; pausedUntil?: number },
+>(entries: readonly T[], activeId?: string, now = Date.now()): T[] {
   return orderedEntries(entries, activeId).filter((entry) =>
-    isAttemptable(entry.status),
+    isEntryAttemptable(entry, now),
   );
 }
 
 /** The next entry after the active one, skipping dead entries (wraps). */
 export function nextAttemptableId<
-  T extends { id: string; status: HandlerEntryStatus },
->(entries: readonly T[], activeId?: string): string | undefined {
-  const usable = entries.filter((entry) => isAttemptable(entry.status));
+  T extends { id: string; status: HandlerEntryStatus; pausedUntil?: number },
+>(entries: readonly T[], activeId?: string, now = Date.now()): string | undefined {
+  const usable = entries.filter((entry) => isEntryAttemptable(entry, now));
   if (usable.length === 0) return undefined;
   const ordered = orderedEntries(usable, activeId);
   const current = ordered.find((entry) => entry.id === activeId);
@@ -334,6 +418,7 @@ export type DetectedProvider =
   | "openrouter"
   | "openai"
   | "anthropic"
+  | "deepseek"
   | "unknown";
 
 export interface ProviderCandidate {
@@ -346,6 +431,7 @@ const PROVIDER_LABELS: Record<DetectedProvider, string> = {
   openrouter: "OpenRouter",
   openai: "OpenAI",
   anthropic: "Anthropic",
+  deepseek: "DeepSeek",
   unknown: "Unknown",
 };
 
@@ -359,9 +445,18 @@ export function providerCandidates(raw: string): ProviderCandidate[] {
   }
   if (/^sk-or-(v1-)?/i.test(key)) order.push("openrouter");
   if (/^sk-ant-/i.test(key)) order.push("anthropic");
+  // DeepSeek's classic keys are `sk-` plus 32 hex characters; match them before
+  // the generic OpenAI rule so a DeepSeek key is not sent to api.openai.com.
+  if (/^sk-[a-f0-9]{32}$/i.test(key)) order.push("deepseek");
   if (/^sk-(?!or-|ant-)/i.test(key)) order.push("openai");
   // Fallback chain: try the remaining plausible transports before giving up.
-  for (const provider of ["openrouter", "openai", "google", "anthropic"] as const) {
+  for (const provider of [
+    "openrouter",
+    "openai",
+    "google",
+    "anthropic",
+    "deepseek",
+  ] as const) {
     if (!order.includes(provider)) order.push(provider);
   }
   return order.map((id) => ({ id, label: PROVIDER_LABELS[id] }));

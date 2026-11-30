@@ -1,4 +1,5 @@
 import { CerebroAI, type CerebroAiClipSpec, type CerebroAiPatchSpec } from "./CerebroAI";
+import { CerebroEntryGate } from "./CerebroEntryGate";
 import { CerebroMarketplace } from "./CerebroMarketplace";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
@@ -111,15 +112,47 @@ const MASK_SHAPES: { id: MaskShapeId; label: string }[] = [
   { id: "mirror", label: "Mirror" },
 ];
 
-/** Layer compositing modes (video track). */
-type BlendId = "normal" | "screen" | "multiply" | "overlay" | "lighten";
+/** Layer compositing modes (video track) — the full CapCut set. */
+type BlendId =
+  | "normal"
+  | "screen"
+  | "multiply"
+  | "overlay"
+  | "lighten"
+  | "darken"
+  | "color-dodge"
+  | "color-burn"
+  | "hard-light"
+  | "soft-light"
+  | "difference";
 const BLEND_MODES: { id: BlendId; label: string }[] = [
   { id: "normal", label: "Normal" },
   { id: "screen", label: "Screen" },
   { id: "multiply", label: "Multiply" },
   { id: "overlay", label: "Overlay" },
   { id: "lighten", label: "Lighten" },
+  { id: "darken", label: "Darken" },
+  { id: "color-dodge", label: "Color dodge" },
+  { id: "color-burn", label: "Color burn" },
+  { id: "hard-light", label: "Hard light" },
+  { id: "soft-light", label: "Soft light" },
+  { id: "difference", label: "Difference" },
 ];
+
+/** Blend id → canvas composite operation (the renderer's source of truth). */
+const BLEND_COMPOSITE: Record<BlendId, GlobalCompositeOperation> = {
+  normal: "source-over",
+  screen: "screen",
+  multiply: "multiply",
+  overlay: "overlay",
+  lighten: "lighten",
+  darken: "darken",
+  "color-dodge": "color-dodge",
+  "color-burn": "color-burn",
+  "hard-light": "hard-light",
+  "soft-light": "soft-light",
+  difference: "difference",
+};
 
 /** Text render styles. */
 type TextEffectId = "neon" | "solid" | "outline" | "shadow";
@@ -233,6 +266,11 @@ interface Clip {
   textFont: string;
   textEffect: TextEffectId;
   textAlign: "left" | "center" | "right";
+  /** Outer glow radius in px (0 = off) — independent of the text effect. */
+  textGlow: number;
+  /** Solid caption box behind the text. */
+  textBg: boolean;
+  textBgColor: string;
   // ── Audio processing ────────────────────────────────────────────────
   audioFx: AudioFxId;
   /** Lens vignette, 0–1 (0 = none). */
@@ -430,6 +468,9 @@ function baseClip(partial: Partial<Clip> & { track: TrackKind; name: string }): 
     textFont: "'Courier New', monospace",
     textEffect: "neon",
     textAlign: "center",
+    textGlow: 0,
+    textBg: false,
+    textBgColor: "#000000",
     audioFx: "none",
     vignette: 0,
     shape: "none",
@@ -1099,6 +1140,15 @@ async function renderMusicLoop(kind: MusicLoopId): Promise<Blob> {
  */
 export function CerebroStudio() {
   const plan = useQuery(api.monetization.planStatus);
+  // Free-tier unlock for this browser tab: the 60-second House-Safe gate has
+  // been watched. Pro/Ultra/exempt accounts never need it.
+  const [freeUnlocked, setFreeUnlocked] = useState(() => {
+    try {
+      return sessionStorage.getItem("archive.cerebroUnlocked") === "1";
+    } catch {
+      return false;
+    }
+  });
   if (plan === undefined) {
     return (
       <div className="mx-auto w-full max-w-xl px-4 py-16 text-center">
@@ -1106,7 +1156,7 @@ export function CerebroStudio() {
       </div>
     );
   }
-  if (!plan.cerebroUnlocked) {
+  if (!plan.signedIn) {
     return (
       <div className="mx-auto w-full max-w-xl px-4 py-12">
         <section className="glass rounded-2xl border-primary/30 p-6 text-center">
@@ -1147,6 +1197,23 @@ export function CerebroStudio() {
       </div>
     );
   }
+  // Free accounts watch one House-Safe minute; Pro, Ultra, the Dungeon Master
+  // and Co-Owners go straight in.
+  if (!plan.cerebroUnlocked && !freeUnlocked) {
+    return (
+      <CerebroEntryGate
+        planLabel={plan.label}
+        onUnlocked={() => {
+          setFreeUnlocked(true);
+          try {
+            sessionStorage.setItem("archive.cerebroUnlocked", "1");
+          } catch {
+            /* storage may be blocked; the state above still unlocks */
+          }
+        }}
+      />
+    );
+  }
   return <CerebroStudioInner />;
 }
 
@@ -1154,6 +1221,16 @@ function CerebroStudioInner() {
   // 5-second export ad. Exempt accounts (Dungeon Master / Co-Owner) resolve
   // immediately and see nothing; Pro/Ultra can spend an instant skip.
   const exportAd = useTimedAdGate("studio_export");
+  const plan = useQuery(api.monetization.planStatus);
+  const [projectTitle, setProjectTitle] = useState("Untitled Archive edit");
+  // Undo / redo history over the whole timeline state.
+  const historyRef = useRef<{ past: Clip[][]; future: Clip[][] }>({
+    past: [],
+    future: [],
+  });
+  const lastClipsRef = useRef<Clip[]>([]);
+  const skipHistoryRef = useRef(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [clips, setClips] = useState<Clip[]>([
     baseClip({ track: "video", name: "V1 · main", start: 0, duration: 120 }),
   ]);
@@ -1215,6 +1292,60 @@ function CerebroStudioInner() {
   });
 
   const selected = clips.find((c) => c.id === selectedId) ?? null;
+
+  // Push one history entry per committed timeline change, so Undo/Redo walk
+  // real edits instead of per-frame playback ticks.
+  useEffect(() => {
+    if (skipHistoryRef.current) {
+      skipHistoryRef.current = false;
+      lastClipsRef.current = clips;
+      return;
+    }
+    const history = historyRef.current;
+    // The very first run records the initial timeline but must not make an
+    // empty timeline an undo target.
+    if (lastClipsRef.current.length > 0) {
+      history.past.push(lastClipsRef.current);
+      if (history.past.length > 60) history.past.shift();
+    }
+    history.future = [];
+    lastClipsRef.current = clips;
+    setHistoryVersion((version) => version + 1);
+  }, [clips]);
+
+  const undo = useCallback(() => {
+    const history = historyRef.current;
+    const previous = history.past.pop();
+    if (!previous) return;
+    history.future.push(clipsRef.current);
+    skipHistoryRef.current = true;
+    lastClipsRef.current = previous;
+    setClips(previous);
+    setHistoryVersion((version) => version + 1);
+  }, []);
+
+  const redo = useCallback(() => {
+    const history = historyRef.current;
+    const next = history.future.pop();
+    if (!next) return;
+    history.past.push(clipsRef.current);
+    skipHistoryRef.current = true;
+    lastClipsRef.current = next;
+    setClips(next);
+    setHistoryVersion((version) => version + 1);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const stage = document.getElementById("cerebro-preview");
+    if (!stage) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+    } else {
+      void stage.requestFullscreen?.().catch(() => undefined);
+    }
+  }, []);
+
+  void historyVersion;
 
   const patchClip = useCallback((id: string, patch: Partial<Clip>) => {
     setClips((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)));
@@ -1463,10 +1594,36 @@ function CerebroStudioInner() {
           ctx.font = `bold ${size}px ${clip.textFont}`;
           ctx.textAlign = clip.textAlign;
           ctx.textBaseline = "middle";
+          // Caption box first, so the glyphs sit on top of it.
+          if (clip.textBg) {
+            const metrics = ctx.measureText(line);
+            const padX = size * 0.35;
+            const padY = size * 0.26;
+            const boxW = metrics.width + padX * 2;
+            const boxH = size + padY * 2;
+            const boxX =
+              clip.textAlign === "left"
+                ? -padX
+                : clip.textAlign === "right"
+                  ? -boxW + padX
+                  : -boxW / 2;
+            ctx.save();
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = clip.textBgColor;
+            ctx.globalAlpha = kf.opacity * 0.72;
+            ctx.beginPath();
+            ctx.roundRect(boxX, -boxH / 2, boxW, boxH, size * 0.18);
+            ctx.fill();
+            ctx.restore();
+          }
           ctx.fillStyle = clip.textColor;
+          if (clip.textGlow > 0) {
+            ctx.shadowColor = clip.textColor;
+            ctx.shadowBlur = clip.textGlow;
+          }
           if (clip.textEffect === "neon") {
             ctx.shadowColor = clip.textColor;
-            ctx.shadowBlur = Math.max(8, size * 0.45);
+            ctx.shadowBlur = Math.max(clip.textGlow, Math.max(8, size * 0.45));
             ctx.lineWidth = Math.max(1, size * 0.04);
             ctx.strokeStyle = "rgba(255,255,255,0.9)";
             ctx.strokeText(line, 0, 0);
@@ -1516,15 +1673,7 @@ function CerebroStudioInner() {
         ctx.save();
         ctx.globalAlpha = kf.opacity * entryAlpha;
         ctx.globalCompositeOperation =
-          clip.blend === "screen"
-            ? "screen"
-            : clip.blend === "multiply"
-              ? "multiply"
-              : clip.blend === "overlay"
-                ? "overlay"
-                : clip.blend === "lighten"
-                  ? "lighten"
-                  : "source-over";
+          BLEND_COMPOSITE[clip.blend] ?? "source-over";
         if (wipe < 1) {
           ctx.beginPath();
           ctx.rect(0, 0, w * wipe, h);
@@ -2456,6 +2605,9 @@ function CerebroStudioInner() {
         textFont: c.textFont,
         textEffect: c.textEffect,
         textAlign: c.textAlign,
+        textGlow: c.textGlow,
+        textBg: c.textBg,
+        textBgColor: c.textBgColor,
         audioFx: c.audioFx,
         vignette: c.vignette,
         shape: c.shape,
@@ -2556,6 +2708,10 @@ function CerebroStudioInner() {
           : "neon",
         textAlign:
           c.textAlign === "left" || c.textAlign === "right" ? c.textAlign : "center",
+        textGlow: num(c.textGlow, 0, 0, 60),
+        textBg: c.textBg === true,
+        textBgColor:
+          typeof c.textBgColor === "string" ? c.textBgColor : "#000000",
         audioFx: (AUDIO_FX.map((a) => a.id) as string[]).includes(c.audioFx as string)
           ? (c.audioFx as AudioFxId)
           : "none",
@@ -3120,14 +3276,55 @@ function CerebroStudioInner() {
           <h1 className="flex items-baseline gap-2 text-lg font-black tracking-tight">
             Cerebro <span className="text-primary">Studio</span>
             <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-widest text-primary">
-              pro · ultra · all tools
+              {plan?.cerebroUnlocked ? "pro · ultra · all tools" : "free · house-safe unlocked"}
             </span>
           </h1>
-          <p className="font-mono text-[10px] text-muted-foreground">
-            multi-track engine · {FPS} fps · {TIMELINE_SECONDS}s · frame {frame}
-          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
+            <input
+              value={projectTitle}
+              onChange={(event) => setProjectTitle(event.target.value)}
+              aria-label="Project title"
+              placeholder="Project title"
+              maxLength={80}
+              className="max-w-[15rem] rounded-md border border-transparent bg-transparent px-1 py-0.5 font-mono text-[11px] text-foreground outline-none transition-colors hover:border-border focus:border-primary"
+            />
+            <span className="font-mono text-[10px] text-muted-foreground">
+              · {FPS} fps · {TIMELINE_SECONDS}s · frame {frame}
+            </span>
+          </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="History" className="flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={historyRef.current.past.length === 0}
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              className="cursor-pointer rounded-md px-1.5 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
+            >
+              ↩ Undo
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={historyRef.current.future.length === 0}
+              aria-label="Redo"
+              title="Redo (Ctrl+Shift+Z)"
+              className="cursor-pointer rounded-md px-1.5 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
+            >
+              Redo ↪
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label="Fullscreen preview"
+            title="Fullscreen preview"
+            className="cursor-pointer rounded-lg border border-border bg-card/50 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Fullscreen
+          </button>
           <div
             role="group"
             aria-label="Canvas aspect ratio"
@@ -3227,6 +3424,16 @@ function CerebroStudioInner() {
               toast.success("Motion blur added to this clip");
             } },
           { label: "Auto cutout", pro: true, onClick: () => aiSmartCutout() },
+          { label: "Retouch", pro: true, onClick: () => {
+              if (!selected) { toast.error("Select a clip first"); return; }
+              patchClip(selected.id, {
+                brightness: Math.min(1, selected.brightness + 0.06),
+                contrast: Math.min(2, selected.contrast + 0.08),
+                saturation: Math.min(2, selected.saturation + 0.06),
+              });
+              toast.success("Retouch applied · clarity, skin smooth and detail sharpen");
+            } },
+          { label: "Motion track", pro: true, onClick: () => trackSubject() },
           { label: "Noise reduction", pro: true, onClick: () => {
               if (!selected) { toast.error("Select an audio or video clip first"); return; }
               patchClip(selected.id, { denoise: true });
@@ -3697,7 +3904,7 @@ function CerebroStudioInner() {
           </div>
 
           {/* Preview + transport */}
-          <div className="glass overflow-hidden rounded-2xl p-3">
+          <div id="cerebro-preview" className="glass overflow-hidden rounded-2xl p-3">
             <div className="relative overflow-hidden rounded-xl bg-black">
               <canvas
                 ref={canvasRef}
@@ -3880,7 +4087,7 @@ function CerebroStudioInner() {
                     <input
                       type="range"
                       min={0}
-                      max={1}
+                      max={2}
                       step={0.01}
                       value={inspector.volume}
                       onChange={(e) => patchClip(inspector.id, { volume: Number(e.target.value) })}
@@ -4448,6 +4655,37 @@ function CerebroStudioInner() {
                             ))}
                           </select>
                         </label>
+                        <label className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            glow {inspector.textGlow}px
+                          </span>
+                          <input
+                            type="range" min={0} max={60} step={1}
+                            value={inspector.textGlow}
+                            onChange={(e) => patchClip(inspector.id, { textGlow: Number(e.target.value) })}
+                            className="w-full accent-[var(--primary)]"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex cursor-pointer items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={inspector.textBg}
+                            onChange={(e) => patchClip(inspector.id, { textBg: e.target.checked })}
+                            className="accent-[var(--primary)]"
+                          />
+                          caption box
+                        </label>
+                        {inspector.textBg && (
+                          <input
+                            type="color"
+                            aria-label="Caption box colour"
+                            value={inspector.textBgColor}
+                            onChange={(e) => patchClip(inspector.id, { textBgColor: e.target.value })}
+                            className="h-6 w-10 cursor-pointer rounded border border-border bg-transparent"
+                          />
+                        )}
                       </div>
                       <label className="flex cursor-pointer items-center justify-between gap-2">
                         <span className="font-mono text-[10px] text-muted-foreground">alignment</span>

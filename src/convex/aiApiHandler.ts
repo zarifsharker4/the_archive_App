@@ -28,6 +28,7 @@ import {
   parseModelList,
   type ApiHandlerConfig,
   type HandlerEntryStatus,
+  type HandlerKeyEntry,
   type HandlerOption,
 } from "../lib/api-handler-meta";
 
@@ -214,6 +215,8 @@ export const addKeys = mutation({
     option: optionArg,
     keys: v.array(v.string()),
     label: v.optional(v.string()),
+    /** Explicit provider for this batch; absent means auto-detect. */
+    provider: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await requireMasterOwner(ctx);
@@ -223,6 +226,16 @@ export const addKeys = mutation({
     if (incoming.length === 0) {
       throw new Error("No valid API key found in that input.");
     }
+    const provider = [
+      "auto",
+      "google",
+      "openai",
+      "anthropic",
+      "deepseek",
+      "openrouter",
+    ].includes(args.provider ?? "")
+      ? (args.provider as HandlerKeyEntry["provider"])
+      : undefined;
 
     const current = config[option];
     const existing = new Set(current.keys.map((entry) => entry.value));
@@ -233,6 +246,7 @@ export const addKeys = mutation({
         id: newId("key"),
         value,
         ...(args.label?.trim() ? { label: args.label.trim() } : {}),
+        ...(provider && provider !== "auto" ? { provider } : {}),
         status: "active" as HandlerEntryStatus,
         addedAt: now,
         uses: 0,
@@ -448,16 +462,36 @@ async function setKeyLifecycle(
   option: HandlerOption,
   id: string,
   status: HandlerEntryStatus,
-): Promise<{ success: true; status: HandlerEntryStatus }> {
+  /** Cooldown before a paused/revoked key auto-resumes. Omit for manual. */
+  minutes?: number,
+): Promise<{
+  success: true;
+  status: HandlerEntryStatus;
+  pausedUntil?: number | null;
+}> {
   const userId = await requireMasterOwner(ctx);
   const config = await loadConfig(ctx);
   const current = config[option];
   if (!current.keys.some((entry) => entry.id === id)) {
     throw new Error("That key is no longer assigned to this option.");
   }
+  const parked = status === "paused" || status === "revoked";
+  const pausedUntil =
+    parked && typeof minutes === "number" && minutes > 0
+      ? Date.now() + Math.min(minutes, 60 * 24 * 30) * 60_000
+      : null;
   const keys = current.keys.map((entry) =>
     entry.id === id
-      ? { ...entry, status, lastError: status === "active" ? undefined : entry.lastError }
+      ? {
+          ...entry,
+          status,
+          lastError: status === "active" ? undefined : entry.lastError,
+          ...(parked
+            ? pausedUntil
+              ? { pausedUntil }
+              : {}
+            : { pausedUntil: undefined }),
+        }
       : entry,
   );
   const activeKeyId =
@@ -473,15 +507,19 @@ async function setKeyLifecycle(
     updatedAt: Date.now(),
   };
   await saveConfig(ctx, config, userId);
-  return { success: true, status };
+  return { success: true, status, pausedUntil };
 }
 
-/** Pause one key: skipped by every AI engine until resumed. */
+/**
+ * Pause one key: skipped by every AI engine until resumed, or until the optional
+ * `minutes` cooldown elapses — at which point it is attemptable again on its own,
+ * with the record and its history fully intact. Nothing is deleted.
+ */
 export const pauseKey = mutation({
-  args: { option: optionArg, id: v.string() },
+  args: { option: optionArg, id: v.string(), minutes: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const option = assertOption(args.option);
-    return await setKeyLifecycle(ctx, option, args.id, "paused");
+    return await setKeyLifecycle(ctx, option, args.id, "paused", args.minutes);
   },
 });
 
@@ -494,12 +532,12 @@ export const resumeKey = mutation({
   },
 });
 
-/** Revoke a key permanently: kept for audit, never attempted again. */
+/** Revoke a key: kept for audit, never attempted until an optional cooldown ends. */
 export const revokeKey = mutation({
-  args: { option: optionArg, id: v.string() },
+  args: { option: optionArg, id: v.string(), minutes: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const option = assertOption(args.option);
-    return await setKeyLifecycle(ctx, option, args.id, "revoked");
+    return await setKeyLifecycle(ctx, option, args.id, "revoked", args.minutes);
   },
 });
 

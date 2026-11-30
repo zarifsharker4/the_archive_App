@@ -2,8 +2,17 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { api, internal } from "./_generated/api";
 import { httpAction, query } from "./_generated/server";
 import { isOwnerTag } from "./util";
-import { aiFailureMessage, keyCandidates } from "./aiKeys";
+import { aiFailureDiagnostic, keyCandidates } from "./aiKeys";
 import { keysForOption, modelsForOption } from "./aiHandlerConfig";
+import {
+  WIRE_PROVIDERS,
+  buildWireRequest,
+  extractWireDelta,
+  resolveWireProvider,
+  wireErrorReason,
+  wireModels,
+  type WireProvider,
+} from "./aiTransport";
 import type { HandlerOption } from "../lib/api-handler-meta";
 import {
   PROVIDERS,
@@ -304,6 +313,9 @@ export const streamAi = httpAction(async (ctx, request) => {
     key: string;
     source: "handler" | "deployment" | "master" | "personal";
     keyId?: string;
+    /** Explicit provider the owner assigned to this handler key. */
+    provider?: string;
+    label?: string;
   };
 
   interface AttemptPlan {
@@ -326,14 +338,16 @@ export const streamAi = httpAction(async (ctx, request) => {
   ): { keys: AttemptKey[]; models: string[] } => {
     const option = handlerOptionFor[p];
     if (!handlerConfig || !option) return { keys: [], models: [] };
-    return {
-      keys: keysForOption(option, handlerConfig[option]).map((entry) => ({
-        key: entry.key,
-        source: "handler" as const,
-        ...(entry.keyId ? { keyId: entry.keyId } : {}),
-      })),
-      models: modelsForOption(option, handlerConfig[option]),
-    };
+          return {
+        keys: keysForOption(option, handlerConfig[option]).map((entry) => ({
+          key: entry.key,
+          source: "handler" as const,
+          ...(entry.keyId ? { keyId: entry.keyId } : {}),
+          ...(entry.provider ? { provider: entry.provider } : {}),
+          ...(entry.label ? { label: entry.label } : {}),
+        })),
+        models: modelsForOption(option, handlerConfig[option]),
+      };
   };
 
   // One plan per transport in the chain (assistant first, its fallback after),
@@ -371,6 +385,8 @@ export const streamAi = httpAction(async (ctx, request) => {
         key: entry.key,
         source: "handler" as const,
         ...(entry.keyId ? { keyId: entry.keyId } : {}),
+        ...(entry.provider ? { provider: entry.provider } : {}),
+        ...(entry.label ? { label: entry.label } : {}),
       }),
     );
     if (systemKeys.length > 0) {
@@ -419,11 +435,16 @@ export const streamAi = httpAction(async (ctx, request) => {
       try {
         let upstream: Response | null = null;
         let lastStatus = 0;
-        // The exact model that actually answered, reported at the end of the
-        // reply so a member always knows which AI produced the response.
+        let lastDetail = "";
+        let lastLabel =
+          provider === "harrington" || provider === "gemini"
+            ? "Google Gemini"
+            : "OpenRouter";
+        // The provider dialect that actually answered, so the stream is parsed
+        // with the right frame shape (Gemini, Anthropic or OpenAI-compatible).
+        let activeWire: WireProvider | null = null;
         let usedModel = "";
         let attempts = 0;
-        let lastSource: AttemptKey["source"] = "deployment";
 
         /**
          * Report one attempt back to the API Handler so its rotation state is
@@ -461,6 +482,7 @@ export const streamAi = httpAction(async (ctx, request) => {
           key: string,
           model: string,
           controller: AbortController,
+          wire: WireProvider | null,
         ): Promise<{
           ok: boolean;
           response: Response | null;
@@ -468,21 +490,39 @@ export const streamAi = httpAction(async (ctx, request) => {
           detail: string;
         }> => {
           try {
-            const response = await fetch(url, {
+            // A handler key with an explicit provider goes to that provider's
+            // real streaming endpoint, header and payload. Legacy keys keep the
+            // plan's OpenAI-compatible transport.
+            const request = wire
+              ? buildWireRequest({
+                  provider: wire,
+                  key,
+                  model,
+                  system,
+                  prompt,
+                  images,
+                  stream: true,
+                })
+              : {
+                  url,
+                  headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    model,
+                    stream: true,
+                    messages: [
+                      { role: "system", content: system },
+                      { role: "user", content: userContent },
+                    ],
+                  }),
+                };
+            const response = await fetch(request.url, {
               method: "POST",
               signal: controller.signal,
-              headers: {
-                Authorization: `Bearer ${key}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                model,
-                stream: true,
-                messages: [
-                  { role: "system", content: system },
-                  { role: "user", content: userContent },
-                ],
-              }),
+              headers: request.headers,
+              body: request.body,
             });
 
             if (response.ok && response.body) {
@@ -521,8 +561,13 @@ export const streamAi = httpAction(async (ctx, request) => {
         // several. All other options stay strictly sequential.
         keyLoop: for (const plan of usable) {
           for (const candidate of plan.keys) {
+            const wire = candidate.provider
+              ? resolveWireProvider(candidate.provider, candidate.key)
+              : null;
+            const models = wire ? wireModels(wire, plan.models) : plan.models;
+            if (wire) lastLabel = WIRE_PROVIDERS[wire].label;
             if (plan.concurrent) {
-              const controllers = plan.models.map(() => new AbortController());
+              const controllers = models.map(() => new AbortController());
               const listeners = controllers.map((child) => {
                 const onAbort = () => child.abort();
                 abort.signal.addEventListener("abort", onAbort);
@@ -535,13 +580,14 @@ export const streamAi = httpAction(async (ctx, request) => {
                 response: Response;
                 model: string;
               } | null>((resolve) => {
-                plan.models.forEach((model, index) => {
+                models.forEach((model, index) => {
                   void (async () => {
                     const outcome = await sendAttempt(
                       plan.url,
                       candidate.key,
                       model,
                       controllers[index],
+                      wire,
                     );
                     attempts += 1;
                     if (decided) return;
@@ -554,7 +600,9 @@ export const streamAi = httpAction(async (ctx, request) => {
                       return;
                     }
                     lastStatus = outcome.status;
-                    lastSource = candidate.source;
+                    lastDetail = wire
+                      ? wireErrorReason(wire, outcome.detail)
+                      : outcome.detail.replace(/\s+/g, " ").slice(0, 140);
                     recordHandlerOutcome(
                       plan.option,
                       candidate.keyId,
@@ -564,7 +612,7 @@ export const streamAi = httpAction(async (ctx, request) => {
                       outcome.detail,
                     );
                     settled += 1;
-                    if (settled === plan.models.length) {
+                    if (settled === models.length) {
                       decided = true;
                       resolve(null);
                     }
@@ -578,6 +626,7 @@ export const streamAi = httpAction(async (ctx, request) => {
 
               if (winner) {
                 upstream = winner.response;
+                activeWire = wire;
                 usedModel = winner.model;
                 recordHandlerOutcome(
                   plan.option,
@@ -593,17 +642,19 @@ export const streamAi = httpAction(async (ctx, request) => {
               continue;
             }
 
-            for (const model of plan.models) {
+            for (const model of models) {
               attempts += 1;
               const outcome = await sendAttempt(
                 plan.url,
                 candidate.key,
                 model,
                 abort,
+                wire,
               );
 
               if (outcome.ok && outcome.response) {
                 upstream = outcome.response;
+                activeWire = wire;
                 usedModel = model;
                 recordHandlerOutcome(
                   plan.option,
@@ -617,7 +668,9 @@ export const streamAi = httpAction(async (ctx, request) => {
               }
 
               lastStatus = outcome.status;
-              lastSource = candidate.source;
+              lastDetail = wire
+                ? wireErrorReason(wire, outcome.detail)
+                : outcome.detail.replace(/\s+/g, " ").slice(0, 140);
               recordHandlerOutcome(
                 plan.option,
                 candidate.keyId,
@@ -633,14 +686,8 @@ export const streamAi = httpAction(async (ctx, request) => {
         }
 
         if (!upstream?.body) {
-          send({
-            error: aiFailureMessage(
-              lastStatus,
-              attempts,
-              config.models.length,
-              { personal: lastSource === "personal" },
-            ),
-          });
+          void attempts;
+          send({ error: aiFailureDiagnostic(lastLabel, lastStatus, lastDetail) });
           return;
         }
 
@@ -678,10 +725,11 @@ export const streamAi = httpAction(async (ctx, request) => {
                 send({ error: parsed.error.message });
                 return;
               }
-              delta =
-                parsed.choices?.[0]?.delta?.content ??
-                parsed.choices?.[0]?.message?.content ??
-                "";
+              delta = activeWire
+                ? extractWireDelta(activeWire, parsed)
+                : (parsed.choices?.[0]?.delta?.content ??
+                   parsed.choices?.[0]?.message?.content ??
+                   "");
             } catch {
               // A keep-alive comment or a partial frame — skip it.
               continue;
@@ -694,13 +742,8 @@ export const streamAi = httpAction(async (ctx, request) => {
           }
         }
 
-        if (usedModel) {
-          // Append the model identity to both the streamed text and the final
-          // payload, so the chat transcript names the exact model that answered.
-          const attribution = `\n\n— Responded as model: ${usedModel}`;
-          send({ delta: attribution });
-          text += attribution;
-        }
+        void usedModel;
+        // Clean stream: no model-name footer is appended to the reply text.
         send({ done: true, text });
       } catch (error) {
         if (!abort.signal.aborted) {

@@ -21,13 +21,19 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import {
   HANDLER_OPTIONS,
+  KEY_PROVIDER_OPTIONS,
   OPTION_META,
+  PAUSE_PRESETS,
   STATUS_LABEL,
   detectProvider,
+  formatResumeIn,
+  isEntryAttemptable,
   maskKey,
   parseKeyList,
+  resumeInMs,
   type HandlerEntryStatus,
   type HandlerKeyEntry,
+  type HandlerKeyProvider,
   type HandlerOption,
   type HandlerOptionConfig,
 } from "@/lib/api-handler-meta";
@@ -89,17 +95,33 @@ function KeyRow({
   busy: boolean;
   testing: boolean;
   onActivate: () => void;
-  onPause: () => void;
+  onPause: (minutes?: number) => void;
   onResume: () => void;
-  onRevoke: () => void;
+  onRevoke: (minutes?: number) => void;
   onTest: () => void;
   onRemove: () => void;
 }) {
-  const parked = entry.status === "paused" || entry.status === "revoked";
   const [revealClicks, setRevealClicks] = useState(0);
   const [revealed, setRevealed] = useState(false);
-  const provider = detectProvider(entry.value);
+  const [cooldown, setCooldown] = useState("0");
+  const [now, setNow] = useState(Date.now());
+  const detect = detectProvider(entry.value);
+  const providerLabel =
+    entry.provider && entry.provider !== "auto"
+      ? (KEY_PROVIDER_OPTIONS.find((option) => option.id === entry.provider)?.label ??
+        detect.label)
+      : detect.label;
+  const parked = !isEntryAttemptable(entry, now);
+  const resumeIn = resumeInMs(entry, now);
   const revealNeeded = 4 - revealClicks;
+  const pauseMinutes = cooldown === "0" ? undefined : Number(cooldown);
+
+  // Live countdown for a timed pause: shows exactly when the key comes back.
+  useEffect(() => {
+    if (resumeIn === null) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [resumeIn]);
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-2">
       <button
@@ -147,7 +169,7 @@ function KeyRow({
         </span>
         <span className="flex flex-wrap items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
           <span className="rounded-full bg-primary/10 px-1.5 text-primary">
-            {provider.label}
+            {providerLabel}
           </span>
           {revealed ? (
             <span className="text-amber-300">click to hide</span>
@@ -156,10 +178,31 @@ function KeyRow({
           )}
           <span>· {entry.uses} ok · {entry.failures} failed</span>
           {entry.label ? <span>· {entry.label}</span> : null}
+          {resumeIn !== null && resumeIn > 0 ? (
+            <span className="text-emerald-300">· resumes in {formatResumeIn(resumeIn)}</span>
+          ) : null}
+          {entry.pausedUntil && resumeIn === 0 ? (
+            <span className="text-emerald-300">· cooldown elapsed — active again</span>
+          ) : null}
         </span>
       </button>
 
       <StatusChip status={entry.status} />
+
+      {/* Auto-resume cooldown applied to the next pause/revoke. */}
+      <select
+        value={cooldown}
+        onChange={(event) => setCooldown(event.target.value)}
+        aria-label="Auto-resume cooldown"
+        title="How long this pause lasts before the key resumes on its own"
+        className="cursor-pointer rounded-md border border-border bg-background px-1 py-1 font-mono text-[9px] text-muted-foreground outline-none focus:border-primary"
+      >
+        {PAUSE_PRESETS.map((preset) => (
+          <option key={preset.label} value={preset.minutes ?? 0}>
+            {preset.minutes === null ? "pause: manual" : `resume in ${preset.label}`}
+          </option>
+        ))}
+      </select>
 
       <button
         type="button"
@@ -190,9 +233,9 @@ function KeyRow({
       ) : (
         <button
           type="button"
-          onClick={onPause}
+          onClick={() => onPause(pauseMinutes)}
           disabled={busy}
-          title="Pause this key (skipped by every AI engine)"
+          title="Pause this key (non-destructive; skipped until resumed or its cooldown ends)"
           aria-label="Pause key"
           className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-amber-400/60 hover:text-amber-300 disabled:opacity-40"
         >
@@ -203,9 +246,9 @@ function KeyRow({
       {entry.status !== "revoked" && (
         <button
           type="button"
-          onClick={onRevoke}
+          onClick={() => onRevoke(pauseMinutes)}
           disabled={busy}
-          title="Revoke permanently (never attempted again)"
+          title="Revoke (non-destructive; kept in the vault and resumes after the cooldown, or on Resume)"
           aria-label="Revoke key"
           className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive disabled:opacity-40"
         >
@@ -217,7 +260,7 @@ function KeyRow({
         onClick={onRemove}
         disabled={busy}
         aria-label="Delete key permanently"
-        title="Delete this key from the pool"
+        title="Delete permanently — removes this key from the vault"
         className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive disabled:opacity-40"
       >
         <Trash2 className="size-3" />
@@ -252,6 +295,7 @@ function OptionPanel({
 
   const [keyDraft, setKeyDraft] = useState("");
   const [keyLabel, setKeyLabel] = useState("");
+  const [keyProvider, setKeyProvider] = useState<HandlerKeyProvider>("auto");
   const [modelDraft, setModelDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
@@ -334,6 +378,9 @@ function OptionPanel({
           </span>
         </p>
         <div className="mt-2 rounded-xl border border-border bg-background p-3">
+          <label className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+            Value · API key
+          </label>
           <textarea
             value={keyDraft}
             onChange={(event) => setKeyDraft(event.target.value)}
@@ -341,16 +388,53 @@ function OptionPanel({
             rows={3}
             aria-label={`${meta.label} API keys`}
             spellCheck={false}
-            className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] outline-none focus:border-primary"
+            className="mt-1 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] outline-none focus:border-primary"
           />
-          <input
-            value={keyLabel}
-            onChange={(event) => setKeyLabel(event.target.value)}
-            placeholder="Optional label for this batch (e.g. “primary”, “backup 3”)"
-            aria-label={`${meta.label} key label`}
-            maxLength={60}
-            className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2 text-[11px] outline-none focus:border-primary"
-          />
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor={`key-name-${option}`}
+                className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground"
+              >
+                Name · custom label
+              </label>
+              <input
+                id={`key-name-${option}`}
+                value={keyLabel}
+                onChange={(event) => setKeyLabel(event.target.value)}
+                placeholder="e.g. Gemini Primary, DeepSeek Coder"
+                aria-label={`${meta.label} key name`}
+                maxLength={60}
+                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-[11px] outline-none focus:border-primary"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor={`key-provider-${option}`}
+                className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground"
+              >
+                Provider
+              </label>
+              <select
+                id={`key-provider-${option}`}
+                value={keyProvider}
+                onChange={(event) =>
+                  setKeyProvider(event.target.value as HandlerKeyProvider)
+                }
+                aria-label={`${meta.label} provider`}
+                className="mt-1 w-full cursor-pointer rounded-lg border border-border bg-background px-3 py-2 text-[11px] outline-none focus:border-primary"
+              >
+                {KEY_PROVIDER_OPTIONS.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block font-mono text-[9px] text-muted-foreground">
+                {KEY_PROVIDER_OPTIONS.find((entry) => entry.id === keyProvider)?.hint}
+              </span>
+            </div>
+          </div>
           {keyDraft.trim() && (
             <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/60 px-2 py-1.5 font-mono text-[10px]">
               <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-primary">
@@ -407,9 +491,11 @@ function OptionPanel({
                       option,
                       keys: [keyDraft],
                       ...(keyLabel.trim() ? { label: keyLabel.trim() } : {}),
+                      ...(keyProvider !== "auto" ? { provider: keyProvider } : {}),
                     });
                     setKeyDraft("");
                     setKeyLabel("");
+                    setKeyProvider("auto");
                     return result;
                   },
                   "Keys added to " + meta.label + ".",
@@ -461,11 +547,18 @@ function OptionPanel({
                   )
                 }
                 testing={testing === entry.id}
-                onPause={() =>
+                onPause={(minutes) =>
                   void run(
                     `pause-${entry.id}`,
-                    () => pauseKey({ option, id: entry.id }),
-                    "Key paused — every AI engine now skips it.",
+                    () =>
+                      pauseKey({
+                        option,
+                        id: entry.id,
+                        ...(minutes ? { minutes } : {}),
+                      }),
+                    minutes
+                      ? `Key paused — resumes automatically in ${minutes}m.`
+                      : "Key paused — every AI engine now skips it until you resume it.",
                   )
                 }
                 onResume={() =>
@@ -478,18 +571,18 @@ function OptionPanel({
                     "Key resumed and attemptable again.",
                   )
                 }
-                onRevoke={() => {
-                  if (
-                    !window.confirm(
-                      "Revoke this key permanently? It stays in the list for audit but is never attempted again.",
-                    )
-                  ) {
-                    return;
-                  }
+                onRevoke={(minutes) => {
                   void run(
                     `revoke-${entry.id}`,
-                    () => revokeKey({ option, id: entry.id }),
-                    "Key revoked.",
+                    () =>
+                      revokeKey({
+                        option,
+                        id: entry.id,
+                        ...(minutes ? { minutes } : {}),
+                      }),
+                    minutes
+                      ? `Key revoked — stays in the vault and resumes in ${minutes}m.`
+                      : "Key revoked — kept in the vault, not deleted.",
                   );
                 }}
                 onTest={async () => {
@@ -507,13 +600,20 @@ function OptionPanel({
                     setTesting(null);
                   }
                 }}
-                onRemove={() =>
+                onRemove={() => {
+                  if (
+                    !window.confirm(
+                      "Delete this key permanently? This removes it from the vault and cannot be undone. Use Pause or Revoke to disable it without losing it.",
+                    )
+                  ) {
+                    return;
+                  }
                   void run(
                     `remove-${entry.id}`,
                     () => removeKey({ option, id: entry.id }),
-                    "Key removed.",
-                  )
-                }
+                    "Key deleted permanently.",
+                  );
+                }}
               />
             ))}
           </ul>

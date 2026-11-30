@@ -66,6 +66,30 @@ export function keyCandidates(
 }
 
 /**
+ * A precise failure line naming the provider, the HTTP status and the short
+ * reason. This replaces the opaque "The AI provider dismissed the request":
+ * the owner needs to know *which* credential was refused and *why* (an invalid
+ * key, exhausted credit, a quota, a retired model) to fix it in one step.
+ */
+export function aiFailureDiagnostic(
+  providerLabel: string,
+  status: number,
+  reason?: string | null,
+): string {
+  const clean = (reason ?? "").trim();
+  const head = status
+    ? `${providerLabel} (HTTP ${status})`
+    : `${providerLabel} (no response)`;
+  if (clean) return `${head}: ${clean}`;
+  if (status === 401 || status === 403) return `${head}: the API key was rejected`;
+  if (status === 402) return `${head}: insufficient credits`;
+  if (status === 429) return `${head}: rate limited — try again shortly`;
+  if (status === 404) return `${head}: the model or endpoint was not found`;
+  if (status === 400) return `${head}: the provider rejected the request`;
+  return `${head}: the request failed`;
+}
+
+/**
  * The sentence a user sees when every candidate failed.
  *
  * `attempts` counts individual provider requests; `modelsPerKey` is the model

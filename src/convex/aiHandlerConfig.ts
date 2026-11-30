@@ -5,6 +5,7 @@ import {
   createDefaultOption,
   defaultHandlerConfig,
   isAttemptable,
+  isEntryAttemptable,
   orderedEntries,
   type ApiHandlerConfig,
   type HandlerEntryStatus,
@@ -41,10 +42,14 @@ export const handlerKeyValidator = v.object({
   id: v.string(),
   value: v.string(),
   label: v.optional(v.string()),
+  /** Explicit provider choice; absent means auto-detect from the key format. */
+  provider: v.optional(v.string()),
   status: handlerStatusValidator,
   addedAt: v.number(),
   lastUsedAt: v.optional(v.number()),
   lastError: v.optional(v.string()),
+  /** Epoch ms at which a paused/revoked key becomes usable again. */
+  pausedUntil: v.optional(v.number()),
   uses: v.number(),
   failures: v.number(),
 });
@@ -94,21 +99,40 @@ function asStatus(value: unknown): HandlerEntryStatus {
     : "active";
 }
 
+const KEY_PROVIDERS = [
+  "auto",
+  "google",
+  "openai",
+  "anthropic",
+  "deepseek",
+  "openrouter",
+] as const;
+
+function asKeyProvider(raw: unknown): HandlerKeyEntry["provider"] | undefined {
+  return typeof raw === "string" &&
+    (KEY_PROVIDERS as readonly string[]).includes(raw)
+    ? (raw as HandlerKeyEntry["provider"])
+    : undefined;
+}
+
 function normalizeKey(raw: unknown): HandlerKeyEntry | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   const value = typeof row.value === "string" ? row.value.trim() : "";
   if (!value) return null;
+  const provider = asKeyProvider(row.provider);
   return {
     id: typeof row.id === "string" && row.id ? row.id : `key-${value.slice(-6)}`,
     value,
     ...(typeof row.label === "string" && row.label ? { label: row.label } : {}),
+    ...(provider ? { provider } : {}),
     status: asStatus(row.status),
     addedAt: typeof row.addedAt === "number" ? row.addedAt : 0,
     ...(typeof row.lastUsedAt === "number" ? { lastUsedAt: row.lastUsedAt } : {}),
     ...(typeof row.lastError === "string" && row.lastError
       ? { lastError: row.lastError }
       : {}),
+    ...(typeof row.pausedUntil === "number" ? { pausedUntil: row.pausedUntil } : {}),
     uses: typeof row.uses === "number" ? row.uses : 0,
     failures: typeof row.failures === "number" ? row.failures : 0,
   };
@@ -258,6 +282,9 @@ export function deploymentKeyReport(): Record<HandlerOption, boolean> {
 export interface PlanKey {
   key: string;
   keyId?: string;
+  /** Explicit provider for a handler key; absent means auto-detect. */
+  provider?: string;
+  label?: string;
   source: "handler" | "deployment";
 }
 
@@ -268,9 +295,17 @@ export function keysForOption(
   const keys: PlanKey[] = [];
   const seen = new Set<string>();
   for (const entry of orderedEntries(config.keys, config.activeKeyId)) {
-    if (!isAttemptable(entry.status) || seen.has(entry.value)) continue;
+    // `isEntryAttemptable` honours the auto-resume clock, so a paused key
+    // whose cooldown elapsed is usable here without writing to the row first.
+    if (!isEntryAttemptable(entry) || seen.has(entry.value)) continue;
     seen.add(entry.value);
-    keys.push({ key: entry.value, keyId: entry.id, source: "handler" });
+    keys.push({
+      key: entry.value,
+      keyId: entry.id,
+      ...(entry.provider ? { provider: entry.provider } : {}),
+      ...(entry.label ? { label: entry.label } : {}),
+      source: "handler",
+    });
   }
   const deployment = deploymentKeyFor(option);
   if (deployment && !seen.has(deployment)) {

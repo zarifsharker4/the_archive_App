@@ -89,6 +89,22 @@ async function testProvider(
           : `Anthropic rejected the key (HTTP ${res.status}).`,
       };
     }
+    if (provider === "deepseek") {
+      // DeepSeek's balance endpoint is authenticated, so it distinguishes a
+      // real DeepSeek credential from an OpenAI one.
+      const res = await fetchWithTimeout("https://api.deepseek.com/user/balance", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      return {
+        provider,
+        ok: res.ok,
+        status: res.status,
+        note: res.ok
+          ? "DeepSeek accepted the key."
+          : `DeepSeek rejected the key (HTTP ${res.status}).`,
+      };
+    }
     // OpenAI and OpenAI-compatible endpoints.
     const res = await fetchWithTimeout("https://api.openai.com/v1/models", {
       method: "GET",
@@ -123,7 +139,7 @@ export const probeProviders = action({
 
     // Primary first, then the fallback chain. Stop as soon as one answers so
     // the owner sees the true provider instead of a guess.
-    const candidates = providerCandidates(clean).slice(0, 4);
+    const candidates = providerCandidates(clean).slice(0, 5);
     const results: ProbeResult[] = [];
     let detected: DetectedProvider | null = null;
     let detectedLabel = "Unverified";

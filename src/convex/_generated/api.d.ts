@@ -15,6 +15,7 @@ import type * as aiPool from "../aiPool.js";
 import type * as aiPoolHealth from "../aiPoolHealth.js";
 import type * as aiProviders from "../aiProviders.js";
 import type * as aiStudio from "../aiStudio.js";
+import type * as aiTransport from "../aiTransport.js";
 import type * as aiUserKeys from "../aiUserKeys.js";
 import type * as apiHandler from "../apiHandler.js";
 import type * as appSettings from "../appSettings.js";
@@ -99,6 +100,7 @@ declare const fullApi: ApiFromModules<{
   aiPoolHealth: typeof aiPoolHealth;
   aiProviders: typeof aiProviders;
   aiStudio: typeof aiStudio;
+  aiTransport: typeof aiTransport;
   aiUserKeys: typeof aiUserKeys;
   apiHandler: typeof apiHandler;
   appSettings: typeof appSettings;
