@@ -16,6 +16,7 @@ import {
   HardDrive,
   Lock,
   MessageSquare,
+  NotebookPen,
   Radar,
   Sparkles,
   Terminal,
@@ -75,7 +76,11 @@ const TILES: Tile[] = [
   // Hidden by the module-visibility registry today. Kept in the list so
   // restoring a module is a one-line change there, not a rewrite here.
   { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "pink", icon: Sparkles, subtitle: "All Pro · Free", moduleKey: "cerebro" },
-  { label: "Voice Notebook", tag: "voice", to: "/dashboard/tools/voice", accent: "amber", icon: Sparkles, subtitle: "Premium", moduleKey: "voice" },
+  // Notebook replaced the hidden Pro-only Voice Notebook: it is free for every
+  // account, lives on the Grid, and carries its own voice dictation. The old
+  // Voice Notebook source, route and data stay intact (see
+  // `HIDDEN_MODULES`), so nothing that was saved there is lost.
+  { label: "Notebook", tag: "notebook", to: "/dashboard/tools/notebook", accent: "amber", icon: NotebookPen, subtitle: "Notes · voice · AI cleanup · Free" },
   { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },

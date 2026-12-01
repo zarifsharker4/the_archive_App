@@ -590,7 +590,27 @@ const schema = defineSchema(
       .index("by_owner", ["ownerId", "createdAt"])
       .index("by_expiry", ["expiresAt"]),
 
+    // ── Notebook (The Grid) ────────────────────────────────────────────
+    // The free, everyone notebook that supersedes the hidden Voice
+    // Notebook: plain written notes with optional voice dictation and a
+    // System-Wide AI cleanup pass. Not gated by the Pro entitlement.
+    notebooks: defineTable({
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      title: v.string(),
+      body: v.string(),
+      tags: v.array(v.string()),
+      pinned: v.boolean(),
+      /** Last dictation language used for this note, e.g. "bn-BD". */
+      language: v.optional(v.string()),
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    }).index("by_owner", ["ownerId", "updatedAt"]),
+
     // ── Voice Notebook (Section 7) ─────────────────────────────────────
+    // Legacy Pro-tier transcription surface; superseded on the Grid by
+    // `notebooks`. The table and its module stay intact so no saved
+    // transcript is lost.
     voiceNotes: defineTable({
       ownerId: v.id("users"),
       ownerTag: v.string(),

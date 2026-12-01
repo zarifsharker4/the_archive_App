@@ -81,9 +81,12 @@ const ReservePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({
 const GhostInboxPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GhostInboxPage })));
 const ArchiveStudioPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ArchiveStudioPage })));
 const CerebroStudio = lazy(() => import("./components/archive/CerebroStudio.tsx").then((m) => ({ default: m.CerebroStudio })));
-const VoiceNotebook = lazy(() =>
-  import("./components/archive/VoiceNotebook.tsx").then((m) => ({
-    default: m.VoiceNotebook,
+// Notebook — the free, everyone notebook on The Grid. It supersedes the
+// hidden Pro-only Voice Notebook (whose source and saved transcripts remain
+// intact; `/dashboard/tools/voice` redirects here).
+const Notebook = lazy(() =>
+  import("./components/archive/Notebook.tsx").then((m) => ({
+    default: m.Notebook,
   })),
 );
 const RadarDrop = lazy(() => import("./components/archive/RadarDrop.tsx").then((m) => ({ default: m.RadarDrop })));
@@ -705,9 +708,11 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="tools/studio" element={<ToolRoute toolKey="studio"><ArchiveStudioPage /></ToolRoute>} />
                 <Route path="tools/pdf" element={<Navigate to="/dashboard/tools/studio" replace />} />
                 <Route path="tools/cerebro" element={<ToolRoute toolKey="cerebro"><CerebroStudio /></ToolRoute>} />
-                {/* Voice Notebook — Pro-tier transcription in its own module.
-                    The component itself carries the server-backed Pro gate. */}
-                <Route path="tools/voice" element={<ToolRoute toolKey="voice"><VoiceNotebook /></ToolRoute>} />
+                {/* Notebook — free notes, voice dictation and AI cleanup. */}
+                <Route path="tools/notebook" element={<ToolRoute toolKey="notebook"><Notebook /></ToolRoute>} />
+                {/* The old Voice Notebook entry now lands on the Notebook;
+                    its Pro component and every saved transcript stay intact. */}
+                <Route path="tools/voice" element={<Navigate to="/dashboard/tools/notebook" replace />} />
                 <Route path="tools/harrington" element={<ToolRoute toolKey="harrington"><HarringtonAIPage /></ToolRoute>} />
                 <Route path="tools/zcode" element={<ZcodeTerminalPage />} />
                 <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />

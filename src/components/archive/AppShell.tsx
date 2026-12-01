@@ -24,6 +24,7 @@ import {
   Menu,
   MessageSquare,
   Mic,
+  NotebookPen,
   Palette,
   PanelLeft,
   Plus,
@@ -106,7 +107,7 @@ const NAV = (
 const MODULE_NAV = (
   [
     { to: "/dashboard/users", label: "User Directory", icon: Users, ownerOnly: false, moduleKey: "users" },
-    { to: "/dashboard/tools/voice", label: "Voice Notebook", icon: Mic, ownerOnly: false, moduleKey: "voice" },
+    { to: "/dashboard/tools/notebook", label: "Notebook", icon: NotebookPen, ownerOnly: false, moduleKey: "notebook" },
     { to: "/dashboard/modules/logs", label: "System Logs", icon: HardDrive, ownerOnly: false, moduleKey: "logs" },
     { to: "/dashboard/modules/pin", label: "Security PIN Hub", icon: Lock, ownerOnly: false, moduleKey: "pin" },
     { to: "/dashboard/modules/analytics", label: "Analytics", icon: BarChart3, ownerOnly: false, moduleKey: "analytics" },

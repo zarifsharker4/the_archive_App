@@ -67,6 +67,7 @@ import type * as masterPurge from "../masterPurge.js";
 import type * as messages from "../messages.js";
 import type * as monetization from "../monetization.js";
 import type * as music from "../music.js";
+import type * as notebook from "../notebook.js";
 import type * as notes from "../notes.js";
 import type * as openrouterPoolSeed from "../openrouterPoolSeed.js";
 import type * as posts from "../posts.js";
@@ -153,6 +154,7 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   monetization: typeof monetization;
   music: typeof music;
+  notebook: typeof notebook;
   notes: typeof notes;
   openrouterPoolSeed: typeof openrouterPoolSeed;
   posts: typeof posts;
