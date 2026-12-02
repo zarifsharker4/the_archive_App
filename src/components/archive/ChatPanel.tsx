@@ -28,6 +28,7 @@ import {
   Download,
   EllipsisVertical,
   Ghost,
+  Gift,
   Loader2,
   Lock,
   LockOpen,
@@ -50,6 +51,7 @@ import { useComposer } from "./composer-context";
 import { HellfireSettings } from "./HellfireSettings";
 import { MorseTranslator } from "./MorseConverter";
 import { GrammarFixerButton, GrammarFixerDialog } from "./GrammarFixer";
+import { MysteryBoxPanel } from "./MysteryBox";
 
 type Message = Doc<"messages">;
 
@@ -831,6 +833,7 @@ function ThreadView({
   const [sending, setSending] = useState(false);
   const [morseOpen, setMorseOpen] = useState(false);
   const [fixerOpen, setFixerOpen] = useState(false);
+  const [boxOpen, setBoxOpen] = useState(false);
   const [showJump, setShowJump] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1105,6 +1108,11 @@ function ThreadView({
         )}
       </div>
 
+      {/* Cerebro Mystery Box — a 100-coin 50/50 gift, 1:1 threads only. */}
+      {boxOpen && !isGroup && (
+        <MysteryBoxPanel toTag={thread.tag} onClose={() => setBoxOpen(false)} />
+      )}
+
       {/* ── Composer ────────────────────────────────────────────────── */}
       <div className="border-t border-border/70 bg-background/70 p-2.5">
         <div className="flex items-end gap-1.5">
@@ -1145,6 +1153,19 @@ function ThreadView({
             onOpen={() => setFixerOpen(true)}
             disabled={!text.trim()}
           />
+          {!isGroup && (
+            <Button
+              size="icon"
+              variant="outline"
+              className="size-9 shrink-0"
+              onClick={() => setBoxOpen((open) => !open)}
+              aria-label="Send a Mystery Box"
+              aria-pressed={boxOpen}
+              title="Mystery Box · 100 coins"
+            >
+              <Gift className="size-4" />
+            </Button>
+          )}
           <Button
             size="icon"
             variant="outline"

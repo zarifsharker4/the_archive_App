@@ -1,5 +1,5 @@
 /**
- * Verifies the 30-theme registry is consistent across the three places that
+ * Verifies the 40-theme registry is consistent across the three places that
  * must agree, and that no theme is gated.
  *
  *   1. src/lib/themes.ts   - the registry (source of truth)
@@ -78,6 +78,17 @@ const SPEC: [string, string][] = [
   ["dragons-tavern", "Dragon's Tavern"],
   ["elevens-bleed", "Eleven's Nosebleed"],
   ["christmas-lights", "Christmas Lights"],
+  // Experience UIs — one dedicated default theme per UI (five sections).
+  ["cloud-static", "Cloud Static"],
+  ["velvet-reverie", "Velvet Reverie"],
+  ["fluorescent-liminal", "Fluorescent Liminal"],
+  ["threshold-tape", "Threshold Tape"],
+  ["obsidian-grimoire", "Obsidian Grimoire"],
+  ["crimson-citadel", "Crimson Citadel"],
+  ["sunlit-sanctum", "Sunlit Sanctum"],
+  ["celestial-dew", "Celestial Dew"],
+  ["right-side-up", "Right Side Up"],
+  ["upside-down-ui", "Upside Down"],
 ];
 
 let pass = 0;
@@ -99,7 +110,7 @@ const htmlSrc = readFileSync("index.html", "utf8");
 console.log("\\n[1] Registry");
 const ids = [...registrySrc.matchAll(/^ {4}id: "([a-z0-9-]+)",$/gm)].map((m) => m[1]);
 const labels = [...registrySrc.matchAll(/^ {4}label: "(.+)",$/gm)].map((m) => m[1]);
-ok("registry has exactly 30 entries", ids.length === 30, `got ${ids.length}`);
+ok("registry has exactly 40 entries", ids.length === 40, `got ${ids.length}`);
 ok("no duplicate ids", new Set(ids).size === ids.length);
 ok(
   "ids match the specification exactly, in order",
@@ -140,7 +151,7 @@ const mapIds = [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?\s*:\s*(true|false),?$/
 const mapDark = Object.fromEntries(
   [...mapBody.matchAll(/^\s*"?([a-z0-9-]+)"?\s*:\s*(true|false),?$/gm)].map((m) => [m[1], m[2] === "true"]),
 );
-ok("pre-paint map has all 30 ids", mapIds.length === 30, `got ${mapIds.length}`);
+ok("pre-paint map has all 40 ids", mapIds.length === 40, `got ${mapIds.length}`);
 ok(
   "pre-paint ids match the registry exactly",
   JSON.stringify([...mapIds].sort()) === JSON.stringify([...ids].sort()),

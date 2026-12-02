@@ -31,6 +31,10 @@ import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
+import {
+  DungeonMasterCoinsCard,
+  MasterMusicCard,
+} from "@/components/archive/MasterEconomy";
 
 /**
  * Dungeon Master Dashboard (Section 3) — the bundle of Hellfire controls,
@@ -124,6 +128,8 @@ export function MasterDashboard() {
       <MasterControlsAdStudio />
       <MasterMemberAdmin />
       <ThemeCustomizer />
+      <MasterMusicCard />
+      <DungeonMasterCoinsCard />
       <MasterKeySection />
       <VecnaControlCard />
       <LogoManager />

@@ -18,6 +18,8 @@ import { api } from "@/convex/_generated/api";
 import { Archive_ai, Henderson } from "./Chatbots";
 import { useAuth } from "@/hooks/use-auth";
 import { entitlementOf } from "@/lib/entitlements";
+import { useCoins } from "@/hooks/use-coins";
+import { AI_DAILY_PRICE, TIER_LABEL } from "@/lib/economy";
 import { cn } from "@/lib/utils";
 
 /**
@@ -82,6 +84,9 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
   // presentation, not the security boundary.
   const planStatus = useQuery(api.monetization.planStatus);
   const hubLocked = planStatus ? !planStatus.aiHubUnlocked : false;
+  const { tier, balance } = useCoins();
+  const priceFor = (id: AiBotId) =>
+    AI_DAILY_PRICE[id === "archive" ? "archive" : "henderson"][tier];
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-8 pt-4">
@@ -89,6 +94,9 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
         <h1 className="text-2xl font-bold tracking-tight">AI Hub</h1>
         <p className="font-mono text-xs text-muted-foreground">
           Harrington · Henderson · Archive — one console
+        </p>
+        <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
+          {TIER_LABEL[tier]} · {balance} coins · daily unlimited use
         </p>
       </header>
 
@@ -140,6 +148,11 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
               <Icon className="size-4 shrink-0" aria-hidden />
               <span className="text-[11px] font-semibold leading-none sm:text-xs">
                 {pillar.label}
+              </span>
+              <span className="font-mono text-[10px] text-muted-foreground/80">
+                {priceFor(pillar.id) === 0
+                  ? "free for your tier"
+                  : `${priceFor(pillar.id)} coins / day · ${TIER_LABEL[tier]}`}
               </span>
             </button>
           );

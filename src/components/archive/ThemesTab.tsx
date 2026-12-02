@@ -33,9 +33,11 @@ import {
   subscribeUpsideDown,
 } from "@/lib/realm";
 import { MUSIC_TRACKS } from "@/lib/music-vault";
+import { EXPERIENCES, EXPERIENCE_SECTIONS } from "@/lib/experiences";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { MusicTab } from "./MusicTab";
+import { ExperienceGallery } from "./ExperienceGallery";
 
 const FILTERS: { id: ThemeGroup | "all"; label: string }[] = [
   { id: "all", label: "All" },
@@ -99,7 +101,7 @@ export function ThemesTab() {
       icon: Palette,
       title: "Themes",
       blurb:
-        "Thirty palettes, applied the instant you pick one. Master-renamed themes show their custom names here.",
+        "Every palette, applied the instant you pick one. Master-renamed themes show their custom names here.",
       node: <ThemeGallery />,
     },
     {
@@ -117,8 +119,13 @@ export function ThemesTab() {
       icon: Ghost,
       title: "UI",
       blurb:
-        "Choose the interface projection — the standard Right Side Up, or the experimental Upside Down.",
-      node: <InterfaceProjection />,
+        "Ten specialised UIs in five sections, each with its own dedicated default theme — plus the Right Side Up / Upside Down projection switch.",
+      node: (
+        <div className="space-y-5">
+          <ExperienceGallery />
+          <InterfaceProjection />
+        </div>
+      ),
     },
     {
       id: "scaling",
@@ -171,8 +178,8 @@ export function ThemesTab() {
               Themes, Music, UI &amp; Scaling Presets
             </h1>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {themes.length} themes · applied instantly · {MUSIC_TRACKS.length}{" "}
-              cloud tracks · download once, play offline anywhere
+              {themes.length} themes · {EXPERIENCES.length} UIs in {EXPERIENCE_SECTIONS.length}{" "}
+              sections · {MUSIC_TRACKS.length} cloud tracks · play offline anywhere
             </p>
           </>
         )}

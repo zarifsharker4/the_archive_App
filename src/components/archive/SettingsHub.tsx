@@ -10,6 +10,7 @@ import {
   Palette,
   Plus,
   Repeat,
+  RotateCcw,
   Shield,
   Sparkles,
   Timer,
@@ -17,7 +18,7 @@ import {
   Type,
   Users,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
@@ -31,7 +32,16 @@ import { SignInCredentials } from "@/components/archive/SignInCredentials";
 import { PlanPerksCard } from "@/components/archive/PlanPerks";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
-import { THEMES } from "@/lib/themes";
+import { THEMES, themeMeta } from "@/lib/themes";
+import {
+  EXPERIENCES,
+  getActiveExperience,
+  resetExperienceToDefault,
+  subscribeExperience,
+} from "@/lib/experiences";
+import { getExperienceAudio } from "@/lib/experience-audio";
+import { useTheme } from "@/lib/theme-provider";
+import { StreakPanel } from "@/components/archive/StreakPanel";
 import { RoleBadge, SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
@@ -263,6 +273,14 @@ export function SettingsHub() {
         </p>
       </header>
 
+      {/* Reset to Default — only while one of the ten specialised UIs is
+          active. Restores that UI's dedicated theme and its default background
+          music in one tap. */}
+      <ResetToDefaultCard />
+
+      {/* Archive Coins, the daily login grant and the 30-day streak gift. */}
+      <StreakPanel />
+
       {/* ── Settings hub — exactly four vertically stacked sections, in this
           order: Themes → Music → UI → Scaling Presets. Each button jumps to
           the matching section of the themes/music/UI/scaling module. ─────── */}
@@ -406,6 +424,54 @@ export function SettingsHub() {
       {/* Section 3 — co-owner quarantine wipe (Master + Secondary Owners) */}
       <CoOwnerWipePanel />
     </div>
+  );
+}
+
+/**
+ * Contextual "Reset to Default" card.
+ *
+ * Rendered only when a specialised UI is active. It restores that UI's
+ * dedicated default theme (dropping any normal-theme override) and returns its
+ * background music to the default assignment.
+ */
+function ResetToDefaultCard() {
+  const { setTheme } = useTheme();
+  const active = useSyncExternalStore(
+    subscribeExperience,
+    getActiveExperience,
+    () => null,
+  );
+  const def = EXPERIENCES.find((experience) => experience.id === active);
+  if (!def) return null;
+  const meta = themeMeta(def.theme);
+
+  return (
+    <section className="glass rounded-2xl border-primary/40 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <RotateCcw className="size-4 text-primary" />
+        Reset to Default
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        <span className="font-semibold text-foreground">{def.name}</span> is the
+        active UI. Reset it to restore its dedicated theme (
+        <span className="font-mono text-[11px]">{meta.label}</span>) and its
+        default background music.
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          const restored = resetExperienceToDefault(def.id);
+          if (!restored) return;
+          setTheme(restored.theme);
+          void getExperienceAudio().revertToDefault(restored.id);
+          toast.success(`${restored.name} restored to its default theme`);
+        }}
+        className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+      >
+        <RotateCcw className="size-3.5" />
+        Reset {def.name} to default
+      </button>
+    </section>
   );
 }
 
