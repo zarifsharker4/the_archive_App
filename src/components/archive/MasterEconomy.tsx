@@ -222,7 +222,8 @@ export function DungeonMasterCoinsCard() {
   const accounts = listEconomyAccounts();
 
   const [target, setTarget] = useState("");
-  const [mode, setMode] = useState<"grant" | "deduct">("grant");
+  const [mode, setMode] = useState<"gift" | "deduct">("gift");
+  const [allowOverdraft, setAllowOverdraft] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const cleanTarget = target.trim().replace(/^@+/, "");
@@ -235,15 +236,20 @@ export function DungeonMasterCoinsCard() {
       mode,
       amount,
       note,
+      allowOverdraft: mode === "deduct" ? allowOverdraft : undefined,
     });
     if (!result.ok) {
       toast.error(result.reason ?? "Could not apply that change");
       return;
     }
-    toast.success(
-      `${mode === "grant" ? "Granted" : "Deducted"} ${amount} coins ${
-        mode === "grant" ? "to" : "from"
-      } @${cleanTarget} · balance ${result.balance}`,
+          toast.success(
+      `${mode === "gift" ? "Gifted" : "Deducted"} ${amount} coins ${
+        mode === "gift" ? "to" : "from"
+      } @${cleanTarget} · balance ${
+        Number.isFinite(result.balance ?? 0)
+          ? (result.balance as number).toLocaleString()
+          : "∞"
+      }`,
     );
     setAmount("");
     setNote("");
@@ -304,8 +310,20 @@ export function DungeonMasterCoinsCard() {
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
+        {mode === "deduct" && (
+          <label className="inline-flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={allowOverdraft}
+              onChange={(event) => setAllowOverdraft(event.target.checked)}
+              aria-label="Allow deduction to push the balance below zero"
+              className="size-3.5 accent-[var(--neon-2)]"
+            />
+            allow overdraft (below zero)
+          </label>
+        )}
         <div className="flex gap-1 rounded-lg border border-border p-0.5">
-          {(["grant", "deduct"] as const).map((option) => (
+          {(["gift", "deduct"] as const).map((option) => (
             <button
               key={option}
               type="button"
@@ -314,13 +332,13 @@ export function DungeonMasterCoinsCard() {
               className={cn(
                 "cursor-pointer rounded-md px-2.5 py-1 font-mono text-[11px] capitalize transition-colors",
                 mode === option
-                  ? option === "grant"
+                  ? option === "gift"
                     ? "bg-emerald-500/20 text-emerald-300"
                     : "bg-destructive/20 text-destructive"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {option}
+              {option === "gift" ? "gift" : "deduct"}
             </button>
           ))}
         </div>
@@ -330,7 +348,7 @@ export function DungeonMasterCoinsCard() {
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-1.5 font-mono text-xs font-semibold text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20"
         >
           <Send className="size-3.5" />
-          {mode === "grant" ? "Send coins" : "Deduct coins"}
+          {mode === "gift" ? "Send gift" : "Deduct coins"}
         </button>
         {targetBalance !== null && (
           <span className="font-mono text-[10px] text-muted-foreground">
@@ -371,10 +389,10 @@ export function DungeonMasterCoinsCard() {
               >
                 <span
                   className={
-                    action.mode === "grant" ? "text-emerald-400" : "text-destructive"
+                    action.mode === "gift" ? "text-emerald-400" : "text-destructive"
                   }
                 >
-                  {action.mode === "grant" ? "+" : "−"}
+                  {action.mode === "gift" ? "+" : "−"}
                   {action.amount}
                 </span>
                 <span className="text-foreground">{action.target}</span>

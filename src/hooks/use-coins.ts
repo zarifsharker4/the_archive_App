@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { uiTierOf } from "@/components/archive/tier";
+import { isDungeonMasterTag } from "@/lib/economy";
 import {
   claimDailyLogin,
   getAccount,
@@ -58,5 +59,11 @@ export function useCoins(): CoinState {
     });
   }, [tag]);
 
-  return { tag, account, balance: account.balance, tier: coinTierOf(user) };
+  const dm = isDungeonMasterTag(tag);
+  return {
+    tag,
+    account,
+    balance: dm ? Number.POSITIVE_INFINITY : account.balance,
+    tier: coinTierOf(user),
+  };
 }

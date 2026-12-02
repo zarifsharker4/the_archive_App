@@ -289,7 +289,7 @@ export function SettingsHub() {
         {/* Live Archive Coins balance — always visible at the top of Settings. */}
         <p className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 font-mono text-[11px] font-bold text-primary">
           <Coins className="size-3.5" />
-          {archiveCoins.toLocaleString()} Archive Coins
+                      {Number.isFinite(archiveCoins) ? archiveCoins.toLocaleString() : "∞"} Archive Coins
           <span className="font-normal text-muted-foreground">·</span>
           <span className="font-normal text-muted-foreground">
             {COIN_TIER_LABEL[archiveCoinTier]} tier

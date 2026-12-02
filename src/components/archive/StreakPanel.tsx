@@ -53,8 +53,13 @@ export function StreakPanel() {
         <div className="rounded-2xl border border-primary/40 bg-primary/10 px-4 py-2 text-right">
           <p className="flex items-center justify-end gap-1.5 font-mono text-2xl font-bold text-primary">
             <Coins className="size-5" />
-            {balance.toLocaleString()}
+            {Number.isFinite(balance) ? balance.toLocaleString() : "∞"}
           </p>
+          {!Number.isFinite(balance) && (
+            <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+              unlimited
+            </p>
+          )}
           <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
             {TIER_LABEL[tier]} tier
           </p>

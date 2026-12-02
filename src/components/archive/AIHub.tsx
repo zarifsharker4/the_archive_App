@@ -96,7 +96,7 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
           Harrington · Henderson · Archive — one console
         </p>
         <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
-          {TIER_LABEL[tier]} · {balance} coins · daily unlimited use
+          {TIER_LABEL[tier]} · {Number.isFinite(balance) ? `${balance} coins` : "∞ coins (unlimited)"} · daily unlimited use
         </p>
       </header>
 

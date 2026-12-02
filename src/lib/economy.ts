@@ -50,7 +50,7 @@ export interface DmAction {
   at: number;
   actor: string;
   target: string;
-  mode: "grant" | "deduct";
+  mode: "gift" | "deduct";
   amount: number;
   note: string;
 }
@@ -114,6 +114,12 @@ export const TIER_LABEL: Record<CoinTier, string> = {
   ultra: "Ultra",
   "ultra-pro": "Ultra Pro",
 };
+
+import { isOwnerTag } from "@/lib/owner";
+
+export function isDungeonMasterTag(tag: string | null | undefined): boolean {
+  return isOwnerTag(tag);
+}
 
 const STORAGE_KEY = "archive.economy.v1";
 const listeners = new Set<() => void>();
@@ -224,7 +230,7 @@ function sanitizeState(raw: unknown): EconomyState {
           at: num(a.at, Date.now()),
           actor: String(a.actor ?? ""),
           target: String(a.target ?? ""),
-          mode: a.mode === "deduct" ? ("deduct" as const) : ("grant" as const),
+          mode: a.mode === "deduct" ? ("deduct" as const) : ("gift" as const),
           amount: num(a.amount),
           note: String(a.note ?? ""),
         }))
@@ -442,6 +448,10 @@ export function spendCoins(
   kind: CoinKind,
   note: string,
 ): SpendResult {
+  // The Dungeon Master holds unlimited coins: never block, never deduct.
+  if (isDungeonMasterTag(tag)) {
+    return { ok: true, balance: Number.POSITIVE_INFINITY };
+  }
   const value = Math.round(num(amount));
   if (value <= 0) {
     return { ok: false, balance: getBalance(tag), reason: "Nothing to charge" };
@@ -478,6 +488,14 @@ export function chargeDailyFeature(
   feature: AiFeature,
   tier: CoinTier,
 ): DailyChargeResult {
+  // The Dungeon Master holds unlimited coins: free daily access, no deduction.
+  if (isDungeonMasterTag(tag)) {
+    const next = mutateAccount(tag, (current) => ({
+      ...current,
+      dailyCharges: { ...current.dailyCharges, [feature]: dayKey() },
+    }));
+    return { ok: true, charged: 0, free: true, balance: next.balance };
+  }
   const price = AI_DAILY_PRICE[feature][tier];
   const today = dayKey();
   const account = getAccount(tag);
@@ -522,6 +540,10 @@ export function chargeNoteSave(
   tag: string | null | undefined,
   tier: CoinTier,
 ): DailyChargeResult {
+  // The Dungeon Master holds unlimited coins: free saves, no deduction.
+  if (isDungeonMasterTag(tag)) {
+    return { ok: true, charged: 0, free: true, balance: Number.POSITIVE_INFINITY };
+  }
   const price = NOTEPAD_PRICE[tier];
   const account = getAccount(tag);
   if (account.balance < price) {
@@ -567,8 +589,9 @@ export function sendMysteryBox(
 ): MysteryBoxResult {
   const target = (toTag ?? "").trim();
   if (!target) return { ok: false, reason: "Pick someone to send the box to" };
+  const dmSender = isDungeonMasterTag(fromTag);
   const account = getAccount(fromTag);
-  if (account.balance < MYSTERY_BOX_COST) {
+  if (!dmSender && account.balance < MYSTERY_BOX_COST) {
     return {
       ok: false,
       reason: `A Mystery Box costs ${MYSTERY_BOX_COST} Archive Coins — you need ${
@@ -581,15 +604,17 @@ export function sendMysteryBox(
   const delta = outcome === "win" ? MYSTERY_BOX_WIN : -MYSTERY_BOX_LOSS;
   const boxId = crypto.randomUUID();
 
-  // 1. Charge the sender.
-  const sender = mutateAccount(fromTag, (current) => {
-    const updated = { ...current, balance: current.balance - MYSTERY_BOX_COST };
-    return pushLedger(updated, {
-      kind: "mystery-box",
-      amount: -MYSTERY_BOX_COST,
-      note: `Mystery Box sent to ${target}`,
-    });
-  });
+  // 1. Charge the sender (the Dungeon Master sends for free).
+  const sender = dmSender
+    ? getAccount(fromTag)
+    : mutateAccount(fromTag, (current) => {
+        const updated = { ...current, balance: current.balance - MYSTERY_BOX_COST };
+        return pushLedger(updated, {
+          kind: "mystery-box",
+          amount: -MYSTERY_BOX_COST,
+          note: `Mystery Box sent to ${target}`,
+        });
+      });
 
   // 2. Resolve the roll on the receiver's balance.
   mutateAccount(target, (current) => {
@@ -633,9 +658,11 @@ export interface DmAdjustResult {
 export function dungeonMasterAdjust(input: {
   actor: string;
   target: string;
-  mode: "grant" | "deduct";
+  mode: "gift" | "deduct";
   amount: number | string;
   note?: string;
+  /** When true, a deduction may push the target below zero. */
+  allowOverdraft?: boolean;
 }): DmAdjustResult {
   const target = (input.target ?? "").trim().replace(/^@+/, "");
   if (!target) return { ok: false, reason: "Enter the target @tag" };
@@ -647,13 +674,17 @@ export function dungeonMasterAdjust(input: {
   const amount = Math.round(parsed * 100) / 100;
   if (amount <= 0) return { ok: false, reason: "Amount must be greater than zero" };
 
-  const signed = input.mode === "grant" ? amount : -amount;
+  const signed = input.mode === "gift" ? amount : -amount;
   const note =
     (input.note ?? "").trim() ||
-    (input.mode === "grant" ? "Dungeon Master grant" : "Dungeon Master deduction");
+    (input.mode === "gift" ? "Dungeon Master gift" : "Dungeon Master deduction");
 
   const account = getAccount(target);
-  if (input.mode === "deduct" && account.balance < amount) {
+  if (
+    input.mode === "deduct" &&
+    !input.allowOverdraft &&
+    account.balance < amount
+  ) {
     return {
       ok: false,
       reason: `That account only holds ${account.balance} coins`,
@@ -661,12 +692,14 @@ export function dungeonMasterAdjust(input: {
   }
 
   const next = mutateAccount(target, (current) => {
-    const updated = {
-      ...current,
-      balance: Math.max(0, Math.round((current.balance + signed) * 100) / 100),
-    };
+    const raw = Math.round((current.balance + signed) * 100) / 100;
+    const balance =
+      input.mode === "deduct" && !input.allowOverdraft
+        ? Math.max(0, raw)
+        : raw;
+    const updated = { ...current, balance };
     return pushLedger(updated, {
-      kind: input.mode === "grant" ? "dm-grant" : "dm-deduct",
+      kind: input.mode === "gift" ? "dm-grant" : "dm-deduct",
       amount: signed,
       note,
       actor: input.actor,
