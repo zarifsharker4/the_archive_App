@@ -59,7 +59,6 @@ import { getFxEngine } from "@/lib/audio-fx";
 import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
 import { AccountDrawer } from "./AccountDrawer";
 import { MusicDock } from "./MusicDock";
-import { VecnaWidget } from "./VecnaWidget";
 import { AppLogo } from "@/components/AppLogo";
 import { HeaderBrand } from "./HeaderBrand";
 import { NotificationsBell } from "./NotificationsBell";
@@ -200,10 +199,6 @@ function Shell() {
     }
   }, [openComposer]);
 
-  // Server-driven: false for every non-owner and while "Turn On Vecna" is off.
-  const vecnaSettings = useQuery(api.vecna.getSettings);
-  const vecnaOn = Boolean(vecnaSettings?.enabled);
-
   const profileTo = user?.tag ? `/dashboard/u/${encodeURIComponent(user.tag)}` : "/dashboard";
   const chatMatch = location.pathname.match(/^\/dashboard\/messages\/(.+)$/);
   const chatTag = chatMatch ? decodeURIComponent(chatMatch[1]) : null;
@@ -245,10 +240,6 @@ function Shell() {
           onToggleChat={toggleChat}
           actions={
             <>
-              {/* Vecna sits in the header gap beside the project controls. It
-                  renders nothing at all for a non-owner or while "Turn On
-                  Vecna" is off, so the bar is unchanged in a normal view. */}
-              <VecnaWidget compact />
               {/* Cerebro (normal 1:1 chat / DMs) and the Nina Project sit in
                   the header's open middle slots; Hellfire stays the group
                   chat inside Cerebro. */}
@@ -268,15 +259,18 @@ function Shell() {
                   )}
                 </Link>
               </Button>
+              {/* Nina Project: a short labelled button rather than a bare
+                  icon, so the destination is obvious without opening it. */}
               <Button
                 variant="ghost"
-                size="icon"
+                size="sm"
                 asChild
-                className="size-7 text-muted-foreground hover:text-primary"
-                title="Nina Project"
+                className="h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-primary"
+                title="Nina Project — anonymous chat"
               >
                 <Link to="/dashboard/nina" aria-label="Nina Project">
                   <Ghost className="size-4" />
+                  Nina
                 </Link>
               </Button>
               {/* The background-music bubble is parked in the header itself,
@@ -451,16 +445,11 @@ function Shell() {
             <NotificationsBell />
           </div>
           {/* Music bubble: centred in the sticky header so it never sits over
-              page content and never disappears when navigating. When Vecna's
-              T + microphone controls are on (Master Owner only), the bubble
-              moves to its own row below the header instead of competing for
-              the same space. */}
+              page content and never disappears when navigating. */}
           <div className="flex min-w-0 flex-1 justify-center px-1">
-            {!vecnaOn && <MusicDock />}
+            <MusicDock />
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
-            {/* Vecna: owner-only, renders nothing unless switched on. */}
-            <VecnaWidget compact />
             <span className="hidden sm:inline-flex">
               <OfflineBadge pending={pending} online={online} />
               <AmbientMuteButton />
@@ -491,20 +480,8 @@ function Shell() {
                 <Ghost className="size-4" />
               </Link>
             </Button>
-            {/* Settings moved up here from the bottom bar, next to the other
-                top-level system triggers. Privacy Shield (Panic Lock) lives in
-                Settings now — no stealth trigger sits in the shell header. */}
-            <Button
-              variant="ghost"
-              size="icon"
-              asChild
-              className="size-8"
-              aria-label="Settings"
-            >
-              <Link to="/dashboard/settings">
-                <Settings className="size-4" />
-              </Link>
-            </Button>
+            {/* Settings deliberately has no header icon: it is the fifth tab
+                of the bottom bar below, so the header stays uncluttered. */}
             {/* Account drawer: its bottom-bar tab was replaced by the five
                 required tabs, so it lives here instead. */}
             <Button
@@ -520,14 +497,6 @@ function Shell() {
           </div>
         </header>
 
-        {/* Music row for the Master Owner with Vecna switched on: the header's
-            right cluster now carries T + microphone, so the bubble gets its own
-            full-width row. It stays hidden for every other account. */}
-        {vecnaOn && (
-          <div className="flex min-h-9 items-center justify-center border-b border-border/70 bg-background/85 px-2 py-1 backdrop-blur-xl">
-            <MusicDock />
-          </div>
-        )}
 
         {/* Mobile primary content area. The bottom padding clears the fixed
             bar below plus any home-indicator inset, so the last row of any

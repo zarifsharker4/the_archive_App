@@ -248,9 +248,9 @@ function ThreadList({
         </Button>
       </div>
 
-      {/* Cerebro sub-flows: Ghost Inbox, New Chat, New Hellfire and New Click.
-          Kept as a compact two-column strip so it fits a 320px rail without
-          horizontal overflow. */}
+      {/* Cerebro sub-flows: Ghost Inbox, New Chat, New Hellfire, New Click and
+          the New Anonymous Chat hand-off to the Nina Project. Kept as a compact
+          two-column strip so it fits a 320px rail without horizontal overflow. */}
       <div className="grid grid-cols-2 gap-1.5 border-b border-border/60 px-2.5 py-2">
         <Link
           to="/dashboard/nina"
@@ -276,6 +276,19 @@ function ThreadList({
           <Users className="size-3.5 shrink-0" /> New Hellfire
         </button>
         <CerebroNewClick />
+        {/* New Anonymous Chat is the Nina Project: no account, no thread, no
+            stored identity — the composer lives there rather than in Cerebro's
+            threaded store. */}
+        <Link
+          to="/dashboard/nina"
+          className="col-span-2 flex h-8 items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/15"
+          title="New Anonymous Chat — opens the Nina Project"
+        >
+          <Ghost className="size-3.5 shrink-0" /> New Anonymous Chat
+          <span className="ml-auto font-mono text-[9px] font-normal uppercase tracking-wider text-muted-foreground">
+            Nina Project ↗
+          </span>
+        </Link>
       </div>
 
       {startingNew ? (
