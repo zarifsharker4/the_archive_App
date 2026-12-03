@@ -48,7 +48,16 @@ export type ThemeName =
   | "skull-rock"
   | "dragons-tavern"
   | "elevens-bleed"
-  | "christmas-lights";
+  | "christmas-lights"
+  // ═══ The 10 experience UIs (see `src/lib/uis.ts`) ═══
+  | "backrooms-fluorescent"
+  | "backrooms-threshold"
+  | "dreamcore-cloudstatic"
+  | "dreamcore-velvet"
+  | "darkfantasy-obsidian"
+  | "darkfantasy-crimson"
+  | "lightfantasy-sunlit"
+  | "lightfantasy-celestial";
 
 /** Gallery filter buckets. Not an access tier — purely a way to scan 20 cards. */
 export type ThemeGroup = "light" | "dark" | "terminal";
@@ -338,6 +347,79 @@ export const THEMES: ThemeMeta[] = [
     mono: false,
     group: "dark",
   },
+  // ── The 10 experience UIs: each has a dedicated default palette ──────────
+  {
+    id: "backrooms-fluorescent",
+    label: "Fluorescent Liminal",
+    tagline: "Faded fluorescent cream, endless corridor hum",
+    swatch: ["#f3edda", "#8a761f", "#d8cfa9"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "backrooms-threshold",
+    label: "Threshold Tape",
+    tagline: "Weathered plaster beige, hazard-marker accents",
+    swatch: ["#efe8dc", "#c2410c", "#8b7a5d"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "dreamcore-cloudstatic",
+    label: "Cloud Static",
+    tagline: "Pastel lavender haze over soft television static",
+    swatch: ["#f1f2fc", "#8b7ff0", "#d7d8f0"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "dreamcore-velvet",
+    label: "Velvet Reverie",
+    tagline: "Dusky violet twilight, muted rose velvet calm",
+    swatch: ["#1a1424", "#d8a7c4", "#3a2c4a"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "darkfantasy-obsidian",
+    label: "Obsidian Grimoire",
+    tagline: "Obsidian leaves, antique gold marginalia",
+    swatch: ["#0b0b0f", "#d8b46a", "#2a2a33"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "darkfantasy-crimson",
+    label: "Crimson Citadel",
+    tagline: "Iron-black fortress walls, controlled crimson light",
+    swatch: ["#080506", "#d92b3f", "#33141a"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "lightfantasy-sunlit",
+    label: "Sunlit Sanctum",
+    tagline: "Warm ivory stone, gentle morning gold",
+    swatch: ["#fdf8ee", "#b98a2f", "#e8dcc2"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "lightfantasy-celestial",
+    label: "Celestial Dew",
+    tagline: "Pale pearl, mint dew, weightless clarity",
+    swatch: ["#f2fbf7", "#3fa88b", "#cfe8de"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
 ];
 
 export const STORAGE_KEY = "archive.theme";
@@ -380,6 +462,16 @@ export function applyTheme(theme: ThemeName) {
     /* private mode */
   }
   syncStatusBarColor();
+  // The UI-experience layer listens for this to record a per-UI override, so
+  // a theme picked in Settings is remembered for the active UI. Dispatched on
+  // `window` (same tab) — `storage` only fires in other tabs.
+  try {
+    window.dispatchEvent(
+      new CustomEvent("archive-theme-change", { detail: meta.id }),
+    );
+  } catch {
+    /* non-browser */
+  }
 }
 
 /**

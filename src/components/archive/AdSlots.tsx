@@ -297,6 +297,8 @@ interface GateState {
   plan: "free" | "pro" | "ultra";
   skipsRemaining: number;
   timerSeconds: number;
+  /** Standard accounts may also spend 2 Ad Tokens for an instant skip. */
+  tokens: number;
 }
 
 /** The 5-second modal gate used by the export and vault placements. */
@@ -305,11 +307,13 @@ function TimedAdModal({
   config,
   onFinish,
   onSkip,
+  onSkipTokens,
 }: {
   gate: GateState;
   config: AdConfig;
   onFinish: (ok: boolean) => void;
   onSkip: () => void;
+  onSkipTokens: () => void;
 }) {
   const [remaining, setRemaining] = useState(gate.timerSeconds);
 
@@ -344,7 +348,16 @@ function TimedAdModal({
           <p className="font-mono text-[10px] text-muted-foreground">
             {gate.plan === "free" ? "5-second ad" : `${gate.plan} · 5-second ad`}
           </p>
-          {gate.skipsRemaining > 0 ? (
+          {gate.tokens >= 2 ? (
+            <button
+              type="button"
+              onClick={onSkipTokens}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-emerald-400/10 px-3 py-2 font-mono text-[11px] font-semibold text-emerald-300 transition-colors hover:bg-emerald-400/20"
+            >
+              <Sparkles className="size-3.5" />
+              Skip · 2 Ad Tokens ({gate.tokens})
+            </button>
+          ) : gate.skipsRemaining > 0 ? (
             <button
               type="button"
               onClick={onSkip}
@@ -383,6 +396,8 @@ export function useTimedAdGate(
   const preview = options?.preview ?? globalPreview;
   const begin = useMutation(api.monetization.beginAd);
   const spendSkip = useMutation(api.monetization.spendAdSkip);
+  const skipWithTokens = useMutation(api.economy.skipAdWithTokens);
+  const wallet = useQuery(api.economy.wallet);
   const status = useQuery(api.monetization.planStatus);
   const { config } = useAdSource();
   const [gate, setGate] = useState<GateState | null>(null);
@@ -405,6 +420,7 @@ export function useTimedAdGate(
           plan: result.plan,
           skipsRemaining: result.skipsRemaining ?? 0,
           timerSeconds: result.timerSeconds ?? AD_TIMER_SECONDS,
+          tokens: wallet?.adTokens ?? 0,
         });
       });
     } catch {
@@ -433,6 +449,17 @@ export function useTimedAdGate(
     }
   }, [finish, slot, spendSkip]);
 
+  // Standard accounts can spend two Ad Tokens for an instant skip. Pro/Ultra
+  // have unlimited skips, so the token path is never needed for them.
+  const skipTokens = useCallback(async () => {
+    try {
+      const result = await skipWithTokens();
+      if (result.ok) finish(true);
+    } catch {
+      /* keep the countdown running */
+    }
+  }, [finish, skipWithTokens]);
+
   const overlay =
     gate && config ? (
       <TimedAdModal
@@ -440,6 +467,7 @@ export function useTimedAdGate(
         config={config}
         onFinish={finish}
         onSkip={() => void skip()}
+        onSkipTokens={() => void skipTokens()}
       />
     ) : null;
 
@@ -455,6 +483,8 @@ export function FloatingAdBanner() {
   const status = useQuery(api.monetization.planStatus);
   const begin = useMutation(api.monetization.beginAd);
   const spendSkip = useMutation(api.monetization.spendAdSkip);
+  const skipWithTokens = useMutation(api.economy.skipAdWithTokens);
+  const wallet = useQuery(api.economy.wallet);
   const { config } = useAdSource();
   const [visible, setVisible] = useState(false);
   const [remaining, setRemaining] = useState(AD_TIMER_SECONDS);
@@ -539,7 +569,22 @@ export function FloatingAdBanner() {
               <X className="size-3.5" />
             </button>
           )}
-          {skips > 0 && remaining > 0 && (
+          {(wallet?.adTokens ?? 0) >= 2 && remaining > 0 ? (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const result = await skipWithTokens();
+                  if (result.ok) setVisible(false);
+                } catch {
+                  /* keep the banner */
+                }
+              }}
+              className="ml-auto cursor-pointer rounded-full border border-emerald-400/50 bg-emerald-400/10 px-2 py-0.5 font-mono text-[9px] font-semibold text-emerald-300"
+            >
+              Skip · 2 tokens
+            </button>
+          ) : skips > 0 && remaining > 0 ? (
             <button
               type="button"
               onClick={async () => {
@@ -554,7 +599,7 @@ export function FloatingAdBanner() {
             >
               Skip · {skips}
             </button>
-          )}
+          ) : null}
         </div>
         <AdCreative config={config} placement={placement} compact />
       </aside>

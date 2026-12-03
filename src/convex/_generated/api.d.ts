@@ -34,6 +34,7 @@ import type * as chat from "../chat.js";
 import type * as community from "../community.js";
 import type * as crons from "../crons.js";
 import type * as discordBridge from "../discordBridge.js";
+import type * as economy from "../economy.js";
 import type * as emailOtpAuth from "../emailOtpAuth.js";
 import type * as emailOtpSend from "../emailOtpSend.js";
 import type * as emailOtpTemplate from "../emailOtpTemplate.js";
@@ -121,6 +122,7 @@ declare const fullApi: ApiFromModules<{
   community: typeof community;
   crons: typeof crons;
   discordBridge: typeof discordBridge;
+  economy: typeof economy;
   emailOtpAuth: typeof emailOtpAuth;
   emailOtpSend: typeof emailOtpSend;
   emailOtpTemplate: typeof emailOtpTemplate;

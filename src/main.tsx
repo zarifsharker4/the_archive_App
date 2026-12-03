@@ -146,6 +146,25 @@ const ForumsHubPage = lazy(() =>
 const AIHubPage = lazy(() =>
   import("./components/archive/AIHub.tsx").then((m) => ({ default: m.AIHub })),
 );
+// Workspace — the fifth bottom-nav tab. Gathers the studios, Z Code and the
+// Notebook that were previously scattered across the rail and The Grid.
+const WorkspaceHubPage = lazy(() =>
+  import("./components/archive/WorkspaceHub.tsx").then((m) => ({
+    default: m.WorkspaceHub,
+  })),
+);
+// Archive Coins hub — reached from its dedicated button in The Grid.
+const CoinsHubPage = lazy(() =>
+  import("./components/archive/CoinsHub.tsx").then((m) => ({
+    default: m.CoinsHub,
+  })),
+);
+// Send Gifts — bread/roti, banana/কলা and messages, from The Grid.
+const GiftPanelPage = lazy(() =>
+  import("./components/archive/GiftPanel.tsx").then((m) => ({
+    default: m.GiftPanel,
+  })),
+);
 // Zcode terminal — the Pro/Ultra coding bay. The page carries the plan gate.
 const ZcodeTerminalPage = lazy(() =>
   import("./components/archive/ZcodeTerminal.tsx").then((m) => ({
@@ -719,6 +738,9 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="tools/shield" element={<ToolRoute toolKey="shield"><StegoShield /></ToolRoute>} />
                 <Route path="community" element={<CommunityPage />} />
                 <Route path="ai" element={<AIHubPage />} />
+                <Route path="workspace" element={<WorkspaceHubPage />} />
+                <Route path="coins" element={<CoinsHubPage />} />
+                <Route path="gifts" element={<GiftPanelPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />
                 <Route path="themes" element={<ThemesPage />} />
                 <Route

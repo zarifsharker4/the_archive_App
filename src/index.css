@@ -1898,3 +1898,337 @@ html[data-realm="upside-down"] {
     radial-gradient(50% 34% at 82% 88%, color-mix(in oklab, #b1a6f5 10%, transparent) 0%, transparent 64%),
     radial-gradient(30% 22% at 60% 20%, color-mix(in oklab, #7fd4af 8%, transparent) 0%, transparent 70%);
 }
+
+/* ═══ The 10 experience UIs — dedicated default palettes ═══════════════════
+ * See `src/lib/uis.ts`. Each UI owns one of these blocks; switching UI sets
+ * `<html data-theme>` to the palette below. Members can override or reset. */
+
+/* Backrooms Variant 1 · Fluorescent Liminal */
+[data-theme="backrooms-fluorescent"] {
+  color-scheme: light;
+  --neon: #8a761f;
+  --neon-2: #b45309;
+  --background: #f3edda;
+  --foreground: #2a2718;
+  --card: #f8f3e4;
+  --card-foreground: #2a2718;
+  --popover: #fbf7ec;
+  --popover-foreground: #2a2718;
+  --primary: #8a761f;
+  --primary-foreground: #fffdf3;
+  --secondary: #e8e0c6;
+  --secondary-foreground: #3a3520;
+  --muted: #e8e0c6;
+  --muted-foreground: #6b6450;
+  --accent: #efe6c9;
+  --accent-foreground: #2a2718;
+  --destructive: #b45309;
+  --border: #d8cfa9;
+  --input: #f6f1e0;
+  --ring: #b09b45;
+  --chart-1: #8a761f;
+  --chart-2: #b45309;
+  --chart-3: #6b6450;
+  --chart-4: #4d7c0f;
+  --chart-5: #a16207;
+  --sidebar: #eee7d3;
+  --sidebar-foreground: #2a2718;
+  --sidebar-primary: #8a761f;
+  --sidebar-primary-foreground: #fffdf3;
+  --sidebar-accent: #e8e0c6;
+  --sidebar-accent-foreground: #3a3520;
+  --sidebar-border: #d8cfa9;
+  --sidebar-ring: #b09b45;
+}
+
+/* Backrooms Variant 2 · Threshold Tape */
+[data-theme="backrooms-threshold"] {
+  color-scheme: light;
+  --neon: #6b5a3e;
+  --neon-2: #c2410c;
+  --background: #efe8dc;
+  --foreground: #2b2620;
+  --card: #f7f1e6;
+  --card-foreground: #2b2620;
+  --popover: #faf5ec;
+  --popover-foreground: #2b2620;
+  --primary: #6b5a3e;
+  --primary-foreground: #fdfaf4;
+  --secondary: #e4dbcb;
+  --secondary-foreground: #3a3229;
+  --muted: #e4dbcb;
+  --muted-foreground: #6b6152;
+  --accent: #ece2d1;
+  --accent-foreground: #2b2620;
+  --destructive: #b91c1c;
+  --border: #d6cab4;
+  --input: #f4eee3;
+  --ring: #8b7a5d;
+  --chart-1: #6b5a3e;
+  --chart-2: #c2410c;
+  --chart-3: #8b7a5d;
+  --chart-4: #78716c;
+  --chart-5: #a16207;
+  --sidebar: #eae2d5;
+  --sidebar-foreground: #2b2620;
+  --sidebar-primary: #6b5a3e;
+  --sidebar-primary-foreground: #fdfaf4;
+  --sidebar-accent: #e4dbcb;
+  --sidebar-accent-foreground: #3a3229;
+  --sidebar-border: #d6cab4;
+  --sidebar-ring: #8b7a5d;
+}
+
+/* Dreamcore Variant 1 · Cloud Static */
+[data-theme="dreamcore-cloudstatic"] {
+  color-scheme: light;
+  --neon: #8b7ff0;
+  --neon-2: #e879b9;
+  --background: #f1f2fc;
+  --foreground: #2a2440;
+  --card: #fafaff;
+  --card-foreground: #2a2440;
+  --popover: #fdfdff;
+  --popover-foreground: #2a2440;
+  --primary: #7c6ff0;
+  --primary-foreground: #ffffff;
+  --secondary: #e6e6fa;
+  --secondary-foreground: #3b3560;
+  --muted: #e6e6fa;
+  --muted-foreground: #6a6588;
+  --accent: #f3ecff;
+  --accent-foreground: #3b3560;
+  --destructive: #db2777;
+  --border: #d7d8f0;
+  --input: #f4f4ff;
+  --ring: #9b8cf5;
+  --chart-1: #7c6ff0;
+  --chart-2: #e879b9;
+  --chart-3: #60a5fa;
+  --chart-4: #34d399;
+  --chart-5: #fbbf24;
+  --sidebar: #ececfb;
+  --sidebar-foreground: #2a2440;
+  --sidebar-primary: #7c6ff0;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6e6fa;
+  --sidebar-accent-foreground: #3b3560;
+  --sidebar-border: #d7d8f0;
+  --sidebar-ring: #9b8cf5;
+}
+[data-theme="dreamcore-cloudstatic"] body {
+  background-image:
+    radial-gradient(60rem 30rem at 12% -8%, color-mix(in oklab, #c7d2fe 65%, transparent), transparent 70%),
+    radial-gradient(50rem 26rem at 92% 4%, color-mix(in oklab, #fbcfe8 55%, transparent), transparent 72%);
+  background-attachment: fixed;
+}
+
+/* Dreamcore Variant 2 · Velvet Reverie */
+[data-theme="dreamcore-velvet"] {
+  color-scheme: dark;
+  --neon: #e3b7d0;
+  --neon-2: #9f8fd6;
+  --background: #1a1424;
+  --foreground: #f4e9f2;
+  --card: #241b31;
+  --card-foreground: #f4e9f2;
+  --popover: #211829;
+  --popover-foreground: #f4e9f2;
+  --primary: #d8a7c4;
+  --primary-foreground: #2a1020;
+  --secondary: #2b2038;
+  --secondary-foreground: #f0dcea;
+  --muted: #2b2038;
+  --muted-foreground: #b3a3bf;
+  --accent: #35263f;
+  --accent-foreground: #f4e9f2;
+  --destructive: #f472b6;
+  --border: #3a2c4a;
+  --input: #241b31;
+  --ring: #d8a7c4;
+  --chart-1: #d8a7c4;
+  --chart-2: #9f8fd6;
+  --chart-3: #f0a6bc;
+  --chart-4: #a78bfa;
+  --chart-5: #fcd34d;
+  --sidebar: #1e1628;
+  --sidebar-foreground: #f4e9f2;
+  --sidebar-primary: #d8a7c4;
+  --sidebar-primary-foreground: #2a1020;
+  --sidebar-accent: #35263f;
+  --sidebar-accent-foreground: #f4e9f2;
+  --sidebar-border: #3a2c4a;
+  --sidebar-ring: #d8a7c4;
+}
+[data-theme="dreamcore-velvet"] body {
+  background-image:
+    radial-gradient(55rem 30rem at 18% -10%, color-mix(in oklab, #7c3aed 22%, transparent), transparent 70%),
+    radial-gradient(48rem 26rem at 88% 6%, color-mix(in oklab, #be185d 20%, transparent), transparent 72%);
+  background-attachment: fixed;
+}
+
+/* Dark Fantasy Variant 1 · Obsidian Grimoire */
+[data-theme="darkfantasy-obsidian"] {
+  color-scheme: dark;
+  --neon: #d8b46a;
+  --neon-2: #8a6d2f;
+  --background: #0b0b0f;
+  --foreground: #ece6d8;
+  --card: #131318;
+  --card-foreground: #ece6d8;
+  --popover: #101015;
+  --popover-foreground: #ece6d8;
+  --primary: #d8b46a;
+  --primary-foreground: #14100a;
+  --secondary: #1a1a21;
+  --secondary-foreground: #ddd4c2;
+  --muted: #1a1a21;
+  --muted-foreground: #a49c8c;
+  --accent: #1f1b14;
+  --accent-foreground: #e8d7ae;
+  --destructive: #b91c1c;
+  --border: #2a2a33;
+  --input: #14141a;
+  --ring: #d8b46a;
+  --chart-1: #d8b46a;
+  --chart-2: #a16207;
+  --chart-3: #a49c8c;
+  --chart-4: #7c6f57;
+  --chart-5: #eab308;
+  --sidebar: #0d0d12;
+  --sidebar-foreground: #ece6d8;
+  --sidebar-primary: #d8b46a;
+  --sidebar-primary-foreground: #14100a;
+  --sidebar-accent: #1f1b14;
+  --sidebar-accent-foreground: #e8d7ae;
+  --sidebar-border: #2a2a33;
+  --sidebar-ring: #d8b46a;
+}
+
+/* Dark Fantasy Variant 2 · Crimson Citadel */
+[data-theme="darkfantasy-crimson"] {
+  color-scheme: dark;
+  --neon: #ff3b52;
+  --neon-2: #7f1d1d;
+  --background: #080506;
+  --foreground: #f0e2e2;
+  --card: #14090b;
+  --card-foreground: #f0e2e2;
+  --popover: #110708;
+  --popover-foreground: #f0e2e2;
+  --primary: #d92b3f;
+  --primary-foreground: #ffffff;
+  --secondary: #1c0d10;
+  --secondary-foreground: #e6c9cd;
+  --muted: #1c0d10;
+  --muted-foreground: #b08a8f;
+  --accent: #2a0f14;
+  --accent-foreground: #ffd7dc;
+  --destructive: #ef4444;
+  --border: #33141a;
+  --input: #150a0c;
+  --ring: #d92b3f;
+  --chart-1: #d92b3f;
+  --chart-2: #f97316;
+  --chart-3: #b08a8f;
+  --chart-4: #7f1d1d;
+  --chart-5: #fbbf24;
+  --sidebar: #0a0607;
+  --sidebar-foreground: #f0e2e2;
+  --sidebar-primary: #d92b3f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #2a0f14;
+  --sidebar-accent-foreground: #ffd7dc;
+  --sidebar-border: #33141a;
+  --sidebar-ring: #d92b3f;
+}
+[data-theme="darkfantasy-crimson"] body {
+  background-image: radial-gradient(60rem 30rem at 50% -12%, color-mix(in oklab, #991b1b 26%, transparent), transparent 72%);
+  background-attachment: fixed;
+}
+
+/* Light Fantasy Variant 1 · Sunlit Sanctum */
+[data-theme="lightfantasy-sunlit"] {
+  color-scheme: light;
+  --neon: #b98a2f;
+  --neon-2: #d97706;
+  --background: #fdf8ee;
+  --foreground: #332a1c;
+  --card: #fffdf7;
+  --card-foreground: #332a1c;
+  --popover: #fffefa;
+  --popover-foreground: #332a1c;
+  --primary: #b98a2f;
+  --primary-foreground: #ffffff;
+  --secondary: #f5ecd8;
+  --secondary-foreground: #4a3d29;
+  --muted: #f5ecd8;
+  --muted-foreground: #7a6b52;
+  --accent: #fbf1dc;
+  --accent-foreground: #4a3d29;
+  --destructive: #b91c1c;
+  --border: #e8dcc2;
+  --input: #fffaf0;
+  --ring: #c99a3c;
+  --chart-1: #b98a2f;
+  --chart-2: #d97706;
+  --chart-3: #7a6b52;
+  --chart-4: #65a30d;
+  --chart-5: #0891b2;
+  --sidebar: #faf3e4;
+  --sidebar-foreground: #332a1c;
+  --sidebar-primary: #b98a2f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f5ecd8;
+  --sidebar-accent-foreground: #4a3d29;
+  --sidebar-border: #e8dcc2;
+  --sidebar-ring: #c99a3c;
+}
+[data-theme="lightfantasy-sunlit"] body {
+  background-image: radial-gradient(55rem 28rem at 88% -10%, color-mix(in oklab, #fde68a 55%, transparent), transparent 72%);
+  background-attachment: fixed;
+}
+
+/* Light Fantasy Variant 2 · Celestial Dew */
+[data-theme="lightfantasy-celestial"] {
+  color-scheme: light;
+  --neon: #3fa88b;
+  --neon-2: #7dd3c0;
+  --background: #f2fbf7;
+  --foreground: #1e332c;
+  --card: #fbfffd;
+  --card-foreground: #1e332c;
+  --popover: #ffffff;
+  --popover-foreground: #1e332c;
+  --primary: #3fa88b;
+  --primary-foreground: #ffffff;
+  --secondary: #e2f4ec;
+  --secondary-foreground: #26453b;
+  --muted: #e2f4ec;
+  --muted-foreground: #5b7a6f;
+  --accent: #eafaf3;
+  --accent-foreground: #26453b;
+  --destructive: #dc2626;
+  --border: #cfe8de;
+  --input: #f7fffc;
+  --ring: #4fb79a;
+  --chart-1: #3fa88b;
+  --chart-2: #7dd3c0;
+  --chart-3: #0ea5e9;
+  --chart-4: #84cc16;
+  --chart-5: #f59e0b;
+  --sidebar: #ecf8f3;
+  --sidebar-foreground: #1e332c;
+  --sidebar-primary: #3fa88b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e2f4ec;
+  --sidebar-accent-foreground: #26453b;
+  --sidebar-border: #cfe8de;
+  --sidebar-ring: #4fb79a;
+}
+[data-theme="lightfantasy-celestial"] body {
+  background-image:
+    radial-gradient(50rem 26rem at 10% -8%, color-mix(in oklab, #a7f3d0 55%, transparent), transparent 70%),
+    radial-gradient(46rem 24rem at 92% 2%, color-mix(in oklab, #bae6fd 50%, transparent), transparent 72%);
+  background-attachment: fixed;
+}

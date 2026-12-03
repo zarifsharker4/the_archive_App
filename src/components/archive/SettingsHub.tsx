@@ -29,6 +29,8 @@ import { isModuleHidden } from "@/lib/module-visibility";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
 import { SignInCredentials } from "@/components/archive/SignInCredentials";
 import { PlanPerksCard } from "@/components/archive/PlanPerks";
+import { ResetActiveUiCard, UiSwitcher } from "@/components/archive/UiStudio";
+import { StreakCard } from "@/components/archive/StreakCard";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
 import { THEMES } from "@/lib/themes";
@@ -293,6 +295,14 @@ export function SettingsHub() {
         })}
       </section>
 
+      {/* The active UI's dedicated default lives behind this reset: it restores
+          the palette AND the background-music assignment for that one UI, and
+          never touches the other nine or the app-wide Settings theme. */}
+      <ResetActiveUiCard />
+
+      {/* Settings → Streak: daily-login coins and the 30-day monthly gift. */}
+      <StreakCard />
+
       {/* Email sign-in credentials — the PIN and Secret Word that let this
           account sign in without Google or GitHub. Editable at any time. */}
       <SignInCredentials />
@@ -373,6 +383,10 @@ export function SettingsHub() {
       {/* Plan & Perks — Free / Pro / Ultra, today's ad budget and skips, the
           Connect Card placeholder and the link-only invitation note. */}
       <PlanPerksCard />
+
+      {/* The 10 experience UIs, grouped into their five sections, with each
+          UI's dedicated default theme and its own background music. */}
+      <UiSwitcher />
 
       {mode === "standard" ? (
         <AccountSwitcher currentId={me?.ownerId} currentTag={me?.tag} />

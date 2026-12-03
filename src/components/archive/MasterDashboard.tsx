@@ -1,7 +1,10 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Archive,
+  BarChart3,
+  ChevronRight,
   Crown,
+  Eye,
   RotateCcw,
   Shield,
   ShieldAlert,
@@ -11,6 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
+import { DungeonCoinControls } from "@/components/archive/DungeonCoinControls";
+import { UiMusicManager } from "@/components/archive/UiStudio";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { getFxEngine } from "@/lib/audio-fx";
@@ -121,6 +127,58 @@ export function MasterDashboard() {
 
       {/* ── Dungeon Master toolbelt (moved out of Settings exclusively) ─────── */}
       <StandardUserModeSwitch />
+
+      {/* Master-only surfaces moved out of The Grid: the Discord bridge,
+          analytics and trash/quarantine now live behind this panel instead of
+          sitting among the member tiles. */}
+      <section className="glass rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          <Crown className="size-4 text-[var(--neon-2)]" /> Master-only surfaces
+        </h2>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          These entries no longer appear in The Grid for any account. Each
+          destination re-checks the Dungeon Master tag server-side.
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <Link
+            to="/dashboard/vecna"
+            className="flex items-center gap-2 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-3 py-2 transition-colors hover:bg-[var(--neon-2)]/10"
+          >
+            <Eye className="size-4 shrink-0 text-[var(--neon-2)]" />
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+              Discord bridge &amp; media
+            </span>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
+          <Link
+            to="/dashboard/modules/analytics"
+            className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 transition-colors hover:border-primary/50"
+          >
+            <BarChart3 className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+              Analytics &amp; performance
+            </span>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
+          <Link
+            to="/dashboard/modules/logs"
+            className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 transition-colors hover:border-primary/50"
+          >
+            <Trash2 className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+              Trash &amp; quarantine
+            </span>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
+        </div>
+      </section>
+
+      {/* Archive Coins: unlimited Master balance, grant/deduct with an audit log. */}
+      <DungeonCoinControls />
+
+      {/* Per-UI background music for all ten interfaces. */}
+      <UiMusicManager />
+
       <MasterControlsAdStudio />
       <MasterMemberAdmin />
       <ThemeCustomizer />

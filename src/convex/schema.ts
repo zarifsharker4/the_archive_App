@@ -611,6 +611,56 @@ const schema = defineSchema(
     // Legacy Pro-tier transcription surface; superseded on the Grid by
     // `notebooks`. The table and its module stay intact so no saved
     // transcript is lost.
+    // ── Archive Coins economy (see convex/economy.ts) ─────────────────────
+    // One row per account: balance, Ad Tokens, daily-login streak and the
+    // 30-day milestone marker. Dungeon Master balances are unlimited at the
+    // presentation layer; the row still records every adjustment.
+    economy: defineTable({
+      ownerId: v.id("users"),
+      coins: v.number(),
+      adTokens: v.number(),
+      streak: v.number(),
+      longestStreak: v.number(),
+      /** UTC day key of the last +50/+100 daily login reward. */
+      lastDailyClaim: v.optional(v.string()),
+      /** UTC day key of the last 30-day +500 milestone gift. */
+      lastMonthlyGift: v.optional(v.string()),
+      /** Last AI session charge per assistant (20-minute windows). */
+      aiLastCharged: v.optional(
+        v.object({
+          archive: v.optional(v.number()),
+          henderson: v.optional(v.number()),
+          harrington: v.optional(v.number()),
+        }),
+      ),
+      updatedAt: v.number(),
+    }).index("by_owner", ["ownerId"]),
+
+    // Every addition and deduction, in order — grants, purchases, AI sessions,
+    // Dungeon Master adjustments and mystery-box style outcomes all land here.
+    coinLedger: defineTable({
+      ownerId: v.id("users"),
+      amount: v.number(),
+      kind: v.string(),
+      note: v.optional(v.string()),
+      createdAt: v.number(),
+    }).index("by_owner", ["ownerId", "createdAt"]),
+
+    // Send Gifts: bread/roti, banana/কলা and whatever the catalog grows into.
+    gifts: defineTable({
+      fromId: v.id("users"),
+      fromTag: v.string(),
+      toId: v.id("users"),
+      toTag: v.string(),
+      gift: v.string(),
+      message: v.optional(v.string()),
+      /** Fixed attribution line rendered on every sent/received gift. */
+      caption: v.string(),
+      createdAt: v.number(),
+    })
+      .index("by_recipient", ["toId", "createdAt"])
+      .index("by_sender", ["fromId", "createdAt"]),
+
     voiceNotes: defineTable({
       ownerId: v.id("users"),
       ownerTag: v.string(),

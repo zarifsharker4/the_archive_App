@@ -61,6 +61,10 @@ import { AccountDrawer } from "./AccountDrawer";
 import { MusicDock } from "./MusicDock";
 import { VecnaWidget } from "./VecnaWidget";
 import { AppLogo } from "@/components/AppLogo";
+import { HeaderBrand } from "./HeaderBrand";
+import { NotificationsBell } from "./NotificationsBell";
+import { useUiExperienceRuntime } from "./UiExperience";
+import { useEconomy } from "@/hooks/use-economy";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
 // Modules listed in `src/lib/module-visibility.ts` are filtered out of every
@@ -207,6 +211,14 @@ function Shell() {
   const chatTag = chatMatch ? decodeURIComponent(chatMatch[1]) : null;
   const isChatDeepLink = chatMatch !== null;
 
+  // The 10 experience UIs: applies the active UI's dedicated palette and its
+  // background track, and records Settings theme picks as per-UI overrides.
+  useUiExperienceRuntime();
+  // Archive Coins: claim the once-per-day login reward as soon as the shell
+  // mounts. The mutation is idempotent per UTC day, so a remount never
+  // double-credits.
+  useEconomy();
+
   // Cloud music masters: subscribe once for the whole shell so the catalogue's
   // module-level URL registry is populated before the ambient bed starts. The
   // engine re-resolves its default source when the set of masters changes, so a
@@ -247,6 +259,36 @@ function Shell() {
                   renders nothing at all for a non-owner or while "Turn On
                   Vecna" is off, so the bar is unchanged in a normal view. */}
               <VecnaWidget compact />
+              {/* Cerebro (normal 1:1 chat / DMs) and the Nina Project sit in
+                  the header's open middle slots; Hellfire stays the group
+                  chat inside Cerebro. */}
+              <Button
+                variant="ghost"
+                size="icon"
+                asChild
+                className="relative size-7 text-muted-foreground hover:text-primary"
+                title="Cerebro — direct messages"
+              >
+                <Link to="/dashboard/messages" aria-label="Cerebro">
+                  <MessageSquare className="size-4" />
+                  {unread > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 grid min-w-3.5 place-items-center rounded-full bg-[var(--neon-2)] px-1 font-mono text-[8px] font-bold text-background">
+                      {unread > 9 ? "9+" : unread}
+                    </span>
+                  )}
+                </Link>
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                asChild
+                className="size-7 text-muted-foreground hover:text-primary"
+                title="Nina Project"
+              >
+                <Link to="/dashboard/nina" aria-label="Nina Project">
+                  <Ghost className="size-4" />
+                </Link>
+              </Button>
               {/* The background-music bubble is parked in the header itself,
                   so it is permanently visible on every screen without
                   covering the page. */}
@@ -400,7 +442,10 @@ function Shell() {
             offline/mute/lock controls and the Nina shortcut always fit inside
             the header instead of overflowing it. */}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-2 py-3 backdrop-blur-xl sm:px-3">
-          <div className="flex min-w-0 items-center gap-1">
+          {/* Left-to-right: menu · logo | stacked brand | · Notifications.
+              The exact header order from the remodel spec, with the wordmark
+              hidden below `sm` so a 320px phone still fits. */}
+          <div className="flex min-w-0 items-center gap-1.5">
             <Button
               variant="ghost"
               size="icon"
@@ -412,16 +457,8 @@ function Shell() {
             >
               <Menu className="size-5" />
             </Button>
-            <Link
-              to="/dashboard"
-              aria-label="The Archive — home"
-              className="flex min-w-0 items-center gap-2"
-            >
-              <AppLogo className="size-8 shrink-0 rounded-lg" />
-              <span className="hidden truncate text-base font-black tracking-tight sm:inline">
-                The Archive
-              </span>
-            </Link>
+            <HeaderBrand compact logoClassName="size-7 rounded-lg" />
+            <NotificationsBell />
           </div>
           {/* Music bubble: centred in the sticky header so it never sits over
               page content and never disappears when navigating. When Vecna's
@@ -434,8 +471,36 @@ function Shell() {
           <div className="flex shrink-0 items-center gap-0.5">
             {/* Vecna: owner-only, renders nothing unless switched on. */}
             <VecnaWidget compact />
-            <OfflineBadge pending={pending} online={online} />
-            <AmbientMuteButton />
+            <span className="hidden sm:inline-flex">
+              <OfflineBadge pending={pending} online={online} />
+              <AmbientMuteButton />
+            </span>
+            {/* Cerebro is 1:1 chat / DMs; Hellfire remains the group chat. */}
+            <Button
+              variant="ghost"
+              size="icon"
+              asChild
+              className="relative size-8"
+              aria-label="Cerebro"
+            >
+              <Link to="/dashboard/messages">
+                <MessageSquare className="size-4" />
+                {unread > 0 && (
+                  <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-[var(--neon-2)]" />
+                )}
+              </Link>
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              asChild
+              className="size-8"
+              aria-label="Nina Project"
+            >
+              <Link to="/dashboard/nina">
+                <Ghost className="size-4" />
+              </Link>
+            </Button>
             {/* Settings moved up here from the bottom bar, next to the other
                 top-level system triggers. Privacy Shield (Panic Lock) lives in
                 Settings now — no stealth trigger sits in the shell header. */}
@@ -443,22 +508,24 @@ function Shell() {
               variant="ghost"
               size="icon"
               asChild
+              className="size-8"
               aria-label="Settings"
             >
               <Link to="/dashboard/settings">
                 <Settings className="size-4" />
               </Link>
             </Button>
+            {/* Account drawer: its bottom-bar tab was replaced by the five
+                required tabs, so it lives here instead. */}
             <Button
               variant="ghost"
               size="icon"
-              asChild
-              className="relative"
-              aria-label="Nina Project"
+              className="size-8"
+              aria-label="Account and profile"
+              aria-expanded={accountOpen}
+              onClick={() => setAccountOpen(true)}
             >
-              <Link to="/dashboard/nina">
-                <Ghost className="size-4" />
-              </Link>
+              <User className="size-4" />
             </Button>
           </div>
         </header>
@@ -485,37 +552,14 @@ function Shell() {
           className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
           aria-label="Mobile primary"
         >
-          <Link
-            to="/dashboard/messages"
-            aria-label="Cerebro"
-            aria-current={
-              location.pathname.startsWith("/dashboard/messages")
-                ? "page"
-                : undefined
-            }
-            className={cn(
-              MOBILE_TAB_CLASS,
-              location.pathname.startsWith("/dashboard/messages")
-                ? "text-primary"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <MessageSquare className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">Cerebro</span>
-            {unread > 0 && (
-              <span className="absolute top-0.5 right-1.5 rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[9px] font-bold text-background">
-                {unread > 9 ? "9+" : unread}
-              </span>
-            )}
-          </Link>
-
+          {/* Exactly five tabs, left to right: Feed · The Grid · AI Hub ·
+              Workspace · Settings. Cerebro, Nina, Create and Account moved to
+              the header so this bar can hold the five required destinations. */}
           <Link
             to="/dashboard/feed"
-            aria-label="Feed"
+            aria-label="The Feed"
             aria-current={
-              location.pathname.startsWith("/dashboard/feed")
-                ? "page"
-                : undefined
+              location.pathname.startsWith("/dashboard/feed") ? "page" : undefined
             }
             className={cn(
               MOBILE_TAB_CLASS,
@@ -525,21 +569,8 @@ function Shell() {
             )}
           >
             <Droplets className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">Feed</span>
+            <span className="w-full truncate">The Feed</span>
           </Link>
-
-          <button
-            type="button"
-            onClick={() => openComposer()}
-            aria-label="Create a new drop"
-            className={cn(
-              MOBILE_TAB_CLASS,
-              "text-muted-foreground hover:text-primary",
-            )}
-          >
-            <Plus className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">Create</span>
-          </button>
 
           <Link
             to="/dashboard"
@@ -556,16 +587,60 @@ function Shell() {
             <span className="w-full truncate">The Grid</span>
           </Link>
 
-          <button
-            type="button"
-            onClick={() => setAccountOpen(true)}
-            aria-label="Account and profile"
-            aria-expanded={accountOpen}
-            className={cn(MOBILE_TAB_CLASS, "text-muted-foreground hover:text-foreground")}
+          <Link
+            to="/dashboard/ai"
+            aria-label="AI Hub"
+            aria-current={
+              location.pathname.startsWith("/dashboard/ai") ? "page" : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/ai")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
           >
-            <User className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">Account</span>
-          </button>
+            <Bot className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">AI Hub</span>
+          </Link>
+
+          <Link
+            to="/dashboard/workspace"
+            aria-label="Workspace"
+            aria-current={
+              location.pathname.startsWith("/dashboard/workspace")
+                ? "page"
+                : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/workspace")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Wand2 className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">Workspace</span>
+          </Link>
+
+          <Link
+            to="/dashboard/settings"
+            aria-label="Settings"
+            aria-current={
+              location.pathname.startsWith("/dashboard/settings")
+                ? "page"
+                : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/settings")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Settings className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">Settings</span>
+          </Link>
         </nav>
 
         {/* Collapsible sidebar — swipe in from the left edge or tap the menu

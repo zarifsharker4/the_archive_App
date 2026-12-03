@@ -6,13 +6,12 @@ import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
 import { isModuleHidden } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 import {
-  BarChart3,
   ChevronRight,
+  Coins,
   Crown,
   Droplets,
-  Eye,
   Fingerprint,
-  Flame,
+  Gift,
   HardDrive,
   Lock,
   MessageSquare,
@@ -84,11 +83,12 @@ const TILES: Tile[] = [
   { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },
-  // The administrative tiles are pinned to the very bottom of The Grid and
-  // rendered for the Dungeon Master only — never for members or Co-Owners.
-  { label: "Vecna", tag: "vecna", to: "/dashboard/vecna", accent: "pink", icon: Eye, subtitle: "Discord bridge · media · DM only", exclusive: true },
-  { label: "Analytics & Performance", tag: "stats", to: "/dashboard/modules/analytics", accent: "amber", icon: BarChart3, subtitle: "Exclusive for Dungeon Master", exclusive: true },
-  { label: "Trash & Quarantine", tag: "trash", to: "/dashboard/master", accent: "pink", icon: Flame, subtitle: "Exclusive for Dungeon Master", exclusive: true },
+  // Archive Coins and Send Gifts are ordinary member surfaces with their own
+  // dedicated buttons. Master-Owner-only controls (the Discord bridge, analytics
+  // and trash/quarantine) no longer appear here at all — they live inside
+  // Master Controls, which is where the owner's admin tools belong.
+  { label: "Archive Coins", tag: "coins", to: "/dashboard/coins", accent: "amber", icon: Coins, subtitle: "Balance · Ad Tokens · streak· ledger" },
+  { label: "Send Gifts", tag: "gifts", to: "/dashboard/gifts", accent: "pink", icon: Gift, subtitle: "Bread / Roti · Banana · add a message" },
 ];
 
 const ACCENTS = {
@@ -109,22 +109,21 @@ const ICON_ACCENTS = {
 
 export function GridHub() {
   const { user } = useAuth();
-  // The two administrative tiles (Trash & Quarantine, Analytics & Performance)
-  // are rendered for the Dungeon Master only. Regular members and Co-Owners
-  // never see the entry points at all; every backend query and page behind
-  // them is gated the same way, so hiding the tiles is presentation, not the
-  // security boundary itself.
+  // Master Controls itself is an owner-only entry point. The admin surfaces it
+  // now hosts (Discord bridge, analytics, trash/quarantine) are linked from
+  // inside that page, and every query behind them re-checks the owner tag.
   const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email);
   // Server-resolved plan: Free accounts never open Zcode terminal, while Pro,
   // Ultra, Dungeon Master and Co-Owner do. The tile still renders for everyone
   // so the product surface is discoverable.
   const planStatus = useQuery(api.monetization.planStatus);
-  const tiles = TILES.filter(
-    (tile) => !isModuleHidden(tile.moduleKey) && (isMaster || !tile.exclusive),
-  );
+  const tiles = TILES.filter((tile) => !isModuleHidden(tile.moduleKey));
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-0 pb-4 pt-2">
+    /* `@container`: the dashboard's rail + chat column leave a narrow content
+       pane even on a wide viewport, so the tile grid must respond to the PANE,
+       not the window. */
+    <div className="@container mx-auto w-full max-w-5xl px-0 pb-4 pt-2">
       <header className="mb-6 text-center">
         <h2 className="text-2xl font-black tracking-tight sm:text-3xl">
           The <span className="neon-cyan text-primary">Grid</span>
@@ -133,6 +132,24 @@ export function GridHub() {
           Every module. One console. Pick any tile to open it.
         </p>
       </header>
+
+      {/* The Feed also lives at the top of The Grid, not only in the bottom tab.
+          Any file type and plain text can be dropped there. */}
+      <Link
+        to="/dashboard/feed"
+        className="group mb-3 flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/5 p-3 transition-colors hover:bg-primary/10 sm:p-3.5"
+      >
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
+          <Droplets className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-black tracking-tight">The Feed</span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            Drop text or any file type · posts, notes and uploads
+          </span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-primary" />
+      </Link>
 
       {/* Master Controls — the single, prominent owner entry point. It sits
           above the module grid (never buried among the tiles) and is rendered
@@ -151,8 +168,8 @@ export function GridHub() {
               Master Controls
             </span>
             <span className="block truncate text-[11px] leading-snug text-muted-foreground">
-              Pro PINs · referral links · tags &amp; bans · Co-Owners · theme
-              renamer
+              Discord bridge · analytics · trash &amp; quarantine · Pro PINs ·
+              Co-Owners · per-UI music
             </span>
           </span>
           <span className="hidden shrink-0 rounded-full border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 px-2 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-[var(--neon-2)] sm:inline">
@@ -164,7 +181,7 @@ export function GridHub() {
 
       {/* Icon first, label after: a compact left-aligned row reads faster than
           a tall square and fits the whole catalogue in fewer rows. */}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2.5 @md:grid-cols-2 @4xl:grid-cols-3">
         {tiles.map((tile) => {
           const Icon = tile.icon;
           const locked = tile.tag === "zcode" && planStatus ? !planStatus.zcodeUnlocked : false;
