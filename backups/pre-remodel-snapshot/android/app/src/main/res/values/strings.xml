@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">The Archive</string>
+    <string name="title_activity_main">The Archive</string>
+    <string name="package_name">com.thearchive.app</string>
+    <string name="custom_url_scheme">com.thearchive.app</string>
+</resources>

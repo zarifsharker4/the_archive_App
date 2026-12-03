@@ -1,0 +1,7 @@
+{
+  "eyebrow": "The Archive",
+  "heading": "Your grid is ready",
+  "hint": "Open the drops, or start a new one — everything is on the black.",
+  "gridUrl": "https://thearchiveapp.vercel.app/dashboard",
+  "dropUrl": "https://thearchiveapp.vercel.app/dashboard?compose=1"
+}

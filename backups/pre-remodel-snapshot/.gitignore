@@ -1,0 +1,29 @@
+.env.local
+node_modules
+dist
+# electron-builder output (installers, unpacked shells, blockmaps)
+release/
+# Xcode output (a local `xcodebuild` leaves both of these behind)
+ios/build/
+ios/App/Pods/
+# `npx cap sync ios` copies dist/ into the app bundle; build output, not source
+ios/App/App/public/
+xcuserdata/
+*.tsbuildinfo
+isolate
+.vercel
+canvas-3.2.3.tgz
+scripts/install-deps.sh
+
+# tokenizer configses and generated auth key material — never commit
+.auth-env-local/
+
+# local dev-server log
+.dev-server.log
+
+# verification screenshots (not shipped)
+artifacts/
+
+# dotenvx private decryption keys — never commit (they unlock .env.local)
+.env.keys
+.env.*.keys

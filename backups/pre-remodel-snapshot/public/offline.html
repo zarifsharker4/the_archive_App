@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#070203" />
+    <meta name="robots" content="noindex" />
+    <title>The Archive — offline</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/the-archive-logo.svg" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #070203;
+        --fg: #f5f1f2;
+        --muted: #a8989e;
+        --accent: #eb405c;
+        --line: #2c2024;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        display: grid;
+        place-items: center;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          400 15px/1.6 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+        /* Keep the OLED black edge-to-edge under the notch. */
+        padding: max(24px, env(safe-area-inset-top)) 24px
+          max(24px, env(safe-area-inset-bottom));
+      }
+      main {
+        width: 100%;
+        max-width: 360px;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 28px 24px;
+        background: color-mix(in oklab, var(--bg) 92%, #ffffff);
+        text-align: center;
+      }
+      img {
+        width: 48px;
+        height: 48px;
+        border-radius: 12px;
+      }
+      h1 {
+        margin: 18px 0 8px;
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+      }
+      p {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+      button {
+        margin-top: 20px;
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 16px;
+        background: color-mix(in oklab, var(--accent) 16%, transparent);
+        color: var(--accent);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:hover {
+        background: color-mix(in oklab, var(--accent) 26%, transparent);
+      }
+      .hint {
+        margin-top: 14px;
+        font-size: 11px;
+        color: color-mix(in oklab, var(--muted) 70%, transparent);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/the-archive-logo.svg" alt="" aria-hidden="true" />
+      <h1>The Archive is offline</h1>
+      <p>
+        This screen needs a connection. Files already saved on this device are
+        still readable, and anything you queue is sent when you reconnect.
+      </p>
+      <button type="button" onclick="location.reload()">Try again</button>
+      <p class="hint">Nothing was lost — the grid resumes where it left off.</p>
+    </main>
+    <script>
+      // A reconnect is the most likely fix, so reload as soon as it happens.
+      window.addEventListener("online", function () {
+        window.location.reload();
+      });
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js").catch(function () {});
+      }
+    </script>
+  </body>
+</html>

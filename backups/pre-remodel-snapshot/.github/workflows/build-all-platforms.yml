@@ -1,0 +1,305 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# The Archive — one pipeline, three native shells.
+#
+#   Job 1  build-android  ubuntu-latest  → app-debug.apk  (Capacitor + Gradle)
+#   Job 2  build-windows  windows-latest → .exe installer (Electron + NSIS)
+#   Job 3  build-ios      macos-latest   → .ipa           (Capacitor + Xcode)
+#
+# All three jobs start from the same `npm run build` output, so every binary
+# carries the identical, fully self-hosted bundle: fonts, styles, scripts and
+# icons come from `dist/`, never from a CDN, which is what lets an installed
+# copy open with the network switched off.
+#
+# YAML conventions in this file: strictly lowercase keys (`name`, `runs-on`,
+# `with`, `uses`), two-space indentation, every third-party action pinned to a
+# major tag, and each job resolving its own dependencies so no job depends on
+# another's output.
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Build all platforms
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+# One build per branch: a burst of pushes must not queue duplicate artifact
+# uploads (v4 forbids overwriting an artifact of the same name).
+concurrency:
+  group: build-all-platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+# CI only reads the repository; it never needs to write.
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Android APK (Capacitor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build the offline web bundle
+        run: npm run build
+
+      # Capacitor 8's generated `android/app/capacitor.build.gradle` sets
+      # `sourceCompatibility`/`targetCompatibility` to Java 21, and AGP 8.13
+      # compiles the Capacitor library with the JDK running Gradle. Building
+      # with JDK 17 fails at `:capacitor-android:compileDebugJavaWithJavac`
+      # with "invalid source release: 21", so the toolchain must be 21.
+      - name: Setup Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "21"
+
+      # `android/variables.gradle` pins compileSdk/targetSdk 36. A runner image
+      # that only ships older platforms leaves AGP trying to download the SDK
+      # itself mid-build; install the exact platform and build tools up front.
+      - name: Install Android SDK platform 36
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager was not found on this runner"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Copies `dist/` into `android/app/src/main/assets/public/` and
+      # regenerates the plugin registries — the APK therefore contains every
+      # asset and reaches no web server at runtime.
+      - name: Sync the bundle into the Android project
+        run: npx cap sync android
+
+      - name: Build app-debug.apk
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      # Fail the job (rather than uploading nothing) if Gradle exited 0
+      # without producing the artifact.
+      - name: Verify the APK was produced
+        run: |
+          test -f android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheArchive-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  build-windows:
+    name: Windows installer (Electron)
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      # Electron 44 ships no npm postinstall, so `npm ci` leaves no runtime in
+      # `node_modules/electron/dist` — and none is needed: electron-builder
+      # downloads the exact Electron release it packages into its own cache.
+      # Running `electron/install.js` here only added a second ~120 MB download
+      # that could fail the job before packaging even started.
+
+      - name: Build the offline web bundle
+        run: npm run build
+
+      # NSIS produces the real Windows installer (.exe) plus a portable
+      # .exe; electron-builder.yml (next to this workflow's repository root)
+      # holds the target list, icon and shortcut configuration.
+      # `npm run desktop:build` would rebuild `dist/` a second time; the job
+      # already built it above, so call electron-builder directly. `--publish
+      # never` keeps the packaged release tied to this artifact upload instead
+      # of attempting a GitHub release from the runner.
+      - name: Package the Windows installer (.exe)
+        env:
+          # No code-signing certificate is configured in this repository, so
+          # stop electron-builder from hunting for one on the runner.
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx --no-install electron-builder --win nsis portable --publish never
+
+      - name: Verify the installer was produced
+        shell: pwsh
+        run: |
+          $installers = Get-ChildItem -Path release -Filter *.exe -Recurse -ErrorAction SilentlyContinue
+          if (-not $installers) {
+            throw "electron-builder produced no .exe in release/"
+          }
+          $installers | ForEach-Object { Write-Host "$($_.Name) — $($_.Length) bytes" }
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheArchive-windows-installer
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+
+  build-ios:
+    name: iOS app (Capacitor + Xcode)
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    # Optional signing material. With none configured the job still builds a
+    # complete, unsigned .app and packages it in the .ipa Payload layout
+    # (installable after re-signing, e.g. from Xcode or a sideloading tool).
+    # With the secrets set it produces a device-signed .ipa instead.
+    env:
+      IOS_DEVELOPMENT_TEAM: ${{ secrets.IOS_DEVELOPMENT_TEAM }}
+      IOS_CERTIFICATE_P12: ${{ secrets.IOS_CERTIFICATE_P12 }}
+      IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+      IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Must run before Xcode resolves Swift packages: ios/App/CapApp-SPM
+      # points at ../../../node_modules/@capacitor/app.
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build the offline web bundle
+        run: npm run build
+
+      - name: Sync the bundle into the iOS project
+        run: npx cap sync ios
+
+      - name: Show the Xcode toolchain
+        run: |
+          xcodebuild -version
+          xcodebuild -project ios/App/App.xcodeproj -list
+
+      # Optional: import the certificate into a throwaway keychain and drop
+      # the provisioning profile where Xcode looks for it.
+      - name: Install Apple signing material
+        if: env.IOS_CERTIFICATE_P12 != ''
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/archive-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$RUNNER_TEMP/kc-password"
+          security delete-keychain "$KEYCHAIN" 2>/dev/null || true
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$IOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KEYCHAIN" \
+            -P "$IOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security -f pkcs12
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychain -d user -s "$KEYCHAIN" login.keychain-db
+          if [ -n "$IOS_PROVISIONING_PROFILE" ]; then
+            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+            PROFILE_UUID="$(mktemp -u).mobileprovision"
+            printf '%s' "$IOS_PROVISIONING_PROFILE" | base64 --decode \
+              > "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID"
+          fi
+
+      - name: Build the iOS app with Xcode
+        run: |
+          set -euo pipefail
+          if [ -n "$IOS_DEVELOPMENT_TEAM" ] && [ -n "$IOS_CERTIFICATE_P12" ]; then
+            echo "Building with automatic signing for team $IOS_DEVELOPMENT_TEAM"
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath ios/build \
+              -allowProvisioningUpdates \
+              DEVELOPMENT_TEAM="$IOS_DEVELOPMENT_TEAM" \
+              CODE_SIGN_STYLE=Automatic \
+              build
+          else
+            echo "No signing secrets configured — building an unsigned device app"
+            xcodebuild \
+              -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath ios/build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              PROVISIONING_PROFILE_SPECIFIER="" \
+              build
+          fi
+
+      # An .ipa is nothing more than a zip whose root holds `Payload/<name>.app`.
+      # Staging it here keeps the artifact structure identical whether the
+      # build was signed or not.
+      - name: Package the .ipa Payload structure
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find ios/build/Build/Products -maxdepth 2 -name "App.app" -type d | head -n 1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::App.app was not produced by xcodebuild"
+            exit 1
+          fi
+          # The bundle must contain the synced web assets — otherwise the IPA
+          # would ship an empty shell.
+          test -f "$APP_PATH/public/index.html"
+          STAGE="$RUNNER_TEMP/ipa-stage"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE/Payload"
+          cp -R "$APP_PATH" "$STAGE/Payload/App.app"
+          ditto -c -k --sequesterRsrc --keepParent "$STAGE/Payload" "$GITHUB_WORKSPACE/the-archive-ios.ipa"
+          unzip -l "$GITHUB_WORKSPACE/the-archive-ios.ipa" | head -n 12
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheArchive-ios-ipa
+          path: the-archive-ios.ipa
+          if-no-files-found: error
+          retention-days: 30

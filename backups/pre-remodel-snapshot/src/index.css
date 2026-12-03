@@ -1,0 +1,1900 @@
+/* DO NOT CHANGE */
+@import "tailwindcss";
+@import "tw-animate-css";
+@custom-variant dark (&:is(.dark *));
+
+/* DO NOT CHANGE */
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/* The Archive — 5-theme dynamic engine (Specification Section 1). */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas,
+    monospace;
+}
+
+/* ── Offline typefaces ─────────────────────────────────────────────────────
+ * Inter and JetBrains Mono are shipped in `public/fonts` as variable woff2
+ * files (latin + latin-ext subsets) and copied verbatim into every build
+ * output: `dist/` for the web, `android/app/src/main/assets/public/` for the
+ * APK, the Electron asar for Windows/macOS/Linux and `ios/App/App/public/`
+ * for the IPA. Nothing is fetched from a font CDN at runtime, so an installed
+ * app renders its exact typography with the radio off.
+ *
+ * The old `<link>` to a hosted font stylesheet in index.html is gone: a font
+ * CDN is the one request a packaged binary can never satisfy offline, and it
+ * delayed first paint in every native shell. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/inter-latin-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6,
+    U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122,
+    U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/inter-latin-ext-var.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7,
+    U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/fonts/jetbrains-mono-latin-var.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6,
+    U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122,
+    U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("/fonts/jetbrains-mono-latin-ext-var.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7,
+    U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+
+/* ── Adaptive layout engine (stylesheet half) ──────────────────────────────
+ * The JavaScript half — detecting Capacitor, Electron, viewport class and
+ * pointer type, then stamping `<html>` — lives in `src/lib/platform.ts` and
+ * `src/hooks/use-platform.ts`. It writes three attributes before first paint:
+ *
+ *   data-platform  ios | android | web | desktop   which shell we run in
+ *   data-mode      mobile | tablet | desktop       which layout to show
+ *   data-shell     native | browser                installed app vs. tab
+ *
+ * Every rule below keys off those attributes (or the viewport directly), so
+ * the same bundle paints a thumb-first phone layout, a tablet drawer and a
+ * wide multi-column desktop workspace without a second stylesheet. */
+:root {
+  /* Workspace width ladder: phones/tablets get the shell's default column
+     proportions, wide desktops (1600px+) are allowed to use the extra room
+     instead of letterboxing the app inside a 1500px column. */
+  --archive-workspace-max: 1500px;
+  --archive-menubar-height: 2.5rem;
+}
+@media (width >= 100rem) {
+  :root {
+    --archive-workspace-max: 1760px;
+  }
+}
+
+/* Installed shells (APK / IPA / desktop executable) own their scrolling:
+   `overscroll-behavior: none` kills the pull-to-refresh rubber band and the
+   iOS bounce, which otherwise fight the app's own gesture handling. Browsing
+   in a normal browser tab keeps the platform defaults. */
+html[data-shell="native"] body {
+  overscroll-behavior: none;
+}
+
+/* iOS renders text with heavier antialiasing than Android/Chromium; matching
+   the platform's own apps keeps native and web rendering identical. */
+html[data-platform="ios"] body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Touch-first surfaces: drop the delayed tap highlight (the grey flash that
+   reads as a desktop web page) and never let a tap start a text-selection
+   drag on chrome elements. */
+html[data-mode="mobile"] {
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-mode="mobile"] a,
+html[data-mode="mobile"] button {
+  -webkit-touch-callout: none;
+}
+
+/* Desktop is a mouse surface: enable the hover treatments that `(hover:
+   hover)` already gates, and give the top menu bar a keyboard focus ring that
+   matches the app's neon outline. */
+@media (hover: hover) and (pointer: fine) {
+  html[data-mode="desktop"] .archive-menubar [data-menu-trigger]:hover {
+    background: color-mix(in oklab, var(--primary) 12%, transparent);
+    color: var(--foreground);
+  }
+}
+
+/* A desktop window gains or loses its scrollbar as content loads; reserving
+   the gutter up front stops the multi-column workspace from shifting sideways
+   by a scrollbar's width. Phones use overlay scrollbars, so this is desktop
+   only. */
+@media (width >= 64rem) {
+  html[data-mode="desktop"] main {
+    scrollbar-gutter: stable;
+  }
+}
+
+/* ── Typography Scaling (Specification Section 2) ─────────────────────────
+ * Every `rem` value in the app resolves against the root font size, so these
+ * three variables rescale headers, badges, buttons, inputs, cards and subtext
+ * together. `--app-line-height` keeps long strings from crowding, and the
+ * flex-grow rules further down stop scaled text from being clipped.
+ * Defaults = the "Medium" preset (already boosted over stock Tailwind). */
+:root {
+  --app-font-size: 17px;
+  --app-line-height: 1.55;
+  --app-font-weight: 400;
+  --radius: 0.75rem;
+}
+
+/* Theme 1 · THE OG — hardcoded default. Crisp white, high-contrast ink. */
+:root,
+[data-theme="og"] {
+  color-scheme: light;
+  --neon: #18181b;
+  --neon-2: #dc2626;
+  --background: #ffffff;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0a;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #27272a;
+  --muted: #f4f4f5;
+  --muted-foreground: #52525b;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --destructive: #dc2626;
+  --border: #e4e4e7;
+  --input: #fafafa;
+  --ring: #71717a;
+  --chart-1: #18181b;
+  --chart-2: #dc2626;
+  --chart-3: #52525b;
+  --chart-4: #0891b2;
+  --chart-5: #d97706;
+  --sidebar: #fafafa;
+  --sidebar-foreground: #0a0a0a;
+  --sidebar-primary: #18181b;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f4f4f5;
+  --sidebar-accent-foreground: #18181b;
+  --sidebar-border: #e4e4e7;
+  --sidebar-ring: #71717a;
+}
+
+/* Theme 2 · CYBERPUNK NEON — OLED black, cyan + electric purple + hot pink */
+[data-theme="cyberpunk"] {
+  color-scheme: dark;
+  --neon: #00f0ff;
+  --neon-2: #a855f7;
+  --background: #000000;
+  --foreground: #e8f4ff;
+  --card: #0b0e14;
+  --card-foreground: #e8f4ff;
+  --popover: #0a0d12;
+  --popover-foreground: #e8f4ff;
+  --primary: #00f0ff;
+  --primary-foreground: #000000;
+  --secondary: #101826;
+  --secondary-foreground: #c9e6f7;
+  --muted: #0e1420;
+  --muted-foreground: #8ba0bd;
+  --accent: #1a1030;
+  --accent-foreground: #c4b5fd;
+  --destructive: #ff007a;
+  --border: #232b3d;
+  --input: #121826;
+  --ring: #00f0ff;
+  --chart-1: #00f0ff;
+  --chart-2: #a855f7;
+  --chart-3: #ff007a;
+  --chart-4: #00ffa3;
+  --chart-5: #ffb800;
+  --sidebar: #05070b;
+  --sidebar-foreground: #e8f4ff;
+  --sidebar-primary: #00f0ff;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #1a1030;
+  --sidebar-accent-foreground: #c4b5fd;
+  --sidebar-border: #232b3d;
+  --sidebar-ring: #00f0ff;
+}
+
+/* Theme 3 · MIDNIGHT OLED — pure black, stealth contrast, power saving */
+[data-theme="oled"] {
+  color-scheme: dark;
+  --neon: #5b8cff;
+  --neon-2: #9d7bff;
+  --background: #000000;
+  --foreground: #d7dbe3;
+  --card: #08090c;
+  --card-foreground: #d7dbe3;
+  --popover: #0a0b0f;
+  --popover-foreground: #d7dbe3;
+  --primary: #5b8cff;
+  --primary-foreground: #000000;
+  --secondary: #101217;
+  --secondary-foreground: #b6bcc8;
+  --muted: #0b0c10;
+  --muted-foreground: #6b7280;
+  --accent: #0f1524;
+  --accent-foreground: #9dbcff;
+  --destructive: #ff4d5e;
+  --border: #16181e;
+  --input: #0c0d11;
+  --ring: #5b8cff;
+  --chart-1: #5b8cff;
+  --chart-2: #9d7bff;
+  --chart-3: #34d399;
+  --chart-4: #fbbf24;
+  --chart-5: #f87171;
+  --sidebar: #000000;
+  --sidebar-foreground: #d7dbe3;
+  --sidebar-primary: #5b8cff;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #0f1524;
+  --sidebar-accent-foreground: #9dbcff;
+  --sidebar-border: #16181e;
+  --sidebar-ring: #5b8cff;
+}
+
+/* Theme 4 · NORDIC FROST — cool pastel icy-blue, low eye strain */
+[data-theme="nordic"] {
+  color-scheme: light;
+  --neon: #3f7ea8;
+  --neon-2: #7c6ea8;
+  --background: #eef4f9;
+  --foreground: #24333f;
+  --card: #ffffff;
+  --card-foreground: #24333f;
+  --popover: #ffffff;
+  --popover-foreground: #24333f;
+  --primary: #3f7ea8;
+  --primary-foreground: #ffffff;
+  --secondary: #dfeaf3;
+  --secondary-foreground: #2c4356;
+  --muted: #e4edf4;
+  --muted-foreground: #5c7488;
+  --accent: #d8e8f2;
+  --accent-foreground: #23506e;
+  --destructive: #c0504f;
+  --border: #c9dcea;
+  --input: #f7fbfd;
+  --ring: #7fa8c4;
+  --chart-1: #3f7ea8;
+  --chart-2: #7c6ea8;
+  --chart-3: #5fa8a8;
+  --chart-4: #c98a4b;
+  --chart-5: #8fa6b8;
+  --sidebar: #e4edf4;
+  --sidebar-foreground: #24333f;
+  --sidebar-primary: #3f7ea8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #d8e8f2;
+  --sidebar-accent-foreground: #23506e;
+  --sidebar-border: #c9dcea;
+  --sidebar-ring: #7fa8c4;
+}
+
+/* Theme 5 · RETRO TERMINAL — matrix green glyphs on deep black */
+[data-theme="retro"] {
+  color-scheme: dark;
+  --neon: #33ff66;
+  --neon-2: #9dff4d;
+  --background: #000000;
+  --foreground: #b8ffc9;
+  --card: #04140a;
+  --card-foreground: #b8ffc9;
+  --popover: #05170c;
+  --popover-foreground: #b8ffc9;
+  --primary: #33ff66;
+  --primary-foreground: #000000;
+  --secondary: #0a2412;
+  --secondary-foreground: #9df5b4;
+  --muted: #061a0d;
+  --muted-foreground: #5da878;
+  --accent: #0d2b15;
+  --accent-foreground: #7dff9f;
+  --destructive: #ff5544;
+  --border: #14401f;
+  --input: #071f10;
+  --ring: #33ff66;
+  --chart-1: #33ff66;
+  --chart-2: #9dff4d;
+  --chart-3: #00d9a0;
+  --chart-4: #d9e05a;
+  --chart-5: #5affc8;
+  --sidebar: #010802;
+  --sidebar-foreground: #b8ffc9;
+  --sidebar-primary: #33ff66;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #0d2b15;
+  --sidebar-accent-foreground: #7dff9f;
+  --sidebar-border: #14401f;
+  --sidebar-ring: #33ff66;
+}
+
+/* Theme 6 · STRANGER THINGS: DIMENSION X — void black, crimson, eerie glow */
+[data-theme="dimension-x"] {
+  color-scheme: dark;
+  --neon: #ff2d3f;
+  --neon-2: #b91c2a;
+  --background: #05060a;
+  --foreground: #e8e4e0;
+  --card: #0c0d12;
+  --card-foreground: #e8e4e0;
+  --popover: #0a0b0f;
+  --popover-foreground: #e8e4e0;
+  --primary: #ff2d3f;
+  --primary-foreground: #0a0206;
+  --secondary: #14161d;
+  --secondary-foreground: #d6d2cd;
+  --muted: #0e1014;
+  --muted-foreground: #8a8580;
+  --accent: #1c1116;
+  --accent-foreground: #ff8f97;
+  --destructive: #ff2d3f;
+  --border: #24262e;
+  --input: #101218;
+  --ring: #ff2d3f;
+  --chart-1: #ff2d3f;
+  --chart-2: #b91c2a;
+  --chart-3: #8a1c26;
+  --chart-4: #d97706;
+  --chart-5: #6b7280;
+  --sidebar: #040508;
+  --sidebar-foreground: #e8e4e0;
+  --sidebar-primary: #ff2d3f;
+  --sidebar-primary-foreground: #0a0206;
+  --sidebar-accent: #1c1116;
+  --sidebar-accent-foreground: #ff8f97;
+  --sidebar-border: #24262e;
+  --sidebar-ring: #ff2d3f;
+}
+
+/* Theme 7 · FROM: COLONY HOUSE — forest green, rust wood, talisman gold */
+[data-theme="fromville"] {
+  color-scheme: dark;
+  --neon: #d4a373;
+  --neon-2: #7fbf6a;
+  --background: #0b120d;
+  --foreground: #e4ece2;
+  --card: #121b15;
+  --card-foreground: #e4ece2;
+  --popover: #101813;
+  --popover-foreground: #e4ece2;
+  --primary: #d4a373;
+  --primary-foreground: #120d07;
+  --secondary: #1a2419;
+  --secondary-foreground: #cfdccb;
+  --muted: #0f1710;
+  --muted-foreground: #7f8f79;
+  --accent: #1e2a1c;
+  --accent-foreground: #9fd18a;
+  --destructive: #b3541e;
+  --border: #22301f;
+  --input: #141d16;
+  --ring: #d4a373;
+  --chart-1: #d4a373;
+  --chart-2: #7fbf6a;
+  --chart-3: #3d2b1f;
+  --chart-4: #c9a227;
+  --chart-5: #5b7f5a;
+  --sidebar: #08100a;
+  --sidebar-foreground: #e4ece2;
+  --sidebar-primary: #d4a373;
+  --sidebar-primary-foreground: #120d07;
+  --sidebar-accent: #1e2a1c;
+  --sidebar-accent-foreground: #9fd18a;
+  --sidebar-border: #22301f;
+  --sidebar-ring: #d4a373;
+}
+
+/* Theme 8 · DARK: WINDEN CAVE — rain slate, neon yellow temporal highlights */
+[data-theme="winden"] {
+  color-scheme: dark;
+  --neon: #f5e625;
+  --neon-2: #a3b1bf;
+  --background: #08090b;
+  --foreground: #dde3e9;
+  --card: #111418;
+  --card-foreground: #dde3e9;
+  --popover: #0f1216;
+  --popover-foreground: #dde3e9;
+  --primary: #f5e625;
+  --primary-foreground: #0a0a05;
+  --secondary: #171b20;
+  --secondary-foreground: #c4ccd4;
+  --muted: #0d1013;
+  --muted-foreground: #7b858f;
+  --accent: #1b2027;
+  --accent-foreground: #eaf19a;
+  --destructive: #e2483f;
+  --border: #20252c;
+  --input: #12161a;
+  --ring: #f5e625;
+  --chart-1: #f5e625;
+  --chart-2: #8fa0b3;
+  --chart-3: #3a4149;
+  --chart-4: #e2483f;
+  --chart-5: #5f7d8c;
+  --sidebar: #050607;
+  --sidebar-foreground: #dde3e9;
+  --sidebar-primary: #f5e625;
+  --sidebar-primary-foreground: #0a0a05;
+  --sidebar-accent: #1b2027;
+  --sidebar-accent-foreground: #eaf19a;
+  --sidebar-border: #20252c;
+  --sidebar-ring: #f5e625;
+}
+
+/* Theme 9 · HACKER MATRIX — phosphor green on black, scanline CRT */
+[data-theme="matrix"] {
+  color-scheme: dark;
+  --neon: #00ff41;
+  --neon-2: #00cc33;
+  --background: #000000;
+  --foreground: #a8ffc0;
+  --card: #001a06;
+  --card-foreground: #a8ffc0;
+  --popover: #001407;
+  --popover-foreground: #a8ffc0;
+  --primary: #00ff41;
+  --primary-foreground: #000000;
+  --secondary: #00260c;
+  --secondary-foreground: #8ef5aa;
+  --muted: #001104;
+  --muted-foreground: #4f9e68;
+  --accent: #003312;
+  --accent-foreground: #63ffa0;
+  --destructive: #ff3333;
+  --border: #0a3d19;
+  --input: #001a08;
+  --ring: #00ff41;
+  --chart-1: #00ff41;
+  --chart-2: #00cc33;
+  --chart-3: #008f26;
+  --chart-4: #c8ff00;
+  --chart-5: #00ffcc;
+  --sidebar: #000502;
+  --sidebar-foreground: #a8ffc0;
+  --sidebar-primary: #00ff41;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #003312;
+  --sidebar-accent-foreground: #63ffa0;
+  --sidebar-border: #0a3d19;
+  --sidebar-ring: #00ff41;
+}
+
+/* Theme 10 · DRACULA BLOOD — purple-black base, sharp crimson accents */
+[data-theme="dracula"] {
+  color-scheme: dark;
+  --neon: #bd93f9;
+  --neon-2: #ff5555;
+  --background: #14141f;
+  --foreground: #f0eff2;
+  --card: #1e1f2b;
+  --card-foreground: #f0eff2;
+  --popover: #1a1b26;
+  --popover-foreground: #f0eff2;
+  --primary: #bd93f9;
+  --primary-foreground: #16161f;
+  --secondary: #282a36;
+  --secondary-foreground: #e6e6ea;
+  --muted: #21222d;
+  --muted-foreground: #9a97b0;
+  --accent: #343544;
+  --accent-foreground: #ff79c6;
+  --destructive: #ff5555;
+  --border: #343746;
+  --input: #22232f;
+  --ring: #bd93f9;
+  --chart-1: #bd93f9;
+  --chart-2: #ff5555;
+  --chart-3: #50fa7b;
+  --chart-4: #ffb86c;
+  --chart-5: #ff79c6;
+  --sidebar: #12121c;
+  --sidebar-foreground: #f0eff2;
+  --sidebar-primary: #bd93f9;
+  --sidebar-primary-foreground: #16161f;
+  --sidebar-accent: #343544;
+  --sidebar-accent-foreground: #ff79c6;
+  --sidebar-border: #343746;
+  --sidebar-ring: #bd93f9;
+}
+
+/* Theme 11 · SYNTHWAVE 80s — sunset orange over deep violet */
+[data-theme="synthwave"] {
+  color-scheme: dark;
+  --neon: #ff6b35;
+  --neon-2: #ff2079;
+  --background: #150a2e;
+  --foreground: #ffe9f2;
+  --card: #211041;
+  --card-foreground: #ffe9f2;
+  --popover: #1c0d38;
+  --popover-foreground: #ffe9f2;
+  --primary: #ff6b35;
+  --primary-foreground: #1a0a26;
+  --secondary: #2e1454;
+  --secondary-foreground: #f0d4ea;
+  --muted: #1c0d38;
+  --muted-foreground: #b48ac4;
+  --accent: #3b1266;
+  --accent-foreground: #ff9ecb;
+  --destructive: #ff2079;
+  --border: #3d1d66;
+  --input: #25114a;
+  --ring: #ff6b35;
+  --chart-1: #ff6b35;
+  --chart-2: #ff2079;
+  --chart-3: #ffcc00;
+  --chart-4: #8b5cf6;
+  --chart-5: #00e5ff;
+  --sidebar: #0e0620;
+  --sidebar-foreground: #ffe9f2;
+  --sidebar-primary: #ff6b35;
+  --sidebar-primary-foreground: #1a0a26;
+  --sidebar-accent: #3b1266;
+  --sidebar-accent-foreground: #ff9ecb;
+  --sidebar-border: #3d1d66;
+  --sidebar-ring: #ff6b35;
+}
+
+/* Theme 12 · MONOCHROME STEALTH — pure grayscale and charcoal */
+[data-theme="monochrome"] {
+  color-scheme: dark;
+  --neon: #e8e8e8;
+  --neon-2: #9a9a9a;
+  --background: #16181a;
+  --foreground: #e6e6e6;
+  --card: #1c1e21;
+  --card-foreground: #e6e6e6;
+  --popover: #191b1e;
+  --popover-foreground: #e6e6e6;
+  --primary: #e8e8e8;
+  --primary-foreground: #16181a;
+  --secondary: #24262a;
+  --secondary-foreground: #d0d0d0;
+  --muted: #1a1c1f;
+  --muted-foreground: #8b8d90;
+  --accent: #2a2c30;
+  --accent-foreground: #f0f0f0;
+  --destructive: #c94a4a;
+  --border: #2c2f33;
+  --input: #1f2125;
+  --ring: #e8e8e8;
+  --chart-1: #e8e8e8;
+  --chart-2: #9a9a9a;
+  --chart-3: #6d6f72;
+  --chart-4: #c94a4a;
+  --chart-5: #4c4e51;
+  --sidebar: #101214;
+  --sidebar-foreground: #e6e6e6;
+  --sidebar-primary: #e8e8e8;
+  --sidebar-primary-foreground: #16181a;
+  --sidebar-accent: #2a2c30;
+  --sidebar-accent-foreground: #f0f0f0;
+  --sidebar-border: #2c2f33;
+  --sidebar-ring: #e8e8e8;
+}
+
+/* Theme 13 · TOKYO MIDNIGHT — electric blue, neon purple streetlights */
+[data-theme="tokyo"] {
+  color-scheme: dark;
+  --neon: #7aa2f7;
+  --neon-2: #bb9af7;
+  --background: #1a1b26;
+  --foreground: #c0caf5;
+  --card: #20222f;
+  --card-foreground: #c0caf5;
+  --popover: #1f2130;
+  --popover-foreground: #c0caf5;
+  --primary: #7aa2f7;
+  --primary-foreground: #12131c;
+  --secondary: #2a2d3e;
+  --secondary-foreground: #a9b1d6;
+  --muted: #24273a;
+  --muted-foreground: #7982b0;
+  --accent: #343850;
+  --accent-foreground: #c7d0ff;
+  --destructive: #f7768e;
+  --border: #2f3349;
+  --input: #24263a;
+  --ring: #7aa2f7;
+  --chart-1: #7aa2f7;
+  --chart-2: #bb9af7;
+  --chart-3: #7dcfff;
+  --chart-4: #9ece6a;
+  --chart-5: #f7768e;
+  --sidebar: #16161e;
+  --sidebar-foreground: #c0caf5;
+  --sidebar-primary: #7aa2f7;
+  --sidebar-primary-foreground: #12131c;
+  --sidebar-accent: #343850;
+  --sidebar-accent-foreground: #c7d0ff;
+  --sidebar-border: #2f3349;
+  --sidebar-ring: #7aa2f7;
+}
+
+/* Theme 14 · SOLARIZED DARK — precision teal, warm amber, IDE tones */
+[data-theme="solarized"] {
+  color-scheme: dark;
+  --neon: #2aa198;
+  --neon-2: #b58900;
+  --background: #002b36;
+  --foreground: #93a1a1;
+  --card: #073642;
+  --card-foreground: #d5dcd4;
+  --popover: #06323d;
+  --popover-foreground: #eee8d5;
+  --primary: #2aa198;
+  --primary-foreground: #002b36;
+  --secondary: #0b4351;
+  --secondary-foreground: #c3cccc;
+  --muted: #04303a;
+  --muted-foreground: #7d98a0;
+  --accent: #14606d;
+  --accent-foreground: #b6e5e1;
+  --destructive: #dc322f;
+  --border: #14505d;
+  --input: #04333d;
+  --ring: #2aa198;
+  --chart-1: #2aa198;
+  --chart-2: #b58900;
+  --chart-3: #268bd2;
+  --chart-4: #859900;
+  --chart-5: #cb4b16;
+  --sidebar: #01323d;
+  --sidebar-foreground: #93a1a1;
+  --sidebar-primary: #2aa198;
+  --sidebar-primary-foreground: #002b36;
+  --sidebar-accent: #14606d;
+  --sidebar-accent-foreground: #b6e5e1;
+  --sidebar-border: #14505d;
+  --sidebar-ring: #2aa198;
+}
+
+/* Theme 15 · EMERALD VAULT — high-security slate, glowing emerald borders */
+[data-theme="emerald"] {
+  color-scheme: dark;
+  --neon: #10b981;
+  --neon-2: #34d399;
+  --background: #0b1214;
+  --foreground: #dff3ea;
+  --card: #111b1d;
+  --card-foreground: #dff3ea;
+  --popover: #0e1719;
+  --popover-foreground: #dff3ea;
+  --primary: #10b981;
+  --primary-foreground: #04120c;
+  --secondary: #162325;
+  --secondary-foreground: #c3e0d5;
+  --muted: #0f181a;
+  --muted-foreground: #74998c;
+  --accent: #1a2c29;
+  --accent-foreground: #7ee8c1;
+  --destructive: #ef4444;
+  --border: #1d2d2f;
+  --input: #131e20;
+  --ring: #10b981;
+  --chart-1: #10b981;
+  --chart-2: #34d399;
+  --chart-3: #059669;
+  --chart-4: #a3e635;
+  --chart-5: #22d3ee;
+  --sidebar: #070d0e;
+  --sidebar-foreground: #dff3ea;
+  --sidebar-primary: #10b981;
+  --sidebar-primary-foreground: #04120c;
+  --sidebar-accent: #1a2c29;
+  --sidebar-accent-foreground: #7ee8c1;
+  --sidebar-border: #1d2d2f;
+  --sidebar-ring: #10b981;
+}
+
+/* Theme 16 · DEEP OCEAN — abyss navy, aquamarine and coral */
+[data-theme="ocean"] {
+  color-scheme: dark;
+  --neon: #22d3ee;
+  --neon-2: #fb7185;
+  --background: #04182b;
+  --foreground: #d6f0fb;
+  --card: #082542;
+  --card-foreground: #d6f0fb;
+  --popover: #061f38;
+  --popover-foreground: #d6f0fb;
+  --primary: #22d3ee;
+  --primary-foreground: #02141f;
+  --secondary: #0c3055;
+  --secondary-foreground: #b6dced;
+  --muted: #072039;
+  --muted-foreground: #6f9ab3;
+  --accent: #0d3a63;
+  --accent-foreground: #8fe8f7;
+  --destructive: #fb7185;
+  --border: #123f66;
+  --input: #082944;
+  --ring: #22d3ee;
+  --chart-1: #22d3ee;
+  --chart-2: #fb7185;
+  --chart-3: #2dd4bf;
+  --chart-4: #38bdf8;
+  --chart-5: #facc15;
+  --sidebar: #03121f;
+  --sidebar-foreground: #d6f0fb;
+  --sidebar-primary: #22d3ee;
+  --sidebar-primary-foreground: #02141f;
+  --sidebar-accent: #0d3a63;
+  --sidebar-accent-foreground: #8fe8f7;
+  --sidebar-border: #123f66;
+  --sidebar-ring: #22d3ee;
+}
+
+/* Theme 17 · ROYAL GOLD — premium obsidian, champagne gold */
+[data-theme="royal"] {
+  color-scheme: dark;
+  --neon: #d4af37;
+  --neon-2: #e8d9a0;
+  --background: #0b0b0d;
+  --foreground: #f2ead6;
+  --card: #121214;
+  --card-foreground: #f2ead6;
+  --popover: #101012;
+  --popover-foreground: #f2ead6;
+  --primary: #d4af37;
+  --primary-foreground: #0a0a0c;
+  --secondary: #1c1a16;
+  --secondary-foreground: #e2d8bd;
+  --muted: #131315;
+  --muted-foreground: #9a927f;
+  --accent: #252115;
+  --accent-foreground: #f0dfa8;
+  --destructive: #c0392b;
+  --border: #28251c;
+  --input: #16161a;
+  --ring: #d4af37;
+  --chart-1: #d4af37;
+  --chart-2: #e8d9a0;
+  --chart-3: #b8860b;
+  --chart-4: #c9a227;
+  --chart-5: #8a7340;
+  --sidebar: #08080a;
+  --sidebar-foreground: #f2ead6;
+  --sidebar-primary: #d4af37;
+  --sidebar-primary-foreground: #0a0a0c;
+  --sidebar-accent: #252115;
+  --sidebar-accent-foreground: #f0dfa8;
+  --sidebar-border: #28251c;
+  --sidebar-ring: #d4af37;
+}
+
+/* Theme 18 · VOLCANO MAGMA — molten orange-red on burnt charcoal */
+[data-theme="volcano"] {
+  color-scheme: dark;
+  --neon: #ff6b1a;
+  --neon-2: #ff2d00;
+  --background: #140d0b;
+  --foreground: #f7e3d8;
+  --card: #1e1411;
+  --card-foreground: #f7e3d8;
+  --popover: #1a100e;
+  --popover-foreground: #f7e3d8;
+  --primary: #ff6b1a;
+  --primary-foreground: #1a0a02;
+  --secondary: #2a1a15;
+  --secondary-foreground: #e9cdbd;
+  --muted: #181110;
+  --muted-foreground: #a5867a;
+  --accent: #3a1f14;
+  --accent-foreground: #ffb27a;
+  --destructive: #ff2d00;
+  --border: #3d241b;
+  --input: #201512;
+  --ring: #ff6b1a;
+  --chart-1: #ff6b1a;
+  --chart-2: #ff2d00;
+  --chart-3: #ffab00;
+  --chart-4: #8d5524;
+  --chart-5: #a33f2b;
+  --sidebar: #0e0807;
+  --sidebar-foreground: #f7e3d8;
+  --sidebar-primary: #ff6b1a;
+  --sidebar-primary-foreground: #1a0a02;
+  --sidebar-accent: #3a1f14;
+  --sidebar-accent-foreground: #ffb27a;
+  --sidebar-border: #3d241b;
+  --sidebar-ring: #ff6b1a;
+}
+
+/* Theme 19 · NORDIC LIGHT — Scandinavian off-white, soft pastel blue */
+[data-theme="nordic-light"] {
+  color-scheme: light;
+  --neon: #5b87a8;
+  --neon-2: #8aa9c4;
+  --background: #fafaf7;
+  --foreground: #2e3a42;
+  --card: #ffffff;
+  --card-foreground: #2e3a42;
+  --popover: #ffffff;
+  --popover-foreground: #2e3a42;
+  --primary: #5b87a8;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f4;
+  --secondary-foreground: #3a4a56;
+  --muted: #f1f4f5;
+  --muted-foreground: #667c8a;
+  --accent: #e6eef2;
+  --accent-foreground: #35566b;
+  --destructive: #c0554f;
+  --border: #dde5e9;
+  --input: #f7f9fa;
+  --ring: #8fb0c7;
+  --chart-1: #5b87a8;
+  --chart-2: #8aa9c4;
+  --chart-3: #7fb0a8;
+  --chart-4: #c9a06b;
+  --chart-5: #a4b4bd;
+  --sidebar: #f4f7f8;
+  --sidebar-foreground: #2e3a42;
+  --sidebar-primary: #5b87a8;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6eef2;
+  --sidebar-accent-foreground: #35566b;
+  --sidebar-border: #dde5e9;
+  --sidebar-ring: #8fb0c7;
+}
+
+/* Theme 21 · STARCOURT NEON '85 — pink + gold skyline, 1985 prom night glow */
+[data-theme="starcourt-neon-85"] {
+  color-scheme: dark;
+  --neon: #ff2d63;
+  --neon-2: #ffd700;
+  --background: #12040a;
+  --foreground: #ffd700;
+  --card: #1a0710;
+  --card-foreground: #ffd700;
+  --popover: #1a0710;
+  --popover-foreground: #ffd700;
+  --primary: #ff2d63;
+  --primary-foreground: #12040a;
+  --secondary: #ffb347;
+  --secondary-foreground: #12040a;
+  --muted: #4a1220;
+  --muted-foreground: #ffd700;
+  --accent: #ff2d63;
+  --accent-foreground: #12040a;
+  --border: #ff2d63;
+  --ring: #ffd700;
+  --input: #2a060f;
+  --destructive: #ff1a3a;
+  --chart-1: #ff2d63;
+  --chart-2: #ffd700;
+  --chart-3: #ff6b9d;
+  --chart-4: #ffb347;
+  --chart-5: #7de0c8;
+  --sidebar: #16040b;
+  --sidebar-foreground: #ffd700;
+  --sidebar-primary: #ff2d63;
+  --sidebar-primary-foreground: #12040a;
+  --sidebar-accent: #ffb347;
+  --sidebar-accent-foreground: #12040a;
+  --sidebar-border: #ff2d63;
+  --sidebar-ring: #ffd700;
+  --radius: 10px;
+}
+
+/* Theme 21 overlays: neon city haze drifting over the skyline. */
+[data-theme="starcourt-neon-85"] body {
+  --archive-atmosphere: radial-gradient(
+      70% 50% at 50% 90%,
+      color-mix(in oklab, #ff2d63 18%, transparent) 0%,
+      transparent 55%
+    ),
+    radial-gradient(
+      60% 45% at 85% 10%,
+      color-mix(in oklab, #ffd700 14%, transparent) 0%,
+      transparent 60%
+    );
+}
+
+/* Mood overlays for every theme */
+[data-theme="starcourt-neon-85"] body {
+  background-attachment: fixed;
+}
+
+/* Theme 20 · PAPER INK — warm parchment, sepia, typewriter ink */
+[data-theme="paper"] {
+  color-scheme: light;
+  --neon: #8b5e34;
+  --neon-2: #a8452f;
+  --background: #f4ecd8;
+  --foreground: #2b2620;
+  --card: #faf4e4;
+  --card-foreground: #2b2620;
+  --popover: #f8f1e0;
+  --popover-foreground: #2b2620;
+  --primary: #8b5e34;
+  --primary-foreground: #fdf8ec;
+  --secondary: #e8dcc3;
+  --secondary-foreground: #3f382e;
+  --muted: #ece2cc;
+  --muted-foreground: #6b5b45;
+  --accent: #dfd0b0;
+  --accent-foreground: #3a2f22;
+  --destructive: #a8452f;
+  --border: #d4c4a4;
+  --input: #fbf6e9;
+  --ring: #a08a63;
+  --chart-1: #8b5e34;
+  --chart-2: #a8452f;
+  --chart-3: #6b5b45;
+  --chart-4: #4f7a5a;
+  --chart-5: #9c8a5f;
+  --sidebar: #ece2cc;
+  --sidebar-foreground: #2b2620;
+  --sidebar-primary: #8b5e34;
+  --sidebar-primary-foreground: #fdf8ec;
+  --sidebar-accent: #dfd0b0;
+  --sidebar-accent-foreground: #3a2f22;
+  --sidebar-border: #d4c4a4;
+  --sidebar-ring: #a08a63;
+}
+
+/* Easter egg: red neon flicker for the "011" search reveal. */
+[data-theme*="-neon-85"] .neon-011-flicker,
+[data-theme*="-neon-85"] .neon-red-flicker {
+  animation: neon-flicker 0.9s ease-in-out infinite;
+  background: linear-gradient(90deg, #ff2d63, #ff6b9d, #ffcc00);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Easter egg: grandfather-clock flicker overlay for wrong-PIN attempts. */
+.neon-grandfather-flicker-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 50;
+  opacity: 0;
+  background-image: radial-gradient(circle at 50% 30%, #ffd700 0%, #b8860b 12%, transparent 30%);
+  background-size: 200% 200%;
+  animation: clock-flicker 4.5s steps(4) infinite;
+  mix-blend-mode: screen;
+}
+
+@keyframes neon-flicker {
+  0%, 100% { opacity: 1; text-shadow: 0 0 6px #ff2d63, 0 0 14px #ff2d63; }
+  28% { opacity: 1; text-shadow: 0 0 4px #ff2d63, 0 0 8px #ff2d63; }
+  42% { opacity: 0.85; text-shadow: 0 0 2px #ff2d63, 0 0 4px #ff2d63, 0 0 10px #ff6b9d; }
+  62% { opacity: 1; background-position: 100% 50%; text-shadow: 0 0 6px #ff2d63, 0 0 14px #ff2d63; }
+  100% { opacity: 1; background-position: 100% 50%; text-shadow: 0 0 6px #ff2d63, 0 0 14px #ff2d63; }
+}
+
+@keyframes clock-flicker {
+  0%, 100% { opacity: 0; }
+  6% { opacity: 0.9; }
+  12% { opacity: 0.5; }
+  18% { opacity: 0.9; }
+  24% { opacity: 0.7; }
+  30% { opacity: 0.95; }
+  36% { opacity: 0.6; }
+  42% { opacity: 0.9; }
+  48% { opacity: 0.8; }
+  54% { opacity: 0.95; }
+  60% { opacity: 0.7; }
+  66% { opacity: 0.9; }
+  72% { opacity: 0.85; }
+  78% { opacity: 0.95; }
+  84% { opacity: 0.8; }
+  90% { opacity: 0.95; }
+  96% { opacity: 0.7; }
+}
+
+/* Retro Terminal renders every glyph in the mono face, with a faint phosphor
+ * bloom. Applied at the token layer so it covers third-party markup too. */
+[data-theme="retro"] body {
+  font-family: var(--font-mono);
+  letter-spacing: 0.01em;
+}
+[data-theme="retro"] .neon-cyan,
+[data-theme="retro"] .neon-pink {
+  text-shadow:
+    0 0 7px color-mix(in oklab, var(--neon) 70%, transparent),
+    0 0 22px color-mix(in oklab, var(--neon) 45%, transparent);
+}
+
+/* Hacker Matrix shares the mono treatment and adds a CRT scanline veil over the
+ * whole viewport. The overlay is a `body::after` on a fixed layer, so it needs
+ * no markup and stays behind interaction via `pointer-events: none`. */
+[data-theme="matrix"] body {
+  font-family: var(--font-mono);
+  letter-spacing: 0.01em;
+  background-image: radial-gradient(
+    100% 80% at 50% 0%,
+    color-mix(in oklab, var(--neon) 8%, transparent) 0%,
+    transparent 65%
+  );
+}
+[data-theme="matrix"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgb(0 255 65 / 0.045) 0px,
+    rgb(0 255 65 / 0.045) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+[data-theme="matrix"] .neon-cyan,
+[data-theme="matrix"] .neon-pink {
+  text-shadow:
+    0 0 7px color-mix(in oklab, var(--neon) 70%, transparent),
+    0 0 22px color-mix(in oklab, var(--neon) 45%, transparent);
+}
+
+/* Atmosphere passes: themes whose identity is a background mood rather than a
+ * token swap get a fixed wash on the body's own background layer. Painting it
+ * there (rather than as a pseudo-element) guarantees it sits under every child
+ * instead of relying on negative z-index against an opaque body background.
+ * Alpha is kept low so it never fights foreground text. */
+[data-theme="dimension-x"] body,
+[data-theme="fromville"] body,
+[data-theme="volcano"] body,
+[data-theme="synthwave"] body,
+[data-theme="ocean"] body {
+  background-image: var(--archive-atmosphere);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+/* Upside Down: an eerie crimson glow creeping in from the edges. */
+[data-theme="dimension-x"] body {
+  --archive-atmosphere: radial-gradient(
+      80% 60% at 50% 110%,
+      color-mix(in oklab, var(--neon) 22%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      60% 40% at 12% -10%,
+      color-mix(in oklab, var(--neon-2) 18%, transparent) 0%,
+      transparent 65%
+    );
+}
+/* Colony House: talisman gold lantern light over damp forest green. */
+[data-theme="fromville"] body {
+  --archive-atmosphere: radial-gradient(
+      55% 45% at 78% 8%,
+      color-mix(in oklab, var(--neon) 16%, transparent) 0%,
+      transparent 70%
+    ),
+    radial-gradient(
+      90% 70% at 20% 100%,
+      color-mix(in oklab, var(--neon-2) 12%, transparent) 0%,
+      transparent 70%
+    );
+}
+/* Volcano: molten glow rising from below. */
+[data-theme="volcano"] body {
+  --archive-atmosphere: radial-gradient(
+    90% 70% at 50% 120%,
+    color-mix(in oklab, var(--neon) 20%, transparent) 0%,
+    transparent 70%
+  );
+}
+/* Synthwave: a sunset horizon behind the violet sky. */
+[data-theme="synthwave"] body {
+  --archive-atmosphere: linear-gradient(
+    180deg,
+    transparent 45%,
+    color-mix(in oklab, var(--neon-2) 12%, transparent) 78%,
+    color-mix(in oklab, var(--neon) 20%, transparent) 100%
+  );
+}
+/* Deep Ocean: light filtering down from the surface. */
+[data-theme="ocean"] body {
+  --archive-atmosphere: radial-gradient(
+    70% 50% at 50% -5%,
+    color-mix(in oklab, var(--neon) 18%, transparent) 0%,
+    transparent 70%
+  );
+}
+
+/* Legacy theme ids (dark, darker, darkest) predate the canonical registry and
+ * were folded into it. Their tokens are intentionally gone: an old stored value
+ * falls back to The OG rather than rendering a half-defined palette. */
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  /* ── Typography Scaling (Specification Section 2) ───────────────────
+   * The root font size is driven by `--app-font-size` (set by the Font Size
+   * controller), so every `rem`-based utility — headings, badges, buttons,
+   * inputs, card copy and subtext — scales in one step. */
+  html {
+    font-size: var(--app-font-size, 17px);
+    /* iOS inflates body text in landscape on its own, which silently breaks the
+     * type scale above. Opt out on every engine that supports the property. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+    line-height: var(--app-line-height, 1.55);
+    font-weight: var(--app-font-weight, 400);
+    text-rendering: optimizeLegibility;
+    /* Scaled text must never widen the viewport into a horizontal scroll. */
+    overflow-wrap: break-word;
+  }
+
+  /* ── Mobile overflow guards ─────────────────────────────────────────
+   * A phone is the narrowest surface the app renders on, and the scaled type
+   * (up to the "Ultra" preset) plus long labels is what pushed buttons past
+   * their containers. `clip` — rather than `hidden` — stops a stray over-wide
+   * child from starting a horizontal scroll WITHOUT creating a scroll
+   * container, so `position: sticky` headers and the fixed bottom bar keep
+   * working exactly as before. Per the spec, `overflow-y` says `visible` while
+   * the other axis is `clip`, so vertical document scrolling is untouched.
+   *
+   * Both rules are narrower than they look: the clip is the last resort behind
+   * the structural fixes below (min-width, truncate, wrapping), because clipped
+   * content cannot be scrolled into view by any means. */
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  /* Below `lg` the shell is a single column, so every flex/grid child has to
+   * be allowed to shrink (`min-width: 0`). Without it a flex item's automatic
+   * minimum size is its content, so a long label widens the row instead of
+   * truncating inside it — the "text escapes the container" failure on small
+   * screens. Desktop keeps its own column sizing untouched. */
+  @media (width < 64rem) {
+    .flex > *,
+    .grid > * {
+      min-width: 0;
+    }
+
+    /* The shared Button base is `whitespace-nowrap`, so on a phone a long label
+     * runs past the edge of its container rather than wrapping inside it.
+     * Wrapping is the correct behaviour at these widths; single-line chips and
+     * badges keep their own `whitespace-nowrap` because they are spans, not
+     * buttons. */
+    button,
+    [role="button"] {
+      white-space: normal;
+      overflow-wrap: break-word;
+    }
+  }
+
+  /* Form controls and buttons inherit the scaled rhythm so their labels are
+   * not stuck at the browser default size. */
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    line-height: inherit;
+  }
+
+  /* At the two largest presets, labels inside flex rows are allowed to take
+   * the free space and wrap instead of being squeezed into an ellipsis. */
+  html[data-type="xlarge"] label,
+  html[data-type="ultra"] label {
+    flex-grow: 1;
+  }
+  html[data-type="xlarge"] .flex > span,
+  html[data-type="ultra"] .flex > span {
+    min-width: 0;
+  }
+  button:not([disabled]),
+  [role="button"]:not([disabled]) {
+    cursor: pointer;
+  }
+  ::selection {
+    background: var(--neon);
+    color: var(--background);
+  }
+  /* D-pad / spatial navigation: high-contrast neon focus ring (3px cyan) */
+  :where(
+    a,
+    button,
+    [role="button"],
+    [tabindex],
+    input,
+    select,
+    textarea,
+    summary
+  ):focus-visible {
+    outline: 3px solid var(--neon);
+    outline-offset: 2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 8px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--neon) 45%, transparent);
+  }
+}
+
+@utility glass {
+  background: color-mix(in oklab, var(--card) 88%, transparent);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(18px);
+}
+
+@utility glass-hover {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.25s ease,
+    transform 0.25s ease;
+  &:hover {
+    border-color: color-mix(in oklab, var(--neon) 40%, transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--neon) 15%, transparent),
+      0 0 28px color-mix(in oklab, var(--neon) 10%, transparent);
+  }
+}
+
+@utility neon-cyan {
+  text-shadow:
+    0 0 6px color-mix(in oklab, var(--neon) 65%, transparent),
+    0 0 24px color-mix(in oklab, var(--neon) 35%, transparent);
+}
+
+@utility neon-pink {
+  text-shadow:
+    0 0 6px color-mix(in oklab, var(--neon-2) 65%, transparent),
+    0 0 24px color-mix(in oklab, var(--neon-2) 35%, transparent);
+}
+
+@utility glow-cyan {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--neon) 22%, transparent),
+    0 0 20px color-mix(in oklab, var(--neon) 30%, transparent);
+}
+
+@utility glow-pink {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--neon-2) 22%, transparent),
+    0 0 20px color-mix(in oklab, var(--neon-2) 30%, transparent);
+}
+
+@utility bg-grid {
+  background-image:
+    linear-gradient(color-mix(in oklab, var(--neon) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklab, var(--neon) 6%, transparent) 1px, transparent 1px);
+  background-size: 44px 44px;
+}
+
+@utility scanlines {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 0.015) 0px,
+      rgb(255 255 255 / 0.015) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+}
+
+@utility text-gradient-neon {
+  background: linear-gradient(
+    92deg,
+    var(--neon) 10%,
+    color-mix(in oklab, var(--neon) 50%, var(--neon-2)) 55%,
+    var(--neon-2) 95%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ── PWA: Window Controls Overlay ─────────────────────────────────────
+ * `display_override` asks for a desktop install to hand us the title bar
+ * (`window-controls-overlay`). The OS then draws the caption buttons *over*
+ * the page, so the strip has to be reserved and made draggable, and the
+ * full-height shells have to discount it or their first row hides under the
+ * buttons. Every rule here is scoped to that display mode, so an ordinary
+ * browser tab renders exactly as before. */
+@media (display-mode: window-controls-overlay) {
+  :root {
+    --titlebar-height: env(titlebar-area-height, 0px);
+  }
+
+  body {
+    padding-top: var(--titlebar-height);
+  }
+
+  /* The empty strip becomes the window's drag handle. It sits above the page
+   * background but below app chrome, and it covers only reserved space. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto 0;
+    height: var(--titlebar-height);
+    -webkit-app-region: drag;
+    z-index: 1;
+  }
+
+  .h-dvh {
+    height: calc(100dvh - var(--titlebar-height));
+  }
+
+  .min-h-dvh {
+    min-height: calc(100dvh - var(--titlebar-height));
+  }
+}
+
+/* ── Dual-UI System: the Upside Down realm ───────────────────────────
+ * Every rule in this block is scoped under html[data-realm="upside-down"],
+ * which exists only while the alternate Experimental UI projection is active.
+ * The Default / "Right Side Up" UI never matches any of these selectors, so its
+ * rendering is byte-for-byte identical to before. */
+/* Glitchy reality shifts: the app chrome jitters by a pixel or two in brief,
+ * rare bursts while core navigation stays fully functional and readable. */
+@keyframes realm-slip {
+  0%, 91.9%, 94.1%, 100% { transform: none; }
+  92% { transform: translateX(-2px) skewX(-0.4deg); }
+  93% { transform: translateX(1px) translateY(-1px); }
+  95% { transform: translateY(1px) skewY(0.3deg); }
+  96% { transform: none; }
+}
+
+html[data-realm="upside-down"] {
+  /* each chrome section gets a different phase so the slips never sync */
+  #root aside { animation: realm-slip 9s steps(1) infinite; }
+  #root header { animation: realm-slip 11s steps(1) 2.5s infinite; }
+  #root nav { animation: realm-slip 13s steps(1) 5s infinite; }
+
+  /* Alternate-dimension details: the app badge hangs inverted. The moodier
+     lighting itself comes from the pointer-transparent atmosphere layers. */
+  #root img[src*="the-archive-logo"] { transform: scaleY(-1); }
+}
+
+/* Lighting layers rendered by <RealmProvider> above everything, but purely
+ * pointer-transparent: no tap is ever lost to the atmosphere. */
+.realm-dim {
+  background: rgb(6 2 4 / 0.3);
+  animation: realm-breathe 7s ease-in-out infinite;
+}
+
+@keyframes realm-breathe {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 1; }
+}
+
+.realm-vignette {
+  background:
+    radial-gradient(
+      120% 90% at 50% 42%,
+      transparent 42%,
+      rgb(96 6 16 / 0.28) 72%,
+      rgb(44 2 8 / 0.52) 100%
+    ),
+    radial-gradient(
+      140% 110% at 50% 50%,
+      transparent 55%,
+      rgb(60 0 10 / 0.24) 88%
+    );
+}
+
+/* A single vertical tear shimmer during the swap-in. */
+.realm-tear {
+  background: linear-gradient(
+    90deg,
+    transparent 46%,
+    rgb(255 46 92 / 0.1) 49.6%,
+    rgb(220 220 255 / 0.14) 50%,
+    rgb(255 46 92 / 0.1) 50.4%,
+    transparent 54%
+  );
+  filter: blur(1px);
+}
+
+
+/* ═══ Upside Down expansion — themes 22–30 ═══════════════════════════ */
+
+/* Theme 22 · VECNA'S CURSE — blood-red lightning over curse black */
+[data-theme="vecnas-curse"] {
+  color-scheme: dark;
+  --neon: #b80f24;
+  --neon-2: #ff4d5e;
+  --background: #070203;
+  --foreground: #ff8a94;
+  --card: #14050a;
+  --card-foreground: #ffb3ba;
+  --popover: #14050a;
+  --popover-foreground: #ffb3ba;
+  --primary: #b80f24;
+  --primary-foreground: #ffe3e6;
+  --secondary: #5c3a44;
+  --secondary-foreground: #ffd7d7;
+  --muted: #23090f;
+  --muted-foreground: #c97a85;
+  --accent: #6e1020;
+  --accent-foreground: #ffe3e6;
+  --destructive: #ff1a3a;
+  --border: #4d1420;
+  --input: #1a060c;
+  --ring: #ff4d5e;
+  --chart-1: #b80f24;
+  --chart-2: #ff4d5e;
+  --chart-3: #7a1030;
+  --chart-4: #ffb3ba;
+  --chart-5: #d76c00;
+  --sidebar: #0d0205;
+  --sidebar-foreground: #ffb3ba;
+  --sidebar-primary: #b80f24;
+  --sidebar-primary-foreground: #ffe3e6;
+  --sidebar-accent: #5c3a44;
+  --sidebar-accent-foreground: #ffd7d7;
+  --sidebar-border: #4d1420;
+  --sidebar-ring: #ff4d5e;
+}
+[data-theme="vecnas-curse"] body {
+  --archive-atmosphere: radial-gradient(
+      65% 45% at 50% 100%,
+      color-mix(in oklab, #b80f24 20%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(50% 35% at 20% 0%, color-mix(in oklab, #ff4d5e 10%, transparent) 0%, transparent 70%);
+}
+
+/* Theme 23 · MIND FLAYER SHADOWS — shadow-violet tendrils over void */
+[data-theme="mind-flayer"] {
+  color-scheme: dark;
+  --neon: #7c3aed;
+  --neon-2: #c4b5fd;
+  --background: #06040c;
+  --foreground: #e2d9ff;
+  --card: #100a1c;
+  --card-foreground: #e2d9ff;
+  --popover: #100a1c;
+  --popover-foreground: #e2d9ff;
+  --primary: #7c3aed;
+  --primary-foreground: #06040c;
+  --secondary: #241536;
+  --secondary-foreground: #c4b5fd;
+  --muted: #170d26;
+  --muted-foreground: #9c8fc4;
+  --accent: #2d1a4d;
+  --accent-foreground: #d8cdff;
+  --destructive: #ff1a3a;
+  --border: #2a1a44;
+  --input: #0f0a1c;
+  --ring: #c4b5fd;
+  --chart-1: #7c3aed;
+  --chart-2: #c4b5fd;
+  --chart-3: #a78bfa;
+  --chart-4: #6d28d9;
+  --chart-5: #4ade80;
+  --sidebar: #0a0612;
+  --sidebar-foreground: #e2d9ff;
+  --sidebar-primary: #7c3aed;
+  --sidebar-primary-foreground: #06040c;
+  --sidebar-accent: #241536;
+  --sidebar-accent-foreground: #c4b5fd;
+  --sidebar-border: #2a1a44;
+  --sidebar-ring: #c4b5fd;
+}
+[data-theme="mind-flayer"] body {
+  --archive-atmosphere: radial-gradient(
+      70% 55% at 50% 108%,
+      color-mix(in oklab, #7c3aed 16%, transparent) 0%,
+      transparent 62%
+    ),
+    radial-gradient(40% 28% at 82% 6%, color-mix(in oklab, #c4b5fd 8%, transparent) 0%, transparent 65%);
+}
+
+/* Theme 24 · HAWKINS LAB '83 — institutional teal, RX glow */
+[data-theme="hawkins-lab-83"] {
+  color-scheme: dark;
+  --neon: #3ba99c;
+  --neon-2: #7fe4d4;
+  --background: #07130f;
+  --foreground: #cfeee7;
+  --card: #0d2019;
+  --card-foreground: #cfeee7;
+  --popover: #0d2019;
+  --popover-foreground: #cfeee7;
+  --primary: #3ba99c;
+  --primary-foreground: #07130f;
+  --secondary: #10312a;
+  --secondary-foreground: #7fe4d4;
+  --muted: #132a23;
+  --muted-foreground: #7ea99f;
+  --accent: #14514a;
+  --accent-foreground: #d9fff5;
+  --destructive: #ff4d4d;
+  --border: #1e463c;
+  --input: #0a1a15;
+  --ring: #7fe4d4;
+  --chart-1: #3ba99c;
+  --chart-2: #7fe4d4;
+  --chart-3: #2f7a6e;
+  --chart-4: #e4b95b;
+  --chart-5: #c05a7a;
+  --sidebar: #0a1915;
+  --sidebar-foreground: #cfeee7;
+  --sidebar-primary: #3ba99c;
+  --sidebar-primary-foreground: #07130f;
+  --sidebar-accent: #10312a;
+  --sidebar-accent-foreground: #7fe4d4;
+  --sidebar-border: #1e463c;
+  --sidebar-ring: #7fe4d4;
+}
+[data-theme="hawkins-lab-83"] body {
+  --archive-atmosphere: radial-gradient(
+      60% 40% at 12% 8%,
+      color-mix(in oklab, #3ba99c 12%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(52% 36% at 88% 96%, color-mix(in oklab, #7fe4d4 8%, transparent) 0%, transparent 65%);
+}
+
+/* Theme 25 · HELLFIRE BATS — demonic purple, campaign candlelight */
+[data-theme="hellfire-bats"] {
+  color-scheme: dark;
+  --neon: #c084fc;
+  --neon-2: #f0abfc;
+  --background: #0a0511;
+  --foreground: #f3e8ff;
+  --card: #150a20;
+  --card-foreground: #f3e8ff;
+  --popover: #150a20;
+  --popover-foreground: #f3e8ff;
+  --primary: #c084fc;
+  --primary-foreground: #0a0511;
+  --secondary: #2b1440;
+  --secondary-foreground: #f0abfc;
+  --muted: #1c0d2c;
+  --muted-foreground: #b695d6;
+  --accent: #4a1259;
+  --accent-foreground: #f5e6ff;
+  --destructive: #ff3b6b;
+  --border: #3b1b52;
+  --input: #120826;
+  --ring: #f0abfc;
+  --chart-1: #c084fc;
+  --chart-2: #f0abfc;
+  --chart-3: #9333ea;
+  --chart-4: #fbbf24;
+  --chart-5: #4ade80;
+  --sidebar: #0e0718;
+  --sidebar-foreground: #f3e8ff;
+  --sidebar-primary: #c084fc;
+  --sidebar-primary-foreground: #0a0511;
+  --sidebar-accent: #2b1440;
+  --sidebar-accent-foreground: #f0abfc;
+  --sidebar-border: #3b1b52;
+  --sidebar-ring: #f0abfc;
+}
+[data-theme="hellfire-bats"] body {
+  --archive-atmosphere: radial-gradient(
+      66% 44% at 50% 100%,
+      color-mix(in oklab, #c084fc 14%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(44% 30% at 14% 10%, color-mix(in oklab, #4a1259 18%, transparent) 0%, transparent 66%);
+}
+
+/* Theme 26 · UPSIDE DOWN FOG — dead navy haze, drifting spores */
+[data-theme="upside-down-fog"] {
+  color-scheme: dark;
+  --neon: #86b7d1;
+  --neon-2: #b9d9ea;
+  --background: #04080d;
+  --foreground: #d4e6f0;
+  --card: #0a1219;
+  --card-foreground: #d4e6f0;
+  --popover: #0a1219;
+  --popover-foreground: #d4e6f0;
+  --primary: #86b7d1;
+  --primary-foreground: #04080d;
+  --secondary: #182a35;
+  --secondary-foreground: #b9d9ea;
+  --muted: #0f1c24;
+  --muted-foreground: #7e99a8;
+  --accent: #24404e;
+  --accent-foreground: #dbeef7;
+  --destructive: #c05a5a;
+  --border: #233a46;
+  --input: #08131a;
+  --ring: #b9d9ea;
+  --chart-1: #86b7d1;
+  --chart-2: #b9d9ea;
+  --chart-3: #5b8ca6;
+  --chart-4: #9fb98a;
+  --chart-5: #b06a8c;
+  --sidebar: #060d12;
+  --sidebar-foreground: #d4e6f0;
+  --sidebar-primary: #86b7d1;
+  --sidebar-primary-foreground: #04080d;
+  --sidebar-accent: #182a35;
+  --sidebar-accent-foreground: #b9d9ea;
+  --sidebar-border: #233a46;
+  --sidebar-ring: #b9d9ea;
+}
+[data-theme="upside-down-fog"] body {
+  --archive-atmosphere: radial-gradient(
+      75% 55% at 50% 110%,
+      color-mix(in oklab, #86b7d1 10%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(60% 40% at 30% 0%, color-mix(in oklab, #182a35 22%, transparent) 0%, transparent 70%);
+}
+
+/* Theme 27 · SKULL ROCK — amber canyon dusk */
+[data-theme="skull-rock"] {
+  color-scheme: dark;
+  --neon: #d8863b;
+  --neon-2: #ffc07a;
+  --background: #0d0806;
+  --foreground: #f5ddc2;
+  --card: #180f0a;
+  --card-foreground: #f5ddc2;
+  --popover: #180f0a;
+  --popover-foreground: #f5ddc2;
+  --primary: #d8863b;
+  --primary-foreground: #0d0806;
+  --secondary: #342010;
+  --secondary-foreground: #ffc07a;
+  --muted: #22150d;
+  --muted-foreground: #b38f6d;
+  --accent: #503013;
+  --accent-foreground: #ffe4c4;
+  --destructive: #e05b3a;
+  --border: #4a2c18;
+  --input: #140c07;
+  --ring: #ffc07a;
+  --chart-1: #d8863b;
+  --chart-2: #ffc07a;
+  --chart-3: #b26a2c;
+  --chart-4: #8fb573;
+  --chart-5: #c76b8a;
+  --sidebar: #100a07;
+  --sidebar-foreground: #f5ddc2;
+  --sidebar-primary: #d8863b;
+  --sidebar-primary-foreground: #0d0806;
+  --sidebar-accent: #342010;
+  --sidebar-accent-foreground: #ffc07a;
+  --sidebar-border: #4a2c18;
+  --sidebar-ring: #ffc07a;
+}
+[data-theme="skull-rock"] body {
+  --archive-atmosphere: radial-gradient(
+      62% 42% at 50% 100%,
+      color-mix(in oklab, #d8863b 15%, transparent) 0%,
+      transparent 62%
+    ),
+    radial-gradient(40% 30% at 84% 10%, color-mix(in oklab, #342010 20%, transparent) 0%, transparent 70%);
+}
+
+/* Theme 28 · DRAGON'S TAVERN — player-table ember, candle gold */
+[data-theme="dragons-tavern"] {
+  color-scheme: dark;
+  --neon: #e0b14e;
+  --neon-2: #ffd98a;
+  --background: #0f0906;
+  --foreground: #f7ecd5;
+  --card: #1c120a;
+  --card-foreground: #f7ecd5;
+  --popover: #1c120a;
+  --popover-foreground: #f7ecd5;
+  --primary: #e0b14e;
+  --primary-foreground: #0f0906;
+  --secondary: #571f17;
+  --secondary-foreground: #ffd98a;
+  --muted: #251608;
+  --muted-foreground: #bda184;
+  --accent: #5f2d1a;
+  --accent-foreground: #ffedcc;
+  --destructive: #d94434;
+  --border: #57391c;
+  --input: #170f08;
+  --ring: #ffd98a;
+  --chart-1: #e0b14e;
+  --chart-2: #ffd98a;
+  --chart-3: #b47731;
+  --chart-4: #9d5c4a;
+  --chart-5: #7d9d6a;
+  --sidebar: #120b06;
+  --sidebar-foreground: #f7ecd5;
+  --sidebar-primary: #e0b14e;
+  --sidebar-primary-foreground: #0f0906;
+  --sidebar-accent: #571f17;
+  --sidebar-accent-foreground: #ffd98a;
+  --sidebar-border: #57391c;
+  --sidebar-ring: #ffd98a;
+}
+[data-theme="dragons-tavern"] body {
+  --archive-atmosphere: radial-gradient(
+      58% 38% at 50% 100%,
+      color-mix(in oklab, #e0b14e 12%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(46% 34% at 16% 6%, color-mix(in oklab, #571f17 20%, transparent) 0%, transparent 68%);
+}
+
+/* Theme 29 · ELEVEN'S NOSEBLEED — psychic strain, pale pink on maroon */
+[data-theme="elevens-bleed"] {
+  color-scheme: dark;
+  --neon: #ff9db4;
+  --neon-2: #ffd0d9;
+  --background: #060404;
+  --foreground: #ffd8e0;
+  --card: #15070b;
+  --card-foreground: #ffd8e0;
+  --popover: #15070b;
+  --popover-foreground: #ffd8e0;
+  --primary: #ff9db4;
+  --primary-foreground: #060404;
+  --secondary: #3a0d16;
+  --secondary-foreground: #ffd0d9;
+  --muted: #261014;
+  --muted-foreground: #d598a5;
+  --accent: #5c1826;
+  --accent-foreground: #ffe2e8;
+  --destructive: #ff2c50;
+  --border: #56222e;
+  --input: #1a0a0f;
+  --ring: #ffd0d9;
+  --chart-1: #ff9db4;
+  --chart-2: #ffd0d9;
+  --chart-3: #c4506e;
+  --chart-4: #8ad2b9;
+  --chart-5: #e6d38a;
+  --sidebar: #0b0507;
+  --sidebar-foreground: #ffd8e0;
+  --sidebar-primary: #ff9db4;
+  --sidebar-primary-foreground: #060404;
+  --sidebar-accent: #3a0d16;
+  --sidebar-accent-foreground: #ffd0d9;
+  --sidebar-border: #56222e;
+  --sidebar-ring: #ffd0d9;
+}
+[data-theme="elevens-bleed"] body {
+  --archive-atmosphere: radial-gradient(
+      55% 40% at 50% 100%,
+      color-mix(in oklab, #ff9db4 12%, transparent) 0%,
+      transparent 62%
+    ),
+    radial-gradient(38% 26% at 78% 8%, color-mix(in oklab, #c4506e 12%, transparent) 0%, transparent 66%);
+}
+
+/* Theme 30 · CHRISTMAS LIGHTS — alphabet wall glow, bulb rainbow */
+[data-theme="christmas-lights"] {
+  color-scheme: dark;
+  --neon: #ffe066;
+  --neon-2: #b1a6f5;
+  --background: #0a0d0e;
+  --foreground: #f5efdf;
+  --card: #121617;
+  --card-foreground: #f5efdf;
+  --popover: #121617;
+  --popover-foreground: #f5efdf;
+  --primary: #ffe066;
+  --primary-foreground: #0a0d0e;
+  --secondary: #b1a6f5;
+  --secondary-foreground: #0a0d0e;
+  --muted: #1a2022;
+  --muted-foreground: #b3ae9e;
+  --accent: #5c7fbf;
+  --accent-foreground: #eef4ff;
+  --destructive: #ff5964;
+  --border: #2c3438;
+  --input: #0f1315;
+  --ring: #ffe066;
+  --chart-1: #ffe066;
+  --chart-2: #b1a6f5;
+  --chart-3: #7fd4af;
+  --chart-4: #ff9db4;
+  --chart-5: #6ec7ff;
+  --sidebar: #0d1113;
+  --sidebar-foreground: #f5efdf;
+  --sidebar-primary: #ffe066;
+  --sidebar-primary-foreground: #0a0d0e;
+  --sidebar-accent: #b1a6f5;
+  --sidebar-accent-foreground: #0a0d0e;
+  --sidebar-border: #2c3438;
+  --sidebar-ring: #ffe066;
+}
+[data-theme="christmas-lights"] body {
+  --archive-atmosphere: radial-gradient(
+      60% 40% at 20% 12%,
+      color-mix(in oklab, #ffe066 10%, transparent) 0%,
+      transparent 60%
+    ),
+    radial-gradient(50% 34% at 82% 88%, color-mix(in oklab, #b1a6f5 10%, transparent) 0%, transparent 64%),
+    radial-gradient(30% 22% at 60% 20%, color-mix(in oklab, #7fd4af 8%, transparent) 0%, transparent 70%);
+}
