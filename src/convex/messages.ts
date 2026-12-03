@@ -1,28 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { registerStoredFile } from "./files";
-import { MAX_PAYLOAD_B64, MAX_THUMB_B64 } from "./posts.constants";
-import {
-  PIN_HASH_RE,
-  isQuarantined,
-  requireUser,
-  resolveUserByTag,
-  threadKeyOf,
-} from "./util";
-
-const attachmentArgs = {
-  fileName: v.string(),
-  mime: v.string(),
-  originalSize: v.number(),
-  compressedSize: v.number(),
-  // Convex Storage id — universal cross-device download (see `files.ts`).
-  storageId: v.optional(v.id("_storage")),
-  payload: v.optional(v.string()),
-  thumb: v.optional(v.string()),
-  pinHash: v.optional(v.string()),
-  onDeviceOnly: v.boolean(),
-};
+import { attachmentInput, sanitizeAttachment } from "./attachments";
+import { isQuarantined, requireUser, resolveUserByTag, threadKeyOf } from "./util";
 
 export type Conversation = {
   otherId: Id<"users">;
@@ -42,32 +22,21 @@ export const sendMessage = mutation({
     toTag: v.optional(v.string()),
     groupId: v.optional(v.id("dmGroups")),
     body: v.optional(v.string()),
-    attachment: v.optional(v.object(attachmentArgs)),
+    // Loose on the wire, strict in the database: a malformed or unknown
+    // storage id, a missing optional member or an oversized preview is
+    // normalised or rejected with a readable `ConvexError` here instead of
+    // aborting argument validation with the opaque "Server Error / Called by
+    // client" that used to break file sends in Cerebro.
+    attachment: v.optional(v.object(attachmentInput)),
   },
-  handler: async (ctx, { toTag, groupId, body, attachment }) => {
+  handler: async (ctx, { toTag, groupId, body, attachment: incoming }) => {
     const { userId, user } = await requireUser(ctx);
     if (!user.tag) throw new ConvexError("Claim your @tag first");
-    if (!body?.trim() && !attachment) throw new ConvexError("Nothing to send");
+    if (!body?.trim() && !incoming) throw new ConvexError("Nothing to send");
 
-    if (attachment) {
-      if (attachment.payload && attachment.payload.length > MAX_PAYLOAD_B64) {
-        throw new ConvexError("Attachment exceeds relay cap");
-      }
-      if (attachment.thumb && attachment.thumb.length > MAX_THUMB_B64) {
-        throw new ConvexError("Thumbnail too large");
-      }
-      if (attachment.pinHash && !PIN_HASH_RE.test(attachment.pinHash)) {
-        throw new ConvexError("Invalid PIN hash");
-      }
-
-      // Cross-device guarantee (same as the grid-drop path): the uploaded
-      // storage object gets a `files` registry row at send time, so any
-      // signed-in member or receiving account can resolve the real bytes from
-      // `files:getUrl` — never "never mirrored to cloud storage".
-      if (attachment.storageId) {
-        await registerStoredFile(ctx, attachment.storageId, userId);
-      }
-    }
+    // Registers the uploaded storage object as an app file at send time, so
+    // both participants (and their other devices) can resolve the bytes.
+    const attachment = await sanitizeAttachment(ctx, incoming);
 
     // ── Hellfire thread: member check, no block filtering (ownership and
     // admins manage membership), and every member sees the message.
@@ -113,18 +82,6 @@ export const sendMessage = mutation({
     ]);
     if (blocked[0] || blocked[1]) {
       throw new ConvexError("Messaging unavailable between these accounts");
-    }
-
-    if (attachment) {
-      if (attachment.payload && attachment.payload.length > MAX_PAYLOAD_B64) {
-        throw new ConvexError("Attachment exceeds relay cap");
-      }
-      if (attachment.thumb && attachment.thumb.length > MAX_THUMB_B64) {
-        throw new ConvexError("Thumbnail too large");
-      }
-      if (attachment.pinHash && !PIN_HASH_RE.test(attachment.pinHash)) {
-        throw new ConvexError("Invalid PIN hash");
-      }
     }
 
     return await ctx.db.insert("messages", {

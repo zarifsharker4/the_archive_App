@@ -356,6 +356,34 @@ const schema = defineSchema(
       lastAt: v.number(),
     }).index("by_last_at", ["lastAt"]),
 
+    // Cerebro voice calls — signalling only. The audio is peer-to-peer;
+    // these rows carry the SDP offer/answer and the trickled ICE candidates
+    // that let the two browsers find each other (see `calls.ts`).
+    calls: defineTable({
+      callerId: v.id("users"),
+      callerTag: v.string(),
+      calleeId: v.id("users"),
+      calleeTag: v.string(),
+      // ringing → active → ended, or declined as a terminal outcome.
+      status: v.string(),
+      offerSdp: v.string(),
+      answerSdp: v.optional(v.string()),
+      ice: v.array(
+        v.object({
+          from: v.id("users"),
+          candidate: v.string(),
+          sdpMid: v.optional(v.string()),
+          sdpMLineIndex: v.optional(v.number()),
+        }),
+      ),
+      createdAt: v.number(),
+      answeredAt: v.optional(v.number()),
+      endedAt: v.optional(v.number()),
+      endedBy: v.optional(v.id("users")),
+    })
+      .index("by_callee_status", ["calleeId", "status"])
+      .index("by_caller_status", ["callerId", "status"]),
+
     follows: defineTable({
       followerId: v.id("users"),
       followerTag: v.string(),

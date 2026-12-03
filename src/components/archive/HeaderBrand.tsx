@@ -44,10 +44,10 @@ export function HeaderBrand({
           compact && "hidden sm:flex",
         )}
       >
-        <span className="text-[8px] font-semibold uppercase tracking-[0.32em] text-muted-foreground">
+        <span className="text-[9px] font-semibold uppercase tracking-[0.28em] text-muted-foreground">
           the
         </span>
-        <span className="mt-0.5 truncate text-sm font-black tracking-tight">
+        <span className="mt-0.5 truncate text-lg font-black tracking-tight">
           Archive
         </span>
       </Link>

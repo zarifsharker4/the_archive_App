@@ -62,6 +62,7 @@ import { MusicDock } from "./MusicDock";
 import { AppLogo } from "@/components/AppLogo";
 import { HeaderBrand } from "./HeaderBrand";
 import { NotificationsBell } from "./NotificationsBell";
+import { CallProvider } from "./CallPanel";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
 // Modules listed in `src/lib/module-visibility.ts` are filtered out of every
@@ -227,6 +228,7 @@ function Shell() {
   // Lock 2.0) now covers duress scenarios by replacing the screen with the
   // fake developer view from Settings, and no decoy dashboard survives.
   return (
+    <CallProvider>
     <div className="min-h-dvh bg-background text-foreground">
       {/* Floating / overlay ad banner — zero permanent layout space, hidden
           entirely for Dungeon Master and Co-Owner accounts (server-exempt). */}
@@ -426,9 +428,9 @@ function Shell() {
             offline/mute/lock controls and the Nina shortcut always fit inside
             the header instead of overflowing it. */}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-2 py-3 backdrop-blur-xl sm:px-3">
-          {/* Left-to-right: menu · logo | stacked brand | · Notifications.
-              The exact header order from the remodel spec, with the wordmark
-              hidden below `sm` so a 320px phone still fits. */}
+          {/* Left: menu · logo · the Archive. The brand is always visible (the
+              wordmark is no longer dropped on small phones), so the header
+              reads as one anchored identity instead of a row of stray icons. */}
           <div className="flex min-w-0 items-center gap-1.5">
             <Button
               variant="ghost"
@@ -441,48 +443,32 @@ function Shell() {
             >
               <Menu className="size-5" />
             </Button>
-            <HeaderBrand compact logoClassName="size-7 rounded-lg" />
-            <NotificationsBell />
+            <HeaderBrand logoClassName="size-7 rounded-lg" />
           </div>
-          {/* Music bubble: centred in the sticky header so it never sits over
-              page content and never disappears when navigating. */}
-          <div className="flex min-w-0 flex-1 justify-center px-1">
-            <MusicDock />
-          </div>
+          {/* Right, anchored: music · status · Notifications (never moved to
+              the left) · the short Nina Project button · account. */}
           <div className="flex shrink-0 items-center gap-0.5">
+            <MusicDock />
             <span className="hidden sm:inline-flex">
               <OfflineBadge pending={pending} online={online} />
               <AmbientMuteButton />
             </span>
-            {/* Cerebro is 1:1 chat / DMs; Hellfire remains the group chat. */}
+            <NotificationsBell />
             <Button
               variant="ghost"
-              size="icon"
+              size="sm"
               asChild
-              className="relative size-8"
-              aria-label="Cerebro"
+              className="h-8 gap-1 px-1.5 text-[11px] font-semibold text-muted-foreground hover:text-primary"
+              title="Nina Project"
             >
-              <Link to="/dashboard/messages">
-                <MessageSquare className="size-4" />
-                {unread > 0 && (
-                  <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-[var(--neon-2)]" />
-                )}
-              </Link>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              asChild
-              className="size-8"
-              aria-label="Nina Project"
-            >
-              <Link to="/dashboard/nina">
+              <Link to="/dashboard/nina" aria-label="Nina Project">
                 <Ghost className="size-4" />
+                Nina
               </Link>
             </Button>
-            {/* Settings deliberately has no header icon: it is the fifth tab
-                of the bottom bar below, so the header stays uncluttered. */}
-            {/* Account drawer: its bottom-bar tab was replaced by the five
+            {/* Settings deliberately has no header icon: it is the last tab of
+                the bottom bar, so the header stays uncluttered. */}
+            {/* Account drawer: its bottom-bar tab was replaced by the six
                 required tabs, so it lives here instead. */}
             <Button
               variant="ghost"
@@ -508,12 +494,13 @@ function Shell() {
         {/* Mobile bottom nav — part of the shell on every dashboard screen, in
             every state (signed in, guest, deep link). */}
         <nav
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
           aria-label="Mobile primary"
         >
-          {/* Exactly five tabs, left to right: Feed · The Grid · AI Hub ·
-              Workspace · Settings. Cerebro, Nina, Create and Account moved to
-              the header so this bar can hold the five required destinations. */}
+          {/* Exactly six tabs, left to right: The Feed · Cerebro · The Grid ·
+              AI Hub · Workspace · Settings. Cerebro is the second target and
+              keeps its full label, so the messaging section is unmistakable
+              instead of hiding behind an icon or a different name. */}
           <Link
             to="/dashboard/feed"
             aria-label="The Feed"
@@ -529,6 +516,32 @@ function Shell() {
           >
             <Droplets className="size-5 shrink-0" aria-hidden />
             <span className="w-full truncate">The Feed</span>
+          </Link>
+
+          <Link
+            to="/dashboard/messages"
+            aria-label="Cerebro"
+            aria-current={
+              location.pathname.startsWith("/dashboard/messages")
+                ? "page"
+                : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/messages")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <span className="relative">
+              <MessageSquare className="size-5 shrink-0" aria-hidden />
+              {unread > 0 && (
+                <span className="absolute -top-1 -right-1.5 grid min-w-3.5 place-items-center rounded-full bg-[var(--neon-2)] px-1 font-mono text-[8px] font-bold text-background">
+                  {unread > 9 ? "9+" : unread}
+                </span>
+              )}
+            </span>
+            <span className="w-full truncate">Cerebro</span>
           </Link>
 
           <Link
@@ -626,6 +639,7 @@ function Shell() {
           content, so the control survives every navigation and is always at
           the top of the screen. */}
     </div>
+    </CallProvider>
   );
 }
 

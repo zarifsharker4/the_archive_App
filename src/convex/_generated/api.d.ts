@@ -28,6 +28,7 @@ import type * as auth_firebaseAuth from "../auth/firebaseAuth.js";
 import type * as auth_masterHandoff from "../auth/masterHandoff.js";
 import type * as authTag from "../authTag.js";
 import type * as branding from "../branding.js";
+import type * as calls from "../calls.js";
 import type * as cerebroImages from "../cerebroImages.js";
 import type * as cerebroTemplates from "../cerebroTemplates.js";
 import type * as chat from "../chat.js";
@@ -116,6 +117,7 @@ declare const fullApi: ApiFromModules<{
   "auth/masterHandoff": typeof auth_masterHandoff;
   authTag: typeof authTag;
   branding: typeof branding;
+  calls: typeof calls;
   cerebroImages: typeof cerebroImages;
   cerebroTemplates: typeof cerebroTemplates;
   chat: typeof chat;
