@@ -21,7 +21,10 @@ import {
   type AdSlotId,
 } from "@/lib/adManager";
 import { readAdEnv } from "@/lib/platform";
+import { useAuth } from "@/hooks/use-auth";
+import { getAccount, spendAdSkipTokens } from "@/lib/economy";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 
 /**
  * Ad rendering for the four placements.
@@ -396,8 +399,8 @@ export function useTimedAdGate(
   const preview = options?.preview ?? globalPreview;
   const begin = useMutation(api.monetization.beginAd);
   const spendSkip = useMutation(api.monetization.spendAdSkip);
-  const skipWithTokens = useMutation(api.economy.skipAdWithTokens);
-  const wallet = useQuery(api.economy.wallet);
+  const { user } = useAuth();
+  const tokenTag = user?.tag ?? null;
   const status = useQuery(api.monetization.planStatus);
   const { config } = useAdSource();
   const [gate, setGate] = useState<GateState | null>(null);
@@ -420,7 +423,7 @@ export function useTimedAdGate(
           plan: result.plan,
           skipsRemaining: result.skipsRemaining ?? 0,
           timerSeconds: result.timerSeconds ?? AD_TIMER_SECONDS,
-          tokens: wallet?.adTokens ?? 0,
+          tokens: getAccount(tokenTag).adTokens,
         });
       });
     } catch {
@@ -451,14 +454,11 @@ export function useTimedAdGate(
 
   // Standard accounts can spend two Ad Tokens for an instant skip. Pro/Ultra
   // have unlimited skips, so the token path is never needed for them.
-  const skipTokens = useCallback(async () => {
-    try {
-      const result = await skipWithTokens();
-      if (result.ok) finish(true);
-    } catch {
-      /* keep the countdown running */
-    }
-  }, [finish, skipWithTokens]);
+  const skipTokens = useCallback(() => {
+    const result = spendAdSkipTokens(tokenTag);
+    if (result.ok) finish(true);
+    else toast.error(result.reason ?? "Not enough Ad Tokens.");
+  }, [finish, tokenTag]);
 
   const overlay =
     gate && config ? (
@@ -483,8 +483,8 @@ export function FloatingAdBanner() {
   const status = useQuery(api.monetization.planStatus);
   const begin = useMutation(api.monetization.beginAd);
   const spendSkip = useMutation(api.monetization.spendAdSkip);
-  const skipWithTokens = useMutation(api.economy.skipAdWithTokens);
-  const wallet = useQuery(api.economy.wallet);
+  const { user: bannerUser } = useAuth();
+  const bannerTag = bannerUser?.tag ?? null;
   const { config } = useAdSource();
   const [visible, setVisible] = useState(false);
   const [remaining, setRemaining] = useState(AD_TIMER_SECONDS);
@@ -569,16 +569,13 @@ export function FloatingAdBanner() {
               <X className="size-3.5" />
             </button>
           )}
-          {(wallet?.adTokens ?? 0) >= 2 && remaining > 0 ? (
+          {getAccount(bannerTag).adTokens >= 2 && remaining > 0 ? (
             <button
               type="button"
-              onClick={async () => {
-                try {
-                  const result = await skipWithTokens();
-                  if (result.ok) setVisible(false);
-                } catch {
-                  /* keep the banner */
-                }
+              onClick={() => {
+                const result = spendAdSkipTokens(bannerTag);
+                if (result.ok) setVisible(false);
+                else toast.error(result.reason ?? "Not enough Ad Tokens.");
               }}
               className="ml-auto cursor-pointer rounded-full border border-emerald-400/50 bg-emerald-400/10 px-2 py-0.5 font-mono text-[9px] font-semibold text-emerald-300"
             >

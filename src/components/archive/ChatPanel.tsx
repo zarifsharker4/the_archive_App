@@ -28,6 +28,7 @@ import {
   Download,
   EllipsisVertical,
   Ghost,
+  Gift,
   Loader2,
   Lock,
   LockOpen,
@@ -50,6 +51,7 @@ import { useComposer } from "./composer-context";
 import { HellfireSettings } from "./HellfireSettings";
 import { MorseTranslator } from "./MorseConverter";
 import { GrammarFixerButton, GrammarFixerDialog } from "./GrammarFixer";
+import { MysteryBoxPanel } from "./MysteryBox";
 
 type Message = Doc<"messages">;
 
@@ -831,6 +833,7 @@ function ThreadView({
   const [sending, setSending] = useState(false);
   const [morseOpen, setMorseOpen] = useState(false);
   const [fixerOpen, setFixerOpen] = useState(false);
+  const [boxOpen, setBoxOpen] = useState(false);
   const [showJump, setShowJump] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -1105,62 +1108,92 @@ function ThreadView({
         )}
       </div>
 
+      {/* Cerebro Mystery Box — a 100-coin 50/50 gift, 1:1 threads only. */}
+      {boxOpen && !isGroup && (
+        <MysteryBoxPanel toTag={thread.tag} onClose={() => setBoxOpen(false)} />
+      )}
+
       {/* ── Composer ────────────────────────────────────────────────── */}
-      <div className="border-t border-border/70 bg-background/70 p-2.5">
-        <div className="flex items-end gap-1.5">
-          <div className="relative min-w-0 flex-1">
-            <textarea
-              ref={textareaRef}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey) return;
-                if (event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                void send();
-              }}
-              placeholder={`Message ${roomName}`}
-              aria-label={`Message ${roomName}`}
-              rows={1}
-              maxLength={4000}
-              className="block max-h-36 w-full resize-none rounded-xl border border-border bg-muted/30 px-3 py-2.5 pr-14 text-sm leading-5 outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus:bg-background"
-            />
-            {text.length > 3500 && (
-              <span className="pointer-events-none absolute bottom-1 right-2 font-mono text-[9px] text-muted-foreground">
-                {text.length}/4000
-              </span>
-            )}
-          </div>
-          <Button
-            size="icon"
-            variant="outline"
-            className="size-9 shrink-0"
-            onClick={quickMorse}
-            aria-label="Convert the draft to or from Morse code"
-            title="Convert draft ↔ Morse"
-          >
-            <Radio className="size-4" />
-          </Button>
-          <GrammarFixerButton
-            onOpen={() => setFixerOpen(true)}
-            disabled={!text.trim()}
+      <div className="shrink-0 border-t border-border/70 bg-background/70 p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+        <div className="relative w-full">
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey) return;
+              if (event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              void send();
+            }}
+            placeholder={`Message ${roomName}`}
+            aria-label={`Message ${roomName}`}
+            rows={1}
+            maxLength={4000}
+            className="block max-h-36 w-full resize-none rounded-xl border border-border bg-muted/30 px-3 py-2.5 pr-14 text-sm leading-5 outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus:bg-background"
           />
-          <Button
-            size="icon"
-            variant="outline"
-            className="size-9 shrink-0"
-            onClick={() =>
-              openComposer(
-                thread.kind === "group"
-                  ? { dmGroupId: thread.groupId }
-                  : { dmTag: thread.tag },
-              )
-            }
-            aria-label="Attach a drop"
-            title="Attach a drop"
-          >
-            <Paperclip className="size-4" />
-          </Button>
+          {text.length > 3500 && (
+            <span className="pointer-events-none absolute bottom-1 right-2 font-mono text-[9px] text-muted-foreground">
+              {text.length}/4000
+            </span>
+          )}
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <p className="min-w-0 flex-1 font-mono text-[9px] text-muted-foreground">
+            Enter sends · Shift+Enter adds a line · the wand fixes grammar and tone
+          </p>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-9 shrink-0"
+                aria-label="More composer actions"
+                title="More actions"
+              >
+                <EllipsisVertical className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem
+                onClick={quickMorse}
+                className="gap-2"
+              >
+                <Radio className="size-4" />
+                Morse convert
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => setFixerOpen(true)}
+                disabled={!text.trim()}
+                className="gap-2"
+              >
+                <Sparkles className="size-4" />
+                Fix grammar & tone
+              </DropdownMenuItem>
+              {!isGroup && (
+                <DropdownMenuItem
+                  onClick={() => setBoxOpen((open) => !open)}
+                  className="gap-2"
+                >
+                  <Gift className="size-4" />
+                  Mystery Box · 100 coins
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onClick={() =>
+                  openComposer(
+                    thread.kind === "group"
+                      ? { dmGroupId: thread.groupId }
+                      : { dmTag: thread.tag },
+                  )
+                }
+                className="gap-2"
+              >
+                <Paperclip className="size-4" />
+                Attach a drop
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             size="icon"
             className="size-9 shrink-0"
@@ -1175,9 +1208,6 @@ function ThreadView({
             )}
           </Button>
         </div>
-        <p className="mt-1 px-1 font-mono text-[9px] text-muted-foreground">
-          Enter sends · Shift+Enter adds a line · the wand fixes grammar and tone
-        </p>
       </div>
 
       {/* Only rendered when opened — the translator is never part of the feed. */}

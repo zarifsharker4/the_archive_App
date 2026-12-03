@@ -155,8 +155,8 @@ const WorkspaceHubPage = lazy(() =>
 );
 // Archive Coins hub — reached from its dedicated button in The Grid.
 const CoinsHubPage = lazy(() =>
-  import("./components/archive/CoinsHub.tsx").then((m) => ({
-    default: m.CoinsHub,
+  import("./components/archive/CoinsPanel.tsx").then((m) => ({
+    default: m.CoinsPanel,
   })),
 );
 // Send Gifts — bread/roti, banana/কলা and messages, from The Grid.

@@ -3,6 +3,7 @@ import { api } from "@/convex/_generated/api";
 import {
   ArrowUpRight,
   ChevronRight,
+  Coins,
   Crown,
   Link2,
   Monitor,
@@ -10,6 +11,7 @@ import {
   Palette,
   Plus,
   Repeat,
+  RotateCcw,
   Shield,
   Sparkles,
   Timer,
@@ -17,7 +19,7 @@ import {
   Type,
   Users,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
@@ -29,11 +31,20 @@ import { isModuleHidden } from "@/lib/module-visibility";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
 import { SignInCredentials } from "@/components/archive/SignInCredentials";
 import { PlanPerksCard } from "@/components/archive/PlanPerks";
-import { ResetActiveUiCard, UiSwitcher } from "@/components/archive/UiStudio";
-import { StreakCard } from "@/components/archive/StreakCard";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
-import { THEMES } from "@/lib/themes";
+import { THEMES, themeMeta } from "@/lib/themes";
+import {
+  EXPERIENCES,
+  getActiveExperience,
+  resetExperienceToDefault,
+  subscribeExperience,
+} from "@/lib/experiences";
+import { getExperienceAudio } from "@/lib/experience-audio";
+import { useTheme } from "@/lib/theme-provider";
+import { useCoins } from "@/hooks/use-coins";
+import { TIER_LABEL as COIN_TIER_LABEL, dayKey } from "@/lib/economy";
+import { StreakPanel } from "@/components/archive/StreakPanel";
 import { RoleBadge, SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
@@ -147,6 +158,7 @@ export function SettingsHub() {
   const [mode, setMode] = useState<TierMode>(readStoredMode);
   const [notice, setNotice] = useState<string | null>(null);
   const now = useClock();
+  const { balance: archiveCoins, tier: archiveCoinTier, account: archiveCoinAccount } = useCoins();
   const syncedRef = useRef(false);
   const wasPremiumRef = useRef(false);
 
@@ -252,6 +264,17 @@ export function SettingsHub() {
           <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-widest">
             {tierLabel}
           </span>
+          {/* Live Archive Coins balance, visible at the top of Settings. */}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-primary">
+            <Coins className="size-3" />
+            {archiveCoins.toLocaleString()} coins
+          </span>
+          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-widest text-muted-foreground">
+            {COIN_TIER_LABEL[archiveCoinTier]} tier
+          </span>
+          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-widest text-muted-foreground">
+            {archiveCoinAccount.streakDays}d streak
+          </span>
         </div>
         <p className="mt-1 text-[11px] text-muted-foreground">
           personal preferences ·{" "}
@@ -263,7 +286,32 @@ export function SettingsHub() {
         <p className="mt-1 font-mono text-[10px] text-muted-foreground/70">
           build {__BUILD_STAMP__}
         </p>
+        {/* Live Archive Coins balance — always visible at the top of Settings. */}
+        <p className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 font-mono text-[11px] font-bold text-primary">
+          <Coins className="size-3.5" />
+                      {Number.isFinite(archiveCoins) ? archiveCoins.toLocaleString() : "∞"} Archive Coins
+          <span className="font-normal text-muted-foreground">·</span>
+          <span className="font-normal text-muted-foreground">
+            {COIN_TIER_LABEL[archiveCoinTier]} tier
+          </span>
+          <span className="font-normal text-muted-foreground">·</span>
+          <span className="font-normal text-muted-foreground">
+            {archiveCoinAccount.streakDays}d streak
+          </span>
+          <span className="font-normal text-muted-foreground">·</span>
+          <span className="font-normal text-muted-foreground">
+            daily {archiveCoinAccount.lastDailyClaim === dayKey() ? "claimed" : "available"}
+          </span>
+        </p>
       </header>
+
+      {/* Reset to Default — only while one of the ten specialised UIs is
+          active. Restores that UI's dedicated theme and its default background
+          music in one tap. */}
+      <ResetToDefaultCard />
+
+      {/* Archive Coins, the daily login grant and the 30-day streak gift. */}
+      <StreakPanel />
 
       {/* ── Settings hub — exactly four vertically stacked sections, in this
           order: Themes → Music → UI → Scaling Presets. Each button jumps to
@@ -294,14 +342,6 @@ export function SettingsHub() {
           );
         })}
       </section>
-
-      {/* The active UI's dedicated default lives behind this reset: it restores
-          the palette AND the background-music assignment for that one UI, and
-          never touches the other nine or the app-wide Settings theme. */}
-      <ResetActiveUiCard />
-
-      {/* Settings → Streak: daily-login coins and the 30-day monthly gift. */}
-      <StreakCard />
 
       {/* Email sign-in credentials — the PIN and Secret Word that let this
           account sign in without Google or GitHub. Editable at any time. */}
@@ -384,10 +424,6 @@ export function SettingsHub() {
           Connect Card placeholder and the link-only invitation note. */}
       <PlanPerksCard />
 
-      {/* The 10 experience UIs, grouped into their five sections, with each
-          UI's dedicated default theme and its own background music. */}
-      <UiSwitcher />
-
       {mode === "standard" ? (
         <AccountSwitcher currentId={me?.ownerId} currentTag={me?.tag} />
       ) : (
@@ -420,6 +456,54 @@ export function SettingsHub() {
       {/* Section 3 — co-owner quarantine wipe (Master + Secondary Owners) */}
       <CoOwnerWipePanel />
     </div>
+  );
+}
+
+/**
+ * Contextual "Reset to Default" card.
+ *
+ * Rendered only when a specialised UI is active. It restores that UI's
+ * dedicated default theme (dropping any normal-theme override) and returns its
+ * background music to the default assignment.
+ */
+function ResetToDefaultCard() {
+  const { setTheme } = useTheme();
+  const active = useSyncExternalStore(
+    subscribeExperience,
+    getActiveExperience,
+    () => null,
+  );
+  const def = EXPERIENCES.find((experience) => experience.id === active);
+  if (!def) return null;
+  const meta = themeMeta(def.theme);
+
+  return (
+    <section className="glass rounded-2xl border-primary/40 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <RotateCcw className="size-4 text-primary" />
+        Reset to Default
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        <span className="font-semibold text-foreground">{def.name}</span> is the
+        active UI. Reset it to restore its dedicated theme (
+        <span className="font-mono text-[11px]">{meta.label}</span>) and its
+        default background music.
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          const restored = resetExperienceToDefault(def.id);
+          if (!restored) return;
+          setTheme(restored.theme);
+          void getExperienceAudio().revertToDefault(restored.id);
+          toast.success(`${restored.name} restored to its default theme`);
+        }}
+        className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+      >
+        <RotateCcw className="size-3.5" />
+        Reset {def.name} to default
+      </button>
+    </section>
   );
 }
 

@@ -9,6 +9,9 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { coinTierOf } from "@/hooks/use-coins";
+import { useAuth } from "@/hooks/use-auth";
+import { NOTEPAD_PRICE, chargeNoteSave, TIER_LABEL } from "@/lib/economy";
 import { timeAgo } from "@/lib/format";
 
 /**
@@ -25,6 +28,9 @@ import { timeAgo } from "@/lib/format";
  */
 
 export function NotesEngine() {
+  const { user } = useAuth();
+  const tier = coinTierOf(user);
+  const notePrice = NOTEPAD_PRICE[tier];
   const notes = useQuery(api.notes.listBurnNotes);
   const create = useMutation(api.notes.createBurnNote);
   const read = useMutation(api.notes.readBurnNote);
@@ -87,6 +93,9 @@ export function NotesEngine() {
             />
             Burn on first read
           </label>
+          <span className="font-mono text-[10px] text-muted-foreground">
+            save cost {notePrice} coins · {TIER_LABEL[tier]}
+          </span>
           <label className="flex items-center gap-2 text-xs font-semibold">
             <Timer className="size-3.5 text-muted-foreground" />
             Expire after
@@ -108,6 +117,11 @@ export function NotesEngine() {
             onClick={async () => {
               setBusy(true);
               try {
+                const charge = chargeNoteSave(user?.tag, tier);
+                if (!charge.ok) {
+                  toast.error(charge.reason ?? "Not enough Archive Coins");
+                  return;
+                }
                 await create({ title, body, burnOnRead, expiresInHours: hours });
                 setTitle("");
                 setBody("");

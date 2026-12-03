@@ -63,8 +63,6 @@ import { VecnaWidget } from "./VecnaWidget";
 import { AppLogo } from "@/components/AppLogo";
 import { HeaderBrand } from "./HeaderBrand";
 import { NotificationsBell } from "./NotificationsBell";
-import { useUiExperienceRuntime } from "./UiExperience";
-import { useEconomy } from "@/hooks/use-economy";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
 // Modules listed in `src/lib/module-visibility.ts` are filtered out of every
@@ -210,14 +208,6 @@ function Shell() {
   const chatMatch = location.pathname.match(/^\/dashboard\/messages\/(.+)$/);
   const chatTag = chatMatch ? decodeURIComponent(chatMatch[1]) : null;
   const isChatDeepLink = chatMatch !== null;
-
-  // The 10 experience UIs: applies the active UI's dedicated palette and its
-  // background track, and records Settings theme picks as per-UI overrides.
-  useUiExperienceRuntime();
-  // Archive Coins: claim the once-per-day login reward as soon as the shell
-  // mounts. The mutation is idempotent per UTC day, so a remount never
-  // double-credits.
-  useEconomy();
 
   // Cloud music masters: subscribe once for the whole shell so the catalogue's
   // module-level URL registry is populated before the ambient bed starts. The

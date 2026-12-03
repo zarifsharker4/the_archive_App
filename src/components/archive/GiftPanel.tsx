@@ -33,9 +33,9 @@ export function GiftPanel() {
   const [gift, setGift] = useState<string>("bread");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const send = useMutation(api.economy.sendGift);
-  const inbox = useQuery(api.economy.giftsInbox);
-  const sent = useQuery(api.economy.giftsSent);
+  const send = useMutation(api.gifts.sendGift);
+  const inbox = useQuery(api.gifts.giftsInbox);
+  const sent = useQuery(api.gifts.giftsSent);
 
   const submit = async () => {
     if (!tag.trim()) {

@@ -2,6 +2,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAiStream } from "@/hooks/use-ai-stream";
 import { useAuth } from "@/hooks/use-auth";
+import { coinTierOf } from "@/hooks/use-coins";
+import { chargeDailyFeature } from "@/lib/economy";
 import { entitlementOf } from "@/lib/entitlements";
 import { useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -265,6 +267,7 @@ const HARRINGTON_TABS: {
 
 function HarringtonWorkspace() {
   const stream = useAiStream();
+  const { user } = useAuth();
   // Sector pipeline actions — each tier is its own action so the UI can track
   // real, honest stage progress between calls.
   const planBuild = useAction(api.harringtonAgents.planBuild);
@@ -727,6 +730,19 @@ function HarringtonWorkspace() {
   const send = async () => {
     const raw = input.trim();
     if (!raw || busy) return;
+
+    // Harrington AI is a premium module: the Standard tier pays its daily fee
+    // once per local day, Pro / Ultra / Ultra Pro run without that charge.
+    const charge = chargeDailyFeature(user?.tag, "harrington", coinTierOf(user));
+    if (!charge.ok) {
+      toast.error(charge.reason ?? "Not enough Archive Coins");
+      return;
+    }
+    if (charge.charged > 0) {
+      toast.info(`Harrington AI · −${charge.charged} Archive Coins today`, {
+        description: `Balance ${charge.balance} · unlimited for the rest of the day`,
+      });
+    }
 
     // A pasted PAT is accepted straight from the chat: it is stored on this
     // device and stripped from the transcript so the secret is never persisted

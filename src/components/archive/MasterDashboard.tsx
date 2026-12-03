@@ -15,8 +15,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { DungeonCoinControls } from "@/components/archive/DungeonCoinControls";
-import { UiMusicManager } from "@/components/archive/UiStudio";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { getFxEngine } from "@/lib/audio-fx";
@@ -37,6 +35,10 @@ import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
+import {
+  DungeonMasterCoinsCard,
+  MasterMusicCard,
+} from "@/components/archive/MasterEconomy";
 
 /**
  * Dungeon Master Dashboard (Section 3) — the bundle of Hellfire controls,
@@ -173,15 +175,11 @@ export function MasterDashboard() {
         </div>
       </section>
 
-      {/* Archive Coins: unlimited Master balance, grant/deduct with an audit log. */}
-      <DungeonCoinControls />
-
-      {/* Per-UI background music for all ten interfaces. */}
-      <UiMusicManager />
-
       <MasterControlsAdStudio />
       <MasterMemberAdmin />
       <ThemeCustomizer />
+      <MasterMusicCard />
+      <DungeonMasterCoinsCard />
       <MasterKeySection />
       <VecnaControlCard />
       <LogoManager />
