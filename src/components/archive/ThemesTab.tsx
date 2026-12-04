@@ -6,7 +6,6 @@ import {
   Music4,
   Palette,
   RotateCcw,
-  Sun,
   Type,
   Volume2,
   VolumeX,
@@ -28,7 +27,6 @@ import {
   isRealmAmbienceEnabled,
   isUpsideDown,
   setRealmAmbienceEnabled,
-  setUpsideDown,
   subscribeRealmAmbience,
   subscribeUpsideDown,
 } from "@/lib/realm";
@@ -119,11 +117,11 @@ export function ThemesTab() {
       icon: Ghost,
       title: "UI",
       blurb:
-        "Ten specialised UIs in five sections, each with its own dedicated default theme — plus the Right Side Up / Upside Down projection switch.",
+        "Exactly ten UIs in five sections — the authoritative Right Side Up and Upside Down plus eight themed projections, each with its own default theme.",
       node: (
         <div className="space-y-5">
           <ExperienceGallery />
-          <InterfaceProjection />
+          <UpsideDownAmbience />
         </div>
       ),
     },
@@ -249,21 +247,20 @@ function SectionHeading({
 }
 
 /**
- * Dual-UI System selector.
+ * Upside Down ambience.
  *
- * Offers the two interface projections: the default "Right Side Up" UI and the
- * experimental "Upside Down" alternative. Choosing a projection switches
- * instantly, with no reload: in the Upside Down, drifting spores and a
- * crimson-vignette dim cover the screen, and the screen stays completely clean
- * while the mode is active. This selector is the only way back out. A fresh
- * entry always lands Right Side Up — the choice never outlives the session.
+ * The UI list above is the single place a UI is chosen: exactly ten entries,
+ * with **Right Side Up** and **Upside Down** as the authoritative pair. This
+ * block therefore no longer repeats those two names as a second selector — the
+ * old two-card "Dual-UI System" sat beside the ten and made the list read as
+ * "2 vs 10" with duplicate Right Side Up / Upside Down entries.
  *
- * The eerie background bed (radio static, whispers, vinyl crackle) has its own
- * switch directly below the two projection cards. It is offable independently
- * of the visuals, so the user can keep their own music playing while the
- * Upside Down styling stays on.
+ * What remains here is a preference, not a UI: the Upside Down's optional eerie
+ * sound bed (radio static, whispers, vinyl crackle). Turning it off silences
+ * that bed and hands the speakers back to the user's own music while the
+ * visuals stay exactly as they are.
  */
-function InterfaceProjection() {
+function UpsideDownAmbience() {
   const upsideDown = useSyncExternalStore(
     subscribeUpsideDown,
     isUpsideDown,
@@ -274,17 +271,6 @@ function InterfaceProjection() {
     isRealmAmbienceEnabled,
     () => true,
   );
-
-  const pick = (next: boolean) => {
-    if (next === upsideDown) return;
-    setUpsideDown(next);
-    getFxEngine().play(next ? "danger" : "switch");
-    toast.success(
-      next
-        ? "Entered the Upside Down — leave again from this selector."
-        : "Back on the Right Side Up.",
-    );
-  };
 
   const toggleAmbience = () => {
     const next = !ambienceOn;
@@ -299,39 +285,22 @@ function InterfaceProjection() {
 
   return (
     <section
-      aria-label="Interface projection"
+      aria-label="Upside Down ambience"
       className="glass rounded-2xl p-4 sm:p-5"
     >
-      <div className="mb-1 flex items-center gap-2">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
         <Ghost className="size-4 text-[var(--neon-2)]" />
-        <h2 className="text-base font-semibold">Dual-UI System</h2>
+        <h2 className="text-base font-semibold">Upside Down ambience</h2>
+        <span className="rounded-full border border-border px-2 py-0.5 font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+          {upsideDown ? "Upside Down active" : "Right Side Up active"}
+        </span>
       </div>
-      <p className="mb-3 text-xs text-muted-foreground">
-        Two projections of the same app. The Upside Down adds drifting spores, a
-        crimson vignette and an optional eerie ambience bed (radio static,
-        whispers, vinyl crackle) that can be switched off below. The screen stays
-        completely clean while it is active, and the projection never carries
-        over to the next session.
+      <p className="mb-3 text-xs leading-5 text-muted-foreground">
+        Ten UIs are listed above — the authoritative <span className="font-semibold text-foreground">Right Side Up</span> and{" "}
+        <span className="font-semibold text-foreground">Upside Down</span>, plus eight themed projections. Pick one there. This switch only
+        controls the eerie bed that plays under the Upside Down; it never changes
+        which UI is selected.
       </p>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        <ProjectionCard
-          active={!upsideDown}
-          onClick={() => pick(false)}
-          icon={Sun}
-          title="Right Side Up"
-          blurb="The default retro-terminal UI. Standard themes and background music."
-          accent="cyan"
-        />
-        <ProjectionCard
-          active={upsideDown}
-          onClick={() => pick(true)}
-          icon={Ghost}
-          title="Upside Down"
-          blurb="Experimental: eerie ambience, spores, crimson vignette, glitchy shifts."
-          accent="crimson"
-        />
-      </div>
 
       {/* Dedicated, independent audio switch. Turning it off silences the
           default radio-static bed completely and hands the speakers back to
@@ -376,66 +345,7 @@ function InterfaceProjection() {
         </button>
       </div>
 
-      <motion.p
-        key={upsideDown ? "ud" : "rsu"}
-        initial={{ opacity: 0, y: 4 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-        className="mt-3 rounded-xl border border-border bg-background/60 px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
-      >
-        Active projection: {upsideDown ? "Upside Down" : "Right Side Up"}
-      </motion.p>
     </section>
-  );
-}
-
-function ProjectionCard({
-  active,
-  onClick,
-  icon: Icon,
-  title,
-  blurb,
-  accent,
-}: {
-  active: boolean;
-  onClick: () => void;
-  icon: typeof Ghost;
-  title: string;
-  blurb: string;
-  accent: "cyan" | "crimson";
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "flex cursor-pointer items-start gap-3 rounded-2xl border p-4 text-left transition-all",
-        active
-          ? "border-primary/70 bg-primary/10"
-          : "border-border bg-card/50 hover:border-primary/40",
-      )}
-    >
-      <span
-        className={cn(
-          "mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border",
-          accent === "cyan"
-            ? "border-primary/40 bg-primary/10 text-primary"
-            : "border-rose-500/50 bg-rose-500/10 text-rose-400",
-        )}
-      >
-        <Icon className="size-4" />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold">{title}</span>
-        <span className="mt-0.5 block text-xs text-muted-foreground">{blurb}</span>
-      </span>
-      {active && (
-        <span className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-          <Check className="size-3.5" />
-        </span>
-      )}
-    </button>
   );
 }
 

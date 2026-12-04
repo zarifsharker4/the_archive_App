@@ -32,6 +32,8 @@ export const ACCOUNTS_REGISTRY_KEY = "archive.accounts";
 const REGISTRY_KEY = ACCOUNTS_REGISTRY_KEY;
 const JWT_PREFIX = "__convexAuthJWT_";
 const REFRESH_PREFIX = "__convexAuthRefreshToken_";
+/** Shared prefix of every key `@convex-dev/auth` writes (JWT, refresh, verifier). */
+const CONVEX_AUTH_KEY_PREFIX = "__convexAuth";
 
 /**
  * sessionStorage key recording a switch that is about to reload the page.
@@ -550,6 +552,40 @@ export function forgetAccount(id: string): void {
     localStorage.removeItem(keys.jwtKey);
     localStorage.removeItem(keys.refreshKey);
   }
+}
+
+/**
+ * Sign out of **every** saved account on this device.
+ *
+ * Used by the full-screen Accounts view's "Log Out from All Accounts": it drops
+ * the live Convex Auth token pair, any other deployment's token pair, every
+ * snapshotted session inside the registry, and the registry itself — so no slot
+ * can silently resume on the next load. Local vaults, chats and drops stay.
+ *
+ * Returns how many account slots were removed.
+ */
+export function signOutEveryAccount(): number {
+  const count = readRegistry().length;
+  if (typeof localStorage !== "undefined") {
+    try {
+      const stale: string[] = [];
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(CONVEX_AUTH_KEY_PREFIX)) stale.push(key);
+      }
+      for (const key of stale) localStorage.removeItem(key);
+    } catch {
+      /* private mode */
+    }
+  }
+  try {
+    sessionStorage.removeItem("archive.guest.doc");
+    sessionStorage.removeItem("archive.guest.entrance");
+  } catch {
+    /* private mode */
+  }
+  writeRegistry([]);
+  return count;
 }
 
 /** Purge every local snapshot, token key and registry row for one account. */

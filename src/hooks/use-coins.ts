@@ -52,10 +52,7 @@ export function useCoins(): CoinState {
     const result = claimDailyLogin(tag);
     if (!result.claimed) return;
     toast.success(`+${result.amount} Archive Coins — daily login`, {
-      description:
-        result.streakGift > 0
-          ? `${result.streakDays}-day streak · +${result.streakGift} bonus coins`
-          : `Streak day ${result.streakDays} · ${result.nextGiftIn} to the next 30-day gift`,
+      description: `Streak day ${result.streakDays} · 50 coins a day, no monthly bonus`,
     });
   }, [tag]);
 

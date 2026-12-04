@@ -3,7 +3,6 @@ import { api } from "@/convex/_generated/api";
 import {
   ArrowUpRight,
   ChevronRight,
-  Coins,
   Crown,
   Link2,
   Monitor,
@@ -42,9 +41,7 @@ import {
 } from "@/lib/experiences";
 import { getExperienceAudio } from "@/lib/experience-audio";
 import { useTheme } from "@/lib/theme-provider";
-import { useCoins } from "@/hooks/use-coins";
-import { TIER_LABEL as COIN_TIER_LABEL, dayKey } from "@/lib/economy";
-import { StreakPanel } from "@/components/archive/StreakPanel";
+
 import { RoleBadge, SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
@@ -158,7 +155,6 @@ export function SettingsHub() {
   const [mode, setMode] = useState<TierMode>(readStoredMode);
   const [notice, setNotice] = useState<string | null>(null);
   const now = useClock();
-  const { balance: archiveCoins, tier: archiveCoinTier, account: archiveCoinAccount } = useCoins();
   const syncedRef = useRef(false);
   const wasPremiumRef = useRef(false);
 
@@ -264,17 +260,6 @@ export function SettingsHub() {
           <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-widest">
             {tierLabel}
           </span>
-          {/* Live Archive Coins balance, visible at the top of Settings. */}
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] font-bold text-primary">
-            <Coins className="size-3" />
-            {archiveCoins.toLocaleString()} coins
-          </span>
-          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-widest text-muted-foreground">
-            {COIN_TIER_LABEL[archiveCoinTier]} tier
-          </span>
-          <span className="rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-widest text-muted-foreground">
-            {archiveCoinAccount.streakDays}d streak
-          </span>
         </div>
         <p className="mt-1 text-[11px] text-muted-foreground">
           personal preferences ·{" "}
@@ -286,32 +271,12 @@ export function SettingsHub() {
         <p className="mt-1 font-mono text-[10px] text-muted-foreground/70">
           build {__BUILD_STAMP__}
         </p>
-        {/* Live Archive Coins balance — always visible at the top of Settings. */}
-        <p className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 font-mono text-[11px] font-bold text-primary">
-          <Coins className="size-3.5" />
-                      {Number.isFinite(archiveCoins) ? archiveCoins.toLocaleString() : "∞"} Archive Coins
-          <span className="font-normal text-muted-foreground">·</span>
-          <span className="font-normal text-muted-foreground">
-            {COIN_TIER_LABEL[archiveCoinTier]} tier
-          </span>
-          <span className="font-normal text-muted-foreground">·</span>
-          <span className="font-normal text-muted-foreground">
-            {archiveCoinAccount.streakDays}d streak
-          </span>
-          <span className="font-normal text-muted-foreground">·</span>
-          <span className="font-normal text-muted-foreground">
-            daily {archiveCoinAccount.lastDailyClaim === dayKey() ? "claimed" : "available"}
-          </span>
-        </p>
       </header>
 
       {/* Reset to Default — only while one of the ten specialised UIs is
           active. Restores that UI's dedicated theme and its default background
           music in one tap. */}
       <ResetToDefaultCard />
-
-      {/* Archive Coins, the daily login grant and the 30-day streak gift. */}
-      <StreakPanel />
 
       {/* ── Settings hub — exactly four vertically stacked sections, in this
           order: Themes → Music → UI → Scaling Presets. Each button jumps to

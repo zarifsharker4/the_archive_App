@@ -669,6 +669,19 @@ const schema = defineSchema(
       createdAt: v.number(),
     }).index("by_owner", ["ownerId", "createdAt"]),
 
+    // ── Dungeon Master Secret Daily PIN (see `dungeonMasterPin.ts`) ──────
+    // One row for the deployment. The PIN protects `/dungeonmaster`; only the
+    // salted hash and its length are stored, so it can be rotated but never
+    // read back. Any characters are allowed (digits, punctuation, a phrase).
+    dungeonMasterAccess: defineTable({
+      key: v.string(),
+      dailyPinHash: v.optional(v.string()),
+      dailyPinLength: v.optional(v.number()),
+      dailyPinSetAt: v.optional(v.number()),
+      dailyPinSetBy: v.optional(v.string()),
+      updatedAt: v.number(),
+    }).index("by_key", ["key"]),
+
     // ── Send Gifts (see convex/gifts.ts) ────────────────────────────────────
     // Gifts carry no coin value, so they are independent of the device-local
     // coin economy (`src/lib/economy.ts`). Delivery is server-side so the

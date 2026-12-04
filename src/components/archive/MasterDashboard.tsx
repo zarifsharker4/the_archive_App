@@ -35,6 +35,7 @@ import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
+import { DungeonMasterDailyPin } from "@/components/archive/DungeonMasterDailyPin";
 import {
   DungeonMasterCoinsCard,
   MasterMusicCard,
@@ -181,6 +182,7 @@ export function MasterDashboard() {
       <MasterMusicCard />
       <DungeonMasterCoinsCard />
       <MasterKeySection />
+      <DungeonMasterDailyPin />
       <VecnaControlCard />
       <LogoManager />
       <FooterCreditsCard />

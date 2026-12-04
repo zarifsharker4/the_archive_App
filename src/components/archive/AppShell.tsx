@@ -16,6 +16,7 @@ import {
   Droplets,
   Fingerprint,
   Flame,
+  FolderLock,
   Ghost,
   Grid3X3,
   HardDrive,
@@ -57,7 +58,7 @@ import { AmbientMuteButton } from "./AudioControls";
 import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
-import { AccountDrawer } from "./AccountDrawer";
+import { AccountsHub } from "./AccountsHub";
 import { MusicDock } from "./MusicDock";
 import { AppLogo } from "@/components/AppLogo";
 import { HeaderBrand } from "./HeaderBrand";
@@ -86,6 +87,9 @@ const NAV = (
     { to: "/dashboard/tools/studio", label: "Archive Studio", icon: Wand2, end: true, moduleKey: "studio" },
     { to: "/dashboard/tools/radar", label: "Radar", icon: Radar, end: true, moduleKey: "radar" },
     { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true, moduleKey: "shield" },
+    // Workspace — the making tools — and the Vault directly below it.
+    { to: "/dashboard/workspace", label: "Workspace", icon: Wand2, end: true, moduleKey: "workspace" },
+    { to: "/dashboard/vault", label: "Vault", icon: FolderLock, end: true, moduleKey: "vault" },
     {
       to: "/dashboard/themes",
       label: "Themes, Music, UI & Scaling Presets",
@@ -278,6 +282,18 @@ function Shell() {
               {/* The background-music bubble is parked in the header itself,
                   so it is permanently visible on every screen without
                   covering the page. */}
+              {/* Accounts — opens the full-screen switcher. */}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setAccountOpen(true)}
+                className="h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+                aria-label="Accounts"
+                aria-expanded={accountOpen}
+                title="Accounts"
+              >
+                <Users className="size-3.5" aria-hidden /> Accounts
+              </Button>
               <MusicDock />
               <OfflineBadge pending={pending} online={online} />
               <AmbientMuteButton />
@@ -474,11 +490,11 @@ function Shell() {
               variant="ghost"
               size="icon"
               className="size-8"
-              aria-label="Account and profile"
+              aria-label="Accounts"
               aria-expanded={accountOpen}
               onClick={() => setAccountOpen(true)}
             >
-              <User className="size-4" />
+              <Users className="size-4" />
             </Button>
           </div>
         </header>
@@ -629,10 +645,11 @@ function Shell() {
           }
         />
 
-        {/* The Account / Profile drawer — switch profiles, add accounts,
-            log out (session-only) or wipe the local device state. */}
-        <AccountDrawer open={accountOpen} onOpenChange={setAccountOpen} />
       </div>
+
+      {/* The full-screen Accounts view — one mount for both shells, since the
+          desktop menubar and the mobile header share the same trigger. */}
+      <AccountsHub open={accountOpen} onOpenChange={setAccountOpen} />
 
       {/* Background music is mounted inside both headers above (desktop
           menubar + mobile sticky header) rather than floating over the routed

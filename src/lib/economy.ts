@@ -8,7 +8,9 @@
  *
  * Rules implemented here (single source of truth for the UI):
  *   - Daily login grant: +50 coins, once per local calendar day.
- *   - 30-day streak gift: +500 coins for every completed month of streak.
+ *   - No monthly / 30-day streak reward: the daily grant is the whole
+ *     allocation. (`STREAK_GIFT_REWARD` survives only as a display constant
+ *     for older ledgers; nothing awards it any more.)
  *   - Tier pricing for Henderson AI, Archive AI, Harrington AI and Notepad saves.
  *   - Dungeon Master: unlimited coins, grant/deduct any amount to any account.
  *   - Cerebro Mystery Box: 100-coin send, then a 50/50 roll (+100 / -50).
@@ -473,22 +475,10 @@ export function claimDailyLogin(tag: string | null | undefined): DailyClaimResul
       note: `Daily login · streak day ${streakDays}`,
     });
 
-    // Every completed 30-day block pays the monthly gift exactly once.
-    const completedBlocks = Math.floor(streakDays / STREAK_LENGTH);
-    if (completedBlocks > account.streakGifts) {
-      const gifts = completedBlocks - account.streakGifts;
-      streakGift = gifts * STREAK_GIFT_REWARD;
-      updated = {
-        ...updated,
-        streakGifts: completedBlocks,
-        balance: updated.balance + streakGift,
-      };
-      updated = pushLedger(updated, {
-        kind: "streak-gift",
-        amount: streakGift,
-        note: `${gifts} × ${STREAK_LENGTH}-day streak gift`,
-      });
-    }
+    // NO MONTHLY STREAK REWARD. Coin allocation is simply 50 Archive Coins per
+    // day; a long streak is a visit counter in the ledger, never a bonus. The
+    // 30-day gift that used to pay 500 coins here was removed on purpose, and
+    // `streakGift` is fixed at 0 so no caller can promise one.
     return updated;
   });
 
@@ -497,7 +487,7 @@ export function claimDailyLogin(tag: string | null | undefined): DailyClaimResul
     amount: DAILY_LOGIN_REWARD,
     streakGift,
     streakDays: next.streakDays,
-    nextGiftIn: STREAK_LENGTH - (next.streakDays % STREAK_LENGTH),
+    nextGiftIn: 0,
     balance: next.balance,
   };
 }

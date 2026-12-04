@@ -81,7 +81,7 @@ export function CoinsPanel() {
             <p className="mt-2 max-w-md text-[11px] leading-4 text-muted-foreground">
               {dm
                 ? "Dungeon Master balance — unlimited, and never deducted."
-                : "50 coins land the first time you open the app each day. Every 30-day streak pays a 500-coin gift."}
+                : "50 coins land the first time you open the app each day. There is no monthly streak reward — 50 a day is the whole allocation."}
             </p>
           </div>
           <span className="flex items-center gap-1.5 rounded-full border border-primary/40 bg-background/70 px-2.5 py-1 font-mono text-[10px] font-semibold tracking-wide text-primary">
@@ -265,7 +265,7 @@ export function CoinsPanel() {
         </section>
       </div>
 
-      {/* Balance detail, streak progress, 30-day gift and the full ledger. */}
+      {/* Balance detail, the daily claim state and the full ledger. */}
       <StreakPanel />
     </div>
   );

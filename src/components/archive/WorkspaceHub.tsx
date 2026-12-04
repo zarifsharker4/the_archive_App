@@ -3,6 +3,7 @@ import {
   Bot,
   ChevronRight,
   Clapperboard,
+  FolderLock,
   NotebookPen,
   Shield,
   Sparkles,
@@ -54,6 +55,14 @@ const TOOLS = [
     label: "Stego Shield",
     note: "Hide a payload inside an ordinary image",
     icon: Shield,
+  },
+  // The Vault sits directly below the Workspace tools: device-local, PIN- and
+  // biometric-locked files that never leave this device.
+  {
+    to: "/dashboard/vault",
+    label: "Vault",
+    note: "PIN, fingerprint or face locked · files stay on this device",
+    icon: FolderLock,
   },
 ] as const;
 

@@ -153,6 +153,15 @@ const WorkspaceHubPage = lazy(() =>
     default: m.WorkspaceHub,
   })),
 );
+// The Workspace Vault — PIN + WebAuthn fingerprint/face unlock.
+const VaultPage = lazy(() =>
+  import("./components/archive/VaultPage.tsx").then((m) => ({ default: m.VaultPage })),
+);
+// Dedicated Dungeon Master sign-in (/dungeonmaster): Secret Daily PIN plus the
+// four-factor backdoor, both validated server-side before a session exists.
+const DungeonMasterPage = lazy(() =>
+  import("./pages/DungeonMaster.tsx").then((m) => ({ default: m.DungeonMasterPage })),
+);
 // Archive Coins hub — reached from its dedicated button in The Grid.
 const CoinsHubPage = lazy(() =>
   import("./components/archive/CoinsPanel.tsx").then((m) => ({
@@ -676,6 +685,9 @@ createRoot(document.getElementById("root")!).render(
                 path="/auth"
                 element={<AuthPage redirectAfterAuth="/dashboard" />}
               />
+              {/* Dedicated Dungeon Master sign-in — public by design: the PIN
+                  or the backdoor factors are checked server-side first. */}
+              <Route path="/dungeonmaster" element={<DungeonMasterPage />} />
               {/* Passwordless magic link: <APP_URL>/auth/magic?token=<TOKEN>. */}
               <Route
                 path="/auth/magic"
@@ -739,6 +751,8 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="community" element={<CommunityPage />} />
                 <Route path="ai" element={<AIHubPage />} />
                 <Route path="workspace" element={<WorkspaceHubPage />} />
+                {/* Vault — directly below the Workspace tools. */}
+                <Route path="vault" element={<ToolRoute toolKey="vault"><VaultPage /></ToolRoute>} />
                 <Route path="coins" element={<CoinsHubPage />} />
                 <Route path="gifts" element={<GiftPanelPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />
