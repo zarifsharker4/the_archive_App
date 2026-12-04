@@ -31,6 +31,7 @@ import {
   StandardUserModeSwitch,
 } from "@/components/archive/MasterControls";
 import { MasterControlsAdStudio } from "@/components/archive/MasterControlsAdStudio";
+import { MasterVoiceControls } from "@/components/archive/MasterVoiceControls";
 import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
@@ -181,6 +182,7 @@ export function MasterDashboard() {
       <ThemeCustomizer />
       <MasterMusicCard />
       <DungeonMasterCoinsCard />
+      <MasterVoiceControls />
       <MasterKeySection />
       <DungeonMasterDailyPin />
       <VecnaControlCard />

@@ -950,6 +950,59 @@ const schema = defineSchema(
       seedVersion: v.optional(v.number()),
     }).index("by_scope", ["scope"]),
 
+    // ── ElevenLabs voice (see `voiceControls.ts`) ───────────────────────
+    // ONE row holds the System-Wide voice (key, voice id, model, delivery
+    // settings) plus an override slot for each speaking assistant — Vecna, the
+    // Morse Guide and the Chess Coach. An override is either `system` (inherit)
+    // or `custom` (its own key and/or voice). Keys are write-only server values;
+    // the dashboard only ever reads masked hints.
+    voiceSettings: defineTable({
+      key: v.string(),
+      system: v.object({
+        apiKey: v.optional(v.string()),
+        voiceId: v.string(),
+        modelId: v.string(),
+        stability: v.number(),
+        similarity: v.number(),
+        speed: v.number(),
+        enabled: v.boolean(),
+      }),
+      overrides: v.object({
+        vecna: v.object({
+          mode: v.union(v.literal("system"), v.literal("custom")),
+          apiKey: v.optional(v.string()),
+          voiceId: v.string(),
+          modelId: v.string(),
+          stability: v.number(),
+          similarity: v.number(),
+          speed: v.number(),
+          enabled: v.boolean(),
+        }),
+        morse: v.object({
+          mode: v.union(v.literal("system"), v.literal("custom")),
+          apiKey: v.optional(v.string()),
+          voiceId: v.string(),
+          modelId: v.string(),
+          stability: v.number(),
+          similarity: v.number(),
+          speed: v.number(),
+          enabled: v.boolean(),
+        }),
+        chess: v.object({
+          mode: v.union(v.literal("system"), v.literal("custom")),
+          apiKey: v.optional(v.string()),
+          voiceId: v.string(),
+          modelId: v.string(),
+          stability: v.number(),
+          similarity: v.number(),
+          speed: v.number(),
+          enabled: v.boolean(),
+        }),
+      }),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
     // ── Passwordless Magic Link (see `magicLink.ts`) ─────────────────────
     // One live link per address. Only the SHA-256 digest of the token is
     // stored, with an absolute expiry and a single-use stamp, so a database

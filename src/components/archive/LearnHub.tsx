@@ -5,15 +5,20 @@ import {
   Check,
   ChessKnight,
   Coins,
+  GraduationCap,
   Loader2,
   Lock,
   MessageSquare,
+  Mic,
   Milestone,
   Radio,
   RefreshCw,
   Send,
   Sparkles,
   Trophy,
+  Volume2,
+  VolumeX,
+  X,
 } from "lucide-react";
 import {
   useEffect,
@@ -25,6 +30,8 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { useAiStream } from "@/hooks/use-ai-stream";
+import { useSpeechInput } from "@/hooks/use-speech-input";
+import { useVoice } from "@/hooks/use-voice";
 import {
   applyMove,
   describeMove,
@@ -32,29 +39,41 @@ import {
   legalMoves,
   materialBalance,
   pickAiMove,
-  pieceCount,
-  pieceLetter,
+  pieceDemo,
   squareName,
   startBoard,
   type Board,
   type Color,
   type Move,
+  type PieceType,
 } from "@/lib/chess";
 import {
   CHESS_LESSONS,
+  EXAM_KIND_LABEL,
   MILESTONES,
+  MORSE_ALPHABET,
   MORSE_LESSONS,
+  PIECE_GUIDES,
+  buildExamQuestion,
+  detectPieceQuestion,
+  examAnswerMatches,
   getLearnProgress,
   localChessLesson,
   localMorseReply,
+  morseLetterLine,
+  pieceGuideSpeech,
   recordChessGame,
   recordChessLesson,
   recordChessMove,
   recordCoachMessage,
   recordMorseDrill,
+  recordMorseExamAnswer,
+  recordMorseExamStart,
+  recordMorseLetter,
   recordMorseMessage,
   subscribeLearn,
   summarize,
+  type ExamQuestion,
   type LearnProgress,
 } from "@/lib/learn";
 import {
@@ -70,13 +89,18 @@ import { cn } from "@/lib/utils";
 /**
  * Workspace → Learn.
  *
- * A 20-coin daily pass opens two courses and one coach:
- *   • Morse code — six lessons with scored drills, a two-way translator and a
- *     Morse chat the coach answers in code and plain text;
+ * A 20-coin daily pass opens two courses, one guide and one coach:
+ *   • Morse code — six scored lessons, a two-way translator, A→Z tuition with
+ *     spoken letters, an Exam that quizzes both directions, and a chat you can
+ *     type *or* speak to;
  *   • Chess — six pre-game lessons, a playable board against a local engine,
- *     and a coach that explains the idea behind each move and asks how the
- *     learner plans to win;
+ *     a coach that explains and *draws* how each piece moves (including the
+ *     pawn blocking rule), and voice conversation about the position;
  *   • Progress — permanent per-account stats and milestones.
+ *
+ * Spoken answers come from ElevenLabs through the server (the key never
+ * reaches this bundle); when that fails, the device voice takes over, so the
+ * coaching still speaks on a quota error or an offline device.
  *
  * Progress is stored by `src/lib/learn.ts` and never resets when a day pass
  * lapses: only access is daily, the learning itself is forever.
@@ -114,6 +138,51 @@ function randomSymbols(symbols: string[], count: number): string[] {
 }
 
 const cardClass = "glass rounded-2xl p-4 sm:p-5";
+
+/** On-screen voice switch — one per conversation, so either can be muted. */
+function VoiceToggle({ on, onChange }: { on: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onChange(!on)}
+      aria-pressed={on}
+      title={on ? "Spoken replies are on" : "Spoken replies are off"}
+      className={cn(
+        "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors",
+        on
+          ? "border-emerald-400/50 bg-emerald-400/10 text-emerald-300"
+          : "border-border text-muted-foreground hover:border-primary/40",
+      )}
+    >
+      {on ? <Volume2 className="size-3" /> : <VolumeX className="size-3" />}
+      {on ? "voice on" : "voice off"}
+    </button>
+  );
+}
+
+/**
+ * Which engine actually spoke. Shared state, so every card on the page agrees.
+ * A fallback keeps its reason in the tooltip — useful when the ElevenLabs
+ * allowance or a network hiccup sends the line to the device voice.
+ */
+function VoiceBadge({ engine, reason }: { engine: string; reason?: string | null }) {
+  if (engine === "none") return null;
+  return (
+    <span
+      title={
+        engine === "elevenlabs"
+          ? "Spoken by ElevenLabs"
+          : `Spoken by the device voice${reason ? ` · ${reason}` : ""}`
+      }
+      className={cn(
+        "font-mono text-[9px] uppercase tracking-wider",
+        engine === "elevenlabs" ? "text-emerald-400" : "text-amber-400",
+      )}
+    >
+      {engine === "elevenlabs" ? "elevenlabs voice" : "device voice"}
+    </span>
+  );
+}
 
 export function LearnHub() {
   const { user } = useAuth();
@@ -154,9 +223,9 @@ export function LearnHub() {
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-black tracking-tight">Learn</h1>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            Morse code and chess with an AI coach. {LEARN_PASS_PRICE} Archive
-            Coins open the pass for today — every lesson score, game and
-            milestone stays saved forever.
+            Morse code and chess with a coach you can hear. {LEARN_PASS_PRICE}{" "}
+            Archive Coins open the pass for today — every lesson score, exam,
+            game and milestone stays saved forever.
           </p>
         </div>
         <span
@@ -182,10 +251,11 @@ export function LearnHub() {
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
                 {LEARN_PASS_PRICE} Archive Coins unlock Morse and Chess until
                 midnight. Your saved progress — {summary.morseDone}/
-                {summary.morseTotal} Morse lessons, {summary.chessDone}/
-                {summary.chessTotal} chess lessons, {summary.milestones}/
-                {summary.totalMilestones} milestones — is untouched while the
-                pass is closed and returns the moment you unlock again.
+                {summary.morseTotal} Morse lessons, {summary.alphabet}/26 letters,{" "}
+                {summary.chessDone}/{summary.chessTotal} chess lessons,{" "}
+                {summary.milestones}/{summary.totalMilestones} milestones — is
+                untouched while the pass is closed and returns the moment you
+                unlock again.
               </p>
               <p className="mt-2 font-mono text-[11px] text-muted-foreground">
                 balance · {account.balance} coins
@@ -251,6 +321,14 @@ function MorseCourse({ tag, progress }: { tag: string | null; progress: LearnPro
     checked: false,
   });
 
+  const [letterCount, setLetterCount] = useState(progress.morseAlphabet);
+  const [exam, setExam] = useState<ExamQuestion | null>(null);
+  const [examRound, setExamRound] = useState(0);
+  const [examAnswer, setExamAnswer] = useState("");
+  const [examResult, setExamResult] = useState<"correct" | "wrong" | null>(null);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const { speak, engine, lastReason, stop } = useVoice();
+
   const restart = (nextLessonId = lessonId) => {
     const target = MORSE_LESSONS.find((entry) => entry.id === nextLessonId) ?? MORSE_LESSONS[0];
     setDrill({
@@ -295,12 +373,69 @@ function MorseCourse({ tag, progress }: { tag: string | null; progress: LearnPro
     setDrill({ ...drill, index: nextIndex, answer: "", checked: false });
   };
 
+  /** Step to the next letter, or to a named one ("what is K?"). */
+  const teach = (target?: number) => {
+    const next = target ?? Math.min(letterCount + 1, MORSE_ALPHABET.length);
+    const bounded = Math.min(Math.max(next, 1), MORSE_ALPHABET.length);
+    setLetterCount(bounded);
+    recordMorseLetter(tag, bounded);
+    const line = morseLetterLine(bounded);
+    if (voiceOn) void speak("morse", line);
+    if (bounded >= MORSE_ALPHABET.length) {
+      toast.success("A–Z complete — say “Exam” to be tested");
+    }
+  };
+
+  const startExam = () => {
+    recordMorseExamStart(tag);
+    setExamRound(0);
+    const question = buildExamQuestion(0);
+    setExam(question);
+    setExamAnswer("");
+    setExamResult(null);
+    if (voiceOn) void speak("morse", `Exam mode. ${question.spoken}`);
+    toast.success("Exam mode on — both directions, no notes");
+  };
+
+  const leaveExam = () => {
+    setExam(null);
+    setExamAnswer("");
+    setExamResult(null);
+    stop();
+  };
+
+  const submitExam = () => {
+    if (!exam || !examAnswer.trim() || examResult) return;
+    const ok = examAnswerMatches(examAnswer, exam.answer);
+    setExamResult(ok ? "correct" : "wrong");
+    recordMorseExamAnswer(tag, ok);
+    const line = ok ? "Correct." : `Not quite. The answer is ${exam.answer}.`;
+    if (voiceOn) void speak("morse", line);
+    if (!ok) toast.error(`Not quite — the answer is ${exam.answer}`);
+  };
+
+  const nextExamQuestion = () => {
+    const round = examRound + 1;
+    setExamRound(round);
+    const question = buildExamQuestion(round);
+    setExam(question);
+    setExamAnswer("");
+    setExamResult(null);
+    if (voiceOn) void speak("morse", question.spoken);
+  };
+
   return (
     <div className="space-y-3">
       <section className={cardClass}>
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-          <Radio className="size-4 text-primary" /> Morse lessons
-        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+            <Radio className="size-4 text-primary" /> Morse lessons
+          </h2>
+          <div className="ml-auto flex items-center gap-1.5">
+            <VoiceBadge engine={engine} reason={lastReason} />
+            <VoiceToggle on={voiceOn} onChange={setVoiceOn} />
+          </div>
+        </div>
         <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
           {MORSE_LESSONS.map((entry) => {
             const row = progress.morseLessons[entry.id];
@@ -400,9 +535,207 @@ function MorseCourse({ tag, progress }: { tag: string | null; progress: LearnPro
         )}
       </section>
 
+      <section className={cardClass}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+            <GraduationCap className="size-4 text-primary" /> A → Z with the guide
+          </h2>
+          <span className="rounded-full border border-border px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+            {letterCount}/26 letters
+          </span>
+          <div className="ml-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => teach(1)}
+              className="cursor-pointer rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:border-primary/40 hover:text-primary"
+            >
+              start at A
+            </button>
+            <button
+              type="button"
+              onClick={() => teach()}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-primary/60 bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary"
+            >
+              {letterCount === 0 ? "Teach me A" : letterCount >= 26 ? "Repeat Z" : "Next letter"}
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-2 grid grid-cols-7 gap-1 sm:grid-cols-13">
+          {MORSE_ALPHABET.map((letter, index) => {
+            const taught = index < letterCount;
+            const isCurrent = index === Math.max(0, Math.min(letterCount, 26) - 1);
+            return (
+              <button
+                key={letter}
+                type="button"
+                onClick={() => teach(index + 1)}
+                title={`${letter} · ${toMorse(letter)}`}
+                className={cn(
+                  "cursor-pointer rounded-md border py-1 text-center font-mono text-[10px] transition-colors",
+                  isCurrent
+                    ? "border-primary bg-primary/15 font-bold text-primary"
+                    : taught
+                      ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-200"
+                      : "border-border text-muted-foreground hover:border-primary/40",
+                )}
+              >
+                <span className="block text-[11px]">{letter}</span>
+                <span className="block text-[8px] leading-none">{toMorse(letter)}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 rounded-lg border border-border bg-background/60 p-3">
+          {letterCount === 0 ? (
+            <p className="text-xs leading-5 text-muted-foreground">
+              Press “Teach me A”. The guide speaks each letter and its pattern,
+              letter by letter, all the way to Z. You can also ask “what is K?”
+              in the chat below, or type “next”.
+            </p>
+          ) : (
+            <>
+              <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                now teaching · {MORSE_ALPHABET[Math.min(letterCount, 26) - 1]}
+              </p>
+              <p className="mt-1 font-mono text-3xl font-black tracking-[0.3em] text-primary">
+                {toMorse(MORSE_ALPHABET[Math.min(letterCount, 26) - 1])}
+              </p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                {morseLetterLine(letterCount)}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void speak("morse", morseLetterLine(letterCount), { force: true })}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground hover:border-primary/40 hover:text-primary"
+                >
+                  <Volume2 className="size-3" /> Say it again
+                </button>
+                {letterCount >= 26 && (
+                  <span className="rounded-full border border-emerald-400/40 bg-emerald-400/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                    A–Z complete
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      <section className={cardClass}>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+            <Sparkles className="size-4 text-primary" /> Exam mode
+          </h2>
+          {exam ? (
+            <>
+              <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-primary">
+                {EXAM_KIND_LABEL[exam.kind]}
+              </span>
+              <button
+                type="button"
+                onClick={leaveExam}
+                className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:border-destructive/50 hover:text-destructive"
+              >
+                <X className="size-3" /> leave exam
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={startExam}
+              className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary"
+            >
+              <GraduationCap className="size-3.5" /> Start exam
+            </button>
+          )}
+        </div>
+
+        {!exam ? (
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            Finish A–Z, or press Start exam (or type “Exam” in the chat), and the
+            guide quizzes you both ways: Morse in, English out — and English in,
+            Morse out. Answers are spoken and marked instantly. Best streak:{" "}
+            <span className="font-mono text-primary">{progress.morseExam.bestStreak}</span>.
+          </p>
+        ) : (
+          <div className="mt-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-primary">
+              question {examRound + 1}
+            </p>
+            <p className="mt-1 break-words font-mono text-2xl font-black tracking-[0.25em] text-foreground">
+              {exam.prompt}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">{exam.hint}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <input
+                value={examAnswer}
+                onChange={(event) => setExamAnswer(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter") return;
+                  if (examResult) nextExamQuestion();
+                  else submitExam();
+                }}
+                disabled={!!examResult}
+                placeholder={exam.kind.endsWith("morse") ? ". . . - -" : "type your answer"}
+                aria-label="Exam answer"
+                className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 py-2 font-mono text-sm outline-none focus:border-primary disabled:opacity-60"
+              />
+              {examResult ? (
+                <button
+                  type="button"
+                  onClick={nextExamQuestion}
+                  className="cursor-pointer rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary"
+                >
+                  Next question
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={submitExam}
+                  disabled={!examAnswer.trim()}
+                  className="cursor-pointer rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary disabled:opacity-40"
+                >
+                  Answer
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void speak("morse", exam.spoken, { force: true })}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border px-2 py-2 font-mono text-[10px] text-muted-foreground hover:border-primary/40 hover:text-primary"
+              >
+                <Volume2 className="size-3" /> repeat
+              </button>
+            </div>
+            {examResult && (
+              <p
+                className={cn(
+                  "mt-2 rounded-lg border px-2.5 py-1.5 font-mono text-[11px]",
+                  examResult === "correct"
+                    ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300"
+                    : "border-rose-400/40 bg-rose-400/10 text-rose-300",
+                )}
+              >
+                {examResult === "correct" ? "Correct" : `Answer: ${exam.answer}`} · streak{" "}
+                {getLearnProgress(tag).morseExam.streak} · best{" "}
+                {getLearnProgress(tag).morseExam.bestStreak}
+              </p>
+            )}
+          </div>
+        )}
+      </section>
+
       <MorseTranslator />
 
-      <MorseChat tag={tag} />
+      <MorseChat
+        tag={tag}
+        voiceOn={voiceOn}
+        onVoiceChange={setVoiceOn}
+        onExam={startExam}
+        onTeach={teach}
+      />
     </div>
   );
 }
@@ -431,19 +764,73 @@ function MorseTranslator() {
   );
 }
 
-function MorseChat({ tag }: { tag: string | null }) {
+function MorseChat({
+  tag,
+  voiceOn,
+  onVoiceChange,
+  onExam,
+  onTeach,
+}: {
+  tag: string | null;
+  voiceOn: boolean;
+  onVoiceChange: (next: boolean) => void;
+  onExam: () => void;
+  onTeach: (letterIndex?: number) => void;
+}) {
   const { run, streaming } = useAiStream();
+  const { speak, engine, lastReason } = useVoice();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<{ role: "you" | "coach"; text: string; morse?: string }[]>([
     {
       role: "coach",
-      text: "Send me any word. I will answer in Morse and in plain text.",
+      text: "Send me any word, say “what is A”, ask for “next”, or say “Exam” to be tested.",
     },
   ]);
+  const mic = useSpeechInput({ onResult: (text) => void sendText(text) });
 
-  const send = async () => {
-    const raw = input.trim();
+  const pushCoach = (text: string) => {
+    setMessages((prev) => [...prev, { role: "coach", text, morse: toMorse(text) }]);
+    if (voiceOn) void speak("morse", text);
+  };
+
+  /**
+   * Commands come before the AI: the guide owns A–Z tuition and Exam mode, so a
+   * spoken "Exam" must switch modes even when the model would rather chat.
+   */
+  const sendText = async (rawInput: string) => {
+    const raw = rawInput.trim();
     if (!raw || streaming) return;
+    const lower = raw.toLowerCase();
+
+    if (/^(exam|start exam|exam mode|test me|quiz me)\b/.test(lower)) {
+      setInput("");
+      setMessages((prev) => [...prev, { role: "you", text: raw }]);
+      pushCoach("Exam mode on. I will give you Morse and ask for the letter or word — and English to encode. Type your answer below.");
+      onExam();
+      return;
+    }
+
+    const named = /(?:what is|whats|show me|letter|teach me)\s+([a-z])\b/.exec(lower);
+    if (named) {
+      const index = MORSE_ALPHABET.indexOf(named[1].toUpperCase());
+      if (index >= 0) {
+        setInput("");
+        setMessages((prev) => [...prev, { role: "you", text: raw }]);
+        recordMorseMessage(tag);
+        onTeach(index + 1);
+        pushCoach(morseLetterLine(index + 1));
+        return;
+      }
+    }
+
+    if (/^(next|next letter|continue|go on)\b/.test(lower)) {
+      setInput("");
+      setMessages((prev) => [...prev, { role: "you", text: raw }]);
+      recordMorseMessage(tag);
+      onTeach();
+      return;
+    }
+
     const english = looksLikeMorse(raw) ? fromMorse(raw) : raw;
     if (!english) {
       toast.error("That Morse did not decode to anything — check the spacing");
@@ -466,27 +853,42 @@ function MorseChat({ tag }: { tag: string | null }) {
         prompt: `The learner sent this Morse-code message: "${english}". Acknowledge it, correct the encoding only if it was malformed, and give the next drill step.`,
       });
       const text = (reply || "").trim() || localMorseReply(english);
-      setMessages((prev) => [...prev, { role: "coach", text, morse: toMorse(text) }]);
+      pushCoach(text);
     } catch {
-      const text = localMorseReply(english);
-      setMessages((prev) => [...prev, { role: "coach", text, morse: toMorse(text) }]);
+      pushCoach(localMorseReply(english));
     }
   };
 
   return (
     <section className={cardClass}>
-      <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-        <MessageSquare className="size-4 text-primary" /> Morse chat with the coach
-      </h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+          <MessageSquare className="size-4 text-primary" /> Talk to the Morse guide
+        </h2>
+        <div className="ml-auto flex items-center gap-1.5">
+          <VoiceBadge engine={engine} reason={lastReason} />
+          <VoiceToggle on={voiceOn} onChange={onVoiceChange} />
+        </div>
+      </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        Type English or Morse — both work. Every reply arrives as plain text
-        plus its Morse translation.
+        Type or speak. English and Morse both work — every reply arrives as plain
+        text, its Morse translation, and in the guide's voice.
       </p>
       <div className="mt-2 max-h-64 space-y-2 overflow-y-auto rounded-lg border border-border bg-background/60 p-2">
         {messages.map((message, index) => (
           <div key={index} className="rounded-lg border border-border/70 bg-card/50 p-2">
-            <p className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
-              {message.role === "you" ? "you" : "coach"}
+            <p className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+              {message.role === "you" ? "you" : "morse guide"}
+              {message.role === "coach" && voiceOn && (
+                <button
+                  type="button"
+                  onClick={() => void speak("morse", message.text, { force: true })}
+                  title="Play this line"
+                  className="cursor-pointer text-primary"
+                >
+                  <Volume2 className="size-2.5" />
+                </button>
+              )}
             </p>
             <p className="mt-0.5 text-xs leading-5">{message.text}</p>
             {message.morse && (
@@ -497,20 +899,39 @@ function MorseChat({ tag }: { tag: string | null }) {
           </div>
         ))}
       </div>
+      {mic.error && (
+        <p className="mt-1.5 font-mono text-[10px] text-amber-300">{mic.error}</p>
+      )}
       <div className="mt-2 flex items-center gap-1.5">
         <input
           value={input}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") void send();
+            if (event.key === "Enter") void sendText(input);
           }}
           placeholder="hello coach · or  .... . .-.. .-.. ---"
           aria-label="Morse chat message"
           className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 py-2 text-xs outline-none focus:border-primary"
         />
+        {mic.supported && (
+          <button
+            type="button"
+            onClick={mic.toggle}
+            title={mic.listening ? "Stop listening" : "Speak your message"}
+            aria-label={mic.listening ? "Stop listening" : "Speak your message"}
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-2 text-xs font-semibold",
+              mic.listening
+                ? "border-rose-400/60 bg-rose-400/10 text-rose-300"
+                : "border-border text-muted-foreground hover:border-primary/40 hover:text-primary",
+            )}
+          >
+            {mic.listening ? <Loader2 className="size-3.5 animate-spin" /> : <Mic className="size-3.5" />}
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => void send()}
+          onClick={() => void sendText(input)}
           disabled={streaming}
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-2.5 py-2 text-xs font-semibold text-primary disabled:opacity-40"
         >
@@ -524,6 +945,67 @@ function MorseChat({ tag }: { tag: string | null }) {
 
 // ── Chess ─────────────────────────────────────────────────────────────────
 
+/** The teaching diagram the coach points at while it explains a piece. */
+function PieceDiagram({ piece }: { piece: PieceType }) {
+  const demo = useMemo(() => pieceDemo(piece), [piece]);
+  const guide = PIECE_GUIDES[piece];
+  return (
+    <div className="mt-2 rounded-lg border border-primary/30 bg-primary/5 p-2">
+      <p className="font-mono text-[10px] uppercase tracking-widest text-primary">
+        {guide.label} · {squareName(demo.from)} · green = move · ring = capture · red = blocked
+      </p>
+      <p className="sr-only" aria-live="polite">
+        {`${guide.label} demonstration: ${demo.targets.length} reachable squares, ${demo.captures.length} captures, ${demo.blocked.length} blocked.`}
+      </p>
+      <div className="mx-auto mt-2 grid w-full max-w-[17rem] grid-cols-8 overflow-hidden rounded-lg border border-border">
+        {Array.from({ length: 64 }, (_, index) => {
+          const row = Math.floor(index / 8);
+          const col = index % 8;
+          const dark = (row + col) % 2 === 1;
+          const isFrom = demo.from === index;
+          const isTarget = demo.targets.includes(index);
+          const isCapture = demo.captures.includes(index);
+          const isBlocked = demo.blocked.includes(index);
+          return (
+            <span
+              key={index}
+              aria-label={`${squareName(index)} ${glyph(demo.board, index) || "empty"}${
+                isCapture ? " capture" : isTarget ? " legal move" : isBlocked ? " blocked" : ""
+              }`}
+              className={cn(
+                "relative grid aspect-square place-items-center text-xl leading-none",
+                dark ? "bg-muted" : "bg-background",
+                isFrom && "ring-2 ring-inset ring-primary",
+                isTarget && "bg-emerald-400/25",
+                isCapture && "bg-emerald-500/40",
+                isBlocked && "bg-rose-500/40",
+              )}
+            >
+              {glyph(demo.board, index)}
+              {isTarget && !isCapture && (
+                <span className="pointer-events-none absolute size-1.5 rounded-full bg-emerald-400" />
+              )}
+              {isCapture && (
+                <span className="pointer-events-none absolute inset-[3px] rounded-sm border-2 border-emerald-600" />
+              )}
+              {isBlocked && (
+                <span className="pointer-events-none absolute inset-[3px] rounded-sm border-2 border-rose-500" />
+              )}
+            </span>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[11px] leading-5 text-muted-foreground">{guide.move}</p>
+      {guide.blocking && (
+        <p className="mt-1 rounded-md border border-rose-400/40 bg-rose-400/10 px-2 py-1 text-[11px] leading-5 text-rose-200">
+          {guide.blocking}
+        </p>
+      )}
+      <p className="mt-1 text-[11px] leading-5 text-muted-foreground">{guide.capture}</p>
+    </div>
+  );
+}
+
 function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnProgress }) {
   const lessonIndex = Object.keys(progress.chessLessons).length % CHESS_LESSONS.length;
   const lesson = CHESS_LESSONS[lessonIndex];
@@ -533,12 +1015,16 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
   const [history, setHistory] = useState<string[]>([]);
   const [started, setStarted] = useState(false);
   const [coach, setCoach] = useState<string[]>([
-    "Ask me anything about the position — or press Start game for today's lesson.",
+    "Ask me anything about the position — or press Start game for today's lesson. Ask how any piece moves and I will draw it for you.",
   ]);
   const [question, setQuestion] = useState("");
   const [thinking, setThinking] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [guide, setGuide] = useState<PieceType | null>(null);
   const { run, streaming } = useAiStream();
+  const { speak, engine, lastReason } = useVoice();
   const finished = useRef(false);
+  const mic = useSpeechInput({ onResult: (text) => void askCoach(text) });
 
   const status = gameStatus(board, turn);
   const legal = useMemo(() => (selected === null ? [] : legalMoves(board, turn).filter((m) => m.from === selected)), [board, selected, turn]);
@@ -549,15 +1035,15 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
     finished.current = true;
     const result = status === "stalemate" ? "draw" : turn === "w" ? "loss" : "win";
     recordChessGame(tag, result);
-    setCoach((prev) => [
-      ...prev,
+    const line =
       status === "checkmate"
         ? turn === "w"
           ? "Checkmate — the AI won. Review the move where your king lost cover, then start a new game."
           : "Checkmate — you won. That is the plan working: pieces active, king safe, material converted."
-        : "Stalemate — a draw. When you are ahead, always check whether the opponent still has a legal move.",
-    ]);
-  }, [board, status, tag, turn, started]);
+        : "Stalemate — a draw. When you are ahead, always check whether the opponent still has a legal move.";
+    setCoach((prev) => [...prev, line]);
+    if (voiceOn) void speak("chess", line);
+  }, [board, status, tag, turn, started, speak, voiceOn]);
 
   const startGame = async () => {
     recordChessLesson(tag, lesson.id);
@@ -566,9 +1052,11 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
     setTurn("w");
     setSelected(null);
     setHistory([]);
+    setGuide(null);
     finished.current = false;
     const opening = localChessLesson(lesson);
     setCoach([opening]);
+    if (voiceOn) void speak("chess", opening);
     try {
       const reply = await run({
         provider: "henderson",
@@ -577,7 +1065,10 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
           "Reply in at most four short sentences of plain English. No markdown.",
         prompt: `Give the pre-game lesson for a beginner. Topic: ${lesson.title}. ${lesson.idea} Ask the learner: ${lesson.question}`,
       });
-      if (reply?.trim()) setCoach([reply.trim()]);
+      if (reply?.trim()) {
+        setCoach([reply.trim()]);
+        if (voiceOn) void speak("chess", reply.trim());
+      }
     } catch {
       /* the local lesson stays on screen */
     }
@@ -597,9 +1088,14 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
           "You are a concise chess coach inside The Archive's Learn module. Two short sentences, then exactly one question. Plain English, no markdown.",
         prompt,
       });
-      if (reply?.trim()) setCoach((prev) => [...prev, reply.trim()]);
+      if (reply?.trim()) {
+        setCoach((prev) => [...prev, reply.trim()]);
+        if (voiceOn) void speak("chess", reply.trim());
+      } else if (voiceOn) {
+        void speak("chess", local);
+      }
     } catch {
-      /* local line already explains the move */
+      if (voiceOn) void speak("chess", local);
     }
   };
 
@@ -615,7 +1111,9 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
       setHistory((prev) => [...prev, describeMove(move)]);
       setTurn("w");
       setThinking(false);
-      setCoach((prev) => [...prev, `AI replies ${describeMove(move)}. Your move — what is the idea?`]);
+      const line = `AI replies ${describeMove(move)}. Your move — what is the idea?`;
+      setCoach((prev) => [...prev, line]);
+      if (voiceOn) void speak("chess", line);
     }, 320);
   };
 
@@ -646,25 +1144,65 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
     aiReply(nextBoard);
   };
 
-  const askCoach = async () => {
-    const text = question.trim();
+  /** Show a piece's movement on the diagram, in text, and aloud. */
+  const explainPiece = (piece: PieceType, withAi = true) => {
+    setGuide(piece);
+    const guideRow = PIECE_GUIDES[piece];
+    const line = pieceGuideSpeech(piece);
+    setCoach((prev) => [...prev, `${guideRow.label}: ${line}`]);
+    if (voiceOn) void speak("chess", line);
+    if (!withAi) return;
+    void (async () => {
+      try {
+        const reply = await run({
+          provider: "henderson",
+          system:
+            "You are a chess coach inside The Archive's Learn module. The board diagram already shows the squares. Answer in at most two short sentences of plain English, no markdown, and add one thing to check before moving this piece.",
+          prompt: `The learner asked how the ${guideRow.label.toLowerCase()} moves. Explain the ${guideRow.label.toLowerCase()} in two sentences for a beginner, including any blocking rule, without listing coordinates.`,
+        });
+        if (reply?.trim()) {
+          setCoach((prev) => [...prev, reply.trim()]);
+          if (voiceOn) void speak("chess", reply.trim());
+        }
+      } catch {
+        /* the deterministic explanation is already on screen */
+      }
+    })();
+  };
+
+  const askCoach = async (override?: string) => {
+    const text = (override ?? question).trim();
     if (!text || streaming) return;
     setQuestion("");
     recordCoachMessage(tag);
     setCoach((prev) => [...prev, `You: ${text}`]);
+
+    const piece = detectPieceQuestion(text);
+    if (piece) {
+      explainPiece(piece, true);
+      return;
+    }
+
+    const ruleHint = /block|in front|through/.test(text.toLowerCase())
+      ? " If the question is about a blocked pawn, say plainly that a piece directly in front stops the pawn and its two-square step."
+      : "";
     try {
       const reply = await run({
         provider: "henderson",
         system:
-          "You are a chess coach inside The Archive's Learn module. Answer in at most three short sentences of plain English, then ask one guiding question. No markdown.",
+          "You are a chess coach inside The Archive's Learn module. Answer in at most three short sentences of plain English, then ask one guiding question. No markdown." +
+          ruleHint,
         prompt: `Position question: ${text}. Material balance ${materialBalance(board)} (positive favours White). Last moves: ${history.slice(-6).join(", ") || "none yet"}.`,
       });
-      setCoach((prev) => [...prev, reply?.trim() || "I could not reach the AI coach — the local notes above still apply."]);
+      const answer =
+        reply?.trim() ||
+        "I could not reach the AI coach — the local notes above still apply.";
+      setCoach((prev) => [...prev, answer]);
+      if (voiceOn) void speak("chess", answer);
     } catch {
-      setCoach((prev) => [
-        ...prev,
-        `Coach (offline): count material (${materialBalance(board)}), check every piece is defended, and look for a check or a capture before moving.`,
-      ]);
+      const fallback = `Coach (offline): count material (${materialBalance(board)}), check every piece is defended, and look for a check or a capture before moving.`;
+      setCoach((prev) => [...prev, fallback]);
+      if (voiceOn) void speak("chess", fallback);
     }
   };
 
@@ -757,9 +1295,49 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
       </section>
 
       <section className={cardClass}>
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold">
-          <Bot className="size-4 text-primary" /> Coach
-        </h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="flex items-center gap-1.5 text-sm font-semibold">
+            <Bot className="size-4 text-primary" /> Coach
+          </h2>
+          <div className="ml-auto flex items-center gap-1.5">
+            <VoiceBadge engine={engine} reason={lastReason} />
+            <VoiceToggle on={voiceOn} onChange={setVoiceOn} />
+          </div>
+        </div>
+
+        <p className="mt-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+          how does each piece move?
+        </p>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {(
+            [
+              ["p", "Pawn"],
+              ["n", "Knight"],
+              ["b", "Bishop"],
+              ["r", "Rook"],
+              ["q", "Queen"],
+              ["k", "King"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => explainPiece(id, true)}
+              aria-pressed={guide === id}
+              className={cn(
+                "cursor-pointer rounded-lg border px-2 py-1 font-mono text-[10px] transition-colors",
+                guide === id
+                  ? "border-primary/70 bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:border-primary/40",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {guide && <PieceDiagram piece={guide} />}
+
         <div className="mt-2 max-h-64 space-y-1.5 overflow-y-auto rounded-lg border border-border bg-background/60 p-2">
           {coach.map((line, index) => (
             <p key={index} className="text-xs leading-5 text-muted-foreground">
@@ -767,6 +1345,9 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
             </p>
           ))}
         </div>
+        {mic.error && (
+          <p className="mt-1.5 font-mono text-[10px] text-amber-300">{mic.error}</p>
+        )}
         <div className="mt-2 flex items-center gap-1.5">
           <input
             value={question}
@@ -774,10 +1355,26 @@ function ChessCourse({ tag, progress }: { tag: string | null; progress: LearnPro
             onKeyDown={(event) => {
               if (event.key === "Enter") void askCoach();
             }}
-            placeholder="how do I win from here?"
+            placeholder="how does a pawn move? · how do I win from here?"
             aria-label="Ask the chess coach"
             className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 py-2 text-xs outline-none focus:border-primary"
           />
+          {mic.supported && (
+            <button
+              type="button"
+              onClick={mic.toggle}
+              title={mic.listening ? "Stop listening" : "Speak your question"}
+              aria-label={mic.listening ? "Stop listening" : "Speak your question"}
+              className={cn(
+                "inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-2 text-xs font-semibold",
+                mic.listening
+                  ? "border-rose-400/60 bg-rose-400/10 text-rose-300"
+                  : "border-border text-muted-foreground hover:border-primary/40 hover:text-primary",
+              )}
+            >
+              {mic.listening ? <Loader2 className="size-3.5 animate-spin" /> : <Mic className="size-3.5" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void askCoach()}
@@ -804,6 +1401,9 @@ function ProgressReport({
 }) {
   const stats = [
     { label: "Morse lessons", value: `${summary.morseDone}/${summary.morseTotal}` },
+    { label: "A–Z taught", value: `${summary.alphabet}/26` },
+    { label: "Exam correct", value: `${summary.examAccuracy}%` },
+    { label: "Best exam streak", value: String(progress.morseExam.bestStreak) },
     { label: "Chess lessons", value: `${summary.chessDone}/${summary.chessTotal}` },
     { label: "Drill accuracy", value: `${summary.accuracy}%` },
     { label: "Games played", value: String(progress.chessGames.played) },

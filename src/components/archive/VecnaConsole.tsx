@@ -19,9 +19,12 @@ import {
   Sparkles,
   Trash2,
   UploadCloud,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { useVoice } from "@/hooks/use-voice";
 
 /**
  * VECNA — the Dungeon Master's console inside The Grid.
@@ -182,10 +185,28 @@ export function VecnaConsole() {
   const [inspecting, setInspecting] = useState(false);
   const [forwarding, setForwarding] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  // ElevenLabs voice: every new Vecna reply is spoken (the Master can mute it),
+  // and any failure falls back to the device voice inside `useVoice`.
+  const [voiceOn, setVoiceOn] = useState(true);
+  const { speak, stop, engine, enabledFor } = useVoice();
+  const spokenRef = useRef<Set<string>>(new Set());
+  const mountedAtRef = useRef(Date.now());
+  const rows = (history ?? []) as HistoryRow[];
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const previewUrls = useRef<string[]>([]);
+
+  useEffect(() => {
+    if (!voiceOn || !enabledFor("vecna")) return;
+    const last = rows[rows.length - 1];
+    // Only speak what arrived while this console was open — never replay the
+    // thread's history on mount.
+    if (!last || last.role !== "vecna" || last.createdAt <= mountedAtRef.current) return;
+    if (spokenRef.current.has(last._id)) return;
+    spokenRef.current.add(last._id);
+    void speak("vecna", last.text);
+  }, [rows, speak, voiceOn, enabledFor]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -321,8 +342,6 @@ export function VecnaConsole() {
     }
   };
 
-  const rows = history ?? [];
-
   // The cron writes `lastPollAt` on every tick, so "armed" and "actually
   // polling" are two different facts and the console states both.
   const pollAge = listener?.lastPollAt
@@ -411,6 +430,29 @@ export function VecnaConsole() {
           </p>
         </div>
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const next = !voiceOn;
+              setVoiceOn(next);
+              if (!next) stop();
+            }}
+            aria-pressed={voiceOn}
+            title={
+              voiceOn
+                ? `Vecna speaks${engine === "browser" ? " (device voice)" : " with ElevenLabs"}`
+                : "Vecna is muted"
+            }
+            className={cn(
+              "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider transition-colors",
+              voiceOn
+                ? "border-primary/50 bg-primary/10 text-primary"
+                : "border-border text-muted-foreground",
+            )}
+          >
+            {voiceOn ? <Volume2 className="size-2.5" /> : <VolumeX className="size-2.5" />}
+            {voiceOn ? "voice on" : "voice off"}
+          </button>
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-emerald-300">
             <ShieldCheck className="size-2.5" /> live sync
           </span>

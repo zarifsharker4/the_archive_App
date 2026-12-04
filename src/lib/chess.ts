@@ -382,6 +382,67 @@ export function materialBalance(board: Board): number {
   return Math.round(score / 10) / 10;
 }
 
+/**
+ * A teaching diagram for one piece.
+ *
+ * `pieceDemo` builds a tiny board, drops the piece on a sensible square and
+ * (for the pawn) an own-piece blocker directly in front plus two enemy pieces
+ * on the diagonals, so the same sentences the coach says are literally what the
+ * diagram shows: green = legal destination, ring = capture, red = blocked.
+ */
+export interface PieceDemo {
+  board: Board;
+  from: number;
+  /** Legal destinations on this demonstration board. */
+  targets: number[];
+  /** Destinations occupied by an enemy piece (a capture). */
+  captures: number[];
+  /** Squares that cannot be entered because a piece stands there. */
+  blocked: number[];
+}
+
+export function pieceDemo(piece: PieceType): PieceDemo {
+  const board: Board = new Array(64).fill(null);
+  const from =
+    piece === "p" ? 52 : piece === "n" ? 35 : piece === "b" ? 28 : piece === "r" ? 35 : 35;
+  board[from] = { c: "w", t: piece };
+
+  if (piece === "p") {
+    // e2 pawn, own knight on e3 blocking the file, enemy pawns on d3 and f3.
+    board[44] = { c: "w", t: "n" };
+    board[43] = { c: "b", t: "p" };
+    board[45] = { c: "b", t: "p" };
+  } else if (piece === "n") {
+    // d4 knight with two enemy pieces on its landing squares.
+    board[29] = { c: "b", t: "p" }; // f5
+    board[41] = { c: "b", t: "r" }; // b3
+  } else if (piece === "b") {
+    // e5 bishop with an enemy piece on one diagonal.
+    board[42] = { c: "b", t: "n" }; // c3
+  } else if (piece === "r") {
+    // d4 rook with an enemy piece down the file.
+    board[51] = { c: "b", t: "p" }; // d2
+  } else if (piece === "q") {
+    // d4 queen with an enemy piece on a diagonal and one on a file.
+    board[21] = { c: "b", t: "n" }; // f6
+    board[51] = { c: "b", t: "p" }; // d2
+  } else {
+    // d4 king with one adjacent enemy piece it may capture.
+    board[26] = { c: "b", t: "p" }; // d5
+  }
+
+  const moves = pseudoMoves(board, from);
+  const targets = moves.map((move) => move.to);
+  const captures = moves.filter((move) => move.capture).map((move) => move.to);
+  const blocked: number[] = [];
+  if (piece === "p") {
+    // The square directly ahead is occupied by our own piece: illegal, and the
+    // two-square advance is gone with it. This is the rule being taught.
+    blocked.push(44);
+  }
+  return { board, from, targets, captures, blocked };
+}
+
 /** Pieces of `color` still on the board, grouped by type. */
 export function pieceCount(board: Board, color: Color): Record<PieceType, number> {
   const counts: Record<PieceType, number> = { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 };
