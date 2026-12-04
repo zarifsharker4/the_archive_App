@@ -154,6 +154,10 @@ const WorkspaceHubPage = lazy(() =>
   })),
 );
 // The Workspace Vault — PIN + WebAuthn fingerprint/face unlock.
+const LearnHubPage = lazy(() =>
+  import("./components/archive/LearnHub.tsx").then((m) => ({ default: m.LearnHub })),
+);
+
 const VaultPage = lazy(() =>
   import("./components/archive/VaultPage.tsx").then((m) => ({ default: m.VaultPage })),
 );
@@ -751,6 +755,15 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="community" element={<CommunityPage />} />
                 <Route path="ai" element={<AIHubPage />} />
                 <Route path="workspace" element={<WorkspaceHubPage />} />
+                {/* Learn — Morse and chess with a coach, 20 coins/day. */}
+                <Route
+                  path="learn"
+                  element={
+                    <ToolRoute toolKey="learn">
+                      <LearnHubPage />
+                    </ToolRoute>
+                  }
+                />
                 {/* Vault — directly below the Workspace tools. */}
                 <Route path="vault" element={<ToolRoute toolKey="vault"><VaultPage /></ToolRoute>} />
                 <Route path="coins" element={<CoinsHubPage />} />

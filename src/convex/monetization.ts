@@ -674,6 +674,7 @@ export const adOverview = query({
           _id: invite._id,
           token: invite.token,
           plan: invite.plan,
+          coinBonus: invite.coinBonus ?? 0,
           label: invite.label,
           maxUses: invite.maxUses,
           uses: invite.uses,
@@ -704,29 +705,81 @@ function randomToken(): string {
     .join("");
 }
 
-/** Mint a link-only invitation. No PIN is generated, asked for or stored. */
+/** Every grant an invitation link can carry, in display order. */
+export const INVITE_GRANTS = [
+  "none",
+  "standard",
+  "pro",
+  "ultra",
+  "coowner",
+] as const;
+
+export type InviteGrant = (typeof INVITE_GRANTS)[number];
+
+/** Human label for a grant, used by the redeem page and Master Controls. */
+export function grantLabel(plan: InviteGrant | string): string {
+  switch (plan) {
+    case "none":
+      return "Plain invitation";
+    case "standard":
+      return "Standard";
+    case "pro":
+      return "Pro";
+    case "ultra":
+      return "Ultra";
+    case "coowner":
+      return "Co-Owner";
+    default:
+      return String(plan);
+  }
+}
+
+/**
+ * Mint a link-only invitation. No PIN is generated, asked for or stored.
+ *
+ * The owner picks the grant (`none` → plain email invitation with no tier and
+ * no coins, `standard`, `pro`, `ultra`, `coowner`) and may attach a custom
+ * Archive Coins bonus that the redeeming device credits on claim.
+ */
 export const mintInvite = mutation({
   args: {
-    plan: v.union(v.literal("pro"), v.literal("ultra")),
+    plan: v.union(
+      v.literal("none"),
+      v.literal("standard"),
+      v.literal("pro"),
+      v.literal("ultra"),
+      v.literal("coowner"),
+    ),
     maxUses: v.optional(v.number()),
     label: v.optional(v.string()),
+    coinBonus: v.optional(v.number()),
   },
-  handler: async (ctx, { plan, maxUses, label }) => {
+  handler: async (ctx, { plan, maxUses, label, coinBonus }) => {
     const owner = await requireOwner(ctx);
     const capped = Math.max(1, Math.min(10_000, Math.round(maxUses ?? 1)));
+    const coins = Math.max(0, Math.min(100_000, Math.round(coinBonus ?? 0)));
     const token = randomToken();
     const now = Date.now();
     await ctx.db.insert("adInvites", {
       token,
       plan,
-      label: (label ?? "").trim().slice(0, 80) || `${plan} invitation`,
+      coinBonus: coins > 0 ? coins : undefined,
+      label:
+        (label ?? "").trim().slice(0, 80) ||
+        `${grantLabel(plan)} invitation${coins > 0 ? ` · +${coins} coins` : ""}`,
       maxUses: capped,
       uses: 0,
       revoked: false,
       createdAt: now,
       createdBy: owner.tag ?? owner.email ?? "master",
     });
-    return { token, url: `/invite/${token}`, plan, maxUses: capped };
+    return {
+      token,
+      url: `/invite/${token}`,
+      plan,
+      maxUses: capped,
+      coinBonus: coins,
+    };
   },
 });
 
@@ -782,6 +835,10 @@ export const redeemAccessPin = mutation({
       .withIndex("by_pin", (q) => q.eq("pin", clean))
       .first();
     if (!row || row.kind !== "pin") throw new Error("That PIN is not valid.");
+    // Only the two paid tiers ever mint a PIN; invitation links carry the rest.
+    if (row.plan !== "pro" && row.plan !== "ultra") {
+      throw new Error("That PIN is not valid.");
+    }
     if (row.revoked) throw new Error("That PIN has been revoked.");
     if (row.uses >= row.maxUses) throw new Error("That PIN has already been used.");
 
@@ -834,6 +891,8 @@ export const inviteInfo = query({
       valid: true as const,
       plan: row.plan,
       label: row.label,
+      grant: grantLabel(row.plan),
+      coinBonus: row.coinBonus ?? 0,
       usesLeft: row.maxUses - row.uses,
     };
   },
@@ -860,17 +919,73 @@ export const redeemInvite = mutation({
 
     const owners = resolvePlan(user as PlanUser);
     const currentPlan = owners.plan;
-    // Never downgrade: an Ultra account redeeming a Pro link stays Ultra.
-    if (currentPlan === "ultra" && row.plan === "pro") {
-      return { plan: currentPlan, applied: false as const, label: "Ultra" };
+    const coinBonus = row.coinBonus ?? 0;
+
+    // `none` is a plain invitation: the link validates and counts its use, but
+    // it never touches the account's tier. `standard` pins the account to the
+    // Free tier on sign-up (a downgrade for a Pro/Ultra member is refused).
+    if (row.plan === "none") {
+      await ctx.db.patch(row._id, {
+        uses: row.uses + 1,
+        lastRedeemedAt: Date.now(),
+        lastRedeemedBy: user.tag ?? user.email ?? "member",
+      });
+      return {
+        plan: currentPlan,
+        applied: false as const,
+        label: owners.label,
+        grant: "Plain invitation",
+        coinBonus,
+        usesLeft: Math.max(0, row.maxUses - (row.uses + 1)),
+      };
+    }
+
+    if (row.plan === "coowner") {
+      await ctx.db.patch(userId, {
+        role: "secondary_owner",
+        isSecondaryOwner: true,
+        adPlan: "ultra",
+        adPlanSource: "invite",
+        adPlanGrantedAt: Date.now(),
+      });
+      await ctx.db.patch(row._id, {
+        uses: row.uses + 1,
+        lastRedeemedAt: Date.now(),
+        lastRedeemedBy: user.tag ?? user.email ?? "member",
+      });
+      return {
+        plan: "ultra" as const,
+        applied: true as const,
+        label: "Co-Owner",
+        grant: "Co-Owner",
+        coinBonus,
+        usesLeft: Math.max(0, row.maxUses - (row.uses + 1)),
+      };
+    }
+
+    const grantedPlan: Plan = row.plan === "standard" ? "free" : row.plan;
+
+    // Never downgrade a live paid tier from a weaker link.
+    if (
+      (currentPlan === "ultra" && grantedPlan !== "ultra") ||
+      (currentPlan === "pro" && grantedPlan === "free")
+    ) {
+      return {
+        plan: currentPlan,
+        applied: false as const,
+        label: owners.label,
+        grant: grantLabel(row.plan),
+        coinBonus,
+        usesLeft: Math.max(0, row.maxUses - row.uses),
+      };
     }
 
     const already =
-      user.adPlan === row.plan &&
+      (user.adPlan ?? "free") === grantedPlan &&
       (user.adPlanSource === "invite" || user.adPlanSource === "master");
 
     await ctx.db.patch(userId, {
-      adPlan: row.plan,
+      adPlan: grantedPlan,
       adPlanSource: "invite",
       adPlanGrantedAt: Date.now(),
     });
@@ -884,9 +999,11 @@ export const redeemInvite = mutation({
     }
 
     return {
-      plan: row.plan,
+      plan: grantedPlan,
       applied: true as const,
-      label: row.plan === "ultra" ? "Ultra" : "Pro",
+      label: grantLabel(row.plan),
+      grant: grantLabel(row.plan),
+      coinBonus,
       usesLeft: Math.max(0, row.maxUses - (already ? row.uses : row.uses + 1)),
     };
   },

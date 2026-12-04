@@ -50,6 +50,7 @@ import type * as forums from "../forums.js";
 import type * as game404 from "../game404.js";
 import type * as gateManifesto from "../gateManifesto.js";
 import type * as gateMusic from "../gateMusic.js";
+import type * as geminiPoolSeed from "../geminiPoolSeed.js";
 import type * as ghost from "../ghost.js";
 import type * as gifts from "../gifts.js";
 import type * as grammarFixer from "../grammarFixer.js";
@@ -141,6 +142,7 @@ declare const fullApi: ApiFromModules<{
   game404: typeof game404;
   gateManifesto: typeof gateManifesto;
   gateMusic: typeof gateMusic;
+  geminiPoolSeed: typeof geminiPoolSeed;
   ghost: typeof ghost;
   gifts: typeof gifts;
   grammarFixer: typeof grammarFixer;

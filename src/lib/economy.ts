@@ -25,7 +25,9 @@ export type CoinKind =
   | "notepad"
   | "mystery-box"
   | "dm-grant"
-  | "dm-deduct";
+  | "dm-deduct"
+  | "invite"
+  | "learn";
 
 export interface CoinEntry {
   id: string;
@@ -803,4 +805,80 @@ export function listEconomyAccounts(): { key: string; account: AccountCoins }[] 
   return Object.entries(state.accounts)
     .map(([key, account]) => ({ key, account }))
     .sort((a, b) => b.account.balance - a.account.balance);
+}
+
+// ── Workspace → Learn ─────────────────────────────────────────────────────
+// The Learn experience is a daily pass: 20 Archive Coins unlock Morse code and
+// Chess for the rest of the local day. Learning progress itself is permanent
+// (`src/lib/learn.ts`) — the pass only gates access, never data.
+
+export const LEARN_PASS_PRICE = 20;
+export const LEARN_PASS_FEATURE = "learn";
+
+export interface LearnPassResult {
+  ok: boolean;
+  /** True when the account already holds today's pass (nothing charged). */
+  already: boolean;
+  charged: number;
+  balance: number;
+  reason?: string;
+}
+
+/** Does this account hold the Learn pass for the current local day? */
+export function learnPassActive(tag: string | null | undefined): boolean {
+  return getAccount(tag).dailyCharges[LEARN_PASS_FEATURE] === dayKey();
+}
+
+/**
+ * Buy today's Learn pass for 20 Archive Coins.
+ *
+ * Idempotent per local day: a second click costs nothing. The Dungeon Master
+ * always holds unlimited coins, so their pass is free and never deducted.
+ */
+export function unlockLearnPass(tag: string | null | undefined): LearnPassResult {
+  const account = getAccount(tag);
+  if (account.dailyCharges[LEARN_PASS_FEATURE] === dayKey()) {
+    return {
+      ok: true,
+      already: true,
+      charged: 0,
+      balance: account.balance,
+    };
+  }
+  if (isDungeonMasterTag(tag)) {
+    const next = mutateAccount(tag, (current) => ({
+      ...current,
+      dailyCharges: { ...current.dailyCharges, [LEARN_PASS_FEATURE]: dayKey() },
+    }));
+    return { ok: true, already: false, charged: 0, balance: next.balance };
+  }
+  if (account.balance < LEARN_PASS_PRICE) {
+    return {
+      ok: false,
+      already: false,
+      charged: 0,
+      balance: account.balance,
+      reason: `The Learn pass costs ${LEARN_PASS_PRICE} Archive Coins — you need ${
+        LEARN_PASS_PRICE - account.balance
+      } more.`,
+    };
+  }
+  const next = mutateAccount(tag, (current) => {
+    const updated = {
+      ...current,
+      balance: current.balance - LEARN_PASS_PRICE,
+      dailyCharges: { ...current.dailyCharges, [LEARN_PASS_FEATURE]: dayKey() },
+    };
+    return pushLedger(updated, {
+      kind: "learn",
+      amount: -LEARN_PASS_PRICE,
+      note: "Workspace Learn · daily pass",
+    });
+  });
+  return {
+    ok: true,
+    already: false,
+    charged: LEARN_PASS_PRICE,
+    balance: next.balance,
+  };
 }

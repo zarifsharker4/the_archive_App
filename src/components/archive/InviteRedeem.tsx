@@ -1,17 +1,25 @@
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { BadgeCheck, Crown, Loader2, Link2, ShieldAlert } from "lucide-react";
+import { BadgeCheck, Coins, Crown, Loader2, Link2, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
+import { creditCoins } from "@/lib/economy";
+import { toast } from "sonner";
 
 /**
  * Link-only invitations — `?invite=<token>` and `/invite/<token>`.
  *
- * Opening a valid link applies its plan (Pro or Ultra) to the signed-in
- * account, with no PIN, no code and no card. The token is looked up, the plan
- * is written by `monetization.redeemInvite`, and the redemption is idempotent:
- * reopening the same link never downgrades or double-counts.
+ * A link carries one grant chosen by the Master Owner in Master Controls:
+ *   `none`     — plain invitation, no tier and no coins;
+ *   `standard` — the Free tier on sign-up;
+ *   `pro` / `ultra` — the paid plans;
+ *   `coowner`  — the Co-Owner role (always Ultra and ad-exempt).
+ *
+ * It may also carry a free Archive Coins bonus. Coins are a device-local
+ * economy (`src/lib/economy.ts`), so the browser credits them once the server
+ * confirms the claim; reopening the same link never double-pays because the
+ * claim is stamped in sessionStorage.
  */
 
 /** Moves `/?invite=<token>` onto the dedicated route so the claim is visible. */
@@ -30,15 +38,61 @@ export function InviteQueryBridge() {
   return null;
 }
 
+interface RedeemResult {
+  label: string;
+  plan: string;
+  grant: string;
+  coinBonus: number;
+}
+
 export function InviteRedeemPage() {
   const { token = "" } = useParams<{ token: string }>();
   const { user, isAuthenticated, isLoading } = useAuth();
   const info = useQuery(api.monetization.inviteInfo, { token });
   const redeem = useMutation(api.monetization.redeemInvite);
-  const [result, setResult] = useState<{ label: string; plan: string } | null>(null);
+  const [result, setResult] = useState<RedeemResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const claimed = useRef<string | null>(null);
+
+  /** Apply the server result: credit any coin bonus once per link/device. */
+  const applyResult = (res: {
+    label: string;
+    plan: string;
+    grant?: string;
+    coinBonus?: number;
+  }) => {
+    const bonus = Math.max(0, Math.round(res.coinBonus ?? 0));
+    const stamp = `archive.invite.claimed.${token}`;
+    let credited = 0;
+    if (bonus > 0 && user?.tag) {
+      try {
+        if (window.sessionStorage.getItem(stamp) !== String(bonus)) {
+          const credit = creditCoins(
+            user.tag,
+            bonus,
+            "invite",
+            `Invitation bonus · ${res.label}`,
+          );
+          if (credit.ok) {
+            credited = bonus;
+            window.sessionStorage.setItem(stamp, String(bonus));
+          }
+        }
+      } catch {
+        /* private mode — the tier grant still stands */
+      }
+    }
+    if (credited > 0) {
+      toast.success(`+${credited} Archive Coins — invitation bonus`);
+    }
+    setResult({
+      label: res.label,
+      plan: res.plan,
+      grant: res.grant ?? res.label,
+      coinBonus: bonus,
+    });
+  };
 
   useEffect(() => {
     if (!isAuthenticated || !info?.valid || !token) return;
@@ -46,14 +100,13 @@ export function InviteRedeemPage() {
     claimed.current = token;
     setBusy(true);
     redeem({ token })
-      .then((res) => {
-        setResult({ label: res.label, plan: res.plan });
-      })
+      .then((res) => applyResult(res))
       .catch((err: unknown) => {
         claimed.current = null;
         setError(err instanceof Error ? err.message : "Could not redeem this link");
       })
       .finally(() => setBusy(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info, isAuthenticated, redeem, token]);
 
   return (
@@ -91,8 +144,14 @@ export function InviteRedeemPage() {
           <div className="mt-4 space-y-3">
             <p className="text-sm text-muted-foreground">
               This link grants{" "}
-              <strong className="text-foreground">{info.plan.toUpperCase()}</strong>{" "}
-              — no PIN needed. Sign in or continue as a guest, then reopen it.
+              <strong className="text-foreground">{info.grant}</strong>
+              {info.coinBonus > 0 && (
+                <>
+                  {" "}plus{" "}
+                  <strong className="text-foreground">{info.coinBonus} Archive Coins</strong>
+                </>
+              )}
+              {" "}— no PIN needed. Sign in or continue as a guest, then reopen it.
             </p>
             <Link
               to="/auth"
@@ -108,7 +167,7 @@ export function InviteRedeemPage() {
           </div>
         ) : busy ? (
           <p className="mt-4 flex items-center justify-center gap-2 font-mono text-xs text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" /> Applying your plan…
+            <Loader2 className="size-3.5 animate-spin" /> Applying your grant…
           </p>
         ) : result ? (
           <div className="mt-4 space-y-3">
@@ -116,10 +175,11 @@ export function InviteRedeemPage() {
               <BadgeCheck className="size-4" /> {result.label} is now active on{" "}
               {user?.tag ?? "this account"}
             </p>
-            <p className="font-mono text-[11px] text-muted-foreground">
-              25 ads/day · {result.plan === "ultra" ? "35" : "20"} instant skips ·
-              AI Hub, Harrington AI, Cerebro Studio and Zcode terminal unlocked.
-            </p>
+            {result.coinBonus > 0 && (
+              <p className="flex items-center justify-center gap-1.5 font-mono text-[11px] text-amber-300">
+                <Coins className="size-3.5" /> +{result.coinBonus} Archive Coins added to this device
+              </p>
+            )}
             <Link
               to="/dashboard"
               className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground"
@@ -139,7 +199,7 @@ export function InviteRedeemPage() {
                 setError(null);
                 setBusy(true);
                 redeem({ token })
-                  .then((res) => setResult({ label: res.label, plan: res.plan }))
+                  .then((res) => applyResult(res))
                   .catch((err: unknown) =>
                     setError(err instanceof Error ? err.message : "Still not valid"),
                   )

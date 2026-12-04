@@ -7,6 +7,7 @@ import {
   CreditCard,
   Crown,
   Globe2,
+  Mail,
   KeyRound,
   LayoutTemplate,
   Link2,
@@ -107,7 +108,17 @@ export function MasterControlsAdStudio() {
     return { ...fromBase, ...(fromValue ?? {}), slot: slot.id };
   });
 
-  const [freshLink, setFreshLink] = useState<{ plan: "pro" | "ultra"; url: string } | null>(null);
+  const [invitePlan, setInvitePlan] = useState<
+    "none" | "standard" | "pro" | "ultra" | "coowner"
+  >("standard");
+  const [inviteCoins, setInviteCoins] = useState(0);
+  const [inviteUses, setInviteUses] = useState(1);
+  const [inviteLabel, setInviteLabel] = useState("");
+  const [freshInvite, setFreshInvite] = useState<{
+    url: string;
+    plan: string;
+    coins: number;
+  } | null>(null);
   const [freshPins, setFreshPins] = useState<Partial<Record<"pro" | "ultra", string>>>({});
   const [planTag, setPlanTag] = useState("");
   const [planChoice, setPlanChoice] = useState<"free" | "pro" | "ultra">("pro");
@@ -189,19 +200,29 @@ export function MasterControlsAdStudio() {
     }
   };
 
-  const createInvite = async (plan: "pro" | "ultra") => {
+  /**
+   * Mint an invitation link from the form: grant tier, optional coin bonus,
+   * use count and a note. `none` is a plain email/link invitation with no tier
+   * grant and no bonus, so a standard invite never silently upgrades anyone.
+   */
+  const createInvite = async () => {
     if (busy) return;
     setBusy("invite");
     setError(null);
     try {
-      const result = await mint({ plan, maxUses: 1 });
+      const result = await mint({
+        plan: invitePlan,
+        maxUses: inviteUses,
+        coinBonus: inviteCoins > 0 ? inviteCoins : undefined,
+        label: inviteLabel.trim() || undefined,
+      });
       const url = `${window.location.origin}/invite/${result.token}`;
-      setFreshLink({ plan, url });
+      setFreshInvite({ url, plan: result.plan, coins: result.coinBonus });
       try {
         await navigator.clipboard.writeText(url);
-        toast.success(`${plan.toUpperCase()} link created and copied`);
+        toast.success("Invitation link created and copied");
       } catch {
-        toast.success(`${plan.toUpperCase()} link created`);
+        toast.success("Invitation link created");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not mint an invitation");
@@ -945,83 +966,186 @@ export function MasterControlsAdStudio() {
       {/* Pro / Ultra links + PINs */}
       <div className="rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
         <p className="flex items-center gap-1.5 text-xs font-semibold">
-          <Link2 className="size-3.5 text-[var(--neon-2)]" /> Pro &amp; Ultra access · links and PINs
+          <Link2 className="size-3.5 text-[var(--neon-2)]" /> Invitation links · tier grant, coins and PINs
         </p>
         <p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">
-          Two clean workflows per tier. A link applies the plan the moment it is
-          opened and is single-use. A PIN is four digits, copied here and revoked
-          from the same list once used.
+          One generator for every invitation. Pick the grant (plain, Standard,
+          Pro, Ultra or Co-Owner), attach an optional Archive Coins bonus, then
+          copy the link or send it by email. A PIN is four digits, copied here
+          and revoked from the same list once used.
         </p>
 
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {(["pro", "ultra"] as const).map((plan) => (
-            <div key={plan} className="rounded-lg border border-border bg-background/60 p-2.5">
-              <p className="font-mono text-[11px] font-bold uppercase text-primary">
-                {plan} link
+        <div className="mt-3 rounded-lg border border-border bg-background/60 p-3">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="block sm:col-span-2">
+              <span className={monoLabel}>Grant on sign-up</span>
+              <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                {(
+                  [
+                    ["none", "None"],
+                    ["standard", "Standard"],
+                    ["pro", "Pro"],
+                    ["ultra", "Ultra"],
+                    ["coowner", "Co-Owner"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={invitePlan === id}
+                    onClick={() => setInvitePlan(id)}
+                    className={cn(
+                      "cursor-pointer rounded-lg border px-2 py-1.5 font-mono text-[10px] font-semibold transition-colors",
+                      invitePlan === id
+                        ? "border-primary/70 bg-primary/10 text-primary"
+                        : "border-border text-muted-foreground hover:border-primary/40",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="mt-1 block font-mono text-[10px] leading-4 text-muted-foreground">
+                {invitePlan === "none"
+                  ? "Plain invitation: the link validates and counts a use, but grants no tier and no coins."
+                  : invitePlan === "standard"
+                    ? "Standard: the account keeps the Free tier — no premium grant."
+                    : invitePlan === "coowner"
+                      ? "Co-Owner: full secondary-owner role, always Ultra and ad-exempt."
+                      : `${invitePlan === "pro" ? "Pro" : "Ultra"}: premium access and the ad limits for that tier.`}
+              </span>
+            </label>
+            <label className="block">
+              <span className={monoLabel}>Bonus Archive Coins (optional)</span>
+              <input
+                type="number"
+                min={0}
+                max={100000}
+                value={inviteCoins}
+                onChange={(event) =>
+                  setInviteCoins(
+                    Math.max(0, Math.min(100000, Math.round(Number(event.target.value) || 0))),
+                  )
+                }
+                aria-label="Bonus Archive Coins"
+                className={inputClass}
+              />
+            </label>
+            <label className="block">
+              <span className={monoLabel}>Uses allowed</span>
+              <input
+                type="number"
+                min={1}
+                max={10000}
+                value={inviteUses}
+                onChange={(event) =>
+                  setInviteUses(
+                    Math.max(1, Math.min(10000, Math.round(Number(event.target.value) || 1))),
+                  )
+                }
+                aria-label="Uses allowed"
+                className={inputClass}
+              />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className={monoLabel}>Note shown in the list (optional)</span>
+              <input
+                value={inviteLabel}
+                onChange={(event) => setInviteLabel(event.target.value)}
+                placeholder="Founding members"
+                aria-label="Invitation note"
+                className={inputClass}
+              />
+            </label>
+          </div>
+
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void createInvite()}
+            className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-[11px] font-semibold text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
+          >
+            {busy === "invite" ? <Loader2 className="size-3 animate-spin" /> : <Link2 className="size-3" />}
+            Generate invitation link
+          </button>
+
+          {freshInvite && (
+            <div className="mt-2 rounded-lg border border-[var(--neon-2)]/40 bg-background p-2">
+              <p className="font-mono text-[10px] text-muted-foreground">
+                {freshInvite.plan === "none" ? "Plain invitation" : `Grant: ${freshInvite.plan}`}
+                {freshInvite.coins > 0
+                  ? ` · +${freshInvite.coins} coins on join`
+                  : " · no coin bonus"}
               </p>
-              <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-                single use · opens as {plan.toUpperCase()}
-              </p>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void createInvite(plan)}
-                className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
+              <div className="mt-1 flex items-center gap-1.5">
+                <input
+                  readOnly
+                  value={freshInvite.url}
+                  aria-label="Fresh invitation link"
+                  onFocus={(event) => event.currentTarget.select()}
+                  className="min-w-0 flex-1 bg-transparent px-1 font-mono text-[10px] outline-none"
+                />
+                <button
+                  type="button"
+                  aria-label="Copy invitation link"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(freshInvite.url);
+                    toast.success("Copied");
+                  }}
+                  className="cursor-pointer rounded border border-border p-1 text-muted-foreground hover:text-primary"
+                >
+                  <Copy className="size-2.5" />
+                </button>
+                <a
+                  href={`mailto:?subject=${encodeURIComponent("Your Archive invitation")}&body=${encodeURIComponent(`You are invited to The Archive:\n\n${freshInvite.url}\n`)}`}
+                  aria-label="Send invitation by email"
+                  className="rounded border border-border p-1 text-muted-foreground hover:text-primary"
+                >
+                  <Mail className="size-2.5" />
+                </a>
+              </div>
+            </div>
+          )}
+
+          <ul className="mt-2 space-y-1">
+            {(overview?.invites ?? []).slice(0, 8).map((invite) => (
+              <li
+                key={invite._id}
+                className="flex flex-wrap items-center gap-1.5 rounded border border-border/60 bg-card/50 px-1.5 py-1 font-mono text-[9px]"
               >
-                {busy === "invite" ? <Loader2 className="size-3 animate-spin" /> : <Link2 className="size-3" />}
-                Generate {plan === "pro" ? "Pro" : "Ultra"} Link
-              </button>
-              {freshLink?.plan === plan && (
-                <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-border bg-background p-1.5">
-                  <input
-                    readOnly
-                    value={freshLink.url}
-                    aria-label={`Fresh ${plan} link`}
-                    onFocus={(event) => event.currentTarget.select()}
-                    className="min-w-0 flex-1 bg-transparent px-1 font-mono text-[10px] outline-none"
-                  />
+                <span className="font-bold uppercase text-primary">{invite.plan}</span>
+                {invite.coinBonus > 0 && (
+                  <span className="text-amber-300">+{invite.coinBonus}c</span>
+                )}
+                <span
+                  className={
+                    invite.revoked
+                      ? "text-destructive"
+                      : invite.uses >= invite.maxUses
+                        ? "text-muted-foreground"
+                        : "text-emerald-400"
+                  }
+                >
+                  {invite.revoked ? "revoked" : invite.uses >= invite.maxUses ? "used" : "live"}
+                </span>
+                <span className="truncate text-muted-foreground">
+                  {invite.uses}/{invite.maxUses}
+                </span>
+                <span className="ml-auto text-muted-foreground">
+                  {new Date(invite.createdAt).toLocaleDateString()}
+                </span>
+                {!invite.revoked && invite.uses < invite.maxUses && (
                   <button
                     type="button"
-                    aria-label={`Copy ${plan} link`}
-                    onClick={() => {
-                      void navigator.clipboard.writeText(freshLink.url);
-                      toast.success("Copied");
-                    }}
-                    className="cursor-pointer rounded border border-border p-1 text-muted-foreground hover:text-primary"
+                    onClick={() => void revoke({ id: invite._id })}
+                    className="cursor-pointer rounded border border-destructive/40 px-1 text-destructive hover:bg-destructive/10"
                   >
-                    <Copy className="size-2.5" />
+                    revoke
                   </button>
-                </div>
-              )}
-              <ul className="mt-2 space-y-1">
-                {(overview?.invites ?? [])
-                  .filter((invite) => invite.plan === plan)
-                  .slice(0, 4)
-                  .map((invite) => (
-                    <li
-                      key={invite._id}
-                      className="flex items-center gap-1.5 rounded border border-border/60 bg-card/50 px-1.5 py-1 font-mono text-[9px]"
-                    >
-                      <span className={invite.revoked ? "text-destructive" : invite.uses >= invite.maxUses ? "text-muted-foreground" : "text-emerald-400"}>
-                        {invite.revoked ? "revoked" : invite.uses >= invite.maxUses ? "used" : "live"}
-                      </span>
-                      <span className="ml-auto text-muted-foreground">
-                        {new Date(invite.createdAt).toLocaleDateString()}
-                      </span>
-                      {!invite.revoked && invite.uses < invite.maxUses && (
-                        <button
-                          type="button"
-                          onClick={() => void revoke({ id: invite._id })}
-                          className="cursor-pointer rounded border border-destructive/40 px-1 text-destructive hover:bg-destructive/10"
-                        >
-                          revoke
-                        </button>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-            </div>
-          ))}
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
 
         <div className="mt-3 grid gap-2 sm:grid-cols-2">

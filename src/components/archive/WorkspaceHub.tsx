@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import {
   Bot,
+  Brain,
   ChevronRight,
   Clapperboard,
   FolderLock,
@@ -58,6 +59,13 @@ const TOOLS = [
   },
   // The Vault sits directly below the Workspace tools: device-local, PIN- and
   // biometric-locked files that never leave this device.
+  // Learn sits above the Vault: Morse and chess with a coach, 20 coins/day.
+  {
+    to: "/dashboard/learn",
+    label: "Learn",
+    note: "Morse code and chess with a coach · 20 coins/day",
+    icon: Brain,
+  },
   {
     to: "/dashboard/vault",
     label: "Vault",

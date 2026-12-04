@@ -1202,7 +1202,22 @@ const schema = defineSchema(
     // owner can revoke it from Master Controls at any time.
     adInvites: defineTable({
       token: v.string(),
-      plan: v.union(v.literal("pro"), v.literal("ultra")),
+      /**
+       * What redeeming the link grants:
+       *   `none`     — plain invitation, no tier change and no coin bonus;
+       *   `standard` — Free tier on sign-up (no special grant);
+       *   `pro` / `ultra` — the paid tiers;
+       *   `coowner`  — Co-Owner (secondary owner role, always Ultra + ad-free).
+       */
+      plan: v.union(
+        v.literal("none"),
+        v.literal("standard"),
+        v.literal("pro"),
+        v.literal("ultra"),
+        v.literal("coowner"),
+      ),
+      /** Optional free Archive Coins granted on redemption (device-local). */
+      coinBonus: v.optional(v.number()),
       label: v.string(),
       maxUses: v.number(),
       uses: v.number(),
