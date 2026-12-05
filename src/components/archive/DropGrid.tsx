@@ -9,6 +9,8 @@ import {
   downloadStored,
 } from "@/lib/drops";
 import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
+import { GRID_DOWNLOAD_PRICE, chargeGridDownload } from "@/lib/economy";
+import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { useAction, useQuery } from "convex/react";
 import { motion } from "framer-motion";
@@ -116,6 +118,7 @@ function QuickDownloadButton({
   className?: string;
 }) {
   const downloadFile = useAction(api.files.download);
+  const { user } = useAuth();
   // Authenticated registry mint: carries the Convex Auth session, so even
   // uploads older than the `files` table mint a URL for any signed-in
   // member from any device (see `quickDownload`).
@@ -130,6 +133,15 @@ function QuickDownloadButton({
     if (busy) return;
     if (post.pinHash) {
       onLocked(post);
+      return;
+    }
+    // Same 25-coin Grid download fee as the drop dialog, from the same store.
+    const charge = chargeGridDownload(user?.tag, post.fileName);
+    if (!charge.ok) {
+      toast.error(
+        `Downloading from The Grid costs ${GRID_DOWNLOAD_PRICE} Archive Coins`,
+        { description: `${charge.reason}. Your balance is ${charge.balance}.` },
+      );
       return;
     }
     setBusy(true);

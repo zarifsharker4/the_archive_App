@@ -22,6 +22,8 @@ import {
   shareDrop,
 } from "@/lib/drops";
 import { isOwnerTag } from "@/lib/owner";
+import { useAuth } from "@/hooks/use-auth";
+import { GRID_DOWNLOAD_PRICE, chargeGridDownload } from "@/lib/economy";
 import { useIsOnline } from "@/hooks/use-offline-queue";
 import { base64ToBytes } from "@/lib/codec";
 import { enqueue } from "@/lib/offline-queue";
@@ -58,6 +60,7 @@ export function DropDialog({
   onClose: () => void;
 }) {
   const online = useIsOnline();
+  const { user } = useAuth();
   const verifyPin = useMutation(api.posts.verifyPin);
   const deleteDrop = useMutation(api.posts.deleteDrop);
   const setReserved = useMutation(api.posts.setReserved);
@@ -208,6 +211,24 @@ export function DropDialog({
   };
 
   const download = async () => {
+    // Every Grid file download costs the same 25 Archive Coins. The balance is
+    // checked and the deduction written before a byte is fetched, so a refused
+    // download never touches the file.
+    const charge = chargeGridDownload(user?.tag, post.fileName);
+    if (!charge.ok) {
+      toast.error(
+        `Downloading from The Grid costs ${GRID_DOWNLOAD_PRICE} Archive Coins`,
+        {
+          description: `${charge.reason}. Your balance is ${charge.balance}.`,
+        },
+      );
+      return;
+    }
+    if (Number.isFinite(charge.balance)) {
+      toast.success(`−${GRID_DOWNLOAD_PRICE} Archive Coins`, {
+        description: `${post.fileName} · balance ${charge.balance}`,
+      });
+    }
     setDownloading(true);
     try {
       // Owner-owned drops: download through the authenticated path so a stranger

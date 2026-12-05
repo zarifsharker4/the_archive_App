@@ -12,7 +12,8 @@ import { api } from "@/convex/_generated/api";
 import { useAiStream } from "@/hooks/use-ai-stream";
 import { useAuth } from "@/hooks/use-auth";
 import { coinTierOf } from "@/hooks/use-coins";
-import { AI_DAILY_PRICE, chargeDailyFeature } from "@/lib/economy";
+import { aiPriceFor, chargeDailyFeature } from "@/lib/economy";
+import { isGuestUser } from "@/lib/guest-session";
 import { toast } from "sonner";
 import type { AiProvider } from "@/lib/ai-stream";
 import { errorText } from "@/lib/convex-error";
@@ -111,7 +112,9 @@ export function ChatPanel({
   const { user } = useAuth();
   const tier = coinTierOf(user);
   const feature = id === "Archive_ai" ? "archive" : "henderson";
-  const dailyPrice = AI_DAILY_PRICE[feature][tier];
+  // Guests never pay for Henderson AI; the paid tiers keep their daily price.
+  const guest = isGuestUser(user);
+  const dailyPrice = aiPriceFor(feature, tier, guest);
 
   const provider: AiProvider = id === "Archive_ai" ? "archive" : "henderson";
   const threadId = `thread:${id}`;
@@ -250,7 +253,7 @@ export function ChatPanel({
   const send = async (text: string) => {
     if (!text.trim() || busy) return;
     // Daily unlimited use: the tier fee is charged once per local day.
-    const charge = chargeDailyFeature(user?.tag, feature, tier);
+    const charge = chargeDailyFeature(user?.tag, feature, tier, guest);
     if (!charge.ok) {
       toast.error(charge.reason ?? "Not enough Archive Coins");
       return;

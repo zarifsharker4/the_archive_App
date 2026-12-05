@@ -2,13 +2,15 @@ import { Coins, Flame, Minus, Plus, Sparkles, Ticket, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useCoins } from "@/hooks/use-coins";
+import { useAuth } from "@/hooks/use-auth";
 import {
   AD_TOKEN_PRICE,
-  AI_DAILY_PRICE,
   TIER_LABEL,
   TOKENS_PER_SKIP,
+  aiPriceFor,
   buyAdTokens,
 } from "@/lib/economy";
+import { isGuestUser } from "@/lib/guest-session";
 import { StreakPanel } from "./StreakPanel";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +33,8 @@ const PRESETS = [10, 25, 50];
 
 export function CoinsPanel() {
   const { account, balance, tier, tag } = useCoins();
+  const { user } = useAuth();
+  const guest = isGuestUser(user);
   const [quantity, setQuantity] = useState("10");
 
   const dm = !Number.isFinite(balance);
@@ -229,7 +233,7 @@ export function CoinsPanel() {
           </p>
           <ul className="mt-2 flex flex-1 flex-col divide-y divide-border/60">
             {AI_ROWS.map(([label, key, note]) => {
-              const cost = AI_DAILY_PRICE[key][tier];
+              const cost = aiPriceFor(key, tier, guest);
               return (
                 <li
                   key={key}

@@ -21,7 +21,8 @@ import { Archive_ai, Henderson } from "./Chatbots";
 import { useAuth } from "@/hooks/use-auth";
 import { entitlementOf } from "@/lib/entitlements";
 import { useCoins } from "@/hooks/use-coins";
-import { AI_DAILY_PRICE, TIER_LABEL } from "@/lib/economy";
+import { TIER_LABEL, aiPriceFor } from "@/lib/economy";
+import { isGuestUser } from "@/lib/guest-session";
 import { cn } from "@/lib/utils";
 
 /**
@@ -87,8 +88,12 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
   const planStatus = useQuery(api.monetization.planStatus);
   const hubLocked = planStatus ? !planStatus.aiHubUnlocked : false;
   const { tier, balance } = useCoins();
+  const { user } = useAuth();
+  // Henderson AI is free for guest sessions; Standard / Pro / Ultra keep the
+  // tier prices in `AI_DAILY_PRICE`.
+  const guest = isGuestUser(user);
   const priceFor = (id: AiBotId) =>
-    AI_DAILY_PRICE[id === "archive" ? "archive" : "henderson"][tier];
+    aiPriceFor(id === "archive" ? "archive" : "henderson", tier, guest);
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-8 pt-4">

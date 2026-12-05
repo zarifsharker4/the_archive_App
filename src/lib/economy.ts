@@ -27,7 +27,8 @@ export type CoinKind =
   | "dm-grant"
   | "dm-deduct"
   | "invite"
-  | "learn";
+  | "learn"
+  | "download";
 
 export interface CoinEntry {
   id: string;
@@ -99,6 +100,26 @@ export const AI_DAILY_PRICE: Record<AiFeature, Record<CoinTier, number>> = {
   archive: { standard: 5, pro: 0, ultra: 0, "ultra-pro": 0 },
   harrington: { standard: 50, pro: 20, ultra: 10, "ultra-pro": 0 },
 };
+
+/**
+ * Henderson AI is free for guest sessions: a visitor who only ever entered
+ * through the guest gate is never charged for it. Standard, Pro and Ultra keep
+ * the prices above untouched.
+ */
+export function aiPriceFor(
+  feature: AiFeature,
+  tier: CoinTier,
+  guest = false,
+): number {
+  if (guest && feature === "henderson") return 0;
+  return AI_DAILY_PRICE[feature][tier];
+}
+
+/**
+ * Every download of a Grid file costs this, on every tier. The Dungeon Master
+ * keeps unlimited coins, so `spendCoins` never deducts from them.
+ */
+export const GRID_DOWNLOAD_PRICE = 25;
 
 /** Coins charged per saved note. */
 export const NOTEPAD_PRICE: Record<CoinTier, number> = {
@@ -547,6 +568,23 @@ export function spendCoins(
   return { ok: true, balance: next.balance };
 }
 
+/**
+ * Charge one Grid file download. Every tier pays the same 25 coins; the
+ * balance check, the deduction and the ledger entry all run through
+ * `spendCoins`, so the counter can never drift from the store.
+ */
+export function chargeGridDownload(
+  tag: string | null | undefined,
+  fileName: string,
+): SpendResult {
+  return spendCoins(
+    tag,
+    GRID_DOWNLOAD_PRICE,
+    "download",
+    `Grid download · ${fileName}`,
+  );
+}
+
 export interface DailyChargeResult {
   ok: boolean;
   charged: number;
@@ -563,6 +601,7 @@ export function chargeDailyFeature(
   tag: string | null | undefined,
   feature: AiFeature,
   tier: CoinTier,
+  guest = false,
 ): DailyChargeResult {
   // The Dungeon Master holds unlimited coins: free daily access, no deduction.
   if (isDungeonMasterTag(tag)) {
@@ -572,7 +611,7 @@ export function chargeDailyFeature(
     }));
     return { ok: true, charged: 0, free: true, balance: next.balance };
   }
-  const price = AI_DAILY_PRICE[feature][tier];
+  const price = aiPriceFor(feature, tier, guest);
   const today = dayKey();
   const account = getAccount(tag);
   if (account.dailyCharges[feature] === today) {
