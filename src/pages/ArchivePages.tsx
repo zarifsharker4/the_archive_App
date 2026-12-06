@@ -3,7 +3,7 @@ import { InlineAdSlot } from "@/components/archive/AdSlots";
 import { BeyondTheGateButton } from "@/components/archive/BeyondTheGate";
 import { DropDialog } from "@/components/archive/DropDialog";
 import { GridHub } from "@/components/archive/GridHub";
-import { KnowMoreAboutUsButton } from "@/components/archive/KnowMoreAboutUs";
+import { KnowMoreAboutUs } from "@/components/archive/KnowMoreAboutUs";
 import {
   DropGrid,
   TagChips,
@@ -61,8 +61,9 @@ export function GridPage() {
     <div className="px-4 pt-6 sm:px-6">
       <GridHub />
       <BeyondTheGateButton className="mx-auto mt-3 w-full max-w-5xl" />
-      {/* Directly under Beyond the Gate: the portfolio built for this app. */}
-      <KnowMoreAboutUsButton className="mx-auto mt-2 w-full max-w-5xl" />
+      {/* Directly under Beyond the Gate: the three creator cards (and their
+          portfolios) that make up Know More About Us. */}
+      <KnowMoreAboutUs className="mx-auto mt-4 w-full max-w-5xl" />
       {/* Static inline ad slot under the brand manifesto. The container always
           exists so the layout geometry is identical for exempt accounts, which
           render nothing inside it. */}
