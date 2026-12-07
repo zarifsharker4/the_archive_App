@@ -52,7 +52,6 @@ import type * as gateManifesto from "../gateManifesto.js";
 import type * as gateMusic from "../gateMusic.js";
 import type * as geminiPoolSeed from "../geminiPoolSeed.js";
 import type * as ghost from "../ghost.js";
-import type * as gifts from "../gifts.js";
 import type * as grammarFixer from "../grammarFixer.js";
 import type * as guestCleanup from "../guestCleanup.js";
 import type * as guestDrops from "../guestDrops.js";
@@ -146,7 +145,6 @@ declare const fullApi: ApiFromModules<{
   gateMusic: typeof gateMusic;
   geminiPoolSeed: typeof geminiPoolSeed;
   ghost: typeof ghost;
-  gifts: typeof gifts;
   grammarFixer: typeof grammarFixer;
   guestCleanup: typeof guestCleanup;
   guestDrops: typeof guestDrops;

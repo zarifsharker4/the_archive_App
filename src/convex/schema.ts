@@ -682,25 +682,6 @@ const schema = defineSchema(
       updatedAt: v.number(),
     }).index("by_key", ["key"]),
 
-    // ── Send Gifts (see convex/gifts.ts) ────────────────────────────────────
-    // Gifts carry no coin value, so they are independent of the device-local
-    // coin economy (`src/lib/economy.ts`). Delivery is server-side so the
-    // recipient sees the gift on any device.
-    // Send Gifts: bread/roti, banana/কলা and whatever the catalog grows into.
-    gifts: defineTable({
-      fromId: v.id("users"),
-      fromTag: v.string(),
-      toId: v.id("users"),
-      toTag: v.string(),
-      gift: v.string(),
-      message: v.optional(v.string()),
-      /** Fixed attribution line rendered on every sent/received gift. */
-      caption: v.string(),
-      createdAt: v.number(),
-    })
-      .index("by_recipient", ["toId", "createdAt"])
-      .index("by_sender", ["fromId", "createdAt"]),
-
     voiceNotes: defineTable({
       ownerId: v.id("users"),
       ownerTag: v.string(),

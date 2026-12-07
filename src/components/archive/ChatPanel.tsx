@@ -11,6 +11,12 @@ import {
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { checkUnlocked, downloadRelayed, rememberUnlock } from "@/lib/drops";
+import {
+  canUseGhost,
+  ghostAccountKey,
+  normalizeGhostTag,
+  useGhost,
+} from "@/lib/ghost-mode";
 import { bufToBase64 } from "@/lib/codec";
 import { uploadToConvexStorage } from "@/lib/storage";
 import { formatBytes, kindIconOf } from "@/lib/format";
@@ -195,7 +201,19 @@ function ThreadList({
   const conversations = useQuery(api.messages.listConversations);
   const groups = useQuery(api.messages.listGroups);
   const directory = useQuery(api.profile.listDirectory);
+  const { user } = useAuth();
+  const tier = useQuery(api.referrals.me);
   const [query, setQuery] = useState("");
+
+  // Real threads moved into the Pro / Ultra stealth partition are concealed
+  // from Cerebro while ghost mode is closed. Only the @tag list is read here —
+  // the messages themselves stay in Convex and are never copied. A lapsed tier
+  // re-conceals them immediately, even if the stored flag still says open.
+  const ghost = useGhost(ghostAccountKey(user));
+  const stealthOpen = ghost.enabled && canUseGhost(tier);
+  const stealthTags = new Set(ghost.hiddenThreads.map(normalizeGhostTag));
+  const isConcealed = (tag: string | null | undefined) =>
+    !stealthOpen && stealthTags.has(normalizeGhostTag(tag));
 
   const needle = query.trim().toLowerCase().replace(/^@/, "");
   const matches = (value: string | null | undefined) =>
@@ -206,22 +224,33 @@ function ThreadList({
   // them before. Capped so a broad search cannot flood the list.
   const tagMatches = needle
     ? (directory ?? [])
-        .filter((u) => !!u.tag && u.tag.toLowerCase().replace(/^@/, "").includes(needle))
+        .filter(
+          (u) =>
+            !!u.tag &&
+            !isConcealed(u.tag) &&
+            u.tag.toLowerCase().replace(/^@/, "").includes(needle),
+        )
         .slice(0, 6)
     : [];
 
   const main = (conversations ?? []).filter(
-    (c) => !c.filtered && (matches(c.otherTag) || matches(c.lastText)),
+    (c) =>
+      !c.filtered &&
+      !isConcealed(c.otherTag) &&
+      (matches(c.otherTag) || matches(c.lastText)),
   );
   const filteredRequests = (conversations ?? []).filter(
-    (c) => c.filtered && (matches(c.otherTag) || matches(c.lastText)),
+    (c) =>
+      c.filtered &&
+      !isConcealed(c.otherTag) &&
+      (matches(c.otherTag) || matches(c.lastText)),
   );
   const visibleGroups = (groups ?? []).filter(
     (g) => matches(g.name) || matches(g.ownerTag),
   );
 
   const totalUnread = (conversations ?? []).reduce(
-    (sum, c) => sum + (c.filtered ? 0 : c.unread),
+    (sum, c) => sum + (c.filtered || isConcealed(c.otherTag) ? 0 : c.unread),
     0,
   );
   const loading = conversations === undefined || groups === undefined;

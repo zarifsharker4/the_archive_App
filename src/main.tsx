@@ -172,12 +172,6 @@ const CoinsHubPage = lazy(() =>
     default: m.CoinsPanel,
   })),
 );
-// Send Gifts — bread/roti, banana/কলা and messages, from The Grid.
-const GiftPanelPage = lazy(() =>
-  import("./components/archive/GiftPanel.tsx").then((m) => ({
-    default: m.GiftPanel,
-  })),
-);
 // Zcode terminal — the Pro/Ultra coding bay. The page carries the plan gate.
 const ZcodeTerminalPage = lazy(() =>
   import("./components/archive/ZcodeTerminal.tsx").then((m) => ({
@@ -767,7 +761,6 @@ createRoot(document.getElementById("root")!).render(
                 {/* Vault — directly below the Workspace tools. */}
                 <Route path="vault" element={<ToolRoute toolKey="vault"><VaultPage /></ToolRoute>} />
                 <Route path="coins" element={<CoinsHubPage />} />
-                <Route path="gifts" element={<GiftPanelPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />
                 <Route path="themes" element={<ThemesPage />} />
                 <Route

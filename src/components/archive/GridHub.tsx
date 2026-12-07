@@ -11,7 +11,6 @@ import {
   Crown,
   Droplets,
   Fingerprint,
-  Gift,
   HardDrive,
   Lock,
   MessageSquare,
@@ -83,12 +82,11 @@ const TILES: Tile[] = [
   { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },
-  // Archive Coins and Send Gifts are ordinary member surfaces with their own
-  // dedicated buttons. Master-Owner-only controls (the Discord bridge, analytics
-  // and trash/quarantine) no longer appear here at all — they live inside
-  // Master Controls, which is where the owner's admin tools belong.
+  // Archive Coins is an ordinary member surface with its own dedicated button.
+  // Master-Owner-only controls (the Discord bridge, analytics and
+  // trash/quarantine) no longer appear here at all — they live inside Master
+  // Controls, which is where the owner's admin tools belong.
   { label: "Archive Coins", tag: "coins", to: "/dashboard/coins", accent: "amber", icon: Coins, subtitle: "Balance · Ad Tokens · streak· ledger" },
-  { label: "Send Gifts", tag: "gifts", to: "/dashboard/gifts", accent: "pink", icon: Gift, subtitle: "Bread / Roti · Banana · add a message" },
 ];
 
 const ACCENTS = {

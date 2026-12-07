@@ -28,6 +28,7 @@ import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { isModuleHidden } from "@/lib/module-visibility";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
+import { GhostSettingsEntry } from "@/components/archive/GhostPanel";
 import { SignInCredentials } from "@/components/archive/SignInCredentials";
 import { PlanPerksCard } from "@/components/archive/PlanPerks";
 import { useAccounts } from "@/lib/account-context";
@@ -272,6 +273,11 @@ export function SettingsHub() {
           build {__BUILD_STAMP__}
         </p>
       </header>
+
+      {/* Very top of Settings: the ordinary Nina Project shortcut, with the
+          Pro / Ultra-only ghost trigger tucked beneath it. Standard accounts
+          never see the trigger, so they cannot enter the stealth partition. */}
+      <GhostSettingsEntry me={me} />
 
       {/* Reset to Default — only while one of the ten specialised UIs is
           active. Restores that UI's dedicated theme and its default background

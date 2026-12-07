@@ -56,7 +56,7 @@ export interface CreatorCard {
 export const CREATOR_CARDS: CreatorCard[] = [
   {
     id: "zarif-sharker",
-    name: "Zarif Sharker",
+    name: "Zarif_s",
     tags: ["Leader", "Creator", "/Dungeon_Master"],
     role: "Founder of The Archive",
     monogram: "ZS",
@@ -69,7 +69,7 @@ export const CREATOR_CARDS: CreatorCard[] = [
   },
   {
     id: "tawhid-ahmed-doha",
-    name: "Tawhid Ahmed Doha",
+    name: "Tawhid_Ahmed_Doha",
     tags: ["co-founder", "co-creator", "co-owner"],
     role: "Building The Archive with Zarif",
     monogram: "TD",
@@ -77,7 +77,7 @@ export const CREATOR_CARDS: CreatorCard[] = [
       status: "coming-soon",
       headline: "Doha's portfolio is coming soon",
       message:
-        "There is no portfolio page for Tawhid Ahmed Doha yet. This card is reserved and ready — the work is still being written. Check back later.",
+        "There is no portfolio page for Tawhid_Ahmed_Doha yet. This card is reserved and ready — the work is still being written. Check back later.",
       cta: "Portfolio coming soon",
     },
   },
