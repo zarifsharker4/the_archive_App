@@ -13,6 +13,7 @@ import {
   Coins,
   Crown,
   Droplets,
+  FileText,
   Fingerprint,
   HardDrive,
   Lock,
@@ -76,6 +77,8 @@ const TILES: Tile[] = [
   { label: "Vecna's Clock", tag: "vecna-clock", to: "/dashboard/tools/vecna-clock", accent: "neutral", icon: Clock3, subtitle: "Countdown · focus timer" },
   { label: "Breach Alerts", tag: "breach", to: "/dashboard/tools/breach", accent: "pink", icon: ShieldAlert, subtitle: "Demogorgon · security log" },
   { label: "Chronicles", tag: "chronicles", to: "/dashboard/chronicles", accent: "neutral", icon: ScrollText, subtitle: "Version history · patch notes · hints" },
+  // The free built-in reader: any document opens, edits and signs on-device.
+  { label: "Document Reader", tag: "reader", to: "/dashboard/reader", accent: "emerald", icon: FileText, subtitle: "Read · edit · sign · every format · Free" },
   // One AI entry for every assistant. The AI Hub page links Harrington AI,
   // Cerebro Studio and Cerebro messages so no route is orphaned.
   { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Harrington · Cerebro" },

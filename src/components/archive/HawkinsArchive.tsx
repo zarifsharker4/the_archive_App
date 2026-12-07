@@ -2,7 +2,6 @@ import { useMutation, useQuery } from "convex/react";
 import {
   BookOpen,
   Check,
-  ExternalLink,
   FileText,
   Loader2,
   Lock,
@@ -15,6 +14,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useCoins } from "@/hooks/use-coins";
 import { logBreach } from "@/lib/breach-log";
+import { stageReaderDocument } from "@/lib/doc-reader";
 import {
   READING_PASS_PRICE,
   readingPassActive,
@@ -22,6 +22,7 @@ import {
 } from "@/lib/economy";
 import { uploadToConvexStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
+import { useNavigate } from "react-router";
 
 /**
  * HAWKINS ARCHIVE — the shared book library.
@@ -53,7 +54,9 @@ export function HawkinsArchive() {
   const [file, setFile] = useState<File | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [passTick, setPassTick] = useState(0);
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
 
   const account = tag ?? "guest";
   const passActive = useMemo(
@@ -82,18 +85,53 @@ export function HawkinsArchive() {
     );
   };
 
-  const readBook = (url: string | null, bookTitle: string) => {
-    if (!url) {
+  /**
+   * Open a book in the built-in reader.
+   *
+   * The pass gate is unchanged (5 coins/day). The file is fetched once and
+   * handed to the reader in memory, so reading, editing and signing all happen
+   * on-device, free, with no external viewer and no second download. If the
+   * fetch is blocked by storage CORS, the original file opens in the browser's
+   * own reader rather than leaving the reader empty.
+   */
+  const readBook = async (book: {
+    id: string;
+    title: string;
+    fileName: string;
+    mime: string;
+    url: string | null;
+  }) => {
+    if (!book.url) {
       toast.error("That book's file is unavailable right now.");
       return;
     }
     if (!passActive) {
       toast.info("Today's reading pass is required", {
-        description: `${bookTitle} opens once the ${READING_PASS_PRICE}-coin pass is active.`,
+        description: `${book.title} opens once the ${READING_PASS_PRICE}-coin pass is active.`,
       });
       return;
     }
-    window.open(url, "_blank", "noopener,noreferrer");
+    if (openingId) return;
+    setOpeningId(book.id);
+    try {
+      const response = await fetch(book.url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = await response.arrayBuffer();
+      stageReaderDocument({
+        name: book.fileName || `${book.title}.pdf`,
+        mime: book.mime || response.headers.get("content-type") || "",
+        bytes,
+        source: "Hawkins Archive",
+      });
+      navigate("/dashboard/reader");
+    } catch {
+      toast.info("Opening in your browser's reader", {
+        description: "The in-app reader could not fetch the file directly.",
+      });
+      window.open(book.url, "_blank", "noopener,noreferrer");
+    } finally {
+      setOpeningId(null);
+    }
   };
 
   const submit = async () => {
@@ -263,7 +301,7 @@ export function HawkinsArchive() {
                   <div className="mt-2.5 flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => readBook(book.url, book.title)}
+                      onClick={() => void readBook(book)}
                       className={cn(
                         "inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] transition-colors",
                         passActive
@@ -271,12 +309,18 @@ export function HawkinsArchive() {
                           : "border-[#ff3b47]/50 bg-[#ff3b47]/5 text-[#ff6b74] hover:bg-[#ff3b47]/15",
                       )}
                     >
-                      {passActive ? (
-                        <ExternalLink className="size-3" aria-hidden />
+                      {openingId === book.id ? (
+                        <Loader2 className="size-3 animate-spin" aria-hidden />
+                      ) : passActive ? (
+                        <BookOpen className="size-3" aria-hidden />
                       ) : (
                         <Lock className="size-3" aria-hidden />
                       )}
-                      {passActive ? "Read" : "Pass required"}
+                      {openingId === book.id
+                        ? "Opening…"
+                        : passActive
+                          ? "Read in app"
+                          : "Pass required"}
                     </button>
                     {book.canRemove && (
                       <button

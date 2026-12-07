@@ -211,6 +211,13 @@ const ArchiveChroniclesPage = lazy(() =>
     default: m.ArchiveChronicles,
   })),
 );
+// The free all-documents reader: books from Hawkins Archive, a dropped file or
+// a shared link all open here for reading, editing and signing on-device.
+const DocumentReaderPage = lazy(() =>
+  import("./components/archive/DocumentReader.tsx").then((m) => ({
+    default: m.DocumentReader,
+  })),
+);
 
 // Zcode terminal — the Pro/Ultra coding bay. The page carries the plan gate.
 const ZcodeTerminalPage = lazy(() =>
@@ -802,6 +809,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="vault" element={<ToolRoute toolKey="vault"><VaultPage /></ToolRoute>} />
                 <Route path="coins" element={<CoinsHubPage />} />
                 <Route path="hawkins" element={<HawkinsArchivePage />} />
+                <Route path="reader" element={<DocumentReaderPage />} />
                 <Route path="signal" element={<HawkinsSignalPage />} />
                 <Route path="chronicles" element={<ArchiveChroniclesPage />} />
                 <Route path="tools/rift" element={<RiftVaultPage />} />
