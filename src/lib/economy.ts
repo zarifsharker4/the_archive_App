@@ -28,6 +28,7 @@ export type CoinKind =
   | "dm-deduct"
   | "invite"
   | "learn"
+  | "reading"
   | "download";
 
 export interface CoinEntry {
@@ -918,6 +919,90 @@ export function unlockLearnPass(tag: string | null | undefined): LearnPassResult
     ok: true,
     already: false,
     charged: LEARN_PASS_PRICE,
+    balance: next.balance,
+  };
+}
+
+// ── Hawkins Archive · daily reading pass ──────────────────────────────────
+// 5 Archive Coins unlock unlimited reading across every book in Hawkins
+// Archive for the rest of the local day. Reading progress and the books
+// themselves are unaffected — the pass only gates opening a book.
+
+export const READING_PASS_PRICE = 5;
+export const READING_PASS_FEATURE = "hawkins-reading";
+
+export interface ReadingPassResult {
+  ok: boolean;
+  /** True when the account already holds today's pass (nothing charged). */
+  already: boolean;
+  charged: number;
+  balance: number;
+  reason?: string;
+}
+
+/** Does this account hold today's Hawkins Archive reading pass? */
+export function readingPassActive(tag: string | null | undefined): boolean {
+  return getAccount(tag).dailyCharges[READING_PASS_FEATURE] === dayKey();
+}
+
+/**
+ * Buy today's Hawkins Archive reading pass for 5 Archive Coins.
+ *
+ * Idempotent per local day: a second click costs nothing. The Dungeon Master
+ * holds unlimited coins, so their pass is free and never deducted.
+ */
+export function unlockReadingPass(
+  tag: string | null | undefined,
+): ReadingPassResult {
+  const account = getAccount(tag);
+  if (account.dailyCharges[READING_PASS_FEATURE] === dayKey()) {
+    return {
+      ok: true,
+      already: true,
+      charged: 0,
+      balance: account.balance,
+    };
+  }
+  if (isDungeonMasterTag(tag)) {
+    const next = mutateAccount(tag, (current) => ({
+      ...current,
+      dailyCharges: {
+        ...current.dailyCharges,
+        [READING_PASS_FEATURE]: dayKey(),
+      },
+    }));
+    return { ok: true, already: false, charged: 0, balance: next.balance };
+  }
+  if (account.balance < READING_PASS_PRICE) {
+    return {
+      ok: false,
+      already: false,
+      charged: 0,
+      balance: account.balance,
+      reason: `Today's reading pass costs ${READING_PASS_PRICE} Archive Coins — you need ${
+        READING_PASS_PRICE - account.balance
+      } more.`,
+    };
+  }
+  const next = mutateAccount(tag, (current) => {
+    const updated = {
+      ...current,
+      balance: current.balance - READING_PASS_PRICE,
+      dailyCharges: {
+        ...current.dailyCharges,
+        [READING_PASS_FEATURE]: dayKey(),
+      },
+    };
+    return pushLedger(updated, {
+      kind: "reading",
+      amount: -READING_PASS_PRICE,
+      note: "Hawkins Archive · daily reading pass",
+    });
+  });
+  return {
+    ok: true,
+    already: false,
+    charged: READING_PASS_PRICE,
     balance: next.balance,
   };
 }

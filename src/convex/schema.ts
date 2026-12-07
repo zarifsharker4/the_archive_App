@@ -1269,6 +1269,34 @@ const schema = defineSchema(
       .index("by_pin", ["pin"])
       .index("by_createdAt", ["createdAt"]),
 
+    // ── Hawkins Archive (see convex/books.ts) ───────────────────────────────
+    // One row per published book. The file itself lives in Convex Storage and
+    // the reading gate is the 5-coin daily pass, so the row carries metadata
+    // only. `mime` and `bytes` come from Convex's own storage metadata.
+    books: defineTable({
+      storageId: v.id("_storage"),
+      title: v.string(),
+      author: v.string(),
+      description: v.optional(v.string()),
+      fileName: v.string(),
+      mime: v.string(),
+      bytes: v.number(),
+      uploadedById: v.id("users"),
+      uploadedByTag: v.string(),
+      createdAt: v.number(),
+    }).index("by_createdAt", ["createdAt"]),
+
+    // ── Hawkins Signal (see convex/signal.ts) ───────────────────────────────
+    // Codename-only room messages. `authorId` is kept server-side for
+    // moderation; the UI only ever renders the chosen codename.
+    signalMessages: defineTable({
+      room: v.string(),
+      authorId: v.id("users"),
+      codename: v.string(),
+      body: v.string(),
+      createdAt: v.number(),
+    }).index("by_room_time", ["room", "createdAt"]),
+
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as
     // the number of distinct subjects hitting a limited endpoint.

@@ -6,13 +6,19 @@ import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
 import { isModuleHidden } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 import {
+  Activity,
+  BookOpen,
   ChevronRight,
+  Clock3,
   Coins,
   Crown,
   Droplets,
   Fingerprint,
   HardDrive,
   Lock,
+  Radio,
+  ScrollText,
+  ShieldAlert,
   MessageSquare,
   NotebookPen,
   Radar,
@@ -60,6 +66,16 @@ const TILES: Tile[] = [
   // The dedicated Feed view: posts (text and every file type) live there, not
   // under the launcher, so raw files never pile up below The Grid again.
   { label: "Feed", tag: "feed", to: "/dashboard/feed", accent: "cyan", icon: Droplets, subtitle: "Posts · notes · any file type" },
+  // ── Hawkins cluster ────────────────────────────────────────────────────
+  // The library is first because it is the one shared surface: books are
+  // published for everyone and read through the 5-coin daily pass.
+  { label: "Hawkins Archive", tag: "hawkins", to: "/dashboard/hawkins", accent: "amber", icon: BookOpen, subtitle: "Books · publish & read · 5-coin daily pass" },
+  { label: "Rift Vault", tag: "rift", to: "/dashboard/tools/rift", accent: "pink", icon: Lock, subtitle: "Encrypted dead drops · PIN & time lock" },
+  { label: "Hawkins Signal", tag: "signal", to: "/dashboard/signal", accent: "emerald", icon: Radio, subtitle: "Codename whisper room · freq 87.6" },
+  { label: "Activity Radar", tag: "mindflayer", to: "/dashboard/tools/mindflayer", accent: "cyan", icon: Activity, subtitle: "Mind Flayer · session, events, coins" },
+  { label: "Vecna's Clock", tag: "vecna-clock", to: "/dashboard/tools/vecna-clock", accent: "neutral", icon: Clock3, subtitle: "Countdown · focus timer" },
+  { label: "Breach Alerts", tag: "breach", to: "/dashboard/tools/breach", accent: "pink", icon: ShieldAlert, subtitle: "Demogorgon · security log" },
+  { label: "Chronicles", tag: "chronicles", to: "/dashboard/chronicles", accent: "neutral", icon: ScrollText, subtitle: "Version history · patch notes · hints" },
   // One AI entry for every assistant. The AI Hub page links Harrington AI,
   // Cerebro Studio and Cerebro messages so no route is orphaned.
   { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Harrington · Cerebro" },

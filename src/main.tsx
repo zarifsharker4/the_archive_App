@@ -172,6 +172,46 @@ const CoinsHubPage = lazy(() =>
     default: m.CoinsPanel,
   })),
 );
+// ── Hawkins cluster ────────────────────────────────────────────────────────
+// The book library, the encrypted dead-drop vault, the codename room and the
+// four Hawkins-side instruments. Each page owns its own data: books in Convex,
+// the vault and the security log on this device.
+const HawkinsArchivePage = lazy(() =>
+  import("./components/archive/HawkinsArchive.tsx").then((m) => ({
+    default: m.HawkinsArchive,
+  })),
+);
+const RiftVaultPage = lazy(() =>
+  import("./components/archive/RiftVault.tsx").then((m) => ({
+    default: m.RiftVault,
+  })),
+);
+const HawkinsSignalPage = lazy(() =>
+  import("./components/archive/HawkinsSignal.tsx").then((m) => ({
+    default: m.HawkinsSignal,
+  })),
+);
+const MindFlayerRadarPage = lazy(() =>
+  import("./components/archive/MindFlayerRadar.tsx").then((m) => ({
+    default: m.MindFlayerRadar,
+  })),
+);
+const VecnaClockPage = lazy(() =>
+  import("./components/archive/VecnasClock.tsx").then((m) => ({
+    default: m.VecnasClock,
+  })),
+);
+const BreachAlertsPage = lazy(() =>
+  import("./components/archive/BreachAlerts.tsx").then((m) => ({
+    default: m.BreachAlerts,
+  })),
+);
+const ArchiveChroniclesPage = lazy(() =>
+  import("./components/archive/ArchiveChronicles.tsx").then((m) => ({
+    default: m.ArchiveChronicles,
+  })),
+);
+
 // Zcode terminal — the Pro/Ultra coding bay. The page carries the plan gate.
 const ZcodeTerminalPage = lazy(() =>
   import("./components/archive/ZcodeTerminal.tsx").then((m) => ({
@@ -761,6 +801,13 @@ createRoot(document.getElementById("root")!).render(
                 {/* Vault — directly below the Workspace tools. */}
                 <Route path="vault" element={<ToolRoute toolKey="vault"><VaultPage /></ToolRoute>} />
                 <Route path="coins" element={<CoinsHubPage />} />
+                <Route path="hawkins" element={<HawkinsArchivePage />} />
+                <Route path="signal" element={<HawkinsSignalPage />} />
+                <Route path="chronicles" element={<ArchiveChroniclesPage />} />
+                <Route path="tools/rift" element={<RiftVaultPage />} />
+                <Route path="tools/mindflayer" element={<MindFlayerRadarPage />} />
+                <Route path="tools/vecna-clock" element={<VecnaClockPage />} />
+                <Route path="tools/breach" element={<BreachAlertsPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />
                 <Route path="themes" element={<ThemesPage />} />
                 <Route
