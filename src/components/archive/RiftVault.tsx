@@ -1,6 +1,8 @@
 import {
   Clock,
   FileText,
+  Fingerprint,
+  KeyRound,
   Link2,
   Loader2,
   Lock,
@@ -14,7 +16,14 @@ import { toast } from "sonner";
 import { useCoins } from "@/hooks/use-coins";
 import {
   addRiftItem,
+  biometricSupport,
   createRiftVault,
+  hasBiometric,
+  hasSecretWord,
+  registerBiometric,
+  setSecretWord,
+  unlockWithSecretWord,
+  unlockWithWebAuthn,
   deleteRiftItem,
   destroyRiftVault,
   formatRemaining,
@@ -63,6 +72,12 @@ export function RiftVault() {
   const [items, setItems] = useState<RiftItem[]>([]);
   const [passcode, setPasscode] = useState("");
   const [confirmPasscode, setConfirmPasscode] = useState("");
+  // Second doors: a secret word and a platform biometric credential.
+  const [unlockWord, setUnlockWord] = useState("");
+  const [newWord, setNewWord] = useState("");
+  const [bioPlatform, setBioPlatform] = useState(false);
+  const [bioSaved, setBioSaved] = useState(() => hasBiometric(account));
+  const [wordSaved, setWordSaved] = useState(() => hasSecretWord(account));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -71,6 +86,90 @@ export function RiftVault() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [unlockLocal, setUnlockLocal] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    void biometricSupport().then((support) => {
+      if (alive) setBioPlatform(support.platform);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const unlockByWord = async () => {
+    if (busy || !unlockWord.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await unlockWithSecretWord(account, unlockWord);
+      if (!result.ok) {
+        setError(result.reason ?? "That secret word does not open this vault.");
+        return;
+      }
+      setItems(await listRiftItems(account));
+      setPhase("open");
+      setUnlockWord("");
+      toast.success("Rift Vault opened with the secret word");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlockByBiometric = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await unlockWithWebAuthn(account);
+      if (!result.ok) {
+        setError(result.reason ?? "The biometric check did not pass.");
+        return;
+      }
+      setItems(await listRiftItems(account));
+      setPhase("open");
+      toast.success("Rift Vault opened with fingerprint or face");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveSecretWord = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await setSecretWord(account, newWord);
+      if (!result.ok) {
+        toast.error(result.reason ?? "The secret word could not be saved.");
+        return;
+      }
+      setWordSaved(true);
+      setNewWord("");
+      toast.success("Secret word added", {
+        description: "It opens the vault alongside the passcode.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const enrollBiometric = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await registerBiometric(account);
+      if (!result.ok) {
+        toast.error(result.reason ?? "No biometric key could be enrolled.");
+        return;
+      }
+      setBioSaved(true);
+      toast.success("Fingerprint or face enrolled", {
+        description: "This device can now open the vault on its own.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // One-second ticker: a sealed drop opens the moment its time lock lifts.
   useEffect(() => {
@@ -252,9 +351,11 @@ export function RiftVault() {
             <Lock className="size-4 text-primary" aria-hidden /> Vault sealed
           </h2>
           <p className="text-[11px] leading-5 text-muted-foreground">
-            Enter the passcode. Locked drops stay invisible — not even their
-            titles are readable until the vault opens.
+            Pick a door. Locked drops stay invisible — not even their titles are
+            readable until the vault opens.
           </p>
+
+          {/* Door 1 — passcode */}
           <div className="flex gap-2">
             <input
               type="password"
@@ -274,8 +375,63 @@ export function RiftVault() {
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-bold uppercase tracking-widest text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
             >
               {busy ? <Loader2 className="size-3.5 animate-spin" /> : <LockOpen className="size-3.5" />}
-              Unlock
+              Passcode
             </button>
+          </div>
+
+          {/* Door 2 — secret word */}
+          <div className="space-y-1 border-t border-border/60 pt-3">
+            <p className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground">
+              <KeyRound className="size-3" aria-hidden /> secret word
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                value={unlockWord}
+                onChange={(event) => setUnlockWord(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void unlockByWord();
+                }}
+                placeholder={hasSecretWord(account) ? "Secret word" : "No secret word set"}
+                aria-label="Rift Vault secret word"
+                disabled={!hasSecretWord(account)}
+                className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm outline-none focus:border-primary/70 disabled:opacity-50"
+              />
+              <button
+                type="button"
+                disabled={busy || !unlockWord.trim() || !hasSecretWord(account)}
+                onClick={() => void unlockByWord()}
+                className="cursor-pointer rounded-lg border border-border px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
+              >
+                Open
+              </button>
+            </div>
+          </div>
+
+          {/* Door 3 — fingerprint / face */}
+          <div className="space-y-1 border-t border-border/60 pt-3">
+            <p className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground">
+              <Fingerprint className="size-3" aria-hidden /> fingerprint / face
+            </p>
+            <button
+              type="button"
+              disabled={busy || !bioSaved}
+              onClick={() => void unlockByBiometric()}
+              className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border px-3 py-2 font-mono text-[10px] uppercase tracking-widest text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
+            >
+              <Fingerprint className="size-3.5" aria-hidden />
+              {bioSaved
+                ? "Unlock with this device"
+                : bioPlatform
+                  ? "Enroll it first, from the open vault"
+                  : "No biometric authenticator on this device"}
+            </button>
+            {!bioPlatform && (
+              <p className="font-mono text-[9px] leading-4 text-muted-foreground/70">
+                WebAuthn reports no platform authenticator here. The passcode and
+                secret word still work.
+              </p>
+            )}
           </div>
         </section>
       )}
@@ -311,6 +467,53 @@ export function RiftVault() {
                   className="cursor-pointer rounded-lg border border-destructive/40 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-destructive/80 transition-colors hover:text-destructive"
                 >
                   Destroy
+                </button>
+              </div>
+            </div>
+
+            {/* Second doors — added while the vault is open, because both
+                wrap the live key. */}
+            <div className="grid gap-2 rounded-xl border border-border/70 bg-background/40 p-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <p className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground">
+                  <KeyRound className="size-3" aria-hidden />{" "}
+                  {wordSaved ? "secret word set" : "add a secret word"}
+                </p>
+                <div className="flex gap-1.5">
+                  <input
+                    type="password"
+                    value={newWord}
+                    onChange={(event) => setNewWord(event.target.value)}
+                    placeholder="New secret word"
+                    aria-label="New secret word"
+                    className="min-w-0 flex-1 rounded-lg border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-none focus:border-primary/70"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy || newWord.trim().length < 4}
+                    onClick={() => void saveSecretWord()}
+                    className="cursor-pointer rounded-lg border border-primary/60 bg-primary/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+                  >
+                    Save
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <p className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground">
+                  <Fingerprint className="size-3" aria-hidden /> fingerprint / face
+                </p>
+                <button
+                  type="button"
+                  disabled={busy || !bioPlatform}
+                  onClick={() => void enrollBiometric()}
+                  className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-muted-foreground transition-colors hover:text-primary disabled:opacity-40"
+                >
+                  <Fingerprint className="size-3.5" aria-hidden />
+                  {bioSaved
+                    ? "Re-enroll this device"
+                    : bioPlatform
+                      ? "Enroll fingerprint / face"
+                      : "Not available here"}
                 </button>
               </div>
             </div>

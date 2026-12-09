@@ -22,6 +22,8 @@ import {
   shareDrop,
 } from "@/lib/drops";
 import { isOwnerTag } from "@/lib/owner";
+import { stageReaderDocument } from "@/lib/doc-reader";
+import { useNavigate } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
 import { GRID_DOWNLOAD_PRICE, chargeGridDownload } from "@/lib/economy";
 import { useIsOnline } from "@/hooks/use-offline-queue";
@@ -33,6 +35,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Download,
   ExternalLink,
+  FileText,
   HardDrive,
   Hash,
   History,
@@ -91,6 +94,8 @@ export function DropDialog({
   const [pin, setPin] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [openingArchive, setOpeningArchive] = useState(false);
+  const navigate = useNavigate();
   const [opening, setOpening] = useState(false);
   // Double-tap guard: every mutating button is disabled while one is in flight.
   const [working, setWorking] = useState(false);
@@ -187,6 +192,59 @@ export function DropDialog({
       }
     } finally {
       setOpening(false);
+    }
+  };
+
+  /**
+   * Archive Documents: the same URL resolution as Open, but the bytes are
+   * fetched and handed to the built-in reader instead of a new tab, so the
+   * file can be read, edited and signed without leaving the app.
+   */
+  const openInArchive = async () => {
+    if (!post.storageId || openingArchive) return;
+    setOpeningArchive(true);
+    try {
+      let url: string | null = null;
+      if (post.mine) {
+        try {
+          url = await downloadApi({ storageId: post.storageId });
+        } catch {
+          /* next resolver */
+        }
+      }
+      if (!url && registryUrl) url = registryUrl;
+      if (!url) {
+        url = await resolveStoredUrl({ storageId: post.storageId, postId: post._id });
+      }
+
+      let bytes: ArrayBuffer | null = null;
+      if (url) {
+        try {
+          const response = await fetch(url);
+          if (response.ok) bytes = await response.arrayBuffer();
+        } catch {
+          bytes = null;
+        }
+      }
+      if (!bytes && post.payload && !post.pinHash) {
+        const raw = base64ToBytes(post.payload);
+        bytes = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
+      }
+      if (!bytes) {
+        toast.error("Archive Documents could not read this drop", {
+          description: "Use Open externally, or download a copy first.",
+        });
+        return;
+      }
+      stageReaderDocument({
+        name: post.fileName,
+        mime: post.mime ?? "",
+        bytes,
+        source: "The Feed",
+      });
+      navigate("/dashboard/reader");
+    } finally {
+      setOpeningArchive(false);
     }
   };
 
@@ -482,20 +540,35 @@ export function DropDialog({
               </Button>
             )}
             {unlocked && post.storageId && (
+              <>
               <Button
                 variant="outline"
                 className="font-semibold"
-                disabled={opening || downloading}
-                aria-label="Open this drop in a new tab"
+                aria-label="Open this drop in Archive Documents"
+                onClick={() => void openInArchive()}
+                disabled={opening || openingArchive}
+              >
+                {openingArchive ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <FileText className="size-4" />
+                )}
+                Archive Documents
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => void openFile()}
+                disabled={opening || openingArchive}
               >
                 {opening ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <ExternalLink className="size-4" />
                 )}
-                Open
+                Open externally
               </Button>
+              </>
             )}
             {unlocked && (
               <Button

@@ -28,6 +28,7 @@ import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { isModuleHidden } from "@/lib/module-visibility";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
+import { DeviceGuardPanel } from "@/components/archive/DeviceGuard";
 import { GhostSettingsEntry } from "@/components/archive/GhostPanel";
 import { SignInCredentials } from "@/components/archive/SignInCredentials";
 import { PlanPerksCard } from "@/components/archive/PlanPerks";
@@ -408,6 +409,10 @@ export function SettingsHub() {
           }}
         />
       )}
+
+      {/* Devices — the Demogorgon / Mind Flayer multi-device guard. Hidden for
+          Free and guest sessions; the component itself re-checks the tier. */}
+      <DeviceGuardPanel />
 
       {/* Section 5 — Saved Keys & Passwords */}
       <Vault />

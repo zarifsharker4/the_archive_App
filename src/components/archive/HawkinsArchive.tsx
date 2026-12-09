@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "convex/react";
 import {
   BookOpen,
   Check,
+  Download,
   FileText,
   Loader2,
   Lock,
@@ -322,6 +323,18 @@ export function HawkinsArchive() {
                           ? "Read in app"
                           : "Pass required"}
                     </button>
+                    {book.url && (
+                      <a
+                        href={book.url}
+                        download={book.fileName}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Download ${book.title}`}
+                        className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-border px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                      >
+                        <Download className="size-3" aria-hidden /> Download
+                      </a>
+                    )}
                     {book.canRemove && (
                       <button
                         type="button"

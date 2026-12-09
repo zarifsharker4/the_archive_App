@@ -3,6 +3,7 @@ import {
   Bot,
   Brain,
   ChevronRight,
+  Clock3,
   Clapperboard,
   FolderLock,
   NotebookPen,
@@ -57,6 +58,14 @@ const TOOLS = [
     note: "Hide a payload inside an ordinary image",
     icon: Shield,
   },
+  // Vecna's Clock moved here from The Grid: custom timers, background music
+  // and the focus barrier that seals rooms such as Zcode while it runs.
+  {
+    to: "/dashboard/tools/vecna-clock",
+    label: "Vecna's Clock",
+    note: "Custom timer · background music · focus barrier",
+    icon: Clock3,
+  },
   // The Vault sits directly below the Workspace tools: device-local, PIN- and
   // biometric-locked files that never leave this device.
   // Learn sits above the Vault: Morse and chess with a coach, 20 coins/day.
@@ -82,7 +91,7 @@ export function WorkspaceHub() {
           <Sparkles className="size-5 text-primary" /> Workspace
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Your making tools: studios, the terminal and the Notebook.
+          Your making tools: studios, the terminal, the Notebook and Vecna's Clock.
         </p>
       </header>
 

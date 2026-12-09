@@ -186,14 +186,11 @@ const RiftVaultPage = lazy(() =>
     default: m.RiftVault,
   })),
 );
-const HawkinsSignalPage = lazy(() =>
-  import("./components/archive/HawkinsSignal.tsx").then((m) => ({
-    default: m.HawkinsSignal,
-  })),
-);
-const MindFlayerRadarPage = lazy(() =>
-  import("./components/archive/MindFlayerRadar.tsx").then((m) => ({
-    default: m.MindFlayerRadar,
+// Cerebro Transmitter replaced Hawkins Signal / Mind Flayer Signal. The route
+// path stays `/dashboard/signal` so old bookmarks and the Grid tile agree.
+const CerebroTransmitterPage = lazy(() =>
+  import("./components/archive/CerebroTransmitter.tsx").then((m) => ({
+    default: m.CerebroTransmitter,
   })),
 );
 const VecnaClockPage = lazy(() =>
@@ -810,10 +807,21 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="coins" element={<CoinsHubPage />} />
                 <Route path="hawkins" element={<HawkinsArchivePage />} />
                 <Route path="reader" element={<DocumentReaderPage />} />
-                <Route path="signal" element={<HawkinsSignalPage />} />
-                <Route path="chronicles" element={<ArchiveChroniclesPage />} />
+                <Route path="signal" element={<CerebroTransmitterPage />} />
+                {/* Chronicles is the Master Owner's own log. Every other
+                    account is sent back to The Grid instead of opening it. */}
+                <Route
+                  path="chronicles"
+                  element={
+                    <MasterOnly>
+                      <ArchiveChroniclesPage />
+                    </MasterOnly>
+                  }
+                />
                 <Route path="tools/rift" element={<RiftVaultPage />} />
-                <Route path="tools/mindflayer" element={<MindFlayerRadarPage />} />
+                {/* Activity Radar was removed for every account. A stale
+                    bookmark lands back on The Grid instead of a 404. */}
+                <Route path="tools/mindflayer" element={<Navigate to="/dashboard" replace />} />
                 <Route path="tools/vecna-clock" element={<VecnaClockPage />} />
                 <Route path="tools/breach" element={<BreachAlertsPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />

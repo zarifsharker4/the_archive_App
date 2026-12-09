@@ -36,6 +36,7 @@ import type * as cerebroTemplates from "../cerebroTemplates.js";
 import type * as chat from "../chat.js";
 import type * as community from "../community.js";
 import type * as crons from "../crons.js";
+import type * as devices from "../devices.js";
 import type * as discordBridge from "../discordBridge.js";
 import type * as dungeonMasterPin from "../dungeonMasterPin.js";
 import type * as emailOtpAuth from "../emailOtpAuth.js";
@@ -131,6 +132,7 @@ declare const fullApi: ApiFromModules<{
   chat: typeof chat;
   community: typeof community;
   crons: typeof crons;
+  devices: typeof devices;
   discordBridge: typeof discordBridge;
   dungeonMasterPin: typeof dungeonMasterPin;
   emailOtpAuth: typeof emailOtpAuth;

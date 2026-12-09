@@ -1,4 +1,5 @@
 import { TagAvatar } from "@/components/archive/bits";
+import { FileOpenMenu } from "@/components/archive/FileOpenChoice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
@@ -1795,6 +1796,11 @@ function Bubble({
             <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
               {formatBytes(a.originalSize)} → {formatBytes(a.compressedSize)}
             </p>
+            {/* Two doors for a shared file: the built-in reader or the device. */}
+            <FileOpenMenu
+              file={{ name: a.fileName, mime: a.mime, url: storageUrl ?? null }}
+              className="mt-2 w-full justify-center"
+            />
 
             {a.pinHash && unlocked === false ? (
               <div className="mt-2 space-y-1.5">

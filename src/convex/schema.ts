@@ -1297,6 +1297,20 @@ const schema = defineSchema(
       createdAt: v.number(),
     }).index("by_room_time", ["room", "createdAt"]),
 
+    // ── Multi-device guard (see convex/devices.ts) ─────────────────────────
+    // One presence row per signed-in device. No location, no IP, no content.
+    // Deleting a row is a remote sign-out for that device.
+    devices: defineTable({
+      userId: v.id("users"),
+      deviceId: v.string(),
+      label: v.string(),
+      platform: v.string(),
+      lastSeen: v.number(),
+      createdAt: v.number(),
+    })
+      .index("by_user", ["userId"])
+      .index("by_user_device", ["userId", "deviceId"]),
+
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as
     // the number of distinct subjects hitting a limited endpoint.

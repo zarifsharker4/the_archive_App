@@ -6,18 +6,15 @@ import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
 import { isModuleHidden } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 import {
-  Activity,
   BookOpen,
   ChevronRight,
-  Clock3,
   Coins,
   Crown,
   Droplets,
-  FileText,
   Fingerprint,
   HardDrive,
   Lock,
-  Radio,
+  RadioTower,
   ScrollText,
   ShieldAlert,
   MessageSquare,
@@ -72,13 +69,15 @@ const TILES: Tile[] = [
   // published for everyone and read through the 5-coin daily pass.
   { label: "Hawkins Archive", tag: "hawkins", to: "/dashboard/hawkins", accent: "amber", icon: BookOpen, subtitle: "Books · publish & read · 5-coin daily pass" },
   { label: "Rift Vault", tag: "rift", to: "/dashboard/tools/rift", accent: "pink", icon: Lock, subtitle: "Encrypted dead drops · PIN & time lock" },
-  { label: "Hawkins Signal", tag: "signal", to: "/dashboard/signal", accent: "emerald", icon: Radio, subtitle: "Codename whisper room · freq 87.6" },
-  { label: "Activity Radar", tag: "mindflayer", to: "/dashboard/tools/mindflayer", accent: "cyan", icon: Activity, subtitle: "Mind Flayer · session, events, coins" },
-  { label: "Vecna's Clock", tag: "vecna-clock", to: "/dashboard/tools/vecna-clock", accent: "neutral", icon: Clock3, subtitle: "Countdown · focus timer" },
+  // Cerebro Transmitter replaced Hawkins Signal / Mind Flayer Signal: one
+  // named frequency, open to every signed-in account, radio text and Morse.
+  { label: "Cerebro Transmitter", tag: "signal", to: "/dashboard/signal", accent: "emerald", icon: RadioTower, subtitle: "Freq 87.6 · global · text & Morse" },
   { label: "Breach Alerts", tag: "breach", to: "/dashboard/tools/breach", accent: "pink", icon: ShieldAlert, subtitle: "Demogorgon · security log" },
-  { label: "Chronicles", tag: "chronicles", to: "/dashboard/chronicles", accent: "neutral", icon: ScrollText, subtitle: "Version history · patch notes · hints" },
-  // The free built-in reader: any document opens, edits and signs on-device.
-  { label: "Document Reader", tag: "reader", to: "/dashboard/reader", accent: "emerald", icon: FileText, subtitle: "Read · edit · sign · every format · Free" },
+  // Master Owner only: filtered out of every other account's Grid below.
+  { label: "Chronicles", tag: "chronicles", to: "/dashboard/chronicles", accent: "neutral", icon: ScrollText, subtitle: "Version history · patch notes · hints", exclusive: true },
+  // The document reader is deliberately NOT a tile: it is the built-in engine
+  // behind every file's "Archive Documents" action (`FileOpenMenu`), opened on
+  // demand from the Feed, messages and Hawkins Archive. The route stays live.
   // One AI entry for every assistant. The AI Hub page links Harrington AI,
   // Cerebro Studio and Cerebro messages so no route is orphaned.
   { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Harrington · Cerebro" },
@@ -134,7 +133,9 @@ export function GridHub() {
   // Ultra, Dungeon Master and Co-Owner do. The tile still renders for everyone
   // so the product surface is discoverable.
   const planStatus = useQuery(api.monetization.planStatus);
-  const tiles = TILES.filter((tile) => !isModuleHidden(tile.moduleKey));
+  const tiles = TILES.filter(
+    (tile) => !isModuleHidden(tile.moduleKey) && (!tile.exclusive || isMaster),
+  );
 
   return (
     /* `@container`: the dashboard's rail + chat column leave a narrow content

@@ -179,7 +179,9 @@ async function deriveKey(passcode: string, salt: string): Promise<CryptoKey> {
     },
     material,
     { name: "AES-GCM", length: 256 },
-    false,
+    // Extractable so the same key can be wrapped for the secret-word and
+    // biometric gates below. The key still never leaves this device.
+    true,
     ["encrypt", "decrypt"],
   );
 }
@@ -416,4 +418,336 @@ export function formatRemaining(ms: number): string {
   if (days > 0) return `${days}d ${hours}h`;
   if (hours > 0) return `${hours}h ${minutes}m`;
   return `${minutes}m ${`${seconds}`.padStart(2, "0")}s`;
+}
+
+// ── Multi-factor unlock: secret word + WebAuthn (fingerprint / face) ─────────
+
+interface GateRecord {
+  v: 1;
+  secret?: { salt: string; iv: string; cipher: string };
+  bio?: { iv: string; cipher: string; credId: string };
+}
+
+const GATE_PREFIX = "archive.rift.gate.v1:";
+const BIO_PREFIX = "archive.rift.bio.v1:";
+
+function gateKey(account: string): string {
+  return GATE_PREFIX + accountKey(account).slice(PREFIX.length);
+}
+
+function bioKeyName(account: string): string {
+  return BIO_PREFIX + accountKey(account).slice(PREFIX.length);
+}
+
+function loadGate(account: string): GateRecord | null {
+  try {
+    const raw = localStorage.getItem(gateKey(account)) ?? "";
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GateRecord;
+    return parsed && parsed.v === 1 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveGate(account: string, gate: GateRecord): boolean {
+  try {
+    localStorage.setItem(gateKey(account), JSON.stringify(gate));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function toBase64Url(bytes: ArrayBuffer | Uint8Array): string {
+  return toBase64(bytes)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function fromBase64Url(value: string): Uint8Array {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
+  return fromBase64(padded + pad);
+}
+
+async function rawVaultKey(account: string): Promise<Uint8Array | null> {
+  const key = sessionKeys.get(accountKey(account));
+  if (!key) return null;
+  try {
+    return new Uint8Array(await cryptoApi().subtle.exportKey("raw", key));
+  } catch {
+    return null;
+  }
+}
+
+async function importRawKey(raw: Uint8Array): Promise<CryptoKey> {
+  return await cryptoApi().subtle.importKey(
+    "raw",
+    raw as unknown as BufferSource,
+    { name: "AES-GCM" },
+    true,
+    ["encrypt", "decrypt"],
+  );
+}
+
+async function wrapWithKey(wrapping: CryptoKey, raw: Uint8Array) {
+  const iv = cryptoApi().getRandomValues(new Uint8Array(12));
+  const cipher = await cryptoApi().subtle.encrypt(
+    { name: "AES-GCM", iv: iv as unknown as BufferSource },
+    wrapping,
+    raw as unknown as BufferSource,
+  );
+  return { iv: toBase64(iv), cipher: toBase64(cipher) };
+}
+
+async function unwrapWithKey(wrapping: CryptoKey, iv: string, cipher: string) {
+  const plain = await cryptoApi().subtle.decrypt(
+    { name: "AES-GCM", iv: fromBase64(iv) as unknown as BufferSource },
+    wrapping,
+    fromBase64(cipher) as unknown as BufferSource,
+  );
+  return new Uint8Array(plain);
+}
+
+/** A random device secret for the biometric gate (per account, this device). */
+function readBioSecret(account: string, create: boolean): Uint8Array | null {
+  try {
+    const raw = localStorage.getItem(bioKeyName(account));
+    if (raw) return fromBase64(raw);
+    if (!create) return null;
+    const fresh = cryptoApi().getRandomValues(new Uint8Array(32));
+    localStorage.setItem(bioKeyName(account), toBase64(fresh));
+    return fresh;
+  } catch {
+    return null;
+  }
+}
+
+async function bioWrappingKey(account: string, create: boolean): Promise<CryptoKey | null> {
+  const secret = readBioSecret(account, create);
+  if (!secret) return null;
+  return await cryptoApi().subtle.importKey(
+    "raw",
+    secret as unknown as BufferSource,
+    { name: "AES-GCM" },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+export function hasSecretWord(account: string): boolean {
+  return !!loadGate(account)?.secret;
+}
+
+export function hasBiometric(account: string): boolean {
+  return !!loadGate(account)?.bio;
+}
+
+/**
+ * Add a secret word as a second door into the vault.
+ *
+ * The vault key is wrapped (AES-GCM) under a key derived from the secret word;
+ * the word itself is never stored, only that wrapping. It must be set while the
+ * vault is open, because wrapping needs the live key.
+ */
+export async function setSecretWord(
+  account: string,
+  word: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const clean = word.trim();
+  if (clean.length < 4) {
+    return { ok: false, reason: "Use at least 4 characters for the secret word." };
+  }
+  const raw = await rawVaultKey(account);
+  if (!raw) return { ok: false, reason: "Unlock the Rift Vault first." };
+  const api = cryptoApi();
+  const salt = toBase64(api.getRandomValues(new Uint8Array(16)));
+  const wrapping = await deriveKey(clean, salt);
+  const wrapped = await wrapWithKey(wrapping, raw);
+  const gate = loadGate(account) ?? { v: 1 as const };
+  if (!saveGate(account, { ...gate, secret: { salt, ...wrapped } })) {
+    return { ok: false, reason: "This browser blocked storage." };
+  }
+  return { ok: true };
+}
+
+/** Unlock with the secret word (silent on failure, logged as a breach). */
+export async function unlockWithSecretWord(
+  account: string,
+  word: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const gate = loadGate(account);
+  if (!gate?.secret) {
+    return { ok: false, reason: "No secret word is set on this vault." };
+  }
+  try {
+    const wrapping = await deriveKey(word.trim(), gate.secret.salt);
+    const raw = await unwrapWithKey(wrapping, gate.secret.iv, gate.secret.cipher);
+    sessionKeys.set(accountKey(account), await importRawKey(raw));
+    failedAttempts.delete(accountKey(account));
+    return { ok: true };
+  } catch {
+    logBreach(account, {
+      kind: "vault",
+      severity: "medium",
+      message: "Rift Vault secret word rejected",
+    });
+    return { ok: false, reason: "That secret word does not open this vault." };
+  }
+}
+
+export interface BiometricSupport {
+  /** A platform authenticator (fingerprint, face, Hello) is usable here. */
+  platform: boolean;
+  /** The browser exposes WebAuthn at all. */
+  webauthn: boolean;
+}
+
+/** What this browser/device can actually do right now. */
+export async function biometricSupport(): Promise<BiometricSupport> {
+  const webauthn =
+    typeof window !== "undefined" &&
+    typeof window.PublicKeyCredential !== "undefined" &&
+    !!navigator.credentials;
+  if (!webauthn) return { platform: false, webauthn: false };
+  try {
+    const platform =
+      await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    return { platform, webauthn: true };
+  } catch {
+    return { platform: false, webauthn: true };
+  }
+}
+
+function rpId(): string {
+  return typeof location === "undefined" ? "localhost" : location.hostname;
+}
+
+/**
+ * Register a platform credential (fingerprint or face) for this vault.
+ *
+ * The credential is the gate; the vault key itself is wrapped under a random
+ * device secret kept beside it. That is a device-bound convenience unlock, not
+ * a replacement for the passcode: the passcode still derives the vault key, and
+ * clearing site data removes the biometric gate with it.
+ */
+export async function registerBiometric(
+  account: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const raw = await rawVaultKey(account);
+  if (!raw) return { ok: false, reason: "Unlock the Rift Vault first." };
+  const support = await biometricSupport();
+  if (!support.webauthn) {
+    return { ok: false, reason: "This browser has no WebAuthn support." };
+  }
+  if (!support.platform) {
+    return {
+      ok: false,
+      reason:
+        "No fingerprint or face authenticator is available here. Use the passcode or the secret word.",
+    };
+  }
+  try {
+    const challenge = cryptoApi().getRandomValues(new Uint8Array(32));
+    const userId = cryptoApi().getRandomValues(new Uint8Array(16));
+    const credential = (await navigator.credentials.create({
+      publicKey: {
+        challenge: challenge as unknown as BufferSource,
+        rp: { id: rpId(), name: "The Archive" },
+        user: {
+          id: userId as unknown as BufferSource,
+          name: account || "archive-member",
+          displayName: account || "Archive member",
+        },
+        pubKeyCredParams: [
+          { type: "public-key", alg: -7 },
+          { type: "public-key", alg: -257 },
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: "platform",
+          userVerification: "required",
+          residentKey: "preferred",
+        },
+        timeout: 60_000,
+        attestation: "none",
+      },
+    })) as PublicKeyCredential | null;
+    if (!credential) return { ok: false, reason: "The device did not create a credential." };
+
+    const wrapping = await bioWrappingKey(account, true);
+    if (!wrapping) return { ok: false, reason: "This browser blocked local storage." };
+    const wrapped = await wrapWithKey(wrapping, raw);
+    const gate = loadGate(account) ?? { v: 1 as const };
+    if (
+      !saveGate(account, {
+        ...gate,
+        bio: { ...wrapped, credId: toBase64Url(credential.rawId) },
+      })
+    ) {
+      return { ok: false, reason: "This browser blocked local storage." };
+    }
+    return { ok: true };
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "";
+    if (name === "NotAllowedError") {
+      return { ok: false, reason: "The fingerprint or face check was cancelled." };
+    }
+    return { ok: false, reason: "The device could not enroll a biometric key." };
+  }
+}
+
+/** Unlock with the platform authenticator (fingerprint or face). */
+export async function unlockWithWebAuthn(
+  account: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const gate = loadGate(account);
+  if (!gate?.bio) {
+    return { ok: false, reason: "No fingerprint or face key is set on this vault." };
+  }
+  if (!(await biometricSupport()).webauthn) {
+    return { ok: false, reason: "This browser has no WebAuthn support." };
+  }
+  try {
+    const challenge = cryptoApi().getRandomValues(new Uint8Array(32));
+    const assertion = (await navigator.credentials.get({
+      publicKey: {
+        challenge: challenge as unknown as BufferSource,
+        rpId: rpId(),
+        allowCredentials: [
+          {
+            type: "public-key",
+            id: fromBase64Url(gate.bio.credId) as unknown as BufferSource,
+          },
+        ],
+        userVerification: "required",
+        timeout: 60_000,
+      },
+    })) as PublicKeyCredential | null;
+    if (!assertion) return { ok: false, reason: "The device did not confirm the check." };
+
+    const wrapping = await bioWrappingKey(account, false);
+    if (!wrapping) {
+      return { ok: false, reason: "The device key is missing. Use the passcode instead." };
+    }
+    const raw = await unwrapWithKey(wrapping, gate.bio.iv, gate.bio.cipher);
+    sessionKeys.set(accountKey(account), await importRawKey(raw));
+    failedAttempts.delete(accountKey(account));
+    return { ok: true };
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "";
+    logBreach(account, {
+      kind: "vault",
+      severity: "medium",
+      message: "Rift Vault biometric unlock failed",
+    });
+    return {
+      ok: false,
+      reason:
+        name === "NotAllowedError"
+          ? "Fingerprint or face check was cancelled or timed out."
+          : "The biometric check failed. Use the passcode instead.",
+    };
+  }
 }

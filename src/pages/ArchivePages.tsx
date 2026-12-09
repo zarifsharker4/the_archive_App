@@ -12,6 +12,8 @@ import {
   type Post,
 } from "@/components/archive/DropGrid";
 import { ChatPanel } from "@/components/archive/ChatPanel";
+import { DeviceGuardGlobal } from "@/components/archive/DeviceGuard";
+import { FocusBarrierGuard } from "@/components/archive/FocusBarrierGuard";
 import { GhostInbox } from "@/components/archive/GhostInbox";
 import { ProfileView } from "@/components/archive/ProfileView";
 import { ReserveView } from "@/components/archive/ReserveView";
@@ -48,7 +50,15 @@ import { toast } from "sonner";
 
 // Authenticated The Archive shell (onboarding gate + composer + nav).
 export function AppDashboard() {
-  return <AppShell />;
+  // The focus barrier and the multi-device guard both live inside the router:
+  // the barrier watches every navigation, the guard heartbeats this device.
+  return (
+    <>
+      <FocusBarrierGuard />
+      <DeviceGuardGlobal />
+      <AppShell />
+    </>
+  );
 }
 
 // ── The Grid (the module launcher) ─────────────────────────────────────────
