@@ -554,7 +554,7 @@ function SecretConversation({
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
+        className="archive-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3"
         aria-live="polite"
         aria-relevant="additions"
         role="log"
@@ -791,7 +791,7 @@ function CloneRail({
           {clones.length}
         </span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+      <div className="archive-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
         {clones.length === 0 ? (
           <p className="px-2 py-4 text-center text-[11px] leading-4 text-muted-foreground">
             No clones yet. Create one from the notes you already carry.

@@ -63,6 +63,7 @@ import { MusicDock } from "./MusicDock";
 import { AppLogo } from "@/components/AppLogo";
 import { HeaderBrand } from "./HeaderBrand";
 import { NotificationsBell } from "./NotificationsBell";
+import { RouteTransition } from "./RouteTransition";
 import { CallProvider } from "./CallPanel";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
@@ -420,9 +421,14 @@ function Shell() {
           )}
         </aside>
 
-        {/* Center — routed content */}
-        <main className="h-full overflow-y-auto">
-          <Outlet />
+        {/* Center — routed content. `overflow-anchor: none` keeps the browser's
+            own scroll anchoring from fighting the route swap, and the
+            contained overscroll stops the rail from handing a gesture to the
+            page behind it. */}
+        <main className="archive-scroll h-full overflow-y-auto" style={{ overflowAnchor: "none" }}>
+          <RouteTransition>
+            <Outlet />
+          </RouteTransition>
         </main>
 
         {/* Right — chat rail; toggleable from the View menu or Ctrl+Shift+B */}
@@ -504,7 +510,9 @@ function Shell() {
             bar below plus any home-indicator inset, so the last row of any
             page is never hidden behind the nav. */}
         <main className="flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
-          <Outlet />
+          <RouteTransition>
+            <Outlet />
+          </RouteTransition>
         </main>
 
         {/* Mobile bottom nav — part of the shell on every dashboard screen, in

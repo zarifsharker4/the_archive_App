@@ -56,6 +56,7 @@ import {
 import {
   createElement,
   lazy,
+  memo,
   Suspense,
   useEffect,
   useMemo,
@@ -414,7 +415,7 @@ function ThreadList({
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="archive-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="p-2">
               {loading ? (
                 <RowSkeleton count={5} />
@@ -1341,7 +1342,7 @@ function ThreadView({
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className="h-full min-h-0 overflow-y-auto overscroll-contain scroll-smooth"
+          className="archive-scroll h-full min-h-0 overflow-y-auto overscroll-contain scroll-smooth"
           aria-live="polite"
           aria-relevant="additions"
         >
@@ -1585,7 +1586,7 @@ function MessageSkeleton() {
 
 // ── Message bubble ─────────────────────────────────────────────────────────
 
-function Bubble({
+const Bubble = memo(function Bubble({
   message: m,
   mine,
   showAuthor,
@@ -1850,5 +1851,5 @@ function Bubble({
       )}
     </div>
   );
-}
+});
 

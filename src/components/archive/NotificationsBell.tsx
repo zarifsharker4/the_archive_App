@@ -70,7 +70,7 @@ export function NotificationsBell({ className }: { className?: string }) {
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="max-h-[70dvh] w-72 overflow-y-auto p-0"
+        className="archive-scroll max-h-[70dvh] w-72 overflow-y-auto p-0"
       >
         <div className="border-b border-border/70 px-3 py-2">
           <p className="text-xs font-bold tracking-tight">Notifications</p>

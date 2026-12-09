@@ -165,7 +165,7 @@ export function GridHub() {
           Any file type and plain text can be dropped there. */}
       <Link
         to="/dashboard/feed"
-        className="group mb-3 flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/5 p-3 transition-colors hover:bg-primary/10 sm:p-3.5"
+        className="archive-tap group mb-3 flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/5 p-3 hover:bg-primary/10 sm:p-3.5"
       >
         <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
           <Droplets className="size-5" />
@@ -218,7 +218,7 @@ export function GridHub() {
               key={`${tile.tag}-${tile.to}`}
               to={tile.to}
               className={cn(
-                "group flex items-center gap-3 rounded-2xl border p-3 transition-all hover:border-primary/60",
+                "archive-tap group flex items-center gap-3 rounded-2xl border p-3 hover:border-primary/60",
                 ACCENTS[tile.accent],
               )}
             >

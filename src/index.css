@@ -1300,6 +1300,95 @@ html[data-mode="mobile"] button {
   }
 }
 
+/* ── Motion & interaction performance ─────────────────────────────────────
+ * One shared motion scale, so page, panel, tab and dialog transitions all
+ * move at the same speed: short enough to read as instant, long enough to
+ * read as motion. Only `opacity` and `transform` animate, so the compositor
+ * does the work and no layout is recalculated mid-transition. */
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 170ms;
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Touch surfaces: the engine may act on the first tap instead of waiting to
+ * find out whether the tap is the first half of a double-tap zoom. This is
+ * the single largest cause of "the button needs two taps" lag on phones. */
+html[data-mode="mobile"] a,
+html[data-mode="mobile"] button,
+html[data-mode="mobile"] [role="button"],
+html[data-mode="mobile"] input,
+html[data-mode="mobile"] textarea,
+html[data-mode="mobile"] label,
+html[data-mode="mobile"] summary {
+  touch-action: manipulation;
+}
+
+/* Scroll panes (chat threads, drawers, popovers, modals). `contain` stops a
+ * pane's rubber band from dragging the document behind it, so there is never
+ * a second scrollbar or a page that jumps under a fixed header. `pan-y`
+ * keeps vertical touch scrolling native, with no JS in the path. */
+.archive-scroll {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+}
+
+/* Route / view entrance: a 3px lift and a fade, on the compositor only. */
+@keyframes archive-route-in {
+  from {
+    opacity: 0.55;
+    transform: translate3d(0, 3px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.archive-route-in {
+  animation: archive-route-in var(--motion-base) var(--motion-ease) both;
+}
+
+/* Press feedback for tiles and list rows: an instant 1.5% scale, never a
+ * colour or box-shadow repaint mid-gesture. */
+.archive-tap {
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    border-color var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease);
+}
+.archive-tap:active {
+  transform: scale(0.985);
+}
+
+/* Reduced motion: every decorative transition collapses to an instant swap,
+ * the route fade is removed outright, and only the loading spinner keeps
+ * spinning (a frozen spinner reads as a hang). */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  html[data-mode] *,
+  html[data-mode] *::before,
+  html[data-mode] *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  html[data-mode] .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+  html[data-mode] .archive-route-in {
+    animation: none !important;
+  }
+  html[data-mode] .archive-tap:active {
+    transform: none;
+  }
+}
+
 @utility glass {
   background: color-mix(in oklab, var(--card) 88%, transparent);
   border: 1px solid var(--border);
