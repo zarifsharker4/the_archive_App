@@ -181,6 +181,13 @@ const HawkinsArchivePage = lazy(() =>
     default: m.HawkinsArchive,
   })),
 );
+// Hawkins Club — invite-only. No Grid tile exists for a non-member, and the
+// page itself shows only the invitation addressed to the signed-in account.
+const HawkinsClubPage = lazy(() =>
+  import("./components/archive/HawkinsClub.tsx").then((m) => ({
+    default: m.HawkinsClub,
+  })),
+);
 const RiftVaultPage = lazy(() =>
   import("./components/archive/RiftVault.tsx").then((m) => ({
     default: m.RiftVault,
@@ -819,6 +826,7 @@ createRoot(document.getElementById("root")!).render(
                   }
                 />
                 <Route path="tools/rift" element={<RiftVaultPage />} />
+                <Route path="club" element={<HawkinsClubPage />} />
                 {/* Activity Radar was removed for every account. A stale
                     bookmark lands back on The Grid instead of a 404. */}
                 <Route path="tools/mindflayer" element={<Navigate to="/dashboard" replace />} />

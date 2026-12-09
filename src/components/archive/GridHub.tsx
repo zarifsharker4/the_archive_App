@@ -12,6 +12,7 @@ import {
   Crown,
   Droplets,
   Fingerprint,
+  Flame,
   HardDrive,
   Lock,
   RadioTower,
@@ -73,6 +74,10 @@ const TILES: Tile[] = [
   // named frequency, open to every signed-in account, radio text and Morse.
   { label: "Cerebro Transmitter", tag: "signal", to: "/dashboard/signal", accent: "emerald", icon: RadioTower, subtitle: "Freq 87.6 · global · text & Morse" },
   { label: "Breach Alerts", tag: "breach", to: "/dashboard/tools/breach", accent: "pink", icon: ShieldAlert, subtitle: "Demogorgon · security log" },
+  // Hawkins Club is invite-only: the tile is rendered ONLY for the Master
+  // Owner and members (see the `clubVisible` filter below). Everyone else has
+  // no tile, no route listing and no member data.
+  { label: "Hawkins Club", tag: "club", to: "/dashboard/club", accent: "pink", icon: Flame, subtitle: "Invite only · Hellfire in Cerebro" },
   // Master Owner only: filtered out of every other account's Grid below.
   { label: "Chronicles", tag: "chronicles", to: "/dashboard/chronicles", accent: "neutral", icon: ScrollText, subtitle: "Version history · patch notes · hints", exclusive: true },
   // The document reader is deliberately NOT a tile: it is the built-in engine
@@ -133,8 +138,13 @@ export function GridHub() {
   // Ultra, Dungeon Master and Co-Owner do. The tile still renders for everyone
   // so the product surface is discoverable.
   const planStatus = useQuery(api.monetization.planStatus);
+  const club = useQuery(api.club.myStatus);
+  const clubVisible = club?.master === true || club?.member === true;
   const tiles = TILES.filter(
-    (tile) => !isModuleHidden(tile.moduleKey) && (!tile.exclusive || isMaster),
+    (tile) =>
+      !isModuleHidden(tile.moduleKey) &&
+      (!tile.exclusive || isMaster) &&
+      (tile.tag !== "club" || clubVisible),
   );
 
   return (

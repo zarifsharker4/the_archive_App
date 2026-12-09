@@ -354,7 +354,38 @@ const schema = defineSchema(
       // existed, which simply read as "owner plus members".
       adminIds: v.optional(v.array(v.id("users"))),
       lastAt: v.number(),
-    }).index("by_last_at", ["lastAt"]),
+      // Set only on the one Hellfire owned by Hawkins Club (see `club.ts`).
+      // Every other group leaves it absent.
+      clubKey: v.optional(v.string()),
+    })
+      .index("by_last_at", ["lastAt"])
+      .index("by_club", ["clubKey"]),
+
+    // ── Hawkins Club (see `club.ts`) ─────────────────────────────────────
+    // Strictly invite-only. The Master Owner invites a @tag; the invited
+    // account accepts from its Notifications panel and becomes a member.
+    // Membership is what grants the club's Hellfire group chat.
+    clubMembers: defineTable({
+      userId: v.id("users"),
+      tag: v.string(),
+      joinedAt: v.number(),
+      invitedByTag: v.optional(v.string()),
+    })
+      .index("by_user", ["userId"])
+      .index("by_tag", ["tag"]),
+
+    clubInvites: defineTable({
+      toId: v.id("users"),
+      toTag: v.string(),
+      fromId: v.id("users"),
+      fromTag: v.string(),
+      // pending → accepted | declined | revoked
+      status: v.string(),
+      createdAt: v.number(),
+      answeredAt: v.optional(v.number()),
+    })
+      .index("by_to_status", ["toId", "status"])
+      .index("by_status_time", ["status", "createdAt"]),
 
     // Cerebro voice calls — signalling only. The audio is peer-to-peer;
     // these rows carry the SDP offer/answer and the trickled ICE candidates
