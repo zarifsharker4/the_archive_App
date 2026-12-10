@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import {
   BookOpen,
   ChevronRight,
+  Dices,
   Coins,
   Crown,
   Droplets,
@@ -91,6 +92,9 @@ const TILES: Tile[] = [
   // `monetization.planStatus`).
   { label: "Zcode terminal", tag: "zcode", to: "/dashboard/tools/zcode", accent: "emerald", icon: Terminal, subtitle: "Pro & Ultra · Harrington editor" },
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
+  // D&D — a faithful tabletop board game, free for everyone (no coins, no
+  // unlock, no AI). Its public `/dnd` route serves the account-free invite.
+  { label: "D&D Table", tag: "dnd", to: "/dashboard/dnd", accent: "amber", icon: Dices, subtitle: "Tabletop board game · free · no AI" },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },

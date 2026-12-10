@@ -172,7 +172,7 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
     defaultModels: [
       "openai/gpt-4o-mini",
       "meta-llama/llama-3.3-70b-instruct",
-      "google/gemini-2.0-flash-001",
+      "google/gemini-3.8-flash",
     ],
   },
   harrington: {
@@ -186,9 +186,9 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
     systemFallback: true,
     keyHint: "AQ.… / AIza… (Google AI Studio) or sk-or-v1-… — one per line.",
     defaultModels: [
-      "gemini-flash-latest",
+      "gemini-3.8-flash",
       "gemini-pro-latest",
-      "gemini-2.5-flash",
+      "gemini-flash-latest",
     ],
   },
   archive: {
@@ -203,7 +203,7 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
     keyHint: "sk-or-v1-… (OpenRouter). One per line for a batch.",
     defaultModels: [
       "openai/gpt-4o-mini",
-      "google/gemini-2.0-flash-001",
+      "google/gemini-3.8-flash",
       "meta-llama/llama-3.3-70b-instruct",
     ],
   },
@@ -236,7 +236,7 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
     defaultModels: [
       "openai/gpt-4o-mini",
       "meta-llama/llama-3.3-70b-instruct",
-      "google/gemini-2.0-flash-001",
+      "google/gemini-3.8-flash",
     ],
   },
   game404: {
@@ -251,7 +251,7 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
     keyHint: "sk-or-v1-… (OpenRouter 404 Game key). One per line.",
     defaultModels: [
       "openai/gpt-4o-mini",
-      "google/gemini-2.0-flash-001",
+      "google/gemini-3.8-flash",
       "meta-llama/llama-3.3-70b-instruct",
     ],
   },
@@ -268,7 +268,7 @@ export const OPTION_META: Record<HandlerOption, HandlerOptionMeta> = {
     defaultModels: [
       "openai/gpt-4o-mini",
       "meta-llama/llama-3.3-70b-instruct",
-      "google/gemini-2.0-flash-001",
+      "google/gemini-3.8-flash",
     ],
   },
 };

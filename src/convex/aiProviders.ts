@@ -92,12 +92,12 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
     // keeps working across renames. `GEMINI_MODEL` may pin one explicitly.
     models: [
       ...(process.env.GEMINI_MODEL ? [process.env.GEMINI_MODEL] : []),
-      // The `-latest` aliases track whatever Google currently serves, so a
-      // retirement cannot 404 the studio. A retired slug is also no longer
-      // allowed to mark the credential itself invalid (see `markKeyResult`).
+      // Gemini 3.8 Flash is the current Google flash model and the default for
+      // every AI flow. The `-latest` alias after it tracks whatever Google
+      // currently serves, so a rename cannot 404 the studio.
+      "gemini-3.8-flash",
       "gemini-flash-latest",
       "gemini-pro-latest",
-      "gemini-2.5-flash",
     ],
     persona:
       "You are Cerebro AI, the editing brain inside Cerebro Studio, a " +
@@ -121,7 +121,7 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
     envKeys: ["ARCHIVE_AI_OPENROUTER_KEY", "OPENROUTER_API_KEY"],
     models: [
       "openai/gpt-4o-mini",
-      "google/gemini-2.0-flash-001",
+      "google/gemini-3.8-flash",
       "meta-llama/llama-3.3-70b-instruct",
     ],
     persona:
@@ -144,7 +144,7 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
     models: [
       "openai/gpt-4o-mini",
       "meta-llama/llama-3.3-70b-instruct",
-      "google/gemini-2.0-flash-001",
+      "google/gemini-3.8-flash",
     ],
     persona:
       "You are Henderson AI, a general assistant covering reasoning, code and " +
@@ -166,9 +166,9 @@ export const PROVIDERS: Record<Provider, ProviderConfig> = {
     ],
     models: [
       ...(process.env.HARRINGTON_MODEL ? [process.env.HARRINGTON_MODEL] : []),
-      "gemini-flash-latest",
+      "gemini-3.8-flash",
       "gemini-3.1-pro-preview",
-      "gemini-2.5-flash",
+      "gemini-flash-latest",
     ],
     persona:
       "You are Harrington AI, a premium multimodal software architect inside " +

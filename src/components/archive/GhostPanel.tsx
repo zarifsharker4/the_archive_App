@@ -10,8 +10,8 @@ import {
   Trash2,
   UserPlus,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import {
@@ -38,6 +38,7 @@ import {
   type GhostTierUser,
 } from "@/lib/ghost-mode";
 import { TagAvatar } from "./bits";
+import { EchoRoomPanel } from "./EchoRoom";
 
 /**
  * GHOST MODE — the secret-aware entry inside Settings.
@@ -81,47 +82,58 @@ export function GhostSettingsEntry({
   const account = ghostAccountKey(me);
   const ghost = useGhost(account);
   const [open, setOpen] = useState(false);
+  // The small ghost icon opens the Echo Room sandbox; Ghost mode is one tap
+  // further inside it, so the two rooms never share a screen by accident.
+  const [echoOpen, setEchoOpen] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  // A Cerebro mirror row links here with ?section=echo-room, which opens the
+  // Echo Room straight away instead of the plain Settings list.
+  useEffect(() => {
+    if (location.search.includes("echo-room")) setEchoOpen(true);
+  }, [location.search]);
   // A downgrade unmounts the whole entry (and this panel with it), so a free
   // account can never keep the stealth partition open. Cerebro additionally
   // re-checks the tier before revealing hidden threads.
+  // Every account gets the Nina Project button and the small Echo Room icon.
+  // The stealth Ghost mode behind it stays tier-gated.
   const allowed = canUseGhost(me);
 
-  if (!allowed) return null;
-
   const enter = () => {
-    setGhostEnabled(account, true);
-    setOpen(true);
+    setEchoOpen(true);
   };
 
   return (
     <section aria-label="Nina Project" className="space-y-1.5">
-      {/* The ordinary Nina Project shortcut stays exactly as it was. */}
+      {/* The large Nina Project button sits at the very top of Settings. */}
       <Link
         to="/dashboard/nina"
-        className="glass flex cursor-pointer items-center gap-3 rounded-2xl p-3.5 transition-colors hover:border-primary/50"
+        className="glass flex cursor-pointer items-center gap-3 rounded-2xl border-primary/40 p-4 transition-colors hover:border-primary/60 hover:bg-primary/5 sm:p-5"
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
-          <Ghost className="size-4" />
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
+          <Ghost className="size-6" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Nina Project</span>
+          <span className="block text-base font-black tracking-tight sm:text-lg">
+            Nina Project
+          </span>
           <span className="block truncate text-xs text-muted-foreground">
             anonymous chat · ghost inbox · drops
           </span>
         </span>
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        <ChevronRight className="size-5 shrink-0 text-primary" />
       </Link>
 
-      {/* The secret-aware trigger, disguised as a sub-control of the row above. */}
+      {/* Directly below it: the small ghost icon opens the Echo Room. */}
       <div className="flex items-center justify-end gap-2 px-1">
         <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground/60">
-          {ghost.enabled ? "inbox linked" : "inbox"}
+          {ghost.enabled ? "echo room · partition open" : "echo room"}
         </span>
         <button
           type="button"
           onClick={enter}
-          title="Nina Project"
-          aria-label="Nina Project ghost inbox"
+          title="Echo Room"
+          aria-label="Echo Room"
           aria-haspopup="dialog"
           className={cn(
             "grid size-8 cursor-pointer place-items-center rounded-lg border bg-card/40 transition-colors",
@@ -133,6 +145,24 @@ export function GhostSettingsEntry({
           <Ghost className="size-3.5" />
         </button>
       </div>
+
+      <EchoRoomPanel
+        open={echoOpen}
+        onOpenChange={setEchoOpen}
+        onOpenNina={() => {
+          setEchoOpen(false);
+          navigate("/dashboard/nina");
+        }}
+        onOpenGhostMode={
+          allowed
+            ? () => {
+                setEchoOpen(false);
+                setGhostEnabled(account, true);
+                setOpen(true);
+              }
+            : undefined
+        }
+      />
 
       <GhostPanel
         account={account}

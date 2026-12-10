@@ -66,6 +66,7 @@ import {
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { useComposer } from "./composer-context";
+import { EchoMirrorRows } from "./EchoRoom";
 import { HellfireSettings } from "./HellfireSettings";
 import { MorseTranslator } from "./MorseConverter";
 import { GrammarFixerDialog } from "./GrammarFixer";
@@ -499,6 +500,11 @@ function ThreadList({
                       onOpen={onOpenDm}
                     />
                   ))}
+
+                  {/* Cloned Echo Room personas that have spoken. The sandbox
+                      transcript stays inside the Echo Room; only these persona
+                      messages are mirrored here. */}
+                  <EchoMirrorRows query={query} />
 
                   {visibleGroups.length > 0 && (
                     <>

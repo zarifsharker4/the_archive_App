@@ -1,4 +1,8 @@
+import { useQuery } from "convex/react";
 import { Link } from "react-router";
+import { api } from "@/convex/_generated/api";
+import { useAuth } from "@/hooks/use-auth";
+import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
 import {
   Bot,
   Brain,
@@ -84,6 +88,11 @@ const TOOLS = [
 ] as const;
 
 export function WorkspaceHub() {
+  const { user } = useAuth();
+  // Learn is Master Owner only: no tile, no route listing for anyone else.
+  const me = useQuery(api.referrals.me);
+  const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email) || !!me?.isOwner;
+  const tools = TOOLS.filter((tool) => tool.to !== "/dashboard/learn" || isMaster);
   return (
     <div className="mx-auto w-full max-w-4xl pb-6">
       <header className="mb-4">
@@ -96,7 +105,7 @@ export function WorkspaceHub() {
       </header>
 
       <div className="grid gap-2 sm:grid-cols-2">
-        {TOOLS.map(({ to, label, note, icon: Icon }) => (
+        {tools.map(({ to, label, note, icon: Icon }) => (
           <Link
             key={to}
             to={to}

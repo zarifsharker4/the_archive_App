@@ -635,7 +635,7 @@ function OptionPanel({
           <textarea
             value={modelDraft}
             onChange={(event) => setModelDraft(event.target.value)}
-            placeholder={`openai/gpt-4o-mini\ngoogle/gemini-2.0-flash-001\n\nOne model id per line, or comma-separated.`}
+            placeholder={`openai/gpt-4o-mini\ngemini-3.8-flash\n\nOne model id per line, or comma-separated.`}
             rows={2}
             aria-label={`${meta.label} models`}
             spellCheck={false}

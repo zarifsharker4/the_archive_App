@@ -2,15 +2,26 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Archive,
   BarChart3,
+  BookOpen,
+  Brain,
   ChevronRight,
+  Coins,
   Crown,
   Eye,
+  Flame,
+  KeyRound,
+  Megaphone,
+  Music4,
+  Palette,
+  Radio,
   RotateCcw,
   Shield,
   ShieldAlert,
+  Sparkles,
   Trash2,
   UserX,
   Users,
+  Wrench,
   X,
 } from "lucide-react";
 import { useState } from "react";
@@ -51,6 +62,7 @@ import {
  * (@Zarif_Sarker) can see these lists and take action.
  */
 import { TagPinManager } from "@/components/archive/TagPins";
+import { MasterSector } from "@/components/archive/MasterSector";
 
 function TagPinsSection() {
   return (
@@ -129,8 +141,17 @@ export function MasterDashboard() {
         </p>
       </header>
 
-      {/* ── Dungeon Master toolbelt (moved out of Settings exclusively) ─────── */}
-      <StandardUserModeSwitch />
+      {/* ── Sector 1 · Role & Session ──────────────────────────────────────── */}
+      <MasterSector
+        id="sector-role"
+        title="Role & Session"
+        hint="Standard user mode · how privileges apply"
+        icon={Shield}
+        count={1}
+        defaultOpen
+      >
+        <StandardUserModeSwitch />
+      </MasterSector>
 
       {/* Master-only surfaces moved out of The Grid: the Discord bridge,
           analytics and trash/quarantine now live behind this panel instead of
@@ -177,24 +198,144 @@ export function MasterDashboard() {
         </div>
       </section>
 
-      <MasterControlsAdStudio />
-      <MasterMemberAdmin />
-      <ThemeCustomizer />
-      <MasterMusicCard />
-      <DungeonMasterCoinsCard />
-      <MasterVoiceControls />
-      <MasterKeySection />
-      <DungeonMasterDailyPin />
-      <VecnaControlCard />
-      <LogoManager />
-      <FooterCreditsCard />
-      <BeyondGateManifestoCard />
-      <BeyondGateMusicCard />
-      <DeploymentResetCard />
-      <HellfirePanel />
-      <LighthouseBeacon />
-      <TagPinsSection />
+      {/* ── Sectors 2–15 · every control, grouped and collapsible ─────────────
+          Nothing was removed: each entry below is the same component as before,
+          now reachable through one dropdown header. */}
+      <MasterSector
+        id="sector-ai"
+        title="AI & Models"
+        hint="Henderson · Harrington · Archive · 404 · system keys"
+        icon={Sparkles}
+        count={1}
+      >
+        <MasterKeySection />
+      </MasterSector>
 
+      <MasterSector
+        id="sector-ads"
+        title="Ads & Monetization"
+        hint="Ad studio · slots · Pro and Ultra issuance"
+        icon={Megaphone}
+        count={1}
+        accent="pink"
+      >
+        <MasterControlsAdStudio />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-users"
+        title="Users & Roles"
+        hint="Member list · restrict, ban and Co-Owner promotion"
+        icon={Users}
+        count={1}
+      >
+        <MasterMemberAdmin />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-invitations"
+        title="Invitations & Access"
+        hint="Daily Dungeon Master PIN · Tag Pins"
+        icon={KeyRound}
+        count={2}
+      >
+        <DungeonMasterDailyPin />
+        <TagPinsSection />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-coins"
+        title="Coins & Economy"
+        hint="Coin issue rules · balances · reward settings"
+        icon={Coins}
+        count={1}
+      >
+        <DungeonMasterCoinsCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-workspace"
+        title="Workspace, Voice & Learn"
+        hint="Voice controls · Learn pass behaviour"
+        icon={Brain}
+        count={1}
+      >
+        <MasterVoiceControls />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-appearance"
+        title="Themes & Appearance"
+        hint="Theme customizer · logo manager"
+        icon={Palette}
+        count={2}
+      >
+        <ThemeCustomizer />
+        <LogoManager />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-music"
+        title="Music & Audio"
+        hint="Per-UI music assignment · background playback"
+        icon={Music4}
+        count={1}
+      >
+        <MasterMusicCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-credits"
+        title="Branding & Credits"
+        hint="Footer author names · splash credit"
+        icon={BookOpen}
+        count={1}
+      >
+        <FooterCreditsCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-signals"
+        title="Signals & Broadcasts"
+        hint="Lighthouse beacon · Vecna control"
+        icon={Radio}
+        count={2}
+        accent="pink"
+      >
+        <LighthouseBeacon />
+        <VecnaControlCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-club"
+        title="Club & Hellfire"
+        hint="Hellfire wipe engine · Hawkins Club controls"
+        icon={Flame}
+        count={1}
+        accent="pink"
+      >
+        <HellfirePanel />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-gate"
+        title="Beyond The Gate"
+        hint="Manifesto copy · bottom slot ad · background track"
+        icon={Eye}
+        count={2}
+      >
+        <BeyondGateManifestoCard />
+        <BeyondGateMusicCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-moderation"
+        title="Moderation & Lockdown"
+        hint="Quarantine bin · premium grants · wipe rules"
+        icon={ShieldAlert}
+        count={4}
+        accent="rose"
+      >
       <section className="glass rounded-2xl p-4 sm:p-5">
         <div className="mb-1 flex items-center gap-2">
           <Trash2 className="size-4 text-primary" />
@@ -463,6 +604,18 @@ export function MasterDashboard() {
           </li>
         </ul>
       </section>
+      </MasterSector>
+
+      <MasterSector
+        id="sector-system"
+        title="System & Maintenance"
+        hint="Deployment reset · destructive actions"
+        icon={Wrench}
+        count={1}
+        accent="rose"
+      >
+        <DeploymentResetCard />
+      </MasterSector>
     </div>
   );
 }

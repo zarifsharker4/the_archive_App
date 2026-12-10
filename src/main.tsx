@@ -161,6 +161,15 @@ const LearnHubPage = lazy(() =>
 const VaultPage = lazy(() =>
   import("./components/archive/VaultPage.tsx").then((m) => ({ default: m.VaultPage })),
 );
+// D&D — the free tabletop board. No coins, no AI, and the public route (`/dnd`)
+// lets an invited friend join without an account.
+const DnDTablePage = lazy(() =>
+  import("./components/archive/DnDTable").then((m) => ({ default: m.DnDTable })),
+);
+// Upside Mirror — the shadow profile paired with the standard one.
+const UpsideMirrorPage = lazy(() =>
+  import("./components/archive/UpsideMirror").then((m) => ({ default: m.UpsideMirror })),
+);
 // Dedicated Dungeon Master sign-in (/dungeonmaster): Secret Daily PIN plus the
 // four-factor backdoor, both validated server-side before a session exists.
 const DungeonMasterPage = lazy(() =>
@@ -747,6 +756,9 @@ createRoot(document.getElementById("root")!).render(
               {/* web+archive:// deep links (see protocol_handlers). */}
               <Route path="/open" element={<PwaOpenPage />} />
               <Route path="/beyond-the-gate" element={<BeyondTheGatePage />} />
+              {/* D&D invite link — public on purpose: a friend joins the table
+                  with a guest name and no account. */}
+              <Route path="/dnd" element={<DnDTablePage publicJoin />} />
               {/* Link-only invitation — opening it applies Pro/Ultra at once. */}
               <Route path="/invite/:token" element={<InviteRedeemPage />} />
               <Route
@@ -813,6 +825,10 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="vault" element={<ToolRoute toolKey="vault"><VaultPage /></ToolRoute>} />
                 <Route path="coins" element={<CoinsHubPage />} />
                 <Route path="hawkins" element={<HawkinsArchivePage />} />
+                {/* D&D — free for every account, signed in or guest. */}
+                <Route path="dnd" element={<DnDTablePage />} />
+                {/* Upside Mirror — shadow profile paired with the standard one. */}
+                <Route path="mirror" element={<UpsideMirrorPage />} />
                 <Route path="reader" element={<DocumentReaderPage />} />
                 <Route path="signal" element={<CerebroTransmitterPage />} />
                 {/* Chronicles is the Master Owner's own log. Every other

@@ -6,6 +6,7 @@ import {
   Crown,
   Link2,
   Monitor,
+  MoonStar,
   Music4,
   Palette,
   Plus,
@@ -279,6 +280,23 @@ export function SettingsHub() {
           Pro / Ultra-only ghost trigger tucked beneath it. Standard accounts
           never see the trigger, so they cannot enter the stealth partition. */}
       <GhostSettingsEntry me={me} />
+
+      {/* Upside Mirror — the shadow profile that sits beside the standard one. */}
+      <Link
+        to="/dashboard/mirror"
+        className="glass flex cursor-pointer items-center gap-3 rounded-2xl p-3.5 transition-colors hover:border-[var(--neon-2)]/50"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
+          <MoonStar className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Upside Mirror</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            shadow profile · switch faces without touching records
+          </span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </Link>
 
       {/* Reset to Default — only while one of the ten specialised UIs is
           active. Restores that UI's dedicated theme and its default background

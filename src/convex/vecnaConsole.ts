@@ -50,9 +50,8 @@ const CONSOLE_HISTORY_TURNS = 24;
 const MAX_CHAT_CHARS = 1000;
 
 const VISION_MODELS = [
-  "google/gemini-2.5-flash",
+  "google/gemini-3.8-flash",
   "openai/gpt-4o-mini",
-  "google/gemini-2.0-flash-001",
 ];
 
 const TEXTUAL_MIME = /^text\/|json|xml|csv|markdown|javascript|typescript|x-yaml|sql/i;

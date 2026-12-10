@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useCoins } from "@/hooks/use-coins";
 import {
+  addRiftFile,
   addRiftItem,
   biometricSupport,
   createRiftVault,
@@ -30,12 +31,15 @@ import {
   listRiftItems,
   lockRiftVault,
   riftIsUnlocked,
+  riftFileBlob,
   riftItemOpen,
   riftVaultExists,
   unlockRiftVault,
   type RiftItem,
   type RiftKind,
 } from "@/lib/rift-vault";
+import { formatBytes } from "@/lib/format";
+import { saveBlob } from "@/lib/zip";
 import { cn } from "@/lib/utils";
 
 /**
@@ -60,6 +64,65 @@ const KIND_ICON = {
   link: Link2,
   file: FileText,
 } as const;
+
+/** Preview and download for a sealed file once the vault is open. */
+function RiftFileView({ item }: { item: RiftItem }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const file = item.file;
+
+  useEffect(() => {
+    const blob = riftFileBlob(item);
+    if (!blob) return;
+    const next = URL.createObjectURL(blob);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [item]);
+
+  if (!file) return null;
+  const isImage = /^image\//i.test(file.mime);
+  const isText =
+    /^text\//i.test(file.mime) || /json|xml|csv|markdown|javascript/i.test(file.mime);
+
+  return (
+    <div className="mt-1.5 space-y-2 rounded-lg border border-border bg-background/60 px-2.5 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
+          {file.name}
+        </span>
+        <span className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+          {formatBytes(file.size)}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            const blob = riftFileBlob(item);
+            if (blob) saveBlob(blob, file.name);
+          }}
+          className="cursor-pointer rounded-md border border-primary/50 bg-primary/10 px-2 py-1 font-mono text-[9px] uppercase tracking-widest text-primary transition-colors hover:bg-primary/20"
+        >
+          Download
+        </button>
+      </div>
+      {isImage && url && (
+        <img
+          src={url}
+          alt={file.name}
+          className="max-h-56 w-full rounded-lg border border-border object-contain"
+        />
+      )}
+      {isText && url && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex font-mono text-[10px] uppercase tracking-widest text-primary underline"
+        >
+          Open preview
+        </a>
+      )}
+    </div>
+  );
+}
 
 export function RiftVault() {
   const { tag } = useCoins();
@@ -86,6 +149,8 @@ export function RiftVault() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [unlockLocal, setUnlockLocal] = useState("");
+  // A real file sealed alongside the notes: bytes are encrypted, never uploaded.
+  const [pickedFile, setPickedFile] = useState<File | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -252,12 +317,15 @@ export function RiftVault() {
         setError("The unlock time must be in the future.");
         return;
       }
-      const result = await addRiftItem(account, {
-        kind,
-        title,
-        body,
-        unlockAt,
-      });
+            const result = pickedFile
+        ? await addRiftFile(account, { file: pickedFile, title: title || pickedFile.name, unlockAt })
+        : await addRiftItem(account, {
+            kind,
+            title,
+            body,
+            unlockAt,
+          });
+
       if (!result.ok) {
         setError(result.reason ?? "That drop could not be sealed.");
         return;
@@ -266,6 +334,7 @@ export function RiftVault() {
       setBody("");
       setUnlockLocal("");
       setKind("note");
+      setPickedFile(null);
       setItems(await listRiftItems(account));
       toast.success("Drop sealed", {
         description: unlockAt
@@ -553,6 +622,36 @@ export function RiftVault() {
               placeholder="Drop title (visible once the vault opens)"
               className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary/70"
             />
+
+            {/* Real files sit beside the notes: encrypted with the same key. */}
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-border px-3 py-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-widest text-primary transition-colors hover:bg-primary/20">
+                <Plus className="size-3" aria-hidden />
+                {pickedFile ? "Change file" : "Seal a file"}
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={(event) => {
+                    setPickedFile(event.target.files?.[0] ?? null);
+                    event.target.value = "";
+                  }}
+                />
+              </label>
+              <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground">
+                {pickedFile
+                  ? `${pickedFile.name} · ${formatBytes(pickedFile.size)} · encrypted`
+                  : "optional · any file up to 8 MB, stored encrypted on this device"}
+              </span>
+              {pickedFile && (
+                <button
+                  type="button"
+                  onClick={() => setPickedFile(null)}
+                  className="cursor-pointer rounded-md border border-border px-2 py-1 font-mono text-[9px] uppercase tracking-widest text-muted-foreground transition-colors hover:text-destructive"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
             <textarea
               value={body}
               onChange={(event) => setBody(event.target.value.slice(0, 2000))}
@@ -608,9 +707,13 @@ export function RiftVault() {
                             {new Date(item.createdAt).toLocaleString()}
                           </p>
                           {open ? (
-                            <p className="mt-1.5 whitespace-pre-wrap break-words rounded-lg border border-border bg-background/60 px-2.5 py-2 text-[12px] leading-5">
-                              {item.body}
-                            </p>
+                            item.file ? (
+                              <RiftFileView item={item} />
+                            ) : (
+                              <p className="mt-1.5 whitespace-pre-wrap break-words rounded-lg border border-border bg-background/60 px-2.5 py-2 text-[12px] leading-5">
+                                {item.body}
+                              </p>
+                            )
                           ) : (
                             <p className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-[#3a0a12] bg-[#120709] px-2.5 py-2 font-mono text-[10px] uppercase tracking-widest text-[#ff7a84]">
                               <Clock className="size-3" aria-hidden />

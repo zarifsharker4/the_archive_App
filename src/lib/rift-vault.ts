@@ -19,6 +19,14 @@ import { logBreach } from "./breach-log";
 
 export type RiftKind = "note" | "link" | "file";
 
+export interface RiftFile {
+  name: string;
+  mime: string;
+  size: number;
+  /** Base64 of the raw bytes, kept only inside the encrypted payload. */
+  data: string;
+}
+
 export interface RiftItem {
   id: string;
   kind: RiftKind;
@@ -27,6 +35,8 @@ export interface RiftItem {
   createdAt: number;
   /** Epoch ms when the time lock lifts, or null for "open immediately". */
   unlockAt: number | null;
+  /** Present for a stored file: decrypted name, type, size and bytes. */
+  file?: RiftFile;
 }
 
 export interface RiftSummary {
@@ -316,7 +326,27 @@ export async function listRiftItems(account: string): Promise<RiftItem[]> {
   for (const item of vault.items) {
     try {
       const plain = await decryptText(key, item.iv, item.cipher);
-      const parsed = JSON.parse(plain) as { title?: unknown; body?: unknown };
+      const parsed = JSON.parse(plain) as {
+        title?: unknown;
+        body?: unknown;
+        file?: { name?: unknown; mime?: unknown; size?: unknown; data?: unknown };
+      };
+      const rawFile = parsed.file;
+      const file: RiftFile | undefined =
+        rawFile && typeof rawFile.data === "string" && typeof rawFile.name === "string"
+          ? {
+              name: rawFile.name.slice(0, 160),
+              mime:
+                typeof rawFile.mime === "string" && rawFile.mime
+                  ? rawFile.mime
+                  : "application/octet-stream",
+              size:
+                typeof rawFile.size === "number" && Number.isFinite(rawFile.size)
+                  ? rawFile.size
+                  : 0,
+              data: rawFile.data,
+            }
+          : undefined;
       out.push({
         id: item.id,
         kind: item.kind,
@@ -324,6 +354,7 @@ export async function listRiftItems(account: string): Promise<RiftItem[]> {
         body: typeof parsed.body === "string" ? parsed.body : "",
         createdAt: item.createdAt,
         unlockAt: item.unlockAt,
+        ...(file ? { file } : {}),
       });
     } catch {
       // A corrupted row is skipped rather than breaking the whole vault.
@@ -380,6 +411,92 @@ export async function addRiftItem(
       unlockAt,
     },
   };
+}
+
+/**
+ * Store a real file inside the vault.
+ *
+ * The bytes travel through the same AES-GCM path as a note: name, MIME type,
+ * size and base64 content are encrypted together as one payload, so a locked
+ * vault reveals neither the file nor its name.
+ */
+export async function addRiftFile(
+  account: string,
+  input: { file: File; title?: string; unlockAt: number | null },
+): Promise<{ ok: boolean; reason?: string; item?: RiftItem }> {
+  const vault = load(account);
+  const key = sessionKeys.get(accountKey(account));
+  if (!vault || !key) {
+    return { ok: false, reason: "Unlock the Rift Vault first." };
+  }
+  if (vault.items.length >= MAX_ITEMS) {
+    return { ok: false, reason: `This vault is full (${MAX_ITEMS} items).` };
+  }
+  const MB = 1024 * 1024;
+  if (input.file.size > 8 * MB) {
+    return { ok: false, reason: "Files up to 8 MB can be sealed in the vault." };
+  }
+  const bytes = new Uint8Array(await input.file.arrayBuffer());
+  // Chunked conversion: a single spread over a large array overflows the stack.
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let index = 0; index < bytes.length; index += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + CHUNK));
+  }
+  const title = (input.title?.trim() || input.file.name).slice(0, 80);
+  const unlockAt =
+    typeof input.unlockAt === "number" &&
+    Number.isFinite(input.unlockAt) &&
+    input.unlockAt > Date.now()
+      ? input.unlockAt
+      : null;
+  const payload = {
+    title,
+    body: `Sealed file · ${input.file.name}`,
+    file: {
+      name: input.file.name.slice(0, 160),
+      mime: input.file.type || "application/octet-stream",
+      size: input.file.size,
+      data: btoa(binary),
+    },
+  };
+  const encrypted = await encryptText(key, JSON.stringify(payload));
+  const item: StoredItem = {
+    id: `rift_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+    kind: "file",
+    iv: encrypted.iv,
+    cipher: encrypted.cipher,
+    createdAt: Date.now(),
+    unlockAt,
+  };
+  save(account, { ...vault, items: [item, ...vault.items].slice(0, MAX_ITEMS) });
+  return {
+    ok: true,
+    item: {
+      id: item.id,
+      kind: "file",
+      title,
+      body: payload.body,
+      createdAt: item.createdAt,
+      unlockAt,
+      file: payload.file,
+    },
+  };
+}
+
+/** Decode a stored file item into a Blob for preview or download. */
+export function riftFileBlob(item: RiftItem): Blob | null {
+  if (!item.file) return null;
+  try {
+    const binary = atob(item.file.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) {
+      bytes[index] = binary.charCodeAt(index);
+    }
+    return new Blob([bytes], { type: item.file.mime });
+  } catch {
+    return null;
+  }
 }
 
 export function deleteRiftItem(account: string, id: string): boolean {

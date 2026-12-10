@@ -27,8 +27,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
+import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
 import { useAiStream } from "@/hooks/use-ai-stream";
 import { useSpeechInput } from "@/hooks/use-speech-input";
 import { useVoice } from "@/hooks/use-voice";
@@ -213,6 +215,30 @@ export function LearnHub() {
         : `Learn unlocked for today${result.charged > 0 ? ` · −${result.charged} coins` : " · free"}`,
     );
   };
+
+  // Learn is the Dungeon Master's own study room. The route, the Workspace
+  // entry and this panel all refuse every other role.
+  const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email);
+  if (!isMaster) {
+    return (
+      <div className="mx-auto flex w-full max-w-md flex-col items-center gap-3 px-4 py-16 text-center">
+        <span className="grid size-14 place-items-center rounded-full border border-border bg-card">
+          <Lock className="size-6 text-muted-foreground" />
+        </span>
+        <h1 className="text-xl font-black tracking-tight">Learn is sealed</h1>
+        <p className="max-w-sm text-sm leading-6 text-muted-foreground">
+          This room belongs to the Dungeon Master only. Everything else in
+          Workspace stays open to you.
+        </p>
+        <Link
+          to="/dashboard/workspace"
+          className="mt-1 rounded-lg border border-border px-4 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground"
+        >
+          Back to Workspace
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4 pb-10">

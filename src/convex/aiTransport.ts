@@ -36,7 +36,7 @@ export interface WireProviderMeta {
 export const WIRE_PROVIDERS: Record<WireProvider, WireProviderMeta> = {
   google: {
     label: "Google Gemini",
-    models: ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash"],
+    models: ["gemini-3.8-flash", "gemini-flash-latest"],
   },
   openai: {
     label: "OpenAI",
@@ -60,7 +60,7 @@ export const WIRE_PROVIDERS: Record<WireProvider, WireProviderMeta> = {
     label: "OpenRouter",
     models: [
       "openai/gpt-4o-mini",
-      "google/gemini-2.0-flash-001",
+      "google/gemini-3.8-flash",
       "meta-llama/llama-3.3-70b-instruct",
     ],
   },
