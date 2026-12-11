@@ -55,6 +55,14 @@ const STORAGE_KEY = "archive.echo-room.v1";
 const SYNC_EVENT = "archive:echo-room";
 const MAX_MESSAGES = 300;
 
+/** Frozen empty state, so an empty store always yields the same identity. */
+const EMPTY_ECHO_STATE: EchoState = Object.freeze({
+  version: 1,
+  friends: [],
+  threads: {},
+  mirrors: [],
+}) as EchoState;
+
 export function emptyEchoState(): EchoState {
   return { version: 1, friends: [], threads: {}, mirrors: [] };
 }
@@ -163,23 +171,60 @@ function sanitize(raw: unknown): EchoState {
   return { version: 1, friends, threads, mirrors };
 }
 
+/**
+ * Snapshot cache.
+ *
+ * `useSyncExternalStore` calls its `getSnapshot` after every commit and compares
+ * the result with `Object.is`. Parsing the stored JSON on each call returned a
+ * brand-new object every time, so React saw a changed snapshot on every render:
+ * it forced another render, the next commit compared again, and the dashboard
+ * never settled. That loop is React error #185 ("Maximum update depth
+ * exceeded") right after the session verified.
+ *
+ * The parsed state is therefore memoised against the exact raw string that
+ * produced it. Identical storage returns the identical object until something
+ * actually writes, which is what the subscription contract requires.
+ */
+let cachedRaw: string | null = null;
+let cachedState: EchoState | null = null;
+
 export function readEchoState(): EchoState {
+  let raw = "";
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return emptyEchoState();
-    return sanitize(JSON.parse(raw) as unknown);
+    raw = localStorage.getItem(STORAGE_KEY) ?? "";
   } catch {
-    return emptyEchoState();
+    /* private mode: nothing can be stored, so the state is always empty */
+    return EMPTY_ECHO_STATE;
   }
+
+  if (cachedState !== null && cachedRaw === raw) return cachedState;
+
+  let next = EMPTY_ECHO_STATE;
+  if (raw) {
+    try {
+      next = sanitize(JSON.parse(raw) as unknown);
+    } catch {
+      next = EMPTY_ECHO_STATE;
+    }
+  }
+
+  cachedRaw = raw;
+  cachedState = next;
+  return next;
 }
 
 function write(next: EchoState): EchoState {
   const clean = sanitize(next);
+  const raw = JSON.stringify(clean);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    localStorage.setItem(STORAGE_KEY, raw);
   } catch {
     /* private mode: the in-memory state still works this session */
   }
+  // Keep the snapshot cache in step with the write, so the listeners that this
+  // write notifies read the new state (and the same object) immediately.
+  cachedRaw = raw;
+  cachedState = clean;
   try {
     window.dispatchEvent(new CustomEvent(SYNC_EVENT));
   } catch {
