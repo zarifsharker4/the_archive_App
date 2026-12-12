@@ -10,6 +10,7 @@
 
 import type * as aiApiHandler from "../aiApiHandler.js";
 import type * as aiHandlerConfig from "../aiHandlerConfig.js";
+import type * as aiKeyDetect from "../aiKeyDetect.js";
 import type * as aiKeys from "../aiKeys.js";
 import type * as aiPool from "../aiPool.js";
 import type * as aiPoolHealth from "../aiPoolHealth.js";
@@ -78,6 +79,7 @@ import type * as users from "../users.js";
 import type * as util from "../util.js";
 import type * as vault from "../vault.js";
 import type * as vecna from "../vecna.js";
+import type * as vecna001 from "../vecna001.js";
 import type * as voiceNotes from "../voiceNotes.js";
 
 import type {
@@ -89,6 +91,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   aiApiHandler: typeof aiApiHandler;
   aiHandlerConfig: typeof aiHandlerConfig;
+  aiKeyDetect: typeof aiKeyDetect;
   aiKeys: typeof aiKeys;
   aiPool: typeof aiPool;
   aiPoolHealth: typeof aiPoolHealth;
@@ -157,6 +160,7 @@ declare const fullApi: ApiFromModules<{
   util: typeof util;
   vault: typeof vault;
   vecna: typeof vecna;
+  vecna001: typeof vecna001;
   voiceNotes: typeof voiceNotes;
 }>;
 

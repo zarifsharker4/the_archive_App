@@ -19,6 +19,10 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import {
+  looksLikeApiKey,
+  sanitizeApiKey,
+} from "@/lib/ai-key-detect";
+import {
   HANDLER_OPTIONS,
   OPTION_META,
   STATUS_LABEL,
@@ -531,6 +535,203 @@ function OptionPanel({
   );
 }
 
+/**
+ * One key box for the whole handler, with automatic provider detection.
+ *
+ * The owner no longer chooses a provider before pasting: the prefix narrows the
+ * candidates, the server probes them, and the detected provider decides where
+ * the key belongs. OpenRouter keys join System-Wide AI; Google keys join
+ * Harrington AI. A provider this deployment does not route is reported as such
+ * instead of being dropped into the wrong pool.
+ */
+function UniversalKeyCard() {
+  const detect = useAction(api.aiKeyDetect.detect);
+  const addKeys = useMutation(api.aiApiHandler.addKeys);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [detecting, setDetecting] = useState(false);
+  const [result, setResult] = useState<{
+    verified: boolean;
+    provider: string | null;
+    label: string | null;
+    baseUrl: string | null;
+    tried: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const key = sanitizeApiKey(draft);
+    setResult(null);
+    if (!looksLikeApiKey(key)) {
+      setDetecting(false);
+      return;
+    }
+    let alive = true;
+    setDetecting(true);
+    const timer = setTimeout(() => {
+      void detect({ key })
+        .then((outcome) => {
+          if (alive) setResult(outcome);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (alive) setDetecting(false);
+        });
+    }, 650);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [draft, detect]);
+
+  const target =
+    result?.provider === "openrouter"
+      ? "system"
+      : result?.provider === "gemini"
+        ? "harrington"
+        : null;
+  const targetLabel =
+    target === "system"
+      ? "System-Wide AI (OpenRouter)"
+      : target === "harrington"
+        ? "Harrington AI (Google)"
+        : null;
+
+  const add = async () => {
+    if (!result?.verified || !target) return;
+    setBusy(true);
+    try {
+      await addKeys({
+        option: target,
+        keys: [draft],
+        ...(result.label ? { label: result.label } : {}),
+      });
+      toast.success(
+        `${result.label} key added to ${targetLabel}.`,
+      );
+      setDraft("");
+      setResult(null);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not add that key.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-xl border border-border bg-background p-3">
+      <p className="flex items-center gap-1.5 text-xs font-semibold">
+        <KeyRound className="size-3.5 text-primary" />
+        Add a key — provider detected automatically
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Paste any key: sk-or-v1-…, AIza…, sk-apx…, gsk_…, nvapi-…"
+          aria-label="Universal AI API key"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] outline-none focus:border-primary"
+        />
+        <button
+          type="button"
+          disabled={!result?.verified || !target || busy}
+          onClick={() => void add()}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-1.5 font-mono text-[11px] text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+        >
+          <Plus className="size-3" />
+          {busy ? "Adding…" : target ? `Add to ${targetLabel}` : "Add key"}
+        </button>
+      </div>
+      <p className="mt-2 font-mono text-[10px] text-muted-foreground">
+        {detecting
+          ? "Detecting the provider…"
+          : result?.verified
+            ? `Detected ${result.label} · ${result.baseUrl}`
+            : result
+              ? `No provider accepted this key (${result.tried} tried).`
+              : "The provider is detected from the key — no dropdown needed."}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Vecna001 (parked) key control.
+ *
+ * The remodeled OpenUltron module is dormant and is not mounted. This card is
+ * the one live affordance it needs: the Dungeon Master can clear the default
+ * API key or restore it. The value is never returned in full.
+ */
+function Vecna001KeyCard() {
+  const settings = useQuery(api.vecna001.getSettings);
+  const clearKey = useMutation(api.vecna001.clearKey);
+  const restoreKey = useMutation(api.vecna001.restoreKey);
+  const [busy, setBusy] = useState(false);
+
+  if (!settings) return null;
+
+  const run = async (task: () => Promise<unknown>, message: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await task();
+      toast.success(message);
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "That update failed.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-xl border border-dashed border-border bg-background p-3">
+      <p className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+        <KeyRound className="size-3.5 text-primary" />
+        Vecna001 (parked)
+        <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+          dormant
+        </span>
+        <span className="ml-auto font-mono text-[10px] font-normal text-muted-foreground">
+          {settings.keySet ? settings.hint : "no key"}
+        </span>
+      </p>
+      <p className="mt-1 font-mono text-[10px] leading-4 text-muted-foreground">
+        {settings.provider} · {settings.baseUrl} · not mounted in any flow
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={busy || !settings.keySet}
+          onClick={() =>
+            void run(() => clearKey({}), "Vecna001 key cleared.")
+          }
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-destructive/40 px-3 py-1.5 font-mono text-[11px] text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
+        >
+          <Trash2 className="size-3" />
+          Clear key
+        </button>
+        <button
+          type="button"
+          disabled={busy || settings.keySet}
+          onClick={() =>
+            void run(() => restoreKey({}), "Default Vecna001 key restored.")
+          }
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:text-primary disabled:opacity-40"
+        >
+          <RefreshCw className="size-3" />
+          Restore default
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function MasterApiHandler() {
   const data = useQuery(api.aiApiHandler.getHandler);
   const summary = useQuery(api.aiPool.poolSummary);
@@ -636,6 +837,9 @@ export function MasterApiHandler() {
           </button>
         </div>
       )}
+
+      <UniversalKeyCard />
+      <Vecna001KeyCard />
 
       <div
         role="tablist"

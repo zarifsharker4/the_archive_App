@@ -180,6 +180,21 @@ const schema = defineSchema(
           cerebro: v.optional(v.string()),
         }),
       ),
+      // ── Universal, auto-detected AI key (see `aiUserKeys.ts`) ────────
+      // One key pasted by the member, with the provider the server detected
+      // from it. Replaces the old per-provider dropdown: the detected provider
+      // and base URL are stored here so the right client is configured without
+      // asking the user to choose. When the provider is OpenRouter or Google,
+      // the key is also mirrored into `aiKeys` above so the assistants use it.
+      aiKeyVault: v.optional(
+        v.object({
+          provider: v.string(),
+          label: v.string(),
+          baseUrl: v.string(),
+          key: v.string(),
+          verifiedAt: v.number(),
+        }),
+      ),
       // ── Quarantine (Co-Owner wipe / Master restore) ──────────────────
       // A quarantined account is signed out and invisible everywhere in the
       // app, but NOTHING is destroyed: the profile, credentials, artifacts and
@@ -902,6 +917,19 @@ const schema = defineSchema(
     vecnaFlags: defineTable({
       key: v.string(),
       value: v.string(),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
+    // ── Vecna001 parked assistant (see `convex/vecna001.ts`) ───────────
+    // The remodeled OpenUltron module ships dormant. Only its API key is
+    // manageable here, so the Dungeon Master can clear or restore the default
+    // without mounting or starting the assistant. One row, key `vecna001`.
+    vecna001Settings: defineTable({
+      key: v.string(),
+      apiKey: v.optional(v.string()),
+      /** True once the owner cleared the default key. */
+      keyCleared: v.boolean(),
       updatedAt: v.number(),
       updatedBy: v.optional(v.string()),
     }).index("by_key", ["key"]),
