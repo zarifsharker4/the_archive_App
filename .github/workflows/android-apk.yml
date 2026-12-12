@@ -1,0 +1,102 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# The Archive — automatic Android APK.
+#
+# Runs on every push to `main` (and on demand). It builds the offline web
+# bundle, syncs it into the Capacitor Android project, and produces a debug APK
+# that is uploaded as a workflow artifact:
+#
+#   Actions → Android APK → the run → Artifacts → TheArchive-android-apk
+#
+# The APK carries the whole bundle inside the binary (Capacitor copies `dist/`
+# into `android/app/src/main/assets/public/`), so the installed app opens with
+# the network switched off.
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Android APK
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# A burst of pushes must not queue duplicate Gradle builds for the same ref.
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build the web bundle
+        run: npm run build
+
+      # Capacitor 8 compiles its Android library with Java 21, so the JDK that
+      # runs Gradle must be 21 (17 fails at compileDebugJavaWithJavac).
+      - name: Setup Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "21"
+
+      # `android/variables.gradle` pins compileSdk/targetSdk 36; install the
+      # exact platform and build tools so AGP never downloads them mid-build.
+      - name: Install Android SDK platform 36
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager || true)"
+          fi
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager was not found on this runner"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Sync the bundle into the Android project
+        run: npx cap sync android
+
+      - name: Build app-debug.apk
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify the APK was produced
+        run: |
+          test -f android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TheArchive-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

@@ -1366,6 +1366,36 @@ const schema = defineSchema(
       apiKey: v.optional(v.string()),
       /** True once the owner cleared the default key. */
       keyCleared: v.boolean(),
+      /**
+       * The managed test key pool. Absent or empty means the shipped pair in
+       * `vecna001/config.ts` is used. Disabled keys stay in the vault.
+       */
+      testKeys: v.optional(
+        v.array(
+          v.object({
+            id: v.string(),
+            label: v.string(),
+            value: v.string(),
+            enabled: v.boolean(),
+            addedAt: v.number(),
+          }),
+        ),
+      ),
+      /** Explicit grants recorded from the Master Controls test bench. */
+      permissions: v.optional(
+        v.object({
+          mail: v.boolean(),
+          notes: v.boolean(),
+          files: v.boolean(),
+          browser: v.boolean(),
+          system: v.boolean(),
+          network: v.boolean(),
+          knowledge: v.boolean(),
+          media: v.boolean(),
+          agents: v.boolean(),
+          automation: v.boolean(),
+        }),
+      ),
       updatedAt: v.number(),
       updatedBy: v.optional(v.string()),
     }).index("by_key", ["key"]),
