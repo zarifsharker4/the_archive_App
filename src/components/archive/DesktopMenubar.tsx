@@ -21,6 +21,8 @@ import { CircleHelp, Grid3X3, PanelRight } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { AppLogo } from "@/components/AppLogo";
+import { HeaderBrand } from "./HeaderBrand";
+import { NotificationsBell } from "./NotificationsBell";
 
 /**
  * The desktop GUI's top menu bar — the chrome that makes the browser bundle
@@ -197,16 +199,10 @@ export function DesktopMenubar({
       className="archive-menubar flex h-10 shrink-0 items-center gap-1.5 border-b border-border/70 bg-sidebar/70 px-2"
       data-menubar=""
     >
-      <Link
-        to="/dashboard"
-        aria-label="The Archive — dashboard"
-        className="flex shrink-0 items-center gap-1.5 pr-1"
-      >
-        <AppLogo className="size-5 rounded-md" />
-        <span className="hidden text-xs font-black tracking-tight xl:inline">
-          The Archive
-        </span>
-      </Link>
+      {/* Logo | stacked wordmark | then Notifications — the exact left-to-right
+          header order. The vertical rules span the 40px bar at every width. */}
+      <HeaderBrand logoClassName="size-5 rounded-md" />
+      <NotificationsBell />
 
       <Menubar className="h-7 gap-0.5 border-none bg-transparent p-0 shadow-none">
         <MenubarMenu>

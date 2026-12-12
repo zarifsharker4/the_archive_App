@@ -9,6 +9,8 @@ import {
   downloadStored,
 } from "@/lib/drops";
 import { KIND_META, formatBytes, kindOf, timeAgo } from "@/lib/format";
+import { GRID_DOWNLOAD_PRICE, chargeGridDownload } from "@/lib/economy";
+import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
 import { useAction, useQuery } from "convex/react";
 import { motion } from "framer-motion";
@@ -116,6 +118,7 @@ function QuickDownloadButton({
   className?: string;
 }) {
   const downloadFile = useAction(api.files.download);
+  const { user } = useAuth();
   // Authenticated registry mint: carries the Convex Auth session, so even
   // uploads older than the `files` table mint a URL for any signed-in
   // member from any device (see `quickDownload`).
@@ -130,6 +133,15 @@ function QuickDownloadButton({
     if (busy) return;
     if (post.pinHash) {
       onLocked(post);
+      return;
+    }
+    // Same 25-coin Grid download fee as the drop dialog, from the same store.
+    const charge = chargeGridDownload(user?.tag, post.fileName);
+    if (!charge.ok) {
+      toast.error(
+        `Downloading from The Grid costs ${GRID_DOWNLOAD_PRICE} Archive Coins`,
+        { description: `${charge.reason}. Your balance is ${charge.balance}.` },
+      );
       return;
     }
     setBusy(true);
@@ -270,9 +282,15 @@ function Tile({
           }}
         >
           <Icon className="size-8 opacity-90" style={{ color: meta.from }} />
-          <p className="line-clamp-2 break-all text-center font-mono text-[10px] text-muted-foreground">
-            {post.fileName}
-          </p>
+          {post.text ? (
+            <p className="line-clamp-6 whitespace-pre-wrap break-words text-center text-[11px] leading-4 text-foreground/90">
+              {post.text}
+            </p>
+          ) : (
+            <p className="line-clamp-2 break-all text-center font-mono text-[10px] text-muted-foreground">
+              {post.fileName}
+            </p>
+          )}
         </div>
       )}
 
@@ -370,8 +388,8 @@ export function DropListRow({
         </span>
       )}
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-mono text-xs font-medium">
-          {post.fileName}
+        <span className={cn("block font-mono text-xs font-medium", post.text ? "line-clamp-2 whitespace-pre-wrap" : "truncate")}>
+          {post.text ?? post.fileName}
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-1.5">
           <MetricChip>{formatBytes(post.compressedSize)}</MetricChip>

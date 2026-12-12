@@ -10,16 +10,11 @@ const MAX_FILE_BYTES = 200 * 1024 * 1024;
 /** Inlined base64 relay cap, shared with the community wall. */
 const MAX_INLINE_B64 = 850_000;
 
-export const CATEGORIES = [
-  { slug: "assignment-help", name: "Assignment Help", description: "Academic writing & problem solving", kind: "global" as const, order: 10 },
-  { slug: "mod-apks", name: "Mod APK Requests & Downloads", description: "Modified APKs, mirrors and version notes", kind: "global" as const, order: 20 },
-  { slug: "feature-suggestions", name: "App Feature Suggestions", description: "Ideas, requests and feedback", kind: "global" as const, order: 30 },
-  { slug: "tech-support", name: "General Tech Support", description: "Troubleshooting, setup and bugs", kind: "global" as const, order: 40 },
-  { slug: "media-assets", name: "Media Assets", description: "Sounds, images, templates, references", kind: "global" as const, order: 50 },
-  { slug: "hawkins", name: "Hawkins / Upside-Down", description: "Restricted sector — Thursday exclusives apply", kind: "hawkins" as const, order: 90 },
-] as const;
-
-export type ForumCategory = (typeof CATEGORIES)[number];
+// The category table lives in a dependency-free module so the Forums UI can
+// import it without dragging `_generated/server` (and `process.env`) into the
+// browser bundle. Re-exported here so every server caller keeps working.
+import { CATEGORIES, type ForumCategory } from "../lib/forum-categories";
+export { CATEGORIES, type ForumCategory };
 
 export const listCategories = query({
   args: {},

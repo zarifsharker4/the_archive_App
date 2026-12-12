@@ -1,0 +1,56 @@
+# VECNA DISCORD RELAY — systemd unit
+#
+# Keeps the always-on relay running on a VPS/VM and restarts it after a crash,
+# an OOM kill or a reboot. The relay reconnects its own gateway socket; the
+# supervisor (ExecStart) restarts the process; systemd restarts the supervisor.
+# Three layers, so "Vecna went offline" needs a host-level failure, not a blip.
+#
+# Install:
+#   1. Copy the repository to /opt/the-archive (or edit WorkingDirectory below).
+#   2. Put the four required values in /etc/the-archive/vecna-relay.env:
+#        DISCORD_BOT_TOKEN=...
+#        DISCORD_CHANNEL_ID=1575800566108528713
+#        VECNA_BRIDGE_URL=https://dashing-duck-771.convex.site/discord/vecna
+#        VECNA_BRIDGE_TOKEN=...
+#        # optional: RELAY_HEALTH_PORT=8787
+#      chmod 600 so the token stays private.
+#   3. sudo cp deploy/vecna-relay/vecna-relay.service /etc/systemd/system/
+#      sudo systemctl daemon-reload
+#      sudo systemctl enable --now vecna-relay
+#   4. journalctl -u vecna-relay -f     # watch connect / reconnect / restart logs
+
+[Unit]
+Description=The Archive — Vecna Discord relay
+Documentation=file:///opt/the-archive/scripts/discord-vecna-relay.mjs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=thearchive
+Group=thearchive
+WorkingDirectory=/opt/the-archive
+EnvironmentFile=/etc/the-archive/vecna-relay.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/env node scripts/vecna-relay-supervisor.mjs
+# The supervisor forwards SIGTERM, so a stop is a clean gateway close.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+# systemd restarts the supervisor; the supervisor restarts the relay.
+Restart=always
+RestartSec=5
+# Back off instead of spinning if the unit itself fails repeatedly.
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+# Modest hardening: the relay only needs outbound HTTPS/WSS.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/vecna-relay
+StateDirectory=vecna-relay
+Environment=RELAY_HEALTH_FILE=/var/lib/vecna-relay/health.json
+
+[Install]
+WantedBy=multi-user.target

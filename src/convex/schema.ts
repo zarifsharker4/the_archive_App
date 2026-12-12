@@ -96,6 +96,19 @@ const schema = defineSchema(
       // Epoch ms the current grant was applied (distinct from row creation).
       proGrantedAt: v.optional(v.number()),
 
+      // ── Plan tier (`free` | `pro` | `ultra`) ─────────────────────────
+      // Written by a link-only invitation (or by Master Controls). Absent
+      // means the plan is derived from the legacy Pro grant, so existing
+      // accounts keep working without a migration. Dungeon Master and
+      // Co-Owner rows ignore this field entirely: they resolve to `ultra`
+      // with the zero-ad exemption from their identity, not from storage.
+      adPlan: v.optional(
+        v.union(v.literal("free"), v.literal("pro"), v.literal("ultra")),
+      ),
+      // How the plan was granted: `invite`, `master`, or absent.
+      adPlanSource: v.optional(v.string()),
+      adPlanGrantedAt: v.optional(v.number()),
+
       // ── Dual authentication: account login PIN ───────────────────────
       // A 4-digit PIN that is a full sign-in credential for this account
       // (email OTP OR this PIN, either grants complete access). Stored as
@@ -261,6 +274,8 @@ const schema = defineSchema(
       fileName: v.string(),
       mime: v.string(),
       caption: v.optional(v.string()),
+      /** Pure text post body (Feed text posts, no attachment). */
+      text: v.optional(v.string()),
       originalSize: v.number(),
       compressedSize: v.number(),
       thumb: v.optional(v.string()),
@@ -354,7 +369,66 @@ const schema = defineSchema(
       // existed, which simply read as "owner plus members".
       adminIds: v.optional(v.array(v.id("users"))),
       lastAt: v.number(),
-    }).index("by_last_at", ["lastAt"]),
+      // Set only on the one Hellfire owned by Hawkins Club (see `club.ts`).
+      // Every other group leaves it absent.
+      clubKey: v.optional(v.string()),
+    })
+      .index("by_last_at", ["lastAt"])
+      .index("by_club", ["clubKey"]),
+
+    // ── Hawkins Club (see `club.ts`) ─────────────────────────────────────
+    // Strictly invite-only. The Master Owner invites a @tag; the invited
+    // account accepts from its Notifications panel and becomes a member.
+    // Membership is what grants the club's Hellfire group chat.
+    clubMembers: defineTable({
+      userId: v.id("users"),
+      tag: v.string(),
+      joinedAt: v.number(),
+      invitedByTag: v.optional(v.string()),
+    })
+      .index("by_user", ["userId"])
+      .index("by_tag", ["tag"]),
+
+    clubInvites: defineTable({
+      toId: v.id("users"),
+      toTag: v.string(),
+      fromId: v.id("users"),
+      fromTag: v.string(),
+      // pending → accepted | declined | revoked
+      status: v.string(),
+      createdAt: v.number(),
+      answeredAt: v.optional(v.number()),
+    })
+      .index("by_to_status", ["toId", "status"])
+      .index("by_status_time", ["status", "createdAt"]),
+
+    // Cerebro voice calls — signalling only. The audio is peer-to-peer;
+    // these rows carry the SDP offer/answer and the trickled ICE candidates
+    // that let the two browsers find each other (see `calls.ts`).
+    calls: defineTable({
+      callerId: v.id("users"),
+      callerTag: v.string(),
+      calleeId: v.id("users"),
+      calleeTag: v.string(),
+      // ringing → active → ended, or declined as a terminal outcome.
+      status: v.string(),
+      offerSdp: v.string(),
+      answerSdp: v.optional(v.string()),
+      ice: v.array(
+        v.object({
+          from: v.id("users"),
+          candidate: v.string(),
+          sdpMid: v.optional(v.string()),
+          sdpMLineIndex: v.optional(v.number()),
+        }),
+      ),
+      createdAt: v.number(),
+      answeredAt: v.optional(v.number()),
+      endedAt: v.optional(v.number()),
+      endedBy: v.optional(v.id("users")),
+    })
+      .index("by_callee_status", ["calleeId", "status"])
+      .index("by_caller_status", ["callerId", "status"]),
 
     follows: defineTable({
       followerId: v.id("users"),
@@ -590,7 +664,70 @@ const schema = defineSchema(
       .index("by_owner", ["ownerId", "createdAt"])
       .index("by_expiry", ["expiresAt"]),
 
+    // ── Notebook (The Grid) ────────────────────────────────────────────
+    // The free, everyone notebook that supersedes the hidden Voice
+    // Notebook: plain written notes with optional voice dictation and a
+    // System-Wide AI cleanup pass. Not gated by the Pro entitlement.
+    notebooks: defineTable({
+      ownerId: v.id("users"),
+      ownerTag: v.string(),
+      title: v.string(),
+      body: v.string(),
+      tags: v.array(v.string()),
+      pinned: v.boolean(),
+      /** Last dictation language used for this note, e.g. "bn-BD". */
+      language: v.optional(v.string()),
+      createdAt: v.number(),
+      updatedAt: v.number(),
+    }).index("by_owner", ["ownerId", "updatedAt"]),
+
     // ── Voice Notebook (Section 7) ─────────────────────────────────────
+    // Legacy Pro-tier transcription surface; superseded on the Grid by
+    // `notebooks`. The table and its module stay intact so no saved
+    // transcript is lost.
+    // ── Reserved: server-side coin mirror ──────────────────────────────────
+    // The live economy is device-local (`src/lib/economy.ts`); these two tables
+    // are kept so rows written by an earlier prototype are never dropped by a
+    // schema push. Nothing in the app reads them today.
+    economy: defineTable({
+      ownerId: v.id("users"),
+      coins: v.number(),
+      adTokens: v.number(),
+      streak: v.number(),
+      longestStreak: v.number(),
+      lastDailyClaim: v.optional(v.string()),
+      lastMonthlyGift: v.optional(v.string()),
+      aiLastCharged: v.optional(
+        v.object({
+          archive: v.optional(v.number()),
+          henderson: v.optional(v.number()),
+          harrington: v.optional(v.number()),
+        }),
+      ),
+      updatedAt: v.number(),
+    }).index("by_owner", ["ownerId"]),
+
+    coinLedger: defineTable({
+      ownerId: v.id("users"),
+      amount: v.number(),
+      kind: v.string(),
+      note: v.optional(v.string()),
+      createdAt: v.number(),
+    }).index("by_owner", ["ownerId", "createdAt"]),
+
+    // ── Dungeon Master Secret Daily PIN (see `dungeonMasterPin.ts`) ──────
+    // One row for the deployment. The PIN protects `/dungeonmaster`; only the
+    // salted hash and its length are stored, so it can be rotated but never
+    // read back. Any characters are allowed (digits, punctuation, a phrase).
+    dungeonMasterAccess: defineTable({
+      key: v.string(),
+      dailyPinHash: v.optional(v.string()),
+      dailyPinLength: v.optional(v.number()),
+      dailyPinSetAt: v.optional(v.number()),
+      dailyPinSetBy: v.optional(v.string()),
+      updatedAt: v.number(),
+    }).index("by_key", ["key"]),
+
     voiceNotes: defineTable({
       ownerId: v.id("users"),
       ownerTag: v.string(),
@@ -840,6 +977,59 @@ const schema = defineSchema(
       seedVersion: v.optional(v.number()),
     }).index("by_scope", ["scope"]),
 
+    // ── ElevenLabs voice (see `voiceControls.ts`) ───────────────────────
+    // ONE row holds the System-Wide voice (key, voice id, model, delivery
+    // settings) plus an override slot for each speaking assistant — Vecna, the
+    // Morse Guide and the Chess Coach. An override is either `system` (inherit)
+    // or `custom` (its own key and/or voice). Keys are write-only server values;
+    // the dashboard only ever reads masked hints.
+    voiceSettings: defineTable({
+      key: v.string(),
+      system: v.object({
+        apiKey: v.optional(v.string()),
+        voiceId: v.string(),
+        modelId: v.string(),
+        stability: v.number(),
+        similarity: v.number(),
+        speed: v.number(),
+        enabled: v.boolean(),
+      }),
+      overrides: v.object({
+        vecna: v.object({
+          mode: v.union(v.literal("system"), v.literal("custom")),
+          apiKey: v.optional(v.string()),
+          voiceId: v.string(),
+          modelId: v.string(),
+          stability: v.number(),
+          similarity: v.number(),
+          speed: v.number(),
+          enabled: v.boolean(),
+        }),
+        morse: v.object({
+          mode: v.union(v.literal("system"), v.literal("custom")),
+          apiKey: v.optional(v.string()),
+          voiceId: v.string(),
+          modelId: v.string(),
+          stability: v.number(),
+          similarity: v.number(),
+          speed: v.number(),
+          enabled: v.boolean(),
+        }),
+        chess: v.object({
+          mode: v.union(v.literal("system"), v.literal("custom")),
+          apiKey: v.optional(v.string()),
+          voiceId: v.string(),
+          modelId: v.string(),
+          stability: v.number(),
+          similarity: v.number(),
+          speed: v.number(),
+          enabled: v.boolean(),
+        }),
+      }),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
     // ── Passwordless Magic Link (see `magicLink.ts`) ─────────────────────
     // One live link per address. Only the SHA-256 digest of the token is
     // stored, with an absolute expiry and a single-use stamp, so a database
@@ -869,7 +1059,67 @@ const schema = defineSchema(
       // Shared secret for the inbound Discord bridge (see `http.ts`). Stored
       // server-side and shown only to the Master Owner.
       bridgeToken: v.optional(v.string()),
+
+      // ── Live Discord listener (see `discordBridge.ts`) ───────────────
+      // The bot token is write-only: pasted once in Master Controls, then
+      // read by the polling cron and never returned to a browser. The cursor
+      // is the newest Discord message id already handled, so a restart never
+      // re-answers old messages.
+      botToken: v.optional(v.string()),
+      channelId: v.optional(v.string()),
+      cursor: v.optional(v.string()),
+      lastPollAt: v.optional(v.number()),
+      lastReplyAt: v.optional(v.number()),
+      lastError: v.optional(v.string()),
+      // Diagnostics the Vecna console reads: whether the last tick reached
+      // Discord, the freshest human message the listener saw (so the owner can
+      // tell "cron is alive, it read my Hi" from "nothing is polling"), and the
+      // bot identity the token was proven against.
+      lastPollOk: v.optional(v.boolean()),
+      lastMessageAt: v.optional(v.number()),
+      lastMessageText: v.optional(v.string()),
+      botIdentity: v.optional(v.string()),
+      // Why the last tick skipped a message (a bot echo, an already-answered
+      // duplicate, a failed turn) and when the cursor was last audited against
+      // the channel. With `cursor` these answer the only question that matters
+      // when the channel goes quiet: did the poller see it, and what did it do?
+      lastSkipReason: v.optional(v.string()),
+      lastSkipAt: v.optional(v.number()),
+      cursorCheckedAt: v.optional(v.number()),
+
+      // ── External relay process health ────────────────────────────────
+      // The optional long-running relay (scripts/discord-vecna-relay.mjs)
+      // reports in every 20 seconds. This is liveness only: it lets Master
+      // Controls say "the relay is online" or "the relay is stale" instead of
+      // guessing, and the Convex poller keeps answering if the relay is gone.
+      relayState: v.optional(v.string()),
+      relayTransport: v.optional(v.string()),
+      relaySession: v.optional(v.string()),
+      relayConnectedAt: v.optional(v.number()),
+      relayLastSeenAt: v.optional(v.number()),
+      relayReconnects: v.optional(v.number()),
+      relayRestarts: v.optional(v.number()),
+      relayHost: v.optional(v.string()),
+      relayVersion: v.optional(v.string()),
+      relayLastError: v.optional(v.string()),
+      relayVerified: v.optional(v.boolean()),
+
+      // Safety budget for bridge turns that could not prove a shared key (see
+      // `claimRelayTurnInternal`). A rolling hourly cap keeps a stale relay key
+      // from silencing the channel while still bounding credit use.
+      relayTurns: v.optional(v.number()),
+      relayWindowAt: v.optional(v.number()),
     }).index("by_key", ["key"]),
+
+    // One row per Discord message the bridge has already handled. The poller
+    // and the optional external relay both check this, so an overlapping tick
+    // (or both running at once) can never post the same reply twice.
+    discordSeen: defineTable({
+      messageId: v.string(),
+      at: v.number(),
+    })
+      .index("by_messageId", ["messageId"])
+      .index("by_at", ["at"]),
 
     // Vecna's conversational thread: chat from the app and from the Discord
     // bridge, kept so replies carry context and both surfaces show one thread.
@@ -877,8 +1127,41 @@ const schema = defineSchema(
       role: v.union(v.literal("owner"), v.literal("vecna")),
       text: v.string(),
       source: v.union(v.literal("app"), v.literal("discord")),
+      // Media attached to a turn in the Grid's Vecna console. The bytes stay in
+      // Convex Storage; this is the metadata both surfaces render.
+      media: v.optional(
+        v.object({
+          mediaId: v.string(),
+          fileName: v.string(),
+          mime: v.string(),
+          kind: v.string(),
+          size: v.number(),
+          analysis: v.optional(v.string()),
+        }),
+      ),
       createdAt: v.number(),
     }).index("by_createdAt", ["createdAt"]),
+
+    // Uploads the Dungeon Master hands to Vecna inside The Grid. Each row points
+    // at the original bytes in Convex Storage plus an optional compact preview
+    // (a downscaled image, or one decoded video frame). The preview is what the
+    // vision model inspects, which keeps analysis inside API size limits while
+    // the original is what gets forwarded to Discord.
+    vecnaMedia: defineTable({
+      ownerId: v.id("users"),
+      storageId: v.id("_storage"),
+      previewStorageId: v.optional(v.id("_storage")),
+      fileName: v.string(),
+      mime: v.string(),
+      kind: v.union(v.literal("image"), v.literal("video"), v.literal("file")),
+      size: v.number(),
+      analysis: v.optional(v.string()),
+      analysisEngine: v.optional(v.string()),
+      forwardedAt: v.optional(v.number()),
+      createdAt: v.number(),
+    })
+      .index("by_owner", ["ownerId", "createdAt"])
+      .index("by_createdAt", ["createdAt"]),
 
     // One row per parsed command. Items are allow-listed operational actions;
     // `status` is the plan's lifecycle and each item is executed only after its
@@ -920,6 +1203,159 @@ const schema = defineSchema(
       updatedAt: v.number(),
       updatedBy: v.optional(v.string()),
     }).index("by_key", ["key"]),
+
+    // ── Ad Studio (see `monetization.ts`) ────────────────────────────────
+    // One row, keyed `global`, holds every ad mode, code snippet, placement
+    // and daily-cap value the Master Owner edits in Master Controls. Nothing
+    // in the app invents an ad config: the UI reads this row (or the shipped
+    // defaults when it is absent) and the build-time VITE_* values only fill
+    // fields the owner left empty.
+    adConfig: defineTable({
+      key: v.string(),
+      globalMode: v.string(),
+      adsenseClient: v.string(),
+      adsenseSlotBanner: v.string(),
+      adsenseSlotManifesto: v.string(),
+      adsenseSlotVideoExport: v.string(),
+      adsenseSlotFileVault: v.string(),
+      admobAppId: v.string(),
+      admobBannerId: v.string(),
+      admobInterstitialId: v.string(),
+      customScriptUrl: v.string(),
+      freeDailyCap: v.number(),
+      proDailyCap: v.number(),
+      ultraDailyCap: v.number(),
+      proDailySkips: v.number(),
+      ultraDailySkips: v.number(),
+      placements: v.array(
+        v.object({
+          slot: v.string(),
+          enabled: v.boolean(),
+          mode: v.string(),
+          code: v.string(),
+          headline: v.string(),
+          body: v.string(),
+          ctaLabel: v.string(),
+          ctaHref: v.string(),
+        }),
+      ),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
+
+    // Per-account, per-UTC-day ad counters. The row is reset in place when the
+    // day key changes, so a tier can never carry yesterday's impressions into
+    // today and the table stays one row per account.
+    adUserState: defineTable({
+      userId: v.id("users"),
+      /** `YYYY-MM-DD` in UTC. */
+      dayKey: v.string(),
+      adsShown: v.number(),
+      skipsUsed: v.number(),
+      /**
+       * Earned 60-second bypass credits. Unlike the two counters above this is a
+       * wallet, not a daily budget: it survives the UTC day rollover and is only
+       * spent by the Free tier's Cerebro gate.
+       */
+      bypassCredits: v.optional(v.number()),
+      /** `YYYY-MM-DD` of the last daily bypass claim, so it pays once a day. */
+      lastBypassClaim: v.optional(v.string()),
+      updatedAt: v.number(),
+    }).index("by_userId", ["userId"]),
+
+    // Recent AI failures for Master Controls ("why did this fail"). Only the
+    // diagnostic line is stored — never a key, a prompt or a reply — and the
+    // rows are pruned to the newest sixty on every write.
+    aiFailureLog: defineTable({
+      provider: v.string(),
+      status: v.number(),
+      reason: v.string(),
+      keyLabel: v.optional(v.string()),
+      option: v.optional(v.string()),
+      /** "chat" (buffered action) or "stream" (/ai/stream). */
+      surface: v.string(),
+      at: v.number(),
+    }).index("by_at", ["at"]),
+
+    // Link-only invitations (no PIN anywhere). A token grants its plan the
+    // moment an account opens it; `maxUses` bounds a shareable link, and the
+    // owner can revoke it from Master Controls at any time.
+    adInvites: defineTable({
+      token: v.string(),
+      /**
+       * What redeeming the link grants:
+       *   `none`     — plain invitation, no tier change and no coin bonus;
+       *   `standard` — Free tier on sign-up (no special grant);
+       *   `pro` / `ultra` — the paid tiers;
+       *   `coowner`  — Co-Owner (secondary owner role, always Ultra + ad-free).
+       */
+      plan: v.union(
+        v.literal("none"),
+        v.literal("standard"),
+        v.literal("pro"),
+        v.literal("ultra"),
+        v.literal("coowner"),
+      ),
+      /** Optional free Archive Coins granted on redemption (device-local). */
+      coinBonus: v.optional(v.number()),
+      label: v.string(),
+      maxUses: v.number(),
+      uses: v.number(),
+      revoked: v.boolean(),
+      createdAt: v.number(),
+      createdBy: v.optional(v.string()),
+      lastRedeemedAt: v.optional(v.number()),
+      lastRedeemedBy: v.optional(v.string()),
+      /** "link" (default) or "pin" — PIN grants still live in this table. */
+      kind: v.optional(v.string()),
+      /** Four-digit redeemable PIN, present only for `kind: "pin"` rows. */
+      pin: v.optional(v.string()),
+    })
+      .index("by_token", ["token"])
+      .index("by_pin", ["pin"])
+      .index("by_createdAt", ["createdAt"]),
+
+    // ── Hawkins Archive (see convex/books.ts) ───────────────────────────────
+    // One row per published book. The file itself lives in Convex Storage and
+    // the reading gate is the 5-coin daily pass, so the row carries metadata
+    // only. `mime` and `bytes` come from Convex's own storage metadata.
+    books: defineTable({
+      storageId: v.id("_storage"),
+      title: v.string(),
+      author: v.string(),
+      description: v.optional(v.string()),
+      fileName: v.string(),
+      mime: v.string(),
+      bytes: v.number(),
+      uploadedById: v.id("users"),
+      uploadedByTag: v.string(),
+      createdAt: v.number(),
+    }).index("by_createdAt", ["createdAt"]),
+
+    // ── Hawkins Signal (see convex/signal.ts) ───────────────────────────────
+    // Codename-only room messages. `authorId` is kept server-side for
+    // moderation; the UI only ever renders the chosen codename.
+    signalMessages: defineTable({
+      room: v.string(),
+      authorId: v.id("users"),
+      codename: v.string(),
+      body: v.string(),
+      createdAt: v.number(),
+    }).index("by_room_time", ["room", "createdAt"]),
+
+    // ── Multi-device guard (see convex/devices.ts) ─────────────────────────
+    // One presence row per signed-in device. No location, no IP, no content.
+    // Deleting a row is a remote sign-out for that device.
+    devices: defineTable({
+      userId: v.id("users"),
+      deviceId: v.string(),
+      label: v.string(),
+      platform: v.string(),
+      lastSeen: v.number(),
+      createdAt: v.number(),
+    })
+      .index("by_user", ["userId"])
+      .index("by_user_device", ["userId", "deviceId"]),
 
     // ── Vecna001 parked assistant (see `convex/vecna001.ts`) ───────────
     // The remodeled OpenUltron module ships dormant. Only its API key is

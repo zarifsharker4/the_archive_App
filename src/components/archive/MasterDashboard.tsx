@@ -1,16 +1,31 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Archive,
+  BarChart3,
+  BookOpen,
+  Brain,
+  ChevronRight,
+  Coins,
   Crown,
+  Eye,
+  Flame,
+  KeyRound,
+  Megaphone,
+  Music4,
+  Palette,
+  Radio,
   RotateCcw,
   Shield,
   ShieldAlert,
+  Sparkles,
   Trash2,
   UserX,
   Users,
+  Wrench,
   X,
 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { getFxEngine } from "@/lib/audio-fx";
@@ -24,15 +39,19 @@ import {
   DeploymentResetCard,
   FooterCreditsCard,
   MasterKeySection,
-  ProAccessPinCard,
-  ProIssuanceGuide,
-  ProReferralLinkCard,
   StandardUserModeSwitch,
 } from "@/components/archive/MasterControls";
+import { MasterControlsAdStudio } from "@/components/archive/MasterControlsAdStudio";
+import { MasterVoiceControls } from "@/components/archive/MasterVoiceControls";
 import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
+import { DungeonMasterDailyPin } from "@/components/archive/DungeonMasterDailyPin";
+import {
+  DungeonMasterCoinsCard,
+  MasterMusicCard,
+} from "@/components/archive/MasterEconomy";
 
 /**
  * Dungeon Master Dashboard (Section 3) — the bundle of Hellfire controls,
@@ -43,6 +62,7 @@ import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
  * (@Zarif_Sarker) can see these lists and take action.
  */
 import { TagPinManager } from "@/components/archive/TagPins";
+import { MasterSector } from "@/components/archive/MasterSector";
 
 function TagPinsSection() {
   return (
@@ -112,8 +132,8 @@ export function MasterDashboard() {
           The Ascendant Directive · restricted to @Zarif_Sarker
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
-          Every master-privilege surface lives here and only here: bulk Pro PINs
-          and single-use referral links, member tags, restrict/ban controls,
+          Every master-privilege surface lives here and only here: Pro / Ultra
+          links and PINs (inside Ad Studio), member tags, restrict/ban controls,
           Co-Owner promotion, the theme customizer/renamer, the Hellfire wipe
           engine, Tag Pins, system-wide API keys and the display commands.
           Turning to standard user mode leaves this panel behind — Settings then
@@ -121,24 +141,201 @@ export function MasterDashboard() {
         </p>
       </header>
 
-      {/* ── Dungeon Master toolbelt (moved out of Settings exclusively) ─────── */}
-      <StandardUserModeSwitch />
-      <ProIssuanceGuide />
-      <ProAccessPinCard />
-      <ProReferralLinkCard />
-      <MasterMemberAdmin />
-      <ThemeCustomizer />
-      <MasterKeySection />
-      <VecnaControlCard />
-      <LogoManager />
-      <FooterCreditsCard />
-      <BeyondGateManifestoCard />
-      <BeyondGateMusicCard />
-      <DeploymentResetCard />
-      <HellfirePanel />
-      <LighthouseBeacon />
-      <TagPinsSection />
+      {/* ── Sector 1 · Role & Session ──────────────────────────────────────── */}
+      <MasterSector
+        id="sector-role"
+        title="Role & Session"
+        hint="Standard user mode · how privileges apply"
+        icon={Shield}
+        count={1}
+        defaultOpen
+      >
+        <StandardUserModeSwitch />
+      </MasterSector>
 
+      {/* Master-only surfaces moved out of The Grid: the Discord bridge,
+          analytics and trash/quarantine now live behind this panel instead of
+          sitting among the member tiles. */}
+      <section className="glass rounded-2xl border-[var(--neon-2)]/40 p-4 sm:p-5">
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          <Crown className="size-4 text-[var(--neon-2)]" /> Master-only surfaces
+        </h2>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          These entries no longer appear in The Grid for any account. Each
+          destination re-checks the Dungeon Master tag server-side.
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <Link
+            to="/dashboard/vecna"
+            className="flex items-center gap-2 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-3 py-2 transition-colors hover:bg-[var(--neon-2)]/10"
+          >
+            <Eye className="size-4 shrink-0 text-[var(--neon-2)]" />
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+              Discord bridge &amp; media
+            </span>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
+          <Link
+            to="/dashboard/modules/analytics"
+            className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 transition-colors hover:border-primary/50"
+          >
+            <BarChart3 className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+              Analytics &amp; performance
+            </span>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
+          <Link
+            to="/dashboard/modules/logs"
+            className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 transition-colors hover:border-primary/50"
+          >
+            <Trash2 className="size-4 shrink-0 text-primary" />
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+              Trash &amp; quarantine
+            </span>
+            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          </Link>
+        </div>
+      </section>
+
+      {/* ── Sectors 2–15 · every control, grouped and collapsible ─────────────
+          Nothing was removed: each entry below is the same component as before,
+          now reachable through one dropdown header. */}
+      <MasterSector
+        id="sector-ai"
+        title="AI & Models"
+        hint="Henderson · Harrington · Archive · 404 · system keys"
+        icon={Sparkles}
+        count={1}
+      >
+        <MasterKeySection />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-ads"
+        title="Ads & Monetization"
+        hint="Ad studio · slots · Pro and Ultra issuance"
+        icon={Megaphone}
+        count={1}
+        accent="pink"
+      >
+        <MasterControlsAdStudio />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-users"
+        title="Users & Roles"
+        hint="Member list · restrict, ban and Co-Owner promotion"
+        icon={Users}
+        count={1}
+      >
+        <MasterMemberAdmin />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-invitations"
+        title="Invitations & Access"
+        hint="Daily Dungeon Master PIN · Tag Pins"
+        icon={KeyRound}
+        count={2}
+      >
+        <DungeonMasterDailyPin />
+        <TagPinsSection />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-coins"
+        title="Coins & Economy"
+        hint="Coin issue rules · balances · reward settings"
+        icon={Coins}
+        count={1}
+      >
+        <DungeonMasterCoinsCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-workspace"
+        title="Workspace, Voice & Learn"
+        hint="Voice controls · Learn pass behaviour"
+        icon={Brain}
+        count={1}
+      >
+        <MasterVoiceControls />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-appearance"
+        title="Themes & Appearance"
+        hint="Theme customizer · logo manager"
+        icon={Palette}
+        count={2}
+      >
+        <ThemeCustomizer />
+        <LogoManager />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-music"
+        title="Music & Audio"
+        hint="Per-UI music assignment · background playback"
+        icon={Music4}
+        count={1}
+      >
+        <MasterMusicCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-credits"
+        title="Branding & Credits"
+        hint="Footer author names · splash credit"
+        icon={BookOpen}
+        count={1}
+      >
+        <FooterCreditsCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-signals"
+        title="Signals & Broadcasts"
+        hint="Lighthouse beacon · Vecna control"
+        icon={Radio}
+        count={2}
+        accent="pink"
+      >
+        <LighthouseBeacon />
+        <VecnaControlCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-club"
+        title="Club & Hellfire"
+        hint="Hellfire wipe engine · Hawkins Club controls"
+        icon={Flame}
+        count={1}
+        accent="pink"
+      >
+        <HellfirePanel />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-gate"
+        title="Beyond The Gate"
+        hint="Manifesto copy · bottom slot ad · background track"
+        icon={Eye}
+        count={2}
+      >
+        <BeyondGateManifestoCard />
+        <BeyondGateMusicCard />
+      </MasterSector>
+
+      <MasterSector
+        id="sector-moderation"
+        title="Moderation & Lockdown"
+        hint="Quarantine bin · premium grants · wipe rules"
+        icon={ShieldAlert}
+        count={4}
+        accent="rose"
+      >
       <section className="glass rounded-2xl p-4 sm:p-5">
         <div className="mb-1 flex items-center gap-2">
           <Trash2 className="size-4 text-primary" />
@@ -407,6 +604,18 @@ export function MasterDashboard() {
           </li>
         </ul>
       </section>
+      </MasterSector>
+
+      <MasterSector
+        id="sector-system"
+        title="System & Maintenance"
+        hint="Deployment reset · destructive actions"
+        icon={Wrench}
+        count={1}
+        accent="rose"
+      >
+        <DeploymentResetCard />
+      </MasterSector>
     </div>
   );
 }

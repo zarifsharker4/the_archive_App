@@ -132,7 +132,8 @@ export function VecnaWidget({ compact = false }: { compact?: boolean }) {
     [],
   );
 
-  const enabled = settings?.isOwner === true && settings.enabled === true;
+  // The console is the Dungeon Master's and Co-Owners' shared Vecna thread.
+  const enabled = settings?.canUse === true && settings.enabled === true;
   if (!enabled) return null;
 
   const stopListening = () => {

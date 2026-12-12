@@ -5,6 +5,7 @@ import {
   Ban,
   Check,
   Cpu,
+  Eye,
   KeyRound,
   Layers,
   Pause,
@@ -24,11 +25,19 @@ import {
 } from "@/lib/ai-key-detect";
 import {
   HANDLER_OPTIONS,
+  KEY_PROVIDER_OPTIONS,
   OPTION_META,
+  PAUSE_PRESETS,
   STATUS_LABEL,
+  detectProvider,
+  formatResumeIn,
+  isEntryAttemptable,
   maskKey,
+  parseKeyList,
+  resumeInMs,
   type HandlerEntryStatus,
   type HandlerKeyEntry,
+  type HandlerKeyProvider,
   type HandlerOption,
   type HandlerOptionConfig,
 } from "@/lib/api-handler-meta";
@@ -90,13 +99,33 @@ function KeyRow({
   busy: boolean;
   testing: boolean;
   onActivate: () => void;
-  onPause: () => void;
+  onPause: (minutes?: number) => void;
   onResume: () => void;
-  onRevoke: () => void;
+  onRevoke: (minutes?: number) => void;
   onTest: () => void;
   onRemove: () => void;
 }) {
-  const parked = entry.status === "paused" || entry.status === "revoked";
+  const [revealClicks, setRevealClicks] = useState(0);
+  const [revealed, setRevealed] = useState(false);
+  const [cooldown, setCooldown] = useState("0");
+  const [now, setNow] = useState(Date.now());
+  const detect = detectProvider(entry.value);
+  const providerLabel =
+    entry.provider && entry.provider !== "auto"
+      ? (KEY_PROVIDER_OPTIONS.find((option) => option.id === entry.provider)?.label ??
+        detect.label)
+      : detect.label;
+  const parked = !isEntryAttemptable(entry, now);
+  const resumeIn = resumeInMs(entry, now);
+  const revealNeeded = 4 - revealClicks;
+  const pauseMinutes = cooldown === "0" ? undefined : Number(cooldown);
+
+  // Live countdown for a timed pause: shows exactly when the key comes back.
+  useEffect(() => {
+    if (resumeIn === null) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [resumeIn]);
   return (
     <li className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-2">
       <button
@@ -115,25 +144,75 @@ function KeyRow({
         <Check className="size-3" />
       </button>
 
-      <span className="min-w-0 flex-1">
+      <button
+        type="button"
+        onClick={() => {
+          if (revealed) {
+            setRevealed(false);
+            setRevealClicks(0);
+            return;
+          }
+          const next = revealClicks + 1;
+          if (next >= 4) {
+            setRevealed(true);
+            setRevealClicks(0);
+          } else {
+            setRevealClicks(next);
+          }
+        }}
+        title={
+          revealed
+            ? "Click to re-hide and re-lock this key"
+            : `Click ${revealNeeded} more time${revealNeeded === 1 ? "" : "s"} to reveal`
+        }
+        aria-label={revealed ? "Hide API key" : `Reveal API key (${revealNeeded} clicks left)`}
+        className="min-w-0 flex-1 rounded-lg border border-border/60 bg-background/70 px-2 py-1 text-left transition-colors hover:border-primary/40"
+      >
         <span className="block truncate font-mono text-[11px] text-foreground">
-          {maskKey(entry.value)}
+          {revealed ? entry.value : maskKey(entry.value)}
         </span>
-        <span className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-          {active ? "primary · " : ""}
-          {entry.uses} ok · {entry.failures} failed
-          {entry.label ? ` · ${entry.label}` : ""}
-          {entry.lastError ? ` · ${entry.lastError.slice(0, 44)}` : ""}
+        <span className="flex flex-wrap items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+          <span className="rounded-full bg-primary/10 px-1.5 text-primary">
+            {providerLabel}
+          </span>
+          {revealed ? (
+            <span className="text-amber-300">click to hide</span>
+          ) : (
+            <span>{revealNeeded} click{revealNeeded === 1 ? "" : "s"} to reveal</span>
+          )}
+          <span>· {entry.uses} ok · {entry.failures} failed</span>
+          {entry.label ? <span>· {entry.label}</span> : null}
+          {resumeIn !== null && resumeIn > 0 ? (
+            <span className="text-emerald-300">· resumes in {formatResumeIn(resumeIn)}</span>
+          ) : null}
+          {entry.pausedUntil && resumeIn === 0 ? (
+            <span className="text-emerald-300">· cooldown elapsed — active again</span>
+          ) : null}
         </span>
-      </span>
+      </button>
 
       <StatusChip status={entry.status} />
+
+      {/* Auto-resume cooldown applied to the next pause/revoke. */}
+      <select
+        value={cooldown}
+        onChange={(event) => setCooldown(event.target.value)}
+        aria-label="Auto-resume cooldown"
+        title="How long this pause lasts before the key resumes on its own"
+        className="cursor-pointer rounded-md border border-border bg-background px-1 py-1 font-mono text-[9px] text-muted-foreground outline-none focus:border-primary"
+      >
+        {PAUSE_PRESETS.map((preset) => (
+          <option key={preset.label} value={preset.minutes ?? 0}>
+            {preset.minutes === null ? "pause: manual" : `resume in ${preset.label}`}
+          </option>
+        ))}
+      </select>
 
       <button
         type="button"
         onClick={onTest}
         disabled={busy}
-        title="Test this key with OpenRouter"
+        title="Test this key with its own provider (Google, OpenRouter, Anthropic…)"
         aria-label="Test key health"
         className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-sky-400/60 hover:text-sky-300 disabled:opacity-40"
       >
@@ -158,9 +237,9 @@ function KeyRow({
       ) : (
         <button
           type="button"
-          onClick={onPause}
+          onClick={() => onPause(pauseMinutes)}
           disabled={busy}
-          title="Pause this key (skipped by every AI engine)"
+          title="Pause this key (non-destructive; skipped until resumed or its cooldown ends)"
           aria-label="Pause key"
           className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-amber-400/60 hover:text-amber-300 disabled:opacity-40"
         >
@@ -171,9 +250,9 @@ function KeyRow({
       {entry.status !== "revoked" && (
         <button
           type="button"
-          onClick={onRevoke}
+          onClick={() => onRevoke(pauseMinutes)}
           disabled={busy}
-          title="Revoke permanently (never attempted again)"
+          title="Revoke (non-destructive; kept in the vault and resumes after the cooldown, or on Resume)"
           aria-label="Revoke key"
           className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive disabled:opacity-40"
         >
@@ -185,7 +264,7 @@ function KeyRow({
         onClick={onRemove}
         disabled={busy}
         aria-label="Delete key permanently"
-        title="Delete this key from the pool"
+        title="Delete permanently — removes this key from the vault"
         className="cursor-pointer rounded-md border border-border p-1.5 text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive disabled:opacity-40"
       >
         <Trash2 className="size-3" />
@@ -216,12 +295,18 @@ function OptionPanel({
   const resumeKey = useMutation(api.aiApiHandler.resumeKey);
   const revokeKey = useMutation(api.aiApiHandler.revokeKey);
   const testHealth = useAction(api.aiPoolHealth.testHealth);
+  const probeProviders = useAction(api.keyProbe.probeProviders);
 
   const [keyDraft, setKeyDraft] = useState("");
   const [keyLabel, setKeyLabel] = useState("");
+  const [keyProvider, setKeyProvider] = useState<HandlerKeyProvider>("auto");
   const [modelDraft, setModelDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [probe, setProbe] = useState<
+    { label: string; ok: boolean; detail: string } | null
+  >(null);
 
   const run = async (label: string, task: () => Promise<unknown>, success: string) => {
     if (busy) return;
@@ -297,6 +382,9 @@ function OptionPanel({
           </span>
         </p>
         <div className="mt-2 rounded-xl border border-border bg-background p-3">
+          <label className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+            Value · API key
+          </label>
           <textarea
             value={keyDraft}
             onChange={(event) => setKeyDraft(event.target.value)}
@@ -304,16 +392,97 @@ function OptionPanel({
             rows={3}
             aria-label={`${meta.label} API keys`}
             spellCheck={false}
-            className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] outline-none focus:border-primary"
+            className="mt-1 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] outline-none focus:border-primary"
           />
-          <input
-            value={keyLabel}
-            onChange={(event) => setKeyLabel(event.target.value)}
-            placeholder="Optional label for this batch (e.g. “primary”, “backup 3”)"
-            aria-label={`${meta.label} key label`}
-            maxLength={60}
-            className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2 text-[11px] outline-none focus:border-primary"
-          />
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor={`key-name-${option}`}
+                className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground"
+              >
+                Name · custom label
+              </label>
+              <input
+                id={`key-name-${option}`}
+                value={keyLabel}
+                onChange={(event) => setKeyLabel(event.target.value)}
+                placeholder="e.g. Gemini Primary, DeepSeek Coder"
+                aria-label={`${meta.label} key name`}
+                maxLength={60}
+                className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-[11px] outline-none focus:border-primary"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor={`key-provider-${option}`}
+                className="block font-mono text-[9px] uppercase tracking-wider text-muted-foreground"
+              >
+                Provider
+              </label>
+              <select
+                id={`key-provider-${option}`}
+                value={keyProvider}
+                onChange={(event) =>
+                  setKeyProvider(event.target.value as HandlerKeyProvider)
+                }
+                aria-label={`${meta.label} provider`}
+                className="mt-1 w-full cursor-pointer rounded-lg border border-border bg-background px-3 py-2 text-[11px] outline-none focus:border-primary"
+              >
+                {KEY_PROVIDER_OPTIONS.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block font-mono text-[9px] text-muted-foreground">
+                {KEY_PROVIDER_OPTIONS.find((entry) => entry.id === keyProvider)?.hint}
+              </span>
+            </div>
+          </div>
+          {keyDraft.trim() && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/60 px-2 py-1.5 font-mono text-[10px]">
+              <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-primary">
+                auto-detected · {detectProvider(parseKeyList(keyDraft)[0] ?? keyDraft).label}
+              </span>
+              <button
+                type="button"
+                disabled={probing || busy !== null}
+                onClick={() => {
+                  const candidate = parseKeyList(keyDraft)[0] ?? keyDraft.trim();
+                  if (!candidate) return;
+                  setProbing(true);
+                  setProbe(null);
+                  void probeProviders({ key: candidate })
+                    .then((result) => {
+                      setProbe({
+                        label: result.label,
+                        ok: Boolean(result.detected),
+                        detail: result.results
+                          .map((row) => `${row.label}: ${row.ok ? "ok" : row.note}`)
+                          .join(" · "),
+                      });
+                    })
+                    .catch((error) => {
+                      setProbe({
+                        label: "Unverified",
+                        ok: false,
+                        detail:
+                          error instanceof Error ? error.message : "Probe failed.",
+                      });
+                    })
+                    .finally(() => setProbing(false));
+                }}
+                className="cursor-pointer rounded-full border border-border px-2 py-0.5 text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary disabled:opacity-40"
+              >
+                {probing ? "testing…" : "test provider"}
+              </button>
+              {probe && (
+                <span className={probe.ok ? "text-emerald-300" : "text-amber-300"}>
+                  {probe.ok ? `verified ${probe.label}` : `no provider accepted it`} · {probe.detail}
+                </span>
+              )}
+            </div>
+          )}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -326,9 +495,11 @@ function OptionPanel({
                       option,
                       keys: [keyDraft],
                       ...(keyLabel.trim() ? { label: keyLabel.trim() } : {}),
+                      ...(keyProvider !== "auto" ? { provider: keyProvider } : {}),
                     });
                     setKeyDraft("");
                     setKeyLabel("");
+                    setKeyProvider("auto");
                     return result;
                   },
                   "Keys added to " + meta.label + ".",
@@ -380,11 +551,18 @@ function OptionPanel({
                   )
                 }
                 testing={testing === entry.id}
-                onPause={() =>
+                onPause={(minutes) =>
                   void run(
                     `pause-${entry.id}`,
-                    () => pauseKey({ option, id: entry.id }),
-                    "Key paused — every AI engine now skips it.",
+                    () =>
+                      pauseKey({
+                        option,
+                        id: entry.id,
+                        ...(minutes ? { minutes } : {}),
+                      }),
+                    minutes
+                      ? `Key paused — resumes automatically in ${minutes}m.`
+                      : "Key paused — every AI engine now skips it until you resume it.",
                   )
                 }
                 onResume={() =>
@@ -397,18 +575,18 @@ function OptionPanel({
                     "Key resumed and attemptable again.",
                   )
                 }
-                onRevoke={() => {
-                  if (
-                    !window.confirm(
-                      "Revoke this key permanently? It stays in the list for audit but is never attempted again.",
-                    )
-                  ) {
-                    return;
-                  }
+                onRevoke={(minutes) => {
                   void run(
                     `revoke-${entry.id}`,
-                    () => revokeKey({ option, id: entry.id }),
-                    "Key revoked.",
+                    () =>
+                      revokeKey({
+                        option,
+                        id: entry.id,
+                        ...(minutes ? { minutes } : {}),
+                      }),
+                    minutes
+                      ? `Key revoked — stays in the vault and resumes in ${minutes}m.`
+                      : "Key revoked — kept in the vault, not deleted.",
                   );
                 }}
                 onTest={async () => {
@@ -426,13 +604,20 @@ function OptionPanel({
                     setTesting(null);
                   }
                 }}
-                onRemove={() =>
+                onRemove={() => {
+                  if (
+                    !window.confirm(
+                      "Delete this key permanently? This removes it from the vault and cannot be undone. Use Pause or Revoke to disable it without losing it.",
+                    )
+                  ) {
+                    return;
+                  }
                   void run(
                     `remove-${entry.id}`,
                     () => removeKey({ option, id: entry.id }),
-                    "Key removed.",
-                  )
-                }
+                    "Key deleted permanently.",
+                  );
+                }}
               />
             ))}
           </ul>
@@ -454,7 +639,7 @@ function OptionPanel({
           <textarea
             value={modelDraft}
             onChange={(event) => setModelDraft(event.target.value)}
-            placeholder={`openai/gpt-4o-mini\ngoogle/gemini-2.0-flash-001\n\nOne model id per line, or comma-separated.`}
+            placeholder={`openai/gpt-4o-mini\ngemini-3.8-flash\n\nOne model id per line, or comma-separated.`}
             rows={2}
             aria-label={`${meta.label} models`}
             spellCheck={false}
@@ -536,6 +721,89 @@ function OptionPanel({
 }
 
 /**
+ * "Why did this fail" — the newest AI failures across both transports.
+ *
+ * Each row is the exact diagnostic the caller saw (`Provider (HTTP nnn):
+ * reason`), plus the key label and the surface that produced it. It turns
+ * "the assistant is broken" into a named key and a status code the owner can
+ * act on without guessing, and Clear empties the table.
+ */
+function AiFailureLog() {
+  const entries = useQuery(api.aiDiagnostics.recent);
+  const clearLog = useMutation(api.aiDiagnostics.clear);
+  const [clearing, setClearing] = useState(false);
+
+  // Null means "not the owner" — the whole panel is already hidden in that case.
+  if (entries === undefined || entries === null) return null;
+
+  return (
+    <div className="mt-4 rounded-xl border border-border bg-card/40 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+          <AlertTriangle className="size-4 text-amber-400" />
+          Why did this fail
+        </h3>
+        <span className="rounded-full bg-amber-400/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-300">
+          last {entries.length}
+        </span>
+        <button
+          type="button"
+          disabled={clearing || entries.length === 0}
+          onClick={() => {
+            setClearing(true);
+            void clearLog({})
+              .then((result) => toast.success(`Cleared ${result.removed} log entr${result.removed === 1 ? "y" : "ies"}.`))
+              .catch((error) =>
+                toast.error(error instanceof Error ? error.message : "Could not clear the log."),
+              )
+              .finally(() => setClearing(false));
+          }}
+          className="ml-auto inline-flex cursor-pointer items-center gap-1 rounded-md border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Trash2 className="size-3" /> Clear log
+        </button>
+      </div>
+
+      {entries.length === 0 ? (
+        <p className="mt-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70">
+          No failures recorded. Keys and models are answering.
+        </p>
+      ) : (
+        <ul className="mt-2 divide-y divide-border/60">
+          {entries.map((entry) => (
+            <li key={entry.id} className="flex flex-wrap items-start gap-2 py-1.5">
+              <span className="w-24 shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                {new Date(entry.at).toLocaleString()}
+              </span>
+              <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                {entry.surface}
+              </span>
+              <span className="min-w-0 flex-1 font-mono text-[11px] leading-5 text-foreground">
+                <span className="font-semibold">{entry.provider}</span>
+                {entry.status > 0 && (
+                  <span className="text-amber-300"> · HTTP {entry.status}</span>
+                )}
+                <span className="text-muted-foreground"> — {entry.reason}</span>
+                {(entry.keyLabel || entry.option) && (
+                  <span className="block text-[10px] text-muted-foreground/70">
+                    {entry.keyLabel ? `key: ${entry.keyLabel}` : "key: unnamed"}
+                    {entry.option ? ` · option: ${entry.option}` : ""}
+                  </span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
+        A dropped stream is retried once as a buffered completion before it is
+        logged, so a row here means both transports failed for that turn.
+      </p>
+    </div>
+  );
+}
+
+/**
  * One key box for the whole handler, with automatic provider detection.
  *
  * The owner no longer chooses a provider before pasting: the prefix narrows the
@@ -605,9 +873,7 @@ function UniversalKeyCard() {
         keys: [draft],
         ...(result.label ? { label: result.label } : {}),
       });
-      toast.success(
-        `${result.label} key added to ${targetLabel}.`,
-      );
+      toast.success(`${result.label} key added to ${targetLabel}.`);
       setDraft("");
       setResult(null);
     } catch (error) {
@@ -708,9 +974,7 @@ function Vecna001KeyCard() {
         <button
           type="button"
           disabled={busy || !settings.keySet}
-          onClick={() =>
-            void run(() => clearKey({}), "Vecna001 key cleared.")
-          }
+          onClick={() => void run(() => clearKey({}), "Vecna001 key cleared.")}
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-destructive/40 px-3 py-1.5 font-mono text-[11px] text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
         >
           <Trash2 className="size-3" />
@@ -882,6 +1146,8 @@ export function MasterApiHandler() {
         config={config}
         deploymentKey={Boolean(data.deployment[selected])}
       />
+
+      <AiFailureLog />
 
       <p className="mt-4 flex items-start gap-1.5 border-t border-border pt-3 text-[10px] leading-4 text-muted-foreground">
         <Zap className="mt-0.5 size-3 shrink-0 text-primary" />

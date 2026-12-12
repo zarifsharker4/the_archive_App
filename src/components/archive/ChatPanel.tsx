@@ -1,4 +1,5 @@
 import { TagAvatar } from "@/components/archive/bits";
+import { FileOpenMenu } from "@/components/archive/FileOpenChoice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
@@ -11,6 +12,14 @@ import {
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import { checkUnlocked, downloadRelayed, rememberUnlock } from "@/lib/drops";
+import {
+  canUseGhost,
+  ghostAccountKey,
+  normalizeGhostTag,
+  useGhost,
+} from "@/lib/ghost-mode";
+import { bufToBase64 } from "@/lib/codec";
+import { uploadToConvexStorage } from "@/lib/storage";
 import { formatBytes, kindIconOf } from "@/lib/format";
 import {
   formatChatTime,
@@ -28,13 +37,14 @@ import {
   Download,
   EllipsisVertical,
   Ghost,
+  Gift,
   Loader2,
   Lock,
   LockOpen,
   MessageSquarePlus,
   MessagesSquare,
-  MousePointerClick,
   Paperclip,
+  Phone,
   Radio,
   Search,
   Send,
@@ -43,13 +53,37 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { createElement, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import {
+  createElement,
+  lazy,
+  memo,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { useComposer } from "./composer-context";
+import { EchoMirrorRows } from "./EchoRoom";
 import { HellfireSettings } from "./HellfireSettings";
 import { MorseTranslator } from "./MorseConverter";
-import { GrammarFixerButton, GrammarFixerDialog } from "./GrammarFixer";
+import { GrammarFixerDialog } from "./GrammarFixer";
+import { MysteryBoxPanel } from "./MysteryBox";
+import { VoiceRecorder } from "./VoiceRecorder";
+import { useCall } from "./CallPanel";
+import { useSecretChat } from "@/hooks/use-secret-chat";
+import {
+  SECRET_CHAT_CHIP,
+  SECRET_CHAT_KEYWORDS,
+  SECRET_CHAT_NAME,
+  SECRET_CHAT_TAGLINE,
+} from "@/lib/secret-chat";
+
+// Loaded on demand: the Echo Room's clone book, transcripts and editor never
+// sit in the first paint of the conversation list.
+const SecretChat = lazy(() => import("./SecretChat"));
 
 type Message = Doc<"messages">;
 
@@ -62,9 +96,14 @@ const GROUP_WINDOW_MS = 5 * 60 * 1000;
  */
 export type ChatThread =
   | { kind: "dm"; tag: string }
-  | { kind: "group"; groupId: Id<"dmGroups">; name: string };
+  | { kind: "group"; groupId: Id<"dmGroups">; name: string }
+  | { kind: "secret" };
+
+/** A thread stored in Convex — everything except the private Echo Room. */
+export type DirectChatThread = Exclude<ChatThread, { kind: "secret" }>;
 
 function threadKeyOf(thread: ChatThread): string {
+  if (thread.kind === "secret") return "secret";
   return thread.kind === "dm" ? `dm:${thread.tag}` : `group:${thread.groupId}`;
 }
 
@@ -91,6 +130,7 @@ export function ChatPanel({
   const [active, setActive] = useState<ChatThread | null>(
     initialTag ? { kind: "dm", tag: initialTag } : null,
   );
+
   const [startingNew, setStartingNew] = useState(false);
   const [startMode, setStartMode] = useState<"dm" | "group">("dm");
   const isPage = variant === "page";
@@ -141,8 +181,8 @@ export function ChatPanel({
           activeKey={activeKey}
           startingNew={startingNew}
           startMode={startMode}
-          onToggleNew={() => setStartingNew((value) => !value)}
           onStartNew={startNew}
+          onOpenSecret={() => openThread({ kind: "secret" })}
           onOpenDm={(tag) => openThread({ kind: "dm", tag })}
           onOpenGroup={(groupId, name) => openThread({ kind: "group", groupId, name })}
         />
@@ -156,12 +196,24 @@ export function ChatPanel({
         )}
       >
         {active ? (
-          <ThreadView
-            key={activeKey ?? "thread"}
-            thread={active}
-            onBack={closeThread}
-            hideBackOnDesktop={isPage}
-          />
+          active.kind === "secret" ? (
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center text-muted-foreground">
+                  <Loader2 className="size-4 animate-spin" />
+                </div>
+              }
+            >
+              <SecretChat onBack={closeThread} hideBackOnDesktop={isPage} />
+            </Suspense>
+          ) : (
+            <ThreadView
+              key={activeKey ?? "thread"}
+              thread={active}
+              onBack={closeThread}
+              hideBackOnDesktop={isPage}
+            />
+          )
         ) : (
           <ThreadPlaceholder />
         )}
@@ -176,47 +228,91 @@ function ThreadList({
   activeKey,
   startingNew,
   startMode,
-  onToggleNew,
   onStartNew,
+  onOpenSecret,
   onOpenDm,
   onOpenGroup,
 }: {
   activeKey: string | null;
   startingNew: boolean;
   startMode: "dm" | "group";
-  onToggleNew: () => void;
   onStartNew: (mode: "dm" | "group") => void;
+  onOpenSecret: () => void;
   onOpenDm: (tag: string) => void;
   onOpenGroup: (groupId: Id<"dmGroups">, name: string) => void;
 }) {
   const conversations = useQuery(api.messages.listConversations);
   const groups = useQuery(api.messages.listGroups);
+  const directory = useQuery(api.profile.listDirectory);
+  const { user } = useAuth();
+  const tier = useQuery(api.referrals.me);
+  const secret = useSecretChat();
   const [query, setQuery] = useState("");
+
+  // Real threads moved into the Pro / Ultra stealth partition are concealed
+  // from Cerebro while ghost mode is closed. Only the @tag list is read here —
+  // the messages themselves stay in Convex and are never copied. A lapsed tier
+  // re-conceals them immediately, even if the stored flag still says open.
+  const ghost = useGhost(ghostAccountKey(user));
+  const stealthOpen = ghost.enabled && canUseGhost(tier);
+  const stealthTags = new Set(ghost.hiddenThreads.map(normalizeGhostTag));
+  const isConcealed = (tag: string | null | undefined) =>
+    !stealthOpen && stealthTags.has(normalizeGhostTag(tag));
 
   const needle = query.trim().toLowerCase().replace(/^@/, "");
   const matches = (value: string | null | undefined) =>
     !needle || (value ?? "").toLowerCase().includes(needle);
 
+  // Anyone on the grid whose @tag matches the search — the fastest path from
+  // "I know their handle" to an open thread, even if you have never messaged
+  // them before. Capped so a broad search cannot flood the list.
+  const tagMatches = needle
+    ? (directory ?? [])
+        .filter(
+          (u) =>
+            !!u.tag &&
+            !isConcealed(u.tag) &&
+            u.tag.toLowerCase().replace(/^@/, "").includes(needle),
+        )
+        .slice(0, 6)
+    : [];
+
   const main = (conversations ?? []).filter(
-    (c) => !c.filtered && (matches(c.otherTag) || matches(c.lastText)),
+    (c) =>
+      !c.filtered &&
+      !isConcealed(c.otherTag) &&
+      (matches(c.otherTag) || matches(c.lastText)),
   );
   const filteredRequests = (conversations ?? []).filter(
-    (c) => c.filtered && (matches(c.otherTag) || matches(c.lastText)),
+    (c) =>
+      c.filtered &&
+      !isConcealed(c.otherTag) &&
+      (matches(c.otherTag) || matches(c.lastText)),
   );
   const visibleGroups = (groups ?? []).filter(
     (g) => matches(g.name) || matches(g.ownerTag),
   );
 
   const totalUnread = (conversations ?? []).reduce(
-    (sum, c) => sum + (c.filtered ? 0 : c.unread),
+    (sum, c) => sum + (c.filtered || isConcealed(c.otherTag) ? 0 : c.unread),
     0,
   );
   const loading = conversations === undefined || groups === undefined;
+
+  // The Echo Room is an ordinary, findable row: it obeys the same search box as
+  // every other conversation, and its own description is searchable too.
+  const showSecret =
+    matches(SECRET_CHAT_NAME) ||
+    matches(SECRET_CHAT_TAGLINE) ||
+    matches(SECRET_CHAT_KEYWORDS);
+
   const empty =
     !loading &&
+    !showSecret &&
     main.length === 0 &&
     filteredRequests.length === 0 &&
-    visibleGroups.length === 0;
+    visibleGroups.length === 0 &&
+    tagMatches.length === 0;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -234,46 +330,56 @@ function ThreadList({
             real-time · cloud storage
           </p>
         </div>
-        <Button
-          size="sm"
-          variant={startingNew ? "secondary" : "outline"}
-          className="h-8 shrink-0 gap-1.5 text-xs"
-          onClick={onToggleNew}
-          aria-pressed={startingNew}
-        >
-          {startingNew ? <X className="size-3.5" /> : <MessageSquarePlus className="size-3.5" />}
-          {startingNew ? "Close" : "New"}
-        </Button>
       </div>
 
-      {/* Cerebro sub-flows: Ghost Inbox, New Chat, New Hellfire and New Click.
-          Kept as a compact two-column strip so it fits a 320px rail without
-          horizontal overflow. */}
-      <div className="grid grid-cols-2 gap-1.5 border-b border-border/60 px-2.5 py-2">
-        <Link
-          to="/dashboard/nina"
-          className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
-          title="Cerebro Ghost Inbox — anonymous drops in the Nina Project"
-        >
-          <Ghost className="size-3.5 shrink-0" /> Ghost Inbox
-        </Link>
+      {/* Cerebro's primary actions, top to bottom: start a chat, start a
+          Hellfire, hand off to the anonymous Nina Project, then open the
+          project itself as the large primary action. The @tag search sits
+          below this stack, because finding one person is the most common job
+          once a conversation already exists. */}
+      <div className="space-y-1.5 border-b border-border/60 px-2.5 py-2">
         <button
           type="button"
           onClick={() => onStartNew("dm")}
-          className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-border px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
           title="Start a fresh Cerebro chat with a clean composer"
         >
-          <MessageSquarePlus className="size-3.5 shrink-0" /> New Chat
+          <MessageSquarePlus className="size-4 shrink-0" /> New Chat
+          <span className="ml-auto font-mono text-[9px] font-normal uppercase tracking-wider text-muted-foreground/70">
+            1:1
+          </span>
         </button>
         <button
           type="button"
           onClick={() => onStartNew("group")}
-          className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-[11px] font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-border px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
           title="Create a new Hellfire group"
         >
-          <Users className="size-3.5 shrink-0" /> New Hellfire
+          <Users className="size-4 shrink-0" /> New Hellfire
+          <span className="ml-auto font-mono text-[9px] font-normal uppercase tracking-wider text-muted-foreground/70">
+            group
+          </span>
         </button>
-        <CerebroNewClick />
+        {/* New Anonymous Chat is the Nina Project: no account, no thread, no
+            stored identity — the composer lives there rather than in Cerebro's
+            threaded store. */}
+        <Link
+          to="/dashboard/nina"
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-border px-2.5 text-xs font-semibold text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+          title="New Anonymous Chat — opens the Nina Project"
+        >
+          <Ghost className="size-4 shrink-0" /> New Anonymous Chat
+          <span className="ml-auto font-mono text-[9px] font-normal uppercase tracking-wider text-muted-foreground/70">
+            Nina ↗
+          </span>
+        </Link>
+        <Link
+          to="/dashboard/nina"
+          className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+          title="Open the Nina Project"
+        >
+          <Ghost className="size-4 shrink-0" /> Open Nina Project
+        </Link>
       </div>
 
       {startingNew ? (
@@ -282,6 +388,8 @@ function ThreadList({
           initialMode={startMode}
           onPick={onOpenDm}
           onOpenGroup={onOpenGroup}
+          onOpenSecret={onOpenSecret}
+          onCancel={() => onStartNew("dm")}
         />
       ) : (
         <>
@@ -291,8 +399,8 @@ function ThreadList({
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search conversations…"
-                aria-label="Search conversations"
+                placeholder="Search @tag to start a chat…"
+                aria-label="Search a @tag to start or open a chat"
                 className="h-8 bg-muted/30 pl-8 pr-8 text-xs"
               />
               {query && (
@@ -308,7 +416,7 @@ function ThreadList({
             </div>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="archive-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="p-2">
               {loading ? (
                 <RowSkeleton count={5} />
@@ -323,21 +431,67 @@ function ThreadList({
                       "Try a different @tag or keyword."
                     ) : (
                       <>
-                        Hit{" "}
-                        <button
-                          type="button"
-                          onClick={onToggleNew}
-                          className="font-semibold text-primary underline"
-                        >
-                          New
-                        </button>{" "}
-                        to start one.
+                        Use <span className="font-semibold text-primary">New Chat</span>{" "}
+                        above to start one.
                       </>
                     )}
                   </p>
                 </div>
               ) : (
                 <>
+                  {showSecret && (
+                    <>
+                      <p className="px-2 pb-1 pt-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                        Private
+                      </p>
+                      <SecretRoomRow
+                        active={activeKey === "secret"}
+                        locked={!secret.access.allowed}
+                        unread={secret.state.unread}
+                        lastPreview={secret.state.lastPreview}
+                        lastMine={secret.state.lastMine}
+                        cloneCount={secret.state.clones.length}
+                        onOpen={onOpenSecret}
+                      />
+                    </>
+                  )}
+
+                  {tagMatches.length > 0 && (
+                    <>
+                      <p className="px-2 pb-1 pt-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                        People · @tag
+                      </p>
+                      {tagMatches.map((u) => (
+                        <button
+                          key={u._id}
+                          type="button"
+                          onClick={() => onOpenDm(u.tag ?? "")}
+                          className="group flex w-full items-center gap-3 rounded-xl border border-transparent px-2.5 py-2 text-left transition-colors hover:border-border hover:bg-muted/50"
+                        >
+                          <TagAvatar
+                            tag={u.tag ?? ""}
+                            image={u.image}
+                            name={u.name}
+                            className="size-9 text-[10px]"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-mono text-xs font-semibold">
+                              {u.tag}
+                            </span>
+                            {u.name && (
+                              <span className="block truncate text-[11px] text-muted-foreground">
+                                {u.name}
+                              </span>
+                            )}
+                          </span>
+                          <span className="shrink-0 font-mono text-[10px] font-semibold text-primary opacity-0 transition-opacity group-hover:opacity-100">
+                            Message
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+
                   {main.map((conversation) => (
                     <ThreadRow
                       key={conversation.otherId}
@@ -346,6 +500,11 @@ function ThreadList({
                       onOpen={onOpenDm}
                     />
                   ))}
+
+                  {/* Cloned Echo Room personas that have spoken. The sandbox
+                      transcript stays inside the Echo Room; only these persona
+                      messages are mirrored here. */}
+                  <EchoMirrorRows query={query} />
 
                   {visibleGroups.length > 0 && (
                     <>
@@ -394,42 +553,6 @@ function ThreadList({
   );
 }
 
-/**
- * Cerebro New Click — a one-tap quick-action trigger for the commands people
- * reach for while messaging. It replaces the old hunt through three screens:
- * start a drop, open the anonymous inbox, or jump to the AI studio.
- */
-function CerebroNewClick() {
-  const { openComposer } = useComposer();
-  const navigate = useNavigate();
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className="flex h-8 items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/5 px-2 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/10"
-          title="Cerebro quick actions"
-          aria-label="Open Cerebro quick actions"
-        >
-          <MousePointerClick className="size-3.5 shrink-0" /> New Click
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-52">
-        <DropdownMenuItem onClick={() => openComposer()}>
-          <Paperclip className="mr-2 size-3.5" /> New drop
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => navigate("/dashboard/nina")}>
-          <Ghost className="mr-2 size-3.5" /> Ghost Inbox
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => navigate("/dashboard/ai")}>
-          <Sparkles className="mr-2 size-3.5" /> Ask the AI studio
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
 function RowSkeleton({ count }: { count: number }) {
   return (
     <div className="space-y-1.5" aria-hidden="true">
@@ -446,6 +569,93 @@ function RowSkeleton({ count }: { count: number }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * The Echo Room's row in the ordinary conversation list.
+ *
+ * Deliberately the same shape as a Cerebro thread (avatar, name, preview,
+ * unread badge) but with a `SIM` mark and its own one-line description, so it
+ * can never be mistaken for a real conversation with a real person.
+ */
+function SecretRoomRow({
+  active,
+  locked,
+  unread,
+  lastPreview,
+  lastMine,
+  cloneCount,
+  onOpen,
+}: {
+  active: boolean;
+  locked: boolean;
+  unread: number;
+  lastPreview: string;
+  lastMine: boolean;
+  cloneCount: number;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-current={active ? "true" : undefined}
+      className={cn(
+        "group flex w-full items-center gap-3 rounded-xl border px-2.5 py-2.5 text-left transition-colors",
+        active
+          ? "border-primary/40 bg-primary/10"
+          : "border-border/70 bg-card/30 hover:border-primary/40 hover:bg-muted/40",
+      )}
+    >
+      <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/12 text-primary">
+        <Sparkles className="size-4" />
+        <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-full border border-border bg-background px-1 font-mono text-[7px] uppercase leading-3 tracking-wide text-muted-foreground">
+          {SECRET_CHAT_CHIP}
+        </span>
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline gap-1.5">
+          <span
+            className={cn(
+              "truncate text-xs font-bold",
+              active ? "text-primary" : "text-foreground",
+            )}
+          >
+            {SECRET_CHAT_NAME}
+          </span>
+          <span className="shrink-0 rounded-full border border-primary/30 px-1.5 font-mono text-[8px] uppercase tracking-wide text-primary/80">
+            private
+          </span>
+          {unread > 0 && (
+            <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 font-mono text-[9px] font-bold text-primary-foreground">
+              {unread > 9 ? "9+" : unread}
+            </span>
+          )}
+        </span>
+        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+          {SECRET_CHAT_TAGLINE}
+        </span>
+        <span className="mt-0.5 flex items-center gap-1 truncate text-[11px]">
+          {locked ? (
+            <span className="flex items-center gap-1 text-muted-foreground">
+              <Lock className="size-3 shrink-0" /> Locked — sign in to open
+            </span>
+          ) : lastPreview ? (
+            <span className="truncate text-muted-foreground">
+              {lastMine && <span className="text-primary">You: </span>}
+              {lastPreview}
+            </span>
+          ) : (
+            <span className="truncate text-muted-foreground">
+              {cloneCount > 0
+                ? `No messages yet · ${cloneCount} clone${cloneCount === 1 ? "" : "s"} ready`
+                : "No messages yet · create your first clone"}
+            </span>
+          )}
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -578,15 +788,28 @@ function StartChat({
   initialMode = "dm",
   onPick,
   onOpenGroup,
+  onOpenSecret,
+  onCancel,
 }: {
   initialMode?: "dm" | "group";
   onPick: (tag: string) => void;
   onOpenGroup: (groupId: Id<"dmGroups">, name: string) => void;
+  onOpenSecret: () => void;
+  onCancel?: () => void;
 }) {
   const [mode, setMode] = useState<"dm" | "group">(initialMode);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="flex items-center gap-1.5 border-b border-border/60 px-3 py-1.5 text-left text-[11px] font-semibold text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <X className="size-3.5" /> Cancel
+        </button>
+      )}
       <div className="grid grid-cols-2 gap-1.5 border-b border-border/60 p-2.5">
         <Button
           size="sm"
@@ -605,12 +828,22 @@ function StartChat({
           <Users className="size-3.5" /> Hellfire
         </Button>
       </div>
-      {mode === "dm" ? <PickDm onPick={onPick} /> : <CreateGroup onDone={onOpenGroup} />}
+      {mode === "dm" ? (
+        <PickDm onPick={onPick} onOpenSecret={onOpenSecret} />
+      ) : (
+        <CreateGroup onDone={onOpenGroup} />
+      )}
     </div>
   );
 }
 
-function PickDm({ onPick }: { onPick: (tag: string) => void }) {
+function PickDm({
+  onPick,
+  onOpenSecret,
+}: {
+  onPick: (tag: string) => void;
+  onOpenSecret: () => void;
+}) {
   const users = useQuery(api.profile.listDirectory);
   const [q, setQ] = useState("");
 
@@ -622,12 +855,20 @@ function PickDm({ onPick }: { onPick: (tag: string) => void }) {
   }, [users, q]);
 
   const [flashing, setFlashing] = useState(false);
+  const secretTimer = useRef<number | null>(null);
 
   useEffect(() => {
     if (!flashing) return;
     const id = window.setTimeout(() => setFlashing(false), 900);
     return () => window.clearTimeout(id);
   }, [flashing]);
+
+  useEffect(
+    () => () => {
+      if (secretTimer.current !== null) window.clearTimeout(secretTimer.current);
+    },
+    [],
+  );
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -637,7 +878,18 @@ function PickDm({ onPick }: { onPick: (tag: string) => void }) {
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
-            if (e.target.value === "011") setFlashing(true);
+            if (e.target.value === "011") {
+              // The original hidden flicker stays exactly as it was; the room it
+              // used to only hint at now actually opens.
+              setFlashing(true);
+              if (secretTimer.current !== null) {
+                window.clearTimeout(secretTimer.current);
+              }
+              secretTimer.current = window.setTimeout(() => {
+                secretTimer.current = null;
+                onOpenSecret();
+              }, 700);
+            }
           }}
           placeholder="Find a @tag…"
           aria-label="Find a member by tag"
@@ -802,14 +1054,16 @@ function ThreadView({
   onBack,
   hideBackOnDesktop,
 }: {
-  thread: ChatThread;
+  thread: DirectChatThread;
   onBack: () => void;
   hideBackOnDesktop: boolean;
 }) {
   const { user } = useAuth();
   const { openComposer } = useComposer();
+  const { startCall, inCall } = useCall();
   const sendMessage = useMutation(api.messages.sendMessage);
   const markThreadRead = useMutation(api.messages.markThreadRead);
+  const generateUploadUrl = useMutation(api.files.generateUploadUrl);
   const isGroup = thread.kind === "group";
   const [hellfireOpen, setHellfireOpen] = useState(false);
 
@@ -831,6 +1085,7 @@ function ThreadView({
   const [sending, setSending] = useState(false);
   const [morseOpen, setMorseOpen] = useState(false);
   const [fixerOpen, setFixerOpen] = useState(false);
+  const [boxOpen, setBoxOpen] = useState(false);
   const [showJump, setShowJump] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -899,6 +1154,57 @@ function ThreadView({
     } finally {
       setSending(false);
     }
+  };
+
+  /**
+   * Send a recorded voice note.
+   *
+   * Same delivery guarantee as a dropped file: the audio goes to universal
+   * Convex Storage, and only a genuinely small clip falls back to the inline
+   * relay payload. The bytes are never left device-bound, so the other side can
+   * always play the message.
+   */
+  const sendVoice = async (blob: Blob, durationMs: number) => {
+    const bytes = await blob.arrayBuffer();
+    const mime = blob.type || "audio/webm";
+    const extension = mime.includes("mp4") ? "m4a" : "webm";
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+    const fileName = `voice-${stamp}.${extension}`;
+
+    let storageId = await uploadToConvexStorage(blob, () => generateUploadUrl({}));
+    if (!storageId) {
+      storageId = await uploadToConvexStorage(blob, () => generateUploadUrl({}));
+    }
+    const relayable = bytes.byteLength <= 630_000;
+    if (!storageId && !relayable) {
+      throw new Error("Cloud upload failed — record a shorter message and try again");
+    }
+
+    const seconds = Math.max(1, Math.round(durationMs / 1000));
+    const attachment = {
+      fileName,
+      mime,
+      originalSize: bytes.byteLength,
+      compressedSize: bytes.byteLength,
+      storageId,
+      payload: storageId || !relayable ? undefined : bufToBase64(bytes),
+      onDeviceOnly: false,
+    };
+    if (thread.kind === "group") {
+      await sendMessage({
+        groupId: thread.groupId,
+        body: `🎙 Voice message · ${seconds}s`,
+        attachment,
+      });
+    } else {
+      await sendMessage({
+        toTag: thread.tag,
+        body: `🎙 Voice message · ${seconds}s`,
+        attachment,
+      });
+    }
+    stickToBottom.current = true;
+    requestAnimationFrame(() => scrollToBottom("smooth"));
   };
 
   /**
@@ -995,6 +1301,19 @@ function ThreadView({
               <Users className="size-4" />
             </Button>
           )}
+          {!isGroup && (
+            <Button
+              size="icon"
+              variant="outline"
+              className="size-8 border-primary/40 text-primary hover:bg-primary/10"
+              onClick={() => startCall(thread.tag)}
+              disabled={inCall}
+              aria-label={`Call ${thread.tag}`}
+              title={`Voice call ${thread.tag}`}
+            >
+              <Phone className="size-4" />
+            </Button>
+          )}
           <Button
             size="icon"
             variant="outline"
@@ -1029,7 +1348,7 @@ function ThreadView({
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className="h-full min-h-0 overflow-y-auto overscroll-contain scroll-smooth"
+          className="archive-scroll h-full min-h-0 overflow-y-auto overscroll-contain scroll-smooth"
           aria-live="polite"
           aria-relevant="additions"
         >
@@ -1105,45 +1424,45 @@ function ThreadView({
         )}
       </div>
 
+      {/* Cerebro Mystery Box — a 100-coin 50/50 gift, 1:1 threads only. */}
+      {boxOpen && !isGroup && (
+        <MysteryBoxPanel toTag={thread.tag} onClose={() => setBoxOpen(false)} />
+      )}
+
       {/* ── Composer ────────────────────────────────────────────────── */}
-      <div className="border-t border-border/70 bg-background/70 p-2.5">
-        <div className="flex items-end gap-1.5">
-          <div className="relative min-w-0 flex-1">
-            <textarea
-              ref={textareaRef}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey) return;
-                if (event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                void send();
-              }}
-              placeholder={`Message ${roomName}`}
-              aria-label={`Message ${roomName}`}
-              rows={1}
-              maxLength={4000}
-              className="block max-h-36 w-full resize-none rounded-xl border border-border bg-muted/30 px-3 py-2.5 pr-14 text-sm leading-5 outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus:bg-background"
-            />
-            {text.length > 3500 && (
-              <span className="pointer-events-none absolute bottom-1 right-2 font-mono text-[9px] text-muted-foreground">
-                {text.length}/4000
-              </span>
-            )}
-          </div>
-          <Button
-            size="icon"
-            variant="outline"
-            className="size-9 shrink-0"
-            onClick={quickMorse}
-            aria-label="Convert the draft to or from Morse code"
-            title="Convert draft ↔ Morse"
-          >
-            <Radio className="size-4" />
-          </Button>
-          <GrammarFixerButton
-            onOpen={() => setFixerOpen(true)}
-            disabled={!text.trim()}
+      <div className="shrink-0 border-t border-border/70 bg-background/70 p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+        <div className="relative w-full">
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.shiftKey) return;
+              if (event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              void send();
+            }}
+            placeholder={`Message ${roomName}`}
+            aria-label={`Message ${roomName}`}
+            rows={1}
+            maxLength={4000}
+            className="block max-h-36 w-full resize-none rounded-xl border border-border bg-muted/30 px-3 py-2.5 pr-14 text-sm leading-5 outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus:bg-background"
+          />
+          {text.length > 3500 && (
+            <span className="pointer-events-none absolute bottom-1 right-2 font-mono text-[9px] text-muted-foreground">
+              {text.length}/4000
+            </span>
+          )}
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <p className="min-w-0 flex-1 font-mono text-[9px] text-muted-foreground">
+            Enter sends · Shift+Enter adds a line · hold the mic to send a voice note
+          </p>
+          <VoiceRecorder
+            disabled={sending}
+            onSend={async (blob, durationMs) => {
+              await sendVoice(blob, durationMs);
+            }}
           />
           <Button
             size="icon"
@@ -1156,11 +1475,63 @@ function ThreadView({
                   : { dmTag: thread.tag },
               )
             }
-            aria-label="Attach a drop"
-            title="Attach a drop"
+            aria-label="Attach a file or image"
+            title="Attach a file or image"
           >
             <Paperclip className="size-4" />
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-9 shrink-0"
+                aria-label="More composer actions"
+                title="More actions"
+              >
+                <EllipsisVertical className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem
+                onClick={quickMorse}
+                className="gap-2"
+              >
+                <Radio className="size-4" />
+                Morse convert
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => setFixerOpen(true)}
+                disabled={!text.trim()}
+                className="gap-2"
+              >
+                <Sparkles className="size-4" />
+                Fix grammar & tone
+              </DropdownMenuItem>
+              {!isGroup && (
+                <DropdownMenuItem
+                  onClick={() => setBoxOpen((open) => !open)}
+                  className="gap-2"
+                >
+                  <Gift className="size-4" />
+                  Mystery Box · 100 coins
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                onClick={() =>
+                  openComposer(
+                    thread.kind === "group"
+                      ? { dmGroupId: thread.groupId }
+                      : { dmTag: thread.tag },
+                  )
+                }
+                className="gap-2"
+              >
+                <Paperclip className="size-4" />
+                Attach a drop
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             size="icon"
             className="size-9 shrink-0"
@@ -1175,9 +1546,6 @@ function ThreadView({
             )}
           </Button>
         </div>
-        <p className="mt-1 px-1 font-mono text-[9px] text-muted-foreground">
-          Enter sends · Shift+Enter adds a line · the wand fixes grammar and tone
-        </p>
       </div>
 
       {/* Only rendered when opened — the translator is never part of the feed. */}
@@ -1224,7 +1592,7 @@ function MessageSkeleton() {
 
 // ── Message bubble ─────────────────────────────────────────────────────────
 
-function Bubble({
+const Bubble = memo(function Bubble({
   message: m,
   mine,
   showAuthor,
@@ -1279,6 +1647,14 @@ function Bubble({
 
   const a = m.attachment;
   const time = formatClock(m.createdAt);
+  // Full-size image / audio source. The storage URL is the canonical copy;
+  // the inline payload is the small-clip fallback and the stored thumbnail is
+  // the last resort while the URL resolves, so a bubble never renders empty.
+  const storageUrl = useQuery(
+    api.files.getUrl,
+    a?.storageId ? { storageId: a.storageId } : "skip",
+  );
+  const isAudio = a?.mime.startsWith("audio/") === true;
 
   const tryUnlock = async () => {
     setError(null);
@@ -1387,11 +1763,32 @@ function Bubble({
         </div>
       )}
 
-      {a && (
+      {a && isAudio && (
+        <div className="mt-1 w-64 rounded-2xl border border-border bg-card p-2 shadow-sm">
+          <audio
+            controls
+            preload="metadata"
+            className="h-9 w-full"
+            src={
+              storageUrl ??
+              (a.payload ? `data:${a.mime};base64,${a.payload}` : undefined)
+            }
+          />
+          <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+            voice message · {formatBytes(a.compressedSize)}
+          </p>
+        </div>
+      )}
+
+      {a && !isAudio && (
         <div className="mt-1 w-60 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
           <div className="relative aspect-video bg-black/40">
             {a.thumb ? (
-              <img src={a.thumb} alt={a.fileName} className="size-full object-cover" />
+              <img
+                src={storageUrl ?? a.thumb}
+                alt={a.fileName}
+                className="size-full object-cover"
+              />
             ) : (
               <div className="flex size-full items-center justify-center">{iconEl}</div>
             )}
@@ -1406,6 +1803,11 @@ function Bubble({
             <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
               {formatBytes(a.originalSize)} → {formatBytes(a.compressedSize)}
             </p>
+            {/* Two doors for a shared file: the built-in reader or the device. */}
+            <FileOpenMenu
+              file={{ name: a.fileName, mime: a.mime, url: storageUrl ?? null }}
+              className="mt-2 w-full justify-center"
+            />
 
             {a.pinHash && unlocked === false ? (
               <div className="mt-2 space-y-1.5">
@@ -1455,5 +1857,5 @@ function Bubble({
       )}
     </div>
   );
-}
+});
 

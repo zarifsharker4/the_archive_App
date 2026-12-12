@@ -10,6 +10,11 @@ import {
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { useAiStream } from "@/hooks/use-ai-stream";
+import { useAuth } from "@/hooks/use-auth";
+import { coinTierOf } from "@/hooks/use-coins";
+import { aiPriceFor, chargeDailyFeature } from "@/lib/economy";
+import { isGuestUser } from "@/lib/guest-session";
+import { toast } from "sonner";
 import type { AiProvider } from "@/lib/ai-stream";
 import { errorText } from "@/lib/convex-error";
 import {
@@ -104,6 +109,12 @@ export function ChatPanel({
   const askAssistant = useAction(api.chat.send);
   const stream = useAiStream();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const tier = coinTierOf(user);
+  const feature = id === "Archive_ai" ? "archive" : "henderson";
+  // Guests never pay for Henderson AI; the paid tiers keep their daily price.
+  const guest = isGuestUser(user);
+  const dailyPrice = aiPriceFor(feature, tier, guest);
 
   const provider: AiProvider = id === "Archive_ai" ? "archive" : "henderson";
   const threadId = `thread:${id}`;
@@ -241,6 +252,17 @@ export function ChatPanel({
 
   const send = async (text: string) => {
     if (!text.trim() || busy) return;
+    // Daily unlimited use: the tier fee is charged once per local day.
+    const charge = chargeDailyFeature(user?.tag, feature, tier, guest);
+    if (!charge.ok) {
+      toast.error(charge.reason ?? "Not enough Archive Coins");
+      return;
+    }
+    if (charge.charged > 0) {
+      toast.info(`${label} · −${charge.charged} Archive Coins today`, {
+        description: `Balance ${charge.balance} · unlimited for the rest of the day`,
+      });
+    }
     const userText = text.trim();
     const nextMessages: ChatMessage[] = [
       ...messages,

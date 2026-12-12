@@ -18,7 +18,6 @@ import {
   LogIn,
   Mail,
   MailCheck,
-  Phone,
   UserPlus,
 } from "lucide-react";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -46,26 +45,20 @@ import {
   markGuestSessionActive,
 } from "@/lib/guest-session";
 import {
-  confirmPhoneCode,
   completeRedirectSignIn,
   emailAuthErrorMessage,
   firebaseIdToken,
   oauthErrorMessage,
-  phoneAuthErrorMessage,
-  resetPhoneSignIn,
   signInWithEmailPassword,
   signInWithOAuth,
   signOutFirebase,
   signUpWithEmailPassword,
-  startPhoneSignIn,
   type OAuthProviderId,
 } from "@/lib/firebase-auth";
 import {
   MIN_PASSWORD_LENGTH,
-  PHONE_COUNTRIES,
   emailPasswordProblem,
   isValidEmailAddress,
-  toE164,
 } from "@/lib/auth-validation";
 import {
   AUTH_COUNTDOWN_SECONDS,
@@ -101,10 +94,9 @@ function resolveRedirectAfterAuth(
 /**
  * Every screen this flow can show.
  *
- *   landing  — the ways in (create, sign in, email, phone, guest)
- *   provider — Google / GitHub, Email & password, Phone (SMS)
+ *   landing  — the ways in (create, sign in, email, guest)
+ *   provider — Google / GitHub, Email & password
  *   password — Firebase email/password sign-in or registration
- *   phone    — Firebase phone (SMS) verification
  *   otp      — passwordless e-mail OTP ("Use E-mail OTP")
  *   email    — step 1 of the email + PIN sign-in: the address
  *   pin      — step 2: the 4-digit PIN
@@ -116,7 +108,6 @@ type Step =
   | "landing"
   | "provider"
   | "password"
-  | "phone"
   | "otp"
   | "magic"
   | "email"
@@ -131,12 +122,11 @@ type Busy =
   | "firebase"
   | "email-pin"
   | "password"
-  | "phone"
   | "otp"
   | "magic"
   | null;
 
-/** The visible 30-second wait clock shared by the email and SMS flows. */
+/** The visible 30-second wait clock for the email sign-in flows. */
 function AuthCountdownBar({
   secondsLeft,
   label,
@@ -177,48 +167,24 @@ function AuthCountdownBar({
 /**
  * The note shown only after a full 30-second wait with no completed sign-in.
  *
- * Phone and email get different advice because the failure modes differ: SMS is
- * capped by Firebase's daily quota and carrier delivery, while email sign-in or
- * mail delivery can be delayed. Both point at the providers that do not depend
- * on either channel.
+ * Email sign-in or mail delivery can be delayed, so it points at the providers
+ * that do not depend on either channel.
  */
-function FallbackNote({ kind }: { kind: "phone" | "email" }) {
-  const phone = kind === "phone";
+function FallbackNote() {
   return (
     <div
       role="status"
       className="space-y-1.5 rounded-lg border border-[var(--neon-2)]/40 bg-[color-mix(in_oklab,var(--neon-2)_8%,transparent)] px-3 py-2.5 text-xs leading-5"
     >
       <p className="font-semibold text-foreground">
-        {phone
-          ? "Still waiting on the SMS?"
-          : "Email sign-in is taking longer than usual"}
+        Email sign-in is taking longer than usual
       </p>
       <p className="text-muted-foreground">
-        {phone ? (
-          <>
-            Firebase has a daily SMS quota, and carrier delivery can stall. If
-            the code has not arrived within{" "}
-            <strong className="font-semibold text-foreground">
-              3–4 minutes
-            </strong>
-            , stop waiting on SMS and use{" "}
-            <strong className="font-semibold text-foreground">
-              Email &amp; password
-            </strong>
-            , <strong className="font-semibold text-foreground">Google</strong>{" "}
-            or <strong className="font-semibold text-foreground">GitHub</strong>{" "}
-            instead.
-          </>
-        ) : (
-          <>
-            Email sign-in or email delivery might be delayed right now. If this
-            does not complete, cancel this attempt and continue with{" "}
-            <strong className="font-semibold text-foreground">Google</strong> or{" "}
-            <strong className="font-semibold text-foreground">GitHub</strong>{" "}
-            instead.
-          </>
-        )}
+        Email sign-in or email delivery might be delayed right now. If this does
+        not complete, cancel this attempt and continue with{" "}
+        <strong className="font-semibold text-foreground">Google</strong> or{" "}
+        <strong className="font-semibold text-foreground">GitHub</strong>{" "}
+        instead.
       </p>
     </div>
   );
@@ -253,10 +219,9 @@ function GoogleMark() {
 /**
  * The Archive sign-in screen.
  *
- * Four account methods share one chooser:
+ * Three account methods share one chooser:
  *   • Google / GitHub — federated OAuth through Firebase.
  *   • Email/password — Firebase email/password sign-in and registration.
- *   • Phone (SMS)    — Firebase phone verification with an invisible reCAPTCHA.
  *
  * The Archive's existing email + PIN + Secret Word credential keeps its own
  * flow, and Guest access is still a throwaway `@guest_N` session. Every method
@@ -343,15 +308,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     password?: string;
   }>({});
 
-  // ── Phone (SMS) state ────────────────────────────────────────────────
-  const [phoneCountry, setPhoneCountry] = useState("+880");
-  const [phoneNumber, setPhoneNumber] = useState("");
-  const [smsStage, setSmsStage] = useState<"number" | "code">("number");
-  const [smsCode, setSmsCode] = useState("");
-  const [smsTarget, setSmsTarget] = useState("");
-  const recaptchaRef = useRef<HTMLDivElement | null>(null);
-
-  // The 30-second wait clock, shared by the email and SMS flows. It is stopped
+  // The 30-second wait clock for the sign-in flows. It is stopped
   // by every terminal outcome and never outlives the screen.
   const countdown = useAuthCountdown();
 
@@ -795,17 +752,13 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   /**
    * Move between methods, dropping every pending wait state with the step.
    *
-   * Cancelling an SMS challenge or a 30-second clock here is what keeps a
-   * switched-away method from leaving a timer or reCAPTCHA widget behind.
+   * Stopping the 30-second clock here keeps a switched-away method from leaving
+   * a timer behind.
    */
   const goToStep = (next: Step) => {
     countdown.stop();
-    resetPhoneSignIn();
     setError(null);
     setFieldErrors({});
-    setSmsStage("number");
-    setSmsCode("");
-    setSmsTarget("");
     setStep(next);
   };
 
@@ -852,23 +805,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     setFieldErrors({});
     goToStep("password");
   };
-
-  /** Open the Phone (SMS) step with a fresh challenge. */
-  const openPhoneStep = () => {
-    setSmsStage("number");
-    setSmsCode("");
-    setSmsTarget("");
-    goToStep("phone");
-  };
-
-  // The reCAPTCHA verifier belongs to this screen. Unmounting it (navigation,
-  // a completed session, a route change) destroys the widget and any pending
-  // challenge; every method switch also calls `resetPhoneSignIn()` directly.
-  useEffect(() => {
-    return () => {
-      resetPhoneSignIn();
-    };
-  }, []);
 
   /**
    * Firebase email/password sign-in or registration.
@@ -918,65 +854,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     } catch (err) {
       countdown.stop();
       setError(emailAuthErrorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  /** Send (or resend) the SMS code for the number in the form. */
-  const sendSmsCode = async () => {
-    if (busy) return;
-    const target = toE164(phoneCountry, phoneNumber);
-    if (!target) {
-      setError(
-        "Enter a valid phone number, including the country code (8–15 digits).",
-      );
-      return;
-    }
-    const container = recaptchaRef.current;
-    if (!container) {
-      setError(
-        "The verification widget is not ready yet. Wait a moment and try again.",
-      );
-      return;
-    }
-
-    setBusy("phone");
-    setError(null);
-    countdown.start();
-    try {
-      await startPhoneSignIn(target, container);
-      setSmsTarget(target);
-      setSmsCode("");
-      setSmsStage("code");
-    } catch (err) {
-      countdown.stop();
-      setError(phoneAuthErrorMessage(err));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  /** Submit the six-digit SMS code and exchange the verified user. */
-  const verifySmsCode = async () => {
-    if (busy) return;
-    const code = smsCode.replace(/\D/g, "");
-    if (code.length !== 6) {
-      setError("Enter the 6-digit code from the SMS.");
-      return;
-    }
-
-    setBusy("phone");
-    setError(null);
-    countdown.start();
-    try {
-      const user = await confirmPhoneCode(code);
-      countdown.stop();
-      resetPhoneSignIn();
-      await exchangeFirebaseUser(user);
-    } catch (err) {
-      countdown.stop();
-      setError(phoneAuthErrorMessage(err));
     } finally {
       setBusy(null);
     }
@@ -1107,16 +984,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     <Button
                       type="button"
                       variant="outline"
-                      className="w-full justify-center gap-2"
-                      disabled={busy !== null}
-                      onClick={openPhoneStep}
-                    >
-                      <Phone className="h-4 w-4" />
-                      Phone (SMS)
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
                       className="w-full justify-center gap-2 border-primary/40"
                       disabled={busy !== null}
                       onClick={() => {
@@ -1185,9 +1052,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
 
                   <p className="text-center text-xs text-muted-foreground">
                     Accounts sign in with Google, GitHub, email &amp; password,
-                    phone (SMS), a one-time code by e-mail, a passwordless magic
-                    link, or an email + PIN + Secret Word. Guests leave nothing
-                    behind.
+                    a one-time code by e-mail, a passwordless magic link, or an
+                    email + PIN + Secret Word. Guests leave nothing behind.
                   </p>
                 </div>
               )}
@@ -1253,16 +1119,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     >
                       <Mail className="h-4 w-4" />
                       Email &amp; Password
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="w-full justify-center gap-2"
-                      disabled={busy !== null}
-                      onClick={openPhoneStep}
-                    >
-                      <Phone className="h-4 w-4" />
-                      Phone (SMS)
                     </Button>
                     {/* Passwordless e-mail OTP. It is offered on both the Sign
                         In and Create Account screens; the panel copy follows
@@ -1641,16 +1497,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                         : "Waiting for email sign-in"
                     }
                   />
-                  {countdown.expired && <FallbackNote kind="email" />}
+                  {countdown.expired && <FallbackNote />}
 
                   <div className="grid gap-1.5 text-center text-xs">
-                    <button
-                      type="button"
-                      className="text-primary underline"
-                      onClick={openPhoneStep}
-                    >
-                      Use phone (SMS) instead
-                    </button>
                     <button
                       type="button"
                       className="text-muted-foreground underline hover:text-primary"
@@ -1667,211 +1516,6 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </button>
                   </div>
                 </form>
-              )}
-
-              {/* ── Phone (SMS) · Firebase phone verification ── */}
-              {step === "phone" && (
-                <div className="space-y-4">
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold">Continue with phone (SMS)</p>
-                    <p className="text-sm text-muted-foreground">
-                      We will text a 6-digit code. Pick the country code and
-                      enter the number — +880 is selected by default.
-                    </p>
-                  </div>
-
-                  {/* reCAPTCHA renders into this node. It never holds React
-                      children, so clearing it between attempts is safe. */}
-                  <div
-                    ref={recaptchaRef}
-                    id="archive-phone-recaptcha"
-                    aria-hidden="true"
-                  />
-
-                  {smsStage === "number" ? (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void sendSmsCode();
-                      }}
-                      className="space-y-3"
-                      noValidate
-                    >
-                      <div className="space-y-1.5">
-                        <label
-                          htmlFor="auth-phone-number"
-                          className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
-                        >
-                          phone number
-                        </label>
-                        <div className="flex gap-2">
-                          <select
-                            aria-label="Country code"
-                            value={phoneCountry}
-                            onChange={(event) => {
-                              setPhoneCountry(event.target.value);
-                              setError(null);
-                            }}
-                            disabled={busy !== null}
-                            className="h-9 w-[9.5rem] shrink-0 rounded-md border border-input bg-background px-2 font-mono text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
-                          >
-                            {PHONE_COUNTRIES.map((country) => (
-                              <option key={country.code} value={country.code}>
-                                {country.label}
-                              </option>
-                            ))}
-                          </select>
-                          <Input
-                            id="auth-phone-number"
-                            type="tel"
-                            inputMode="tel"
-                            autoComplete="tel-national"
-                            value={phoneNumber}
-                            onChange={(event) => {
-                              setPhoneNumber(event.target.value);
-                              setError(null);
-                            }}
-                            placeholder={
-                              PHONE_COUNTRIES.find(
-                                (country) => country.code === phoneCountry,
-                              )?.placeholder ?? "phone number"
-                            }
-                            className="min-w-0 flex-1 font-mono text-sm"
-                          />
-                        </div>
-                        <p className="text-[11px] leading-5 text-muted-foreground">
-                          A leading national 0 is dropped automatically. You can
-                          also paste a full number starting with +.
-                        </p>
-                      </div>
-
-                      <Button
-                        type="submit"
-                        className="w-full justify-center gap-2"
-                        disabled={busy !== null}
-                        aria-busy={busy === "phone" || undefined}
-                      >
-                        {busy === "phone" ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Phone className="h-4 w-4" />
-                        )}
-                        Send SMS code
-                      </Button>
-                    </form>
-                  ) : (
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void verifySmsCode();
-                      }}
-                      className="space-y-3"
-                      noValidate
-                    >
-                      <p className="text-xs leading-5 text-muted-foreground">
-                        Code sent to{" "}
-                        <span className="font-mono text-foreground">
-                          {smsTarget}
-                        </span>
-                        .
-                      </p>
-                      <div
-                        role="group"
-                        aria-label="SMS verification code"
-                        className="flex justify-center"
-                      >
-                        <InputOTP
-                          maxLength={6}
-                          value={smsCode}
-                          onChange={(value) =>
-                            setSmsCode(value.replace(/\D/g, ""))
-                          }
-                          disabled={busy !== null}
-                        >
-                          <InputOTPGroup>
-                            {[0, 1, 2, 3, 4, 5].map((index) => (
-                              <InputOTPSlot key={index} index={index} />
-                            ))}
-                          </InputOTPGroup>
-                        </InputOTP>
-                      </div>
-                      <Button
-                        type="submit"
-                        className="w-full justify-center gap-2"
-                        disabled={
-                          busy !== null ||
-                          smsCode.replace(/\D/g, "").length !== 6
-                        }
-                        aria-busy={busy === "phone" || undefined}
-                      >
-                        {busy === "phone" ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <KeyRound className="h-4 w-4" />
-                        )}
-                        Verify code
-                      </Button>
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <button
-                          type="button"
-                          className="text-muted-foreground underline hover:text-primary"
-                          onClick={() => {
-                            resetPhoneSignIn();
-                            countdown.stop();
-                            setError(null);
-                            setSmsCode("");
-                            setSmsTarget("");
-                            setSmsStage("number");
-                          }}
-                        >
-                          ← change number
-                        </button>
-                        <button
-                          type="button"
-                          className="text-primary underline disabled:opacity-50"
-                          disabled={busy !== null}
-                          onClick={() => void sendSmsCode()}
-                        >
-                          Resend code
-                        </button>
-                      </div>
-                    </form>
-                  )}
-
-                  <AuthCountdownBar
-                    secondsLeft={countdown.secondsLeft}
-                    label={
-                      smsStage === "code"
-                        ? "Waiting for the SMS code"
-                        : "Sending your SMS code"
-                    }
-                  />
-                  {countdown.expired && <FallbackNote kind="phone" />}
-
-                  <div className="grid gap-1.5 text-center text-xs">
-                    <button
-                      type="button"
-                      className="text-primary underline"
-                      onClick={() => openPasswordStep("signIn")}
-                    >
-                      Use email &amp; password instead
-                    </button>
-                    <button
-                      type="button"
-                      className="text-muted-foreground underline hover:text-primary"
-                      onClick={() => goToStep("provider")}
-                    >
-                      Use Google or GitHub instead
-                    </button>
-                    <button
-                      type="button"
-                      className="text-muted-foreground underline hover:text-primary"
-                      onClick={() => goToStep("landing")}
-                    >
-                      ← back to all options
-                    </button>
-                  </div>
-                </div>
               )}
 
               {/* ── Email sign-in · step 1 of 3: the address ── */}

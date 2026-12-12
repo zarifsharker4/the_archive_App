@@ -2,8 +2,18 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { api, internal } from "./_generated/api";
 import { httpAction, query } from "./_generated/server";
 import { isOwnerTag } from "./util";
-import { aiFailureMessage, keyCandidates } from "./aiKeys";
+import { aiFailureDiagnostic, keyCandidates } from "./aiKeys";
 import { keysForOption, modelsForOption } from "./aiHandlerConfig";
+import {
+  WIRE_PROVIDERS,
+  buildWireRequest,
+  extractWireDelta,
+  extractWireText,
+  resolveWireForPlan,
+  wireErrorReason,
+  wireModels,
+  type WireProvider,
+} from "./aiTransport";
 import type { HandlerOption } from "../lib/api-handler-meta";
 import {
   PROVIDERS,
@@ -62,6 +72,18 @@ const MAX_PROMPT_CHARS = 24000;
 /** Harrington is a builder: one prompt legitimately carries a whole project. */
 const MAX_HARRINGTON_PROMPT_CHARS = 120_000;
 const MAX_SYSTEM_CHARS = 8000;
+/** At most this many images ride one Harrington request. */
+/**
+ * Requested completion length for one reply.
+ *
+ * OpenRouter pre-authorises a request against the key's remaining credit and
+ * answers 402 when the *requested* length is unaffordable ("You requested up to
+ * 16384 tokens, but can only afford 1989"). Leaving `max_tokens` unset made a
+ * funded key look like "HTTP 402: insufficient credits"; an affordability 402
+ * now retries once with `RETRY_MAX_TOKENS`.
+ */
+const DEFAULT_MAX_TOKENS = 1600;
+const RETRY_MAX_TOKENS = 512;
 /** At most this many images ride one Harrington request. */
 const MAX_ATTACHMENTS = 4;
 /** A single image data URL may not exceed this many characters (~6 MB). */
@@ -304,6 +326,9 @@ export const streamAi = httpAction(async (ctx, request) => {
     key: string;
     source: "handler" | "deployment" | "master" | "personal";
     keyId?: string;
+    /** Explicit provider the owner assigned to this handler key. */
+    provider?: string;
+    label?: string;
   };
 
   interface AttemptPlan {
@@ -326,14 +351,16 @@ export const streamAi = httpAction(async (ctx, request) => {
   ): { keys: AttemptKey[]; models: string[] } => {
     const option = handlerOptionFor[p];
     if (!handlerConfig || !option) return { keys: [], models: [] };
-    return {
-      keys: keysForOption(option, handlerConfig[option]).map((entry) => ({
-        key: entry.key,
-        source: "handler" as const,
-        ...(entry.keyId ? { keyId: entry.keyId } : {}),
-      })),
-      models: modelsForOption(option, handlerConfig[option]),
-    };
+          return {
+        keys: keysForOption(option, handlerConfig[option]).map((entry) => ({
+          key: entry.key,
+          source: "handler" as const,
+          ...(entry.keyId ? { keyId: entry.keyId } : {}),
+          ...(entry.provider ? { provider: entry.provider } : {}),
+          ...(entry.label ? { label: entry.label } : {}),
+        })),
+        models: modelsForOption(option, handlerConfig[option]),
+      };
   };
 
   // One plan per transport in the chain (assistant first, its fallback after),
@@ -371,6 +398,8 @@ export const streamAi = httpAction(async (ctx, request) => {
         key: entry.key,
         source: "handler" as const,
         ...(entry.keyId ? { keyId: entry.keyId } : {}),
+        ...(entry.provider ? { provider: entry.provider } : {}),
+        ...(entry.label ? { label: entry.label } : {}),
       }),
     );
     if (systemKeys.length > 0) {
@@ -419,8 +448,27 @@ export const streamAi = httpAction(async (ctx, request) => {
       try {
         let upstream: Response | null = null;
         let lastStatus = 0;
+        let lastDetail = "";
+        let lastLabel =
+          provider === "harrington" || provider === "gemini"
+            ? "Google Gemini"
+            : "OpenRouter";
+        // The provider dialect that actually answered, so the stream is parsed
+        // with the right frame shape (Gemini, Anthropic or OpenAI-compatible).
+        let activeWire: WireProvider | null = null;
+        let usedModel = "";
         let attempts = 0;
-        let lastSource: AttemptKey["source"] = "deployment";
+        // The plan/key/model that actually answered. A dropped stream retries
+        // this exact combination as one buffered completion instead of making
+        // the writer start over (or read a dead-end error).
+        let activeSpec: {
+          url: string;
+          key: string;
+          model: string;
+          wire: WireProvider | null;
+        } | null = null;
+        let lastKeyLabel: string | undefined;
+        let lastOption: string | undefined;
 
         /**
          * Report one attempt back to the API Handler so its rotation state is
@@ -452,12 +500,105 @@ export const streamAi = httpAction(async (ctx, request) => {
             .catch(() => undefined);
         };
 
+        /** One buffered completion, used when a stream breaks mid-reply. */
+        const bufferedCompletion = async (spec: {
+          url: string;
+          key: string;
+          model: string;
+          wire: WireProvider | null;
+        }): Promise<{
+          ok: boolean;
+          text: string;
+          status: number;
+          detail: string;
+        }> => {
+          try {
+            const request = spec.wire
+              ? buildWireRequest({
+                  provider: spec.wire,
+                  key: spec.key,
+                  model: spec.model,
+                  system,
+                  prompt,
+                  images,
+                  stream: false,
+                  maxTokens: DEFAULT_MAX_TOKENS,
+                })
+              : {
+                  url: spec.url,
+                  headers: {
+                    Authorization: `Bearer ${spec.key}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    model: spec.model,
+                    stream: false,
+                    max_tokens: DEFAULT_MAX_TOKENS,
+                    messages: [
+                      { role: "system", content: system },
+                      { role: "user", content: userContent },
+                    ],
+                  }),
+                };
+            const response = await fetch(request.url, {
+              method: "POST",
+              headers: request.headers,
+              body: request.body,
+            });
+            if (!response.ok) {
+              const detail = await response
+                .text()
+                .catch(() => "")
+                .then((value) => value.slice(0, 600));
+              return {
+                ok: false,
+                text: "",
+                status: response.status,
+                detail: spec.wire
+                  ? wireErrorReason(spec.wire, detail)
+                  : detail.replace(/\s+/g, " ").slice(0, 140),
+              };
+            }
+            const data = (await response.json().catch(() => null)) as unknown;
+            if (!data) {
+              return {
+                ok: false,
+                text: "",
+                status: 502,
+                detail: "the provider returned a non-JSON reply",
+              };
+            }
+            const text = spec.wire
+              ? extractWireText(spec.wire, data)
+              : (((data as { choices?: { message?: { content?: string } }[] })
+                  .choices?.[0]?.message?.content ?? "") as string).trim();
+            if (!text) {
+              return {
+                ok: false,
+                text: "",
+                status: 502,
+                detail: "the provider returned an empty completion",
+              };
+            }
+            return { ok: true, text, status: 200, detail: "" };
+          } catch (error) {
+            return {
+              ok: false,
+              text: "",
+              status: 0,
+              detail: error instanceof Error ? error.message : "network error",
+            };
+          }
+        };
+
         /** One streaming attempt against one model with one key. */
         const sendAttempt = async (
           url: string,
           key: string,
           model: string,
           controller: AbortController,
+          wire: WireProvider | null,
+          maxTokens: number = DEFAULT_MAX_TOKENS,
         ): Promise<{
           ok: boolean;
           response: Response | null;
@@ -465,21 +606,41 @@ export const streamAi = httpAction(async (ctx, request) => {
           detail: string;
         }> => {
           try {
-            const response = await fetch(url, {
+            // A handler key with an explicit provider goes to that provider's
+            // real streaming endpoint, header and payload. Legacy keys keep the
+            // plan's OpenAI-compatible transport.
+            const request = wire
+              ? buildWireRequest({
+                  provider: wire,
+                  key,
+                  model,
+                  system,
+                  prompt,
+                  images,
+                  stream: true,
+                  maxTokens,
+                })
+              : {
+                  url,
+                  headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    model,
+                    stream: true,
+                    max_tokens: maxTokens,
+                    messages: [
+                      { role: "system", content: system },
+                      { role: "user", content: userContent },
+                    ],
+                  }),
+                };
+            const response = await fetch(request.url, {
               method: "POST",
               signal: controller.signal,
-              headers: {
-                Authorization: `Bearer ${key}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                model,
-                stream: true,
-                messages: [
-                  { role: "system", content: system },
-                  { role: "user", content: userContent },
-                ],
-              }),
+              headers: request.headers,
+              body: request.body,
             });
 
             if (response.ok && response.body) {
@@ -517,9 +678,18 @@ export const streamAi = httpAction(async (ctx, request) => {
         // rest are aborted so the owner is billed for one generation, not
         // several. All other options stay strictly sequential.
         keyLoop: for (const plan of usable) {
+          lastOption = plan.option ?? undefined;
           for (const candidate of plan.keys) {
+            if (candidate.label) lastKeyLabel = candidate.label;
+            const wire = resolveWireForPlan(
+              candidate.provider,
+              candidate.key,
+              plan.url,
+            );
+            const models = wire ? wireModels(wire, plan.models) : plan.models;
+            if (wire) lastLabel = WIRE_PROVIDERS[wire].label;
             if (plan.concurrent) {
-              const controllers = plan.models.map(() => new AbortController());
+              const controllers = models.map(() => new AbortController());
               const listeners = controllers.map((child) => {
                 const onAbort = () => child.abort();
                 abort.signal.addEventListener("abort", onAbort);
@@ -532,13 +702,14 @@ export const streamAi = httpAction(async (ctx, request) => {
                 response: Response;
                 model: string;
               } | null>((resolve) => {
-                plan.models.forEach((model, index) => {
+                models.forEach((model, index) => {
                   void (async () => {
                     const outcome = await sendAttempt(
                       plan.url,
                       candidate.key,
                       model,
                       controllers[index],
+                      wire,
                     );
                     attempts += 1;
                     if (decided) return;
@@ -551,7 +722,9 @@ export const streamAi = httpAction(async (ctx, request) => {
                       return;
                     }
                     lastStatus = outcome.status;
-                    lastSource = candidate.source;
+                    lastDetail = wire
+                      ? wireErrorReason(wire, outcome.detail)
+                      : outcome.detail.replace(/\s+/g, " ").slice(0, 140);
                     recordHandlerOutcome(
                       plan.option,
                       candidate.keyId,
@@ -561,7 +734,7 @@ export const streamAi = httpAction(async (ctx, request) => {
                       outcome.detail,
                     );
                     settled += 1;
-                    if (settled === plan.models.length) {
+                    if (settled === models.length) {
                       decided = true;
                       resolve(null);
                     }
@@ -575,6 +748,14 @@ export const streamAi = httpAction(async (ctx, request) => {
 
               if (winner) {
                 upstream = winner.response;
+                activeWire = wire;
+                usedModel = winner.model;
+                activeSpec = {
+                  url: plan.url,
+                  key: candidate.key,
+                  model: winner.model,
+                  wire,
+                };
                 recordHandlerOutcome(
                   plan.option,
                   candidate.keyId,
@@ -589,17 +770,43 @@ export const streamAi = httpAction(async (ctx, request) => {
               continue;
             }
 
-            for (const model of plan.models) {
+            for (const model of models) {
               attempts += 1;
-              const outcome = await sendAttempt(
+              let outcome = await sendAttempt(
                 plan.url,
                 candidate.key,
                 model,
                 abort,
+                wire,
               );
+              // The credential is healthy but the requested completion was too
+              // long for its credit: retry the same model with a smaller cap
+              // instead of reporting "insufficient credits" (HTTP 402).
+              if (
+                !outcome.ok &&
+                outcome.status === 402 &&
+                /afford|max_tokens|fewer tokens/i.test(outcome.detail)
+              ) {
+                outcome = await sendAttempt(
+                  plan.url,
+                  candidate.key,
+                  model,
+                  abort,
+                  wire,
+                  RETRY_MAX_TOKENS,
+                );
+              }
 
               if (outcome.ok && outcome.response) {
                 upstream = outcome.response;
+                activeWire = wire;
+                usedModel = model;
+                activeSpec = {
+                  url: plan.url,
+                  key: candidate.key,
+                  model,
+                  wire,
+                };
                 recordHandlerOutcome(
                   plan.option,
                   candidate.keyId,
@@ -612,7 +819,9 @@ export const streamAi = httpAction(async (ctx, request) => {
               }
 
               lastStatus = outcome.status;
-              lastSource = candidate.source;
+              lastDetail = wire
+                ? wireErrorReason(wire, outcome.detail)
+                : outcome.detail.replace(/\s+/g, " ").slice(0, 140);
               recordHandlerOutcome(
                 plan.option,
                 candidate.keyId,
@@ -627,15 +836,27 @@ export const streamAi = httpAction(async (ctx, request) => {
           }
         }
 
+        /** Log a failure for Master Controls. Never blocks the reply. */
+        const logFailure = async (
+          status: number,
+          reason: string,
+        ): Promise<void> => {
+          await ctx
+            .runMutation(internal.aiDiagnostics.record, {
+              provider: lastLabel,
+              status,
+              reason,
+              surface: "stream",
+              ...(lastKeyLabel ? { keyLabel: lastKeyLabel } : {}),
+              ...(lastOption ? { option: lastOption } : {}),
+            })
+            .catch(() => undefined);
+        };
+
         if (!upstream?.body) {
-          send({
-            error: aiFailureMessage(
-              lastStatus,
-              attempts,
-              config.models.length,
-              { personal: lastSource === "personal" },
-            ),
-          });
+          void attempts;
+          await logFailure(lastStatus, lastDetail);
+          send({ error: aiFailureDiagnostic(lastLabel, lastStatus, lastDetail) });
           return;
         }
 
@@ -644,52 +865,91 @@ export const streamAi = httpAction(async (ctx, request) => {
         let buffer = "";
         let text = "";
 
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
 
-          // SSE frames are newline-delimited; keep the trailing partial line
-          // in the buffer so a chunk split mid-line is not lost.
-          const lines = buffer.split("\n");
-          buffer = lines.pop() ?? "";
+            // SSE frames are newline-delimited; keep the trailing partial line
+            // in the buffer so a chunk split mid-line is not lost.
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
 
-          for (const raw of lines) {
-            const line = raw.trim();
-            if (!line.startsWith("data:")) continue;
-            const payload = line.slice(5).trim();
-            if (!payload || payload === "[DONE]") continue;
+            for (const raw of lines) {
+              const line = raw.trim();
+              if (!line.startsWith("data:")) continue;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === "[DONE]") continue;
 
-            let delta = "";
-            try {
-              const parsed = JSON.parse(payload) as {
+              type StreamFrame = {
                 choices?: {
                   delta?: { content?: string };
                   message?: { content?: string };
                 }[];
                 error?: { message?: string };
               };
-              if (parsed.error?.message) {
-                send({ error: parsed.error.message });
-                return;
+              let parsed: StreamFrame | null = null;
+              try {
+                parsed = JSON.parse(payload) as StreamFrame;
+              } catch {
+                // A keep-alive comment or a partial frame — skip it.
+                continue;
               }
-              delta =
-                parsed.choices?.[0]?.delta?.content ??
-                parsed.choices?.[0]?.message?.content ??
-                "";
-            } catch {
-              // A keep-alive comment or a partial frame — skip it.
-              continue;
-            }
+              if (!parsed) continue;
 
-            if (delta) {
-              text += delta;
-              send({ delta });
+              if (parsed.error?.message) {
+                // A terminal provider frame is a mid-stream failure: throw so
+                // the buffered retry below can still save the turn.
+                lastDetail = parsed.error.message.slice(0, 140);
+                throw new Error(parsed.error.message);
+              }
+
+              const delta = activeWire
+                ? extractWireDelta(activeWire, parsed)
+                : (parsed.choices?.[0]?.delta?.content ??
+                   parsed.choices?.[0]?.message?.content ??
+                   "");
+
+              if (delta) {
+                text += delta;
+                send({ delta });
+              }
             }
           }
-        }
 
-        send({ done: true, text });
+          void usedModel;
+          // Clean stream: no model-name footer is appended to the reply text.
+          send({ done: true, text });
+        } catch (streamError) {
+          // The stream dropped after the headers arrived (a proxy timeout, a
+          // terminated upstream, a terminal error frame). Retry the exact
+          // plan/key/model that answered as one buffered completion before the
+          // writer ever sees an error.
+          if (abort.signal.aborted) return;
+
+          const fallback = activeSpec
+            ? await bufferedCompletion(activeSpec)
+            : { ok: false, text: "", status: lastStatus, detail: lastDetail };
+
+          if (fallback.ok && fallback.text) {
+            // `reset` tells the client to replace any partial text with the
+            // recovered reply instead of appending to it.
+            send({ done: true, text: fallback.text, reset: true });
+            return;
+          }
+
+          const status = fallback.status || lastStatus;
+          const detail =
+            fallback.detail ||
+            lastDetail ||
+            (streamError instanceof Error
+              ? streamError.message
+              : "the stream ended early");
+          await logFailure(status, detail);
+          send({ error: aiFailureDiagnostic(lastLabel, status, detail) });
+          return;
+        }
       } catch (error) {
         if (!abort.signal.aborted) {
           send({

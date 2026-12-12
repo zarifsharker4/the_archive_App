@@ -81,9 +81,12 @@ const ReservePage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({
 const GhostInboxPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.GhostInboxPage })));
 const ArchiveStudioPage = lazy(() => import("./pages/ArchivePages.tsx").then((m) => ({ default: m.ArchiveStudioPage })));
 const CerebroStudio = lazy(() => import("./components/archive/CerebroStudio.tsx").then((m) => ({ default: m.CerebroStudio })));
-const VoiceNotebook = lazy(() =>
-  import("./components/archive/VoiceNotebook.tsx").then((m) => ({
-    default: m.VoiceNotebook,
+// Notebook — the free, everyone notebook on The Grid. It supersedes the
+// hidden Pro-only Voice Notebook (whose source and saved transcripts remain
+// intact; `/dashboard/tools/voice` redirects here).
+const Notebook = lazy(() =>
+  import("./components/archive/Notebook.tsx").then((m) => ({
+    default: m.Notebook,
   })),
 );
 const RadarDrop = lazy(() => import("./components/archive/RadarDrop.tsx").then((m) => ({ default: m.RadarDrop })));
@@ -105,6 +108,13 @@ const ThemesPage = lazy(() =>
 const MasterDashboardPage = lazy(() =>
   import("./components/archive/MasterDashboard.tsx").then((m) => ({
     default: m.MasterDashboard,
+  })),
+);
+// Vecna console — the Dungeon Master's Discord + media surface in The Grid.
+// The component and every backend function behind it re-check the owner tag.
+const VecnaConsolePage = lazy(() =>
+  import("./components/archive/VecnaConsole").then((m) => ({
+    default: m.VecnaConsole,
   })),
 );
 
@@ -135,6 +145,110 @@ const ForumsHubPage = lazy(() =>
 );
 const AIHubPage = lazy(() =>
   import("./components/archive/AIHub.tsx").then((m) => ({ default: m.AIHub })),
+);
+// Workspace — the fifth bottom-nav tab. Gathers the studios, Z Code and the
+// Notebook that were previously scattered across the rail and The Grid.
+const WorkspaceHubPage = lazy(() =>
+  import("./components/archive/WorkspaceHub.tsx").then((m) => ({
+    default: m.WorkspaceHub,
+  })),
+);
+// The Workspace Vault — PIN + WebAuthn fingerprint/face unlock.
+const LearnHubPage = lazy(() =>
+  import("./components/archive/LearnHub.tsx").then((m) => ({ default: m.LearnHub })),
+);
+
+const VaultPage = lazy(() =>
+  import("./components/archive/VaultPage.tsx").then((m) => ({ default: m.VaultPage })),
+);
+// D&D — the free tabletop board. No coins, no AI, and the public route (`/dnd`)
+// lets an invited friend join without an account.
+const DnDTablePage = lazy(() =>
+  import("./components/archive/DnDTable").then((m) => ({ default: m.DnDTable })),
+);
+// Upside Mirror — the shadow profile paired with the standard one.
+const UpsideMirrorPage = lazy(() =>
+  import("./components/archive/UpsideMirror").then((m) => ({ default: m.UpsideMirror })),
+);
+// Dedicated Dungeon Master sign-in (/dungeonmaster): Secret Daily PIN plus the
+// four-factor backdoor, both validated server-side before a session exists.
+const DungeonMasterPage = lazy(() =>
+  import("./pages/DungeonMaster.tsx").then((m) => ({ default: m.DungeonMasterPage })),
+);
+// Archive Coins hub — reached from its dedicated button in The Grid.
+const CoinsHubPage = lazy(() =>
+  import("./components/archive/CoinsPanel.tsx").then((m) => ({
+    default: m.CoinsPanel,
+  })),
+);
+// ── Hawkins cluster ────────────────────────────────────────────────────────
+// The book library, the encrypted dead-drop vault, the codename room and the
+// four Hawkins-side instruments. Each page owns its own data: books in Convex,
+// the vault and the security log on this device.
+const HawkinsArchivePage = lazy(() =>
+  import("./components/archive/HawkinsArchive.tsx").then((m) => ({
+    default: m.HawkinsArchive,
+  })),
+);
+// Hawkins Club — invite-only. No Grid tile exists for a non-member, and the
+// page itself shows only the invitation addressed to the signed-in account.
+const HawkinsClubPage = lazy(() =>
+  import("./components/archive/HawkinsClub.tsx").then((m) => ({
+    default: m.HawkinsClub,
+  })),
+);
+const RiftVaultPage = lazy(() =>
+  import("./components/archive/RiftVault.tsx").then((m) => ({
+    default: m.RiftVault,
+  })),
+);
+// Cerebro Transmitter replaced Hawkins Signal / Mind Flayer Signal. The route
+// path stays `/dashboard/signal` so old bookmarks and the Grid tile agree.
+const CerebroTransmitterPage = lazy(() =>
+  import("./components/archive/CerebroTransmitter.tsx").then((m) => ({
+    default: m.CerebroTransmitter,
+  })),
+);
+const VecnaClockPage = lazy(() =>
+  import("./components/archive/VecnasClock.tsx").then((m) => ({
+    default: m.VecnasClock,
+  })),
+);
+const BreachAlertsPage = lazy(() =>
+  import("./components/archive/BreachAlerts.tsx").then((m) => ({
+    default: m.BreachAlerts,
+  })),
+);
+const ArchiveChroniclesPage = lazy(() =>
+  import("./components/archive/ArchiveChronicles.tsx").then((m) => ({
+    default: m.ArchiveChronicles,
+  })),
+);
+// The free all-documents reader: books from Hawkins Archive, a dropped file or
+// a shared link all open here for reading, editing and signing on-device.
+const DocumentReaderPage = lazy(() =>
+  import("./components/archive/DocumentReader.tsx").then((m) => ({
+    default: m.DocumentReader,
+  })),
+);
+
+// Zcode terminal — the Pro/Ultra coding bay. The page carries the plan gate.
+const ZcodeTerminalPage = lazy(() =>
+  import("./components/archive/ZcodeTerminal.tsx").then((m) => ({
+    default: m.ZcodeTerminal,
+  })),
+);
+// Link-only invitation landing (`/invite/<token>`; `/?invite=<token>` is
+// forwarded here by `InviteQueryBridge`). No PIN is ever involved.
+const InviteRedeemPage = lazy(() =>
+  import("./components/archive/InviteRedeem.tsx").then((m) => ({
+    default: m.InviteRedeemPage,
+  })),
+);
+const InviteQueryBridge = lazy(() =>
+  import("./components/archive/InviteRedeem.tsx").then((m) => ({
+    default: m.InviteQueryBridge,
+  })),
 );
 // Harrington AI — the premium multimodal builder. The component itself is the
 // Pro gate (it renders the upgrade surface for a free/non-Pro session), and
@@ -604,6 +718,11 @@ createRoot(document.getElementById("root")!).render(
           {/* Guest sessions are session-bound: wipe on unload and on the next
               document load. */}
           <GuestSessionGuard />
+          {/* `?invite=<token>` → `/invite/<token>` so a shared link always
+              lands on the claim screen. */}
+          <Suspense fallback={null}>
+            <InviteQueryBridge />
+          </Suspense>
           <Suspense fallback={<RouteLoading />}>
             <Routes>
               <Route path="/" element={<AutoHome />} />
@@ -624,6 +743,9 @@ createRoot(document.getElementById("root")!).render(
                 path="/auth"
                 element={<AuthPage redirectAfterAuth="/dashboard" />}
               />
+              {/* Dedicated Dungeon Master sign-in — public by design: the PIN
+                  or the backdoor factors are checked server-side first. */}
+              <Route path="/dungeonmaster" element={<DungeonMasterPage />} />
               {/* Passwordless magic link: <APP_URL>/auth/magic?token=<TOKEN>. */}
               <Route
                 path="/auth/magic"
@@ -634,6 +756,11 @@ createRoot(document.getElementById("root")!).render(
               {/* web+archive:// deep links (see protocol_handlers). */}
               <Route path="/open" element={<PwaOpenPage />} />
               <Route path="/beyond-the-gate" element={<BeyondTheGatePage />} />
+              {/* D&D invite link — public on purpose: a friend joins the table
+                  with a guest name and no account. */}
+              <Route path="/dnd" element={<DnDTablePage publicJoin />} />
+              {/* Link-only invitation — opening it applies Pro/Ultra at once. */}
+              <Route path="/invite/:token" element={<InviteRedeemPage />} />
               <Route
                 path="/dashboard"
                 element={
@@ -673,14 +800,54 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="tools/studio" element={<ToolRoute toolKey="studio"><ArchiveStudioPage /></ToolRoute>} />
                 <Route path="tools/pdf" element={<Navigate to="/dashboard/tools/studio" replace />} />
                 <Route path="tools/cerebro" element={<ToolRoute toolKey="cerebro"><CerebroStudio /></ToolRoute>} />
-                {/* Voice Notebook — Pro-tier transcription in its own module.
-                    The component itself carries the server-backed Pro gate. */}
-                <Route path="tools/voice" element={<ToolRoute toolKey="voice"><VoiceNotebook /></ToolRoute>} />
+                {/* Notebook — free notes, voice dictation and AI cleanup. */}
+                <Route path="tools/notebook" element={<ToolRoute toolKey="notebook"><Notebook /></ToolRoute>} />
+                {/* The old Voice Notebook entry now lands on the Notebook;
+                    its Pro component and every saved transcript stay intact. */}
+                <Route path="tools/voice" element={<Navigate to="/dashboard/tools/notebook" replace />} />
                 <Route path="tools/harrington" element={<ToolRoute toolKey="harrington"><HarringtonAIPage /></ToolRoute>} />
+                <Route path="tools/zcode" element={<ZcodeTerminalPage />} />
                 <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />
                 <Route path="tools/shield" element={<ToolRoute toolKey="shield"><StegoShield /></ToolRoute>} />
                 <Route path="community" element={<CommunityPage />} />
                 <Route path="ai" element={<AIHubPage />} />
+                <Route path="workspace" element={<WorkspaceHubPage />} />
+                {/* Learn — Morse and chess with a coach, 20 coins/day. */}
+                <Route
+                  path="learn"
+                  element={
+                    <ToolRoute toolKey="learn">
+                      <LearnHubPage />
+                    </ToolRoute>
+                  }
+                />
+                {/* Vault — directly below the Workspace tools. */}
+                <Route path="vault" element={<ToolRoute toolKey="vault"><VaultPage /></ToolRoute>} />
+                <Route path="coins" element={<CoinsHubPage />} />
+                <Route path="hawkins" element={<HawkinsArchivePage />} />
+                {/* D&D — free for every account, signed in or guest. */}
+                <Route path="dnd" element={<DnDTablePage />} />
+                {/* Upside Mirror — shadow profile paired with the standard one. */}
+                <Route path="mirror" element={<UpsideMirrorPage />} />
+                <Route path="reader" element={<DocumentReaderPage />} />
+                <Route path="signal" element={<CerebroTransmitterPage />} />
+                {/* Chronicles is the Master Owner's own log. Every other
+                    account is sent back to The Grid instead of opening it. */}
+                <Route
+                  path="chronicles"
+                  element={
+                    <MasterOnly>
+                      <ArchiveChroniclesPage />
+                    </MasterOnly>
+                  }
+                />
+                <Route path="tools/rift" element={<RiftVaultPage />} />
+                <Route path="club" element={<HawkinsClubPage />} />
+                {/* Activity Radar was removed for every account. A stale
+                    bookmark lands back on The Grid instead of a 404. */}
+                <Route path="tools/mindflayer" element={<Navigate to="/dashboard" replace />} />
+                <Route path="tools/vecna-clock" element={<VecnaClockPage />} />
+                <Route path="tools/breach" element={<BreachAlertsPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />
                 <Route path="themes" element={<ThemesPage />} />
                 <Route
@@ -688,6 +855,17 @@ createRoot(document.getElementById("root")!).render(
                   element={
                     <MasterOnly>
                       <MasterDashboardPage />
+                    </MasterOnly>
+                  }
+                />
+                {/* Vecna — exclusive Dungeon Master console. The page renders
+                    its own sealed card for every other session, and the backend
+                    rejects the calls regardless. */}
+                <Route
+                  path="vecna"
+                  element={
+                    <MasterOnly>
+                      <VecnaConsolePage />
                     </MasterOnly>
                   }
                 />

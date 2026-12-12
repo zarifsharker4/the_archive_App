@@ -158,6 +158,30 @@ export function applyPlatformAttributes(snapshot: PlatformSnapshot): void {
 }
 
 /**
+ * Build-time ad fallbacks.
+ *
+ * `src/lib/adManager.ts` merges these into the saved Master Controls row with
+ * `mergeAdEnv`: a value saved in Master Controls always wins, and these only
+ * fill the fields the owner left blank. This is the only place the app reads
+ * `VITE_AD*` values, which keeps `adManager.ts` importable by the Convex
+ * backend (where `import.meta.env` does not exist).
+ */
+export function readAdEnv(): import("./adManager").AdEnv {
+  const env = import.meta.env as Record<string, string | undefined>;
+  return {
+    adsenseClient: env.VITE_ADSENSE_CLIENT_ID,
+    adsenseSlotBanner: env.VITE_ADSENSE_SLOT_BANNER,
+    adsenseSlotManifesto: env.VITE_ADSENSE_SLOT_MANIFESTO,
+    adsenseSlotVideoExport: env.VITE_ADSENSE_SLOT_VIDEO_EXPORT,
+    adsenseSlotFileVault: env.VITE_ADSENSE_SLOT_FILE_VAULT,
+    adsenseSlot: env.VITE_ADSENSE_SLOT,
+    admobBannerId: env.VITE_ADMOB_BANNER_ID,
+    admobInterstitialId: env.VITE_ADMOB_INTERSTITIAL_ID,
+    customScriptUrl: env.VITE_CUSTOM_AD_SCRIPT_URL,
+  };
+}
+
+/**
  * Stamps the attributes synchronously at module load (see `src/main.tsx`) so
  * the very first paint already has them, then keeps them current as the window
  * is resized, rotated or moved between displays. Returns an unsubscribe fn.

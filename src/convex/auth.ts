@@ -19,7 +19,8 @@ import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
 import { emailPinAuth } from "./emailPinAuth";
 import { firebaseAuth } from "./auth/firebaseAuth";
 import { masterHandoff } from "./auth/masterHandoff";
+import { dailyPinAuth } from "./auth/dailyPinAuth";
 
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: [firebaseAuth, emailPinAuth, masterHandoff, Anonymous],
+  providers: [firebaseAuth, emailPinAuth, masterHandoff, dailyPinAuth, Anonymous],
 });

@@ -48,7 +48,18 @@ export type ThemeName =
   | "skull-rock"
   | "dragons-tavern"
   | "elevens-bleed"
-  | "christmas-lights";
+  | "christmas-lights"
+  // ═══ Experience UIs (themes 31–40): one dedicated default per UI ═══
+  | "cloud-static"
+  | "velvet-reverie"
+  | "fluorescent-liminal"
+  | "threshold-tape"
+  | "obsidian-grimoire"
+  | "crimson-citadel"
+  | "sunlit-sanctum"
+  | "celestial-dew"
+  | "right-side-up"
+  | "upside-down-ui";
 
 /** Gallery filter buckets. Not an access tier — purely a way to scan 20 cards. */
 export type ThemeGroup = "light" | "dark" | "terminal";
@@ -334,6 +345,96 @@ export const THEMES: ThemeMeta[] = [
     label: "Christmas Lights",
     tagline: "Alphabet wall glow, bulb rainbow on wallpaper dark",
     swatch: ["#0a0d0e", "#ffe066", "#b1a6f5"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "cloud-static",
+    label: "Cloud Static",
+    tagline: "Pastel lavender and sky blue, drifting glass and soft static",
+    swatch: ["#f3f1ff", "#8f8bd6", "#bcd9f7"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "velvet-reverie",
+    label: "Velvet Reverie",
+    tagline: "Muted rose and periwinkle, velvety twilight calm",
+    swatch: ["#17111f", "#d79bb4", "#8f9ede"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "fluorescent-liminal",
+    label: "Fluorescent Liminal",
+    tagline: "Faded retro yellow, fluorescent cream, quiet panels",
+    swatch: ["#f6f1d9", "#8a7c3f", "#d9cf9c"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "threshold-tape",
+    label: "Threshold Tape",
+    tagline: "Weathered beige plaster, marker accents, archive panels",
+    swatch: ["#efe9dd", "#8a7355", "#c9b79a"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "obsidian-grimoire",
+    label: "Obsidian Grimoire",
+    tagline: "Obsidian pages, antique gold, arcane high contrast",
+    swatch: ["#0c0b10", "#c8a86a", "#211d27"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "crimson-citadel",
+    label: "Crimson Citadel",
+    tagline: "Iron black fortress walls, controlled crimson highlights",
+    swatch: ["#090607", "#c8323f", "#2b0f14"],
+    dark: true,
+    mono: false,
+    group: "dark",
+  },
+  {
+    id: "sunlit-sanctum",
+    label: "Sunlit Sanctum",
+    tagline: "Warm ivory, sunlit gold, airy sanctuary spacing",
+    swatch: ["#fdf8ee", "#a97b32", "#e8d9ba"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "celestial-dew",
+    label: "Celestial Dew",
+    tagline: "Soft mint and pale pearl, dewy luminous clarity",
+    swatch: ["#f2fbf7", "#3f9b82", "#cfece0"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "right-side-up",
+    label: "Right Side Up",
+    tagline: "Grounded neutral structure, clear everyday hierarchy",
+    swatch: ["#ffffff", "#2f3440", "#e6e8ec"],
+    dark: false,
+    mono: false,
+    group: "light",
+  },
+  {
+    id: "upside-down-ui",
+    label: "Upside Down",
+    tagline: "Inverted ash and deep crimson, atmospheric parallel glow",
+    swatch: ["#07090c", "#c2182c", "#7f9bb0"],
     dark: true,
     mono: false,
     group: "dark",

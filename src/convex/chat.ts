@@ -10,9 +10,17 @@ import {
   sanitizeKey,
   type Provider,
 } from "./aiProviders";
-import { aiFailureMessage, keyCandidates } from "./aiKeys";
+import { aiFailureDiagnostic, keyCandidates } from "./aiKeys";
 import { keysForOption } from "./aiHandlerConfig";
 import type { HandlerOption } from "../lib/api-handler-meta";
+import {
+  WIRE_PROVIDERS,
+  buildWireRequest,
+  extractWireText,
+  resolveWireForPlan,
+  wireErrorReason,
+  wireModels,
+} from "./aiTransport";
 
 /**
  * Server-side AI proxy — the buffered half of AI Studio.
@@ -56,6 +64,10 @@ import type { HandlerOption } from "../lib/api-handler-meta";
 
 const MAX_TEXT_CHARS = 4000;
 const MAX_ROLE_CHARS = 300;
+/** Requested completion length for one buffered reply. */
+const DEFAULT_MAX_TOKENS = 1600;
+/** Cap used when a provider says the requested length is unaffordable. */
+const RETRY_MAX_TOKENS = 512;
 
 /**
  * Fixed persona for Archive AI, enforced here on the server so the client's
@@ -133,17 +145,24 @@ async function resolvePlans(ctx: ActionCtx, provider: Provider) {
         option && handlerConfig
           ? keysForOption(option, handlerConfig[option]).map((entry) => ({
               key: entry.key,
+              ...(entry.keyId ? { keyId: entry.keyId } : {}),
+              ...(entry.provider ? { provider: entry.provider } : {}),
+              ...(entry.label ? { label: entry.label } : {}),
               source: "handler" as const,
             }))
           : [];
       const systemKeys = handlerConfig
         ? keysForOption("system", handlerConfig.system).map((entry) => ({
             key: entry.key,
+            ...(entry.keyId ? { keyId: entry.keyId } : {}),
+            ...(entry.provider ? { provider: entry.provider } : {}),
+            ...(entry.label ? { label: entry.label } : {}),
             source: "handler" as const,
           }))
         : [];
       const seen = new Set<string>();
       return {
+        provider: p,
         url: PROVIDERS[p].url,
         models: PROVIDERS[p].models,
         keys: [
@@ -158,7 +177,13 @@ async function resolvePlans(ctx: ActionCtx, provider: Provider) {
           if (seen.has(candidate.key)) return false;
           seen.add(candidate.key);
           return true;
-        }),
+        }) as {
+          key: string;
+          source: "personal" | "deployment" | "master" | "handler";
+          keyId?: string;
+          provider?: string;
+          label?: string;
+        }[],
       };
     })
     .filter((plan) => plan.keys.length > 0);
@@ -170,7 +195,10 @@ export const send = action({
     text: v.string(),
     role: v.string(),
   },
-  handler: async (ctx, { bot, text, role }) => {
+  handler: async (
+    ctx,
+    { bot, text, role },
+  ): Promise<{ text: string; model: string }> => {
     const userId = await getAuthUserId(ctx);
     if (!userId) {
       throw new ConvexError("Sign in to use the AI assistants.");
@@ -195,7 +223,6 @@ export const send = action({
     // fallback handles its absence.
     const config: { provider: Provider; label: string; system?: string } =
       BOTS[bot];
-    const provider = PROVIDERS[config.provider];
 
     const plans = await resolvePlans(ctx, config.provider);
     if (plans.length === 0) {
@@ -217,46 +244,120 @@ export const send = action({
     // refuse every model — that is the difference between a stale deployment key
     // and the Dungeon Master's saved one.
     let lastStatus = 0;
-    let attempts = 0;
-    let lastSource: "personal" | "deployment" | "master" | "handler" =
-      "deployment";
+    let lastDetail = "";
+    let lastLabel =
+      config.provider === "archive" || config.provider === "henderson"
+        ? "OpenRouter"
+        : "Google Gemini";
+    // Carried into the failure log so Master Controls can name the key that was
+    // refused, not just the provider.
+    let lastKeyLabel: string | undefined;
+    let lastOption: string | undefined;
     for (const plan of plans) {
+      lastOption = plan.provider;
       for (const candidate of plan.keys) {
-        for (const model of plan.models) {
-          attempts += 1;
+        if (candidate.label) lastKeyLabel = candidate.label;
+        // A key is routed to its own provider's real endpoint, auth header and
+        // payload — and only that provider's models. This is the fix for "the
+        // provider dismissed the request": a Google or Anthropic key is never
+        // POSTed to an OpenAI-shaped URL, even when it was pasted on
+        // auto-detect or came from a deployment secret.
+        const wire = resolveWireForPlan(candidate.provider, candidate.key, plan.url);
+        const models = wire ? wireModels(wire, plan.models) : plan.models;
+        if (wire) lastLabel = WIRE_PROVIDERS[wire].label;
+
+        for (const model of models) {
+          /**
+           * A completion cap is mandatory, not cosmetic.
+           *
+           * OpenRouter pre-authorises every request against the key's remaining
+           * credit and answers 402 when the *requested* completion length is
+           * unaffordable — "You requested up to 16384 tokens, but can only
+           * afford 1989". Without `max_tokens` the model default is used, so a
+           * valid key looked like "HTTP 402: insufficient credits". Stating a
+           * modest cap keeps a funded key serving replies, and an affordability
+           * 402 retries once with a smaller one instead of failing the turn.
+           */
+          const send = async (maxTokens: number): Promise<Response> => {
+            const request = wire
+              ? buildWireRequest({
+                  provider: wire,
+                  key: candidate.key,
+                  model,
+                  system,
+                  prompt,
+                  stream: false,
+                  maxTokens,
+                })
+              : {
+                  url: plan.url,
+                  headers: {
+                    Authorization: `Bearer ${candidate.key}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    model,
+                    max_tokens: maxTokens,
+                    messages: [
+                      { role: "system", content: system },
+                      { role: "user", content: prompt },
+                    ],
+                  }),
+                };
+            return await fetch(request.url, {
+              method: "POST",
+              headers: request.headers,
+              body: request.body,
+            });
+          };
+
           let response: Response;
           try {
-            response = await fetch(plan.url, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${candidate.key}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                model,
-                messages: [
-                  { role: "system", content: system },
-                  { role: "user", content: prompt },
-                ],
-              }),
-            });
+            response = await send(DEFAULT_MAX_TOKENS);
           } catch {
-            throw new ConvexError(
-              "Could not reach the AI provider. Check the connection and try again.",
-            );
+            lastStatus = 0;
+            lastDetail = "could not reach the provider";
+            continue;
           }
 
+          let detail = "";
           if (!response.ok) {
-            lastStatus = response.status;
-            lastSource = candidate.source;
             // Read the failure body once (which also releases the socket): Google
             // reports an invalid key as a 400 "API key not valid", and treating
             // that as a model problem burned one request per model before giving
             // up, while surfacing it as "HTTP 400" instead of "key rejected".
-            const detail = await response
+            detail = await response
               .text()
               .catch(() => "")
-              .then((text) => text.slice(0, 600));
+              .then((text) => text.slice(0, 1200));
+
+            // The key is fine; the requested completion was too long for its
+            // credit. Retry the same model once with a smaller cap.
+            if (
+              response.status === 402 &&
+              /afford|max_tokens|fewer tokens/i.test(detail)
+            ) {
+              try {
+                const retry = await send(RETRY_MAX_TOKENS);
+                if (retry.ok) {
+                  response = retry;
+                  detail = "";
+                } else {
+                  response = retry;
+                  detail = await retry
+                    .text()
+                    .catch(() => "")
+                    .then((text) => text.slice(0, 1200));
+                }
+              } catch {
+                /* keep the original 402 below */
+              }
+            }
+          }
+
+          if (!response.ok) {
+            lastStatus = response.status;
+            lastDetail = wireErrorReason(wire ?? "openrouter", detail);
             if (looksLikeKeyRejection(response.status, detail)) break;
             if (response.status === 402) break;
             continue;
@@ -264,31 +365,43 @@ export const send = action({
 
           // A 200 with a non-JSON body must not become an unhandled `SyntaxError`
           // (which the client only ever sees as "Server Error / Called by client").
-          let data: {
-            choices?: { message?: { content?: string } }[];
-            error?: { message?: string };
-          };
+          let data: unknown;
           try {
-            data = (await response.json()) as typeof data;
+            data = await response.json();
           } catch {
             lastStatus = response.status;
+            lastDetail = "the provider returned a non-JSON reply";
             continue;
           }
 
-          const reply = data.choices?.[0]?.message?.content?.trim();
-          if (reply) return { text: reply };
+          const reply = wire
+            ? extractWireText(wire, data)
+            : ((data as { choices?: { message?: { content?: string } }[] })
+                .choices?.[0]?.message?.content?.trim() ?? "");
+          // Clean reply: every AI message is delivered without a model-name
+          // footer appended to its text.
+          if (reply) return { text: reply, model };
 
-          // An empty completion with no error field: try the next model rather than
-          // failing the whole request.
-          if (data.error?.message) lastStatus = 502;
+          lastStatus = 502;
+          lastDetail = "the provider returned an empty completion";
         }
       }
     }
 
-    throw new ConvexError(
-      aiFailureMessage(lastStatus, attempts, provider.models.length, {
-        personal: lastSource === "personal",
-      }),
-    );
+    const diagnostic = aiFailureDiagnostic(lastLabel, lastStatus, lastDetail);
+    // Best-effort: a failed log write must never turn into a second error the
+    // caller has to read.
+    await ctx
+      .runMutation(internal.aiDiagnostics.record, {
+        provider: lastLabel,
+        status: lastStatus,
+        reason: lastDetail,
+        surface: "chat",
+        ...(lastKeyLabel ? { keyLabel: lastKeyLabel } : {}),
+        ...(lastOption ? { option: lastOption } : {}),
+      })
+      .catch(() => undefined);
+
+    throw new ConvexError(diagnostic);
   },
 });

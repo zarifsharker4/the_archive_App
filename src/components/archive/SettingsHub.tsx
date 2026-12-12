@@ -6,10 +6,12 @@ import {
   Crown,
   Link2,
   Monitor,
+  MoonStar,
   Music4,
   Palette,
   Plus,
   Repeat,
+  RotateCcw,
   Shield,
   Sparkles,
   Timer,
@@ -17,7 +19,7 @@ import {
   Type,
   Users,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { UpsideDownView } from "@/components/archive/UpsideDownView";
@@ -27,10 +29,22 @@ import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { VoiceNotebook } from "@/components/archive/VoiceNotebook";
 import { isModuleHidden } from "@/lib/module-visibility";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
+import { DeviceGuardPanel } from "@/components/archive/DeviceGuard";
+import { GhostSettingsEntry } from "@/components/archive/GhostPanel";
 import { SignInCredentials } from "@/components/archive/SignInCredentials";
+import { PlanPerksCard } from "@/components/archive/PlanPerks";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
-import { THEMES } from "@/lib/themes";
+import { THEMES, themeMeta } from "@/lib/themes";
+import {
+  EXPERIENCES,
+  getActiveExperience,
+  resetExperienceToDefault,
+  subscribeExperience,
+} from "@/lib/experiences";
+import { getExperienceAudio } from "@/lib/experience-audio";
+import { useTheme } from "@/lib/theme-provider";
+
 import { RoleBadge, SlotAvatar } from "./bits";
 import { cn } from "@/lib/utils";
 
@@ -262,6 +276,33 @@ export function SettingsHub() {
         </p>
       </header>
 
+      {/* Very top of Settings: the ordinary Nina Project shortcut, with the
+          Pro / Ultra-only ghost trigger tucked beneath it. Standard accounts
+          never see the trigger, so they cannot enter the stealth partition. */}
+      <GhostSettingsEntry me={me} />
+
+      {/* Upside Mirror — the shadow profile that sits beside the standard one. */}
+      <Link
+        to="/dashboard/mirror"
+        className="glass flex cursor-pointer items-center gap-3 rounded-2xl p-3.5 transition-colors hover:border-[var(--neon-2)]/50"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 text-[var(--neon-2)]">
+          <MoonStar className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Upside Mirror</span>
+          <span className="block truncate text-xs text-muted-foreground">
+            shadow profile · switch faces without touching records
+          </span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </Link>
+
+      {/* Reset to Default — only while one of the ten specialised UIs is
+          active. Restores that UI's dedicated theme and its default background
+          music in one tap. */}
+      <ResetToDefaultCard />
+
       {/* ── Settings hub — exactly four vertically stacked sections, in this
           order: Themes → Music → UI → Scaling Presets. Each button jumps to
           the matching section of the themes/music/UI/scaling module. ─────── */}
@@ -369,6 +410,10 @@ export function SettingsHub() {
         )}
       </section>
 
+      {/* Plan & Perks — Free / Pro / Ultra, today's ad budget and skips, the
+          Connect Card placeholder and the link-only invitation note. */}
+      <PlanPerksCard />
+
       {mode === "standard" ? (
         <AccountSwitcher currentId={me?.ownerId} currentTag={me?.tag} />
       ) : (
@@ -382,6 +427,10 @@ export function SettingsHub() {
           }}
         />
       )}
+
+      {/* Devices — the Demogorgon / Mind Flayer multi-device guard. Hidden for
+          Free and guest sessions; the component itself re-checks the tier. */}
+      <DeviceGuardPanel />
 
       {/* Section 5 — Saved Keys & Passwords */}
       <Vault />
@@ -401,6 +450,54 @@ export function SettingsHub() {
       {/* Section 3 — co-owner quarantine wipe (Master + Secondary Owners) */}
       <CoOwnerWipePanel />
     </div>
+  );
+}
+
+/**
+ * Contextual "Reset to Default" card.
+ *
+ * Rendered only when a specialised UI is active. It restores that UI's
+ * dedicated default theme (dropping any normal-theme override) and returns its
+ * background music to the default assignment.
+ */
+function ResetToDefaultCard() {
+  const { setTheme } = useTheme();
+  const active = useSyncExternalStore(
+    subscribeExperience,
+    getActiveExperience,
+    () => null,
+  );
+  const def = EXPERIENCES.find((experience) => experience.id === active);
+  if (!def) return null;
+  const meta = themeMeta(def.theme);
+
+  return (
+    <section className="glass rounded-2xl border-primary/40 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <RotateCcw className="size-4 text-primary" />
+        Reset to Default
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        <span className="font-semibold text-foreground">{def.name}</span> is the
+        active UI. Reset it to restore its dedicated theme (
+        <span className="font-mono text-[11px]">{meta.label}</span>) and its
+        default background music.
+      </p>
+      <button
+        type="button"
+        onClick={() => {
+          const restored = resetExperienceToDefault(def.id);
+          if (!restored) return;
+          setTheme(restored.theme);
+          void getExperienceAudio().revertToDefault(restored.id);
+          toast.success(`${restored.name} restored to its default theme`);
+        }}
+        className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+      >
+        <RotateCcw className="size-3.5" />
+        Reset {def.name} to default
+      </button>
+    </section>
   );
 }
 

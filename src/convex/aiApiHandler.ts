@@ -13,8 +13,9 @@ import { findOwnerUser, isOwnerTag } from "./util";
 import {
   apiHandlerConfigValidator,
   deploymentKeyReport,
+  firstKeyForProvider,
   isHandlerOption,
-  keysForOption,
+  openRouterKeysForOption,
   modelsForOption,
   normalizeConfig,
   handlerStatusValidator,
@@ -28,6 +29,7 @@ import {
   parseModelList,
   type ApiHandlerConfig,
   type HandlerEntryStatus,
+  type HandlerKeyEntry,
   type HandlerOption,
 } from "../lib/api-handler-meta";
 
@@ -111,14 +113,11 @@ async function syncLegacyKeys(
 ): Promise<void> {
   const owner = await findOwnerUser(ctx.db);
   if (!owner) return;
-  const systemKey = attemptableEntries(
-    config.system.keys,
-    config.system.activeKeyId,
-  )[0]?.value;
-  const harringtonKey = attemptableEntries(
-    config.harrington.keys,
-    config.harrington.activeKeyId,
-  )[0]?.value;
+  // Each legacy slot is provider-typed: mirroring a Gemini key into the
+  // OpenRouter slot is what produced "OpenRouter rejected this key" / HTTP 402
+  // even though the Google credential was perfectly valid.
+  const systemKey = firstKeyForProvider(config.system, "openrouter");
+  const harringtonKey = firstKeyForProvider(config.harrington, "google");
   await ctx.db.patch(owner._id, {
     openrouterApiKey: systemKey || undefined,
     harringtonApiKey: harringtonKey || undefined,
@@ -175,8 +174,8 @@ export const gameStatus = query({
   args: {},
   handler: async (ctx) => {
     const config = await loadConfig(ctx);
-    const ownKeys = keysForOption("game404", config.game404);
-    const systemKeys = keysForOption("system", config.system);
+    const ownKeys = openRouterKeysForOption("game404", config.game404);
+    const systemKeys = openRouterKeysForOption("system", config.system);
     const source: "handler" | "deployment" | "system" | "none" =
       ownKeys.length > 0
         ? "handler"
@@ -214,6 +213,8 @@ export const addKeys = mutation({
     option: optionArg,
     keys: v.array(v.string()),
     label: v.optional(v.string()),
+    /** Explicit provider for this batch; absent means auto-detect. */
+    provider: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await requireMasterOwner(ctx);
@@ -223,6 +224,16 @@ export const addKeys = mutation({
     if (incoming.length === 0) {
       throw new Error("No valid API key found in that input.");
     }
+    const provider = [
+      "auto",
+      "google",
+      "openai",
+      "anthropic",
+      "deepseek",
+      "openrouter",
+    ].includes(args.provider ?? "")
+      ? (args.provider as HandlerKeyEntry["provider"])
+      : undefined;
 
     const current = config[option];
     const existing = new Set(current.keys.map((entry) => entry.value));
@@ -233,6 +244,7 @@ export const addKeys = mutation({
         id: newId("key"),
         value,
         ...(args.label?.trim() ? { label: args.label.trim() } : {}),
+        ...(provider && provider !== "auto" ? { provider } : {}),
         status: "active" as HandlerEntryStatus,
         addedAt: now,
         uses: 0,
@@ -448,16 +460,36 @@ async function setKeyLifecycle(
   option: HandlerOption,
   id: string,
   status: HandlerEntryStatus,
-): Promise<{ success: true; status: HandlerEntryStatus }> {
+  /** Cooldown before a paused/revoked key auto-resumes. Omit for manual. */
+  minutes?: number,
+): Promise<{
+  success: true;
+  status: HandlerEntryStatus;
+  pausedUntil?: number | null;
+}> {
   const userId = await requireMasterOwner(ctx);
   const config = await loadConfig(ctx);
   const current = config[option];
   if (!current.keys.some((entry) => entry.id === id)) {
     throw new Error("That key is no longer assigned to this option.");
   }
+  const parked = status === "paused" || status === "revoked";
+  const pausedUntil =
+    parked && typeof minutes === "number" && minutes > 0
+      ? Date.now() + Math.min(minutes, 60 * 24 * 30) * 60_000
+      : null;
   const keys = current.keys.map((entry) =>
     entry.id === id
-      ? { ...entry, status, lastError: status === "active" ? undefined : entry.lastError }
+      ? {
+          ...entry,
+          status,
+          lastError: status === "active" ? undefined : entry.lastError,
+          ...(parked
+            ? pausedUntil
+              ? { pausedUntil }
+              : {}
+            : { pausedUntil: undefined }),
+        }
       : entry,
   );
   const activeKeyId =
@@ -473,15 +505,19 @@ async function setKeyLifecycle(
     updatedAt: Date.now(),
   };
   await saveConfig(ctx, config, userId);
-  return { success: true, status };
+  return { success: true, status, pausedUntil };
 }
 
-/** Pause one key: skipped by every AI engine until resumed. */
+/**
+ * Pause one key: skipped by every AI engine until resumed, or until the optional
+ * `minutes` cooldown elapses — at which point it is attemptable again on its own,
+ * with the record and its history fully intact. Nothing is deleted.
+ */
 export const pauseKey = mutation({
-  args: { option: optionArg, id: v.string() },
+  args: { option: optionArg, id: v.string(), minutes: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const option = assertOption(args.option);
-    return await setKeyLifecycle(ctx, option, args.id, "paused");
+    return await setKeyLifecycle(ctx, option, args.id, "paused", args.minutes);
   },
 });
 
@@ -494,12 +530,12 @@ export const resumeKey = mutation({
   },
 });
 
-/** Revoke a key permanently: kept for audit, never attempted again. */
+/** Revoke a key: kept for audit, never attempted until an optional cooldown ends. */
 export const revokeKey = mutation({
-  args: { option: optionArg, id: v.string() },
+  args: { option: optionArg, id: v.string(), minutes: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const option = assertOption(args.option);
-    return await setKeyLifecycle(ctx, option, args.id, "revoked");
+    return await setKeyLifecycle(ctx, option, args.id, "revoked", args.minutes);
   },
 });
 
@@ -575,11 +611,14 @@ export const markKeyResult = internalMutation({
     const statusForFailure = (
       existing: HandlerEntryStatus,
       httpStatus?: number,
+      isModel = false,
     ): HandlerEntryStatus => {
       if (args.ok) return "active";
-      if (httpStatus === 401 || httpStatus === 403 || httpStatus === 404) {
-        return "invalid";
-      }
+      // 404 is a retired/unknown MODEL, not a bad credential. Marking the key
+      // invalid here is why a valid Google key showed as invalid: one 404 on a
+      // renamed Gemini slug retired the whole credential.
+      if (httpStatus === 401 || httpStatus === 403) return "invalid";
+      if (httpStatus === 404) return isModel ? "invalid" : existing;
       if (httpStatus === 429) return "rate_limited";
       if (httpStatus === 402) return "exhausted";
       return existing;
@@ -603,7 +642,7 @@ export const markKeyResult = internalMutation({
       if (entry.id !== args.modelId) return entry;
       return {
         ...entry,
-        status: statusForFailure(entry.status, args.status),
+        status: statusForFailure(entry.status, args.status, true),
         lastUsedAt: now,
         lastError: args.ok ? undefined : args.error?.slice(0, 180),
         uses: entry.uses + (args.ok ? 1 : 0),

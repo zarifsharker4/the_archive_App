@@ -23,8 +23,8 @@ import { saveBlob } from "@/lib/zip";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { isThursday } from "@/lib/thursday";
-import { CATEGORIES } from "@/convex/forums";
-import type { ForumCategory } from "@/convex/forums";
+import { CATEGORIES } from "@/lib/forum-categories";
+import type { ForumCategory } from "@/lib/forum-categories";
 
 type ThreadSummary = {
   _id: Id<"forumThreads">;

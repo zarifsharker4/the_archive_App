@@ -1,0 +1,176 @@
+{
+  "id": "/",
+  "name": "The Archive",
+  "short_name": "The Archive",
+  "description": "Drops on pure OLED black. Compress, drop and tag your files with universal cloud storage, PIN-locked drops, ghost inbox and a global grid.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui",
+    "tabbed"
+  ],
+  "launch_handler": {
+    "client_mode": ["focus-existing", "auto"]
+  },
+  "orientation": "any",
+  "background_color": "#070203",
+  "theme_color": "#070203",
+  "lang": "en",
+  "dir": "ltr",
+  "categories": ["productivity", "social", "utilities", "music"],
+  "iarc_rating_id": "12+",
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "webapp",
+      "url": "https://thearchiveapp.vercel.app/manifest.webmanifest"
+    }
+  ],
+  "scope_extensions": [
+    { "origin": "https://thearchiveapp.vercel.app" }
+  ],
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/mobile.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "The Archive global grid on mobile"
+    },
+    {
+      "src": "/screenshots/desktop.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "The Archive global grid on desktop"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Drop",
+      "short_name": "Drop",
+      "description": "Compress, tag and drop a new file",
+      "url": "/dashboard?compose=1",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Nina Project",
+      "short_name": "Nina",
+      "url": "/dashboard/nina",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Themes, Music, UI & Scaling Presets",
+      "short_name": "Music",
+      "description": "Themes and the 25-track offline music vault",
+      "url": "/dashboard/themes?tab=music",
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "file_handlers": [
+    {
+      "action": "/dashboard",
+      "accept": {
+        "image/*": [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg"],
+        "video/*": [".mp4", ".webm", ".mov"],
+        "audio/*": [".mp3", ".wav", ".ogg", ".m4a", ".flac"],
+        "application/pdf": [".pdf"],
+        "application/zip": [".zip"],
+        "application/json": [".json"],
+        "text/plain": [".txt", ".md", ".csv", ".log"]
+      },
+      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }],
+      "launch_type": "single-client"
+    }
+  ],
+  "protocol_handlers": [
+    {
+      "protocol": "web+archive",
+      "url": "/open?target=%s"
+    }
+  ],
+  "share_target": {
+    "action": "/api/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "media",
+          "accept": [
+            "image/*",
+            "video/*",
+            "audio/*",
+            "text/*",
+            "application/pdf",
+            "application/zip",
+            "application/json",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".gif",
+            ".webp",
+            ".mp4",
+            ".webm",
+            ".mp3",
+            ".wav",
+            ".pdf",
+            ".zip"
+          ]
+        }
+      ]
+    }
+  },
+  "edge_side_panel": {
+    "preferred_width": 480
+  },
+  "note_taking": {
+    "new_note_url": "/dashboard?compose=1"
+  },
+  "widgets": [
+    {
+      "name": "The Archive",
+      "short_name": "The Archive",
+      "description": "Your drops, one tap away — open the grid or drop something new.",
+      "tag": "archive-drops",
+      "template": "archive-drops",
+      "ms_ac_template": "/widgets/archive-widget.json",
+      "data": "/widgets/archive-widget.data.json",
+      "type": "application/json",
+      "screenshots": [
+        {
+          "src": "/screenshots/widget.png",
+          "sizes": "600x400",
+          "type": "image/png",
+          "label": "The Archive widget"
+        }
+      ],
+      "icons": [
+        { "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" }
+      ],
+      "auth": false,
+      "update": 3600,
+      "multiple": true
+    }
+  ]
+}

@@ -9,7 +9,13 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { findOwnerUser, isOwnerTag } from "./util";
-import { normalizeConfig } from "./aiHandlerConfig";
+import { firstKeyForProvider, normalizeConfig } from "./aiHandlerConfig";
+import { resolveWireProvider } from "./aiTransport";
+
+/** The wire provider an entry will be sent to (explicit choice, else format). */
+function resolveProvider(entry: { provider?: string; value: string }) {
+  return resolveWireProvider(entry.provider, entry.value);
+}
 import {
   attemptableEntries,
   defaultHandlerConfig,
@@ -20,6 +26,10 @@ import {
   POOL_SEED_VERSION,
   PRELOADED_OPENROUTER_KEYS,
 } from "./openrouterPoolSeed";
+import {
+  GEMINI_POOL_SEED_VERSION,
+  PRELOADED_GEMINI_KEYS,
+} from "./geminiPoolSeed";
 
 /**
  * SYSTEM-WIDE OPENROUTER API KEY POOL.
@@ -52,6 +62,52 @@ async function readRow(ctx: DbCtx) {
     .first();
 }
 
+/**
+ * Both seed batches are versioned separately, so the stored row only needs the
+ * sum: bumping either file re-runs one merge that adds exactly the missing
+ * entries and nothing else.
+ */
+const EFFECTIVE_SEED_VERSION = POOL_SEED_VERSION + GEMINI_POOL_SEED_VERSION;
+
+/**
+ * The shipped Google / Gemini credentials, as handler entries.
+ *
+ * `provider: "google"` is explicit: an `AQ.`/`AIza…` key is detected as Google
+ * anyway, but pinning it here means no code path can ever POST it to an
+ * OpenAI-compatible endpoint.
+ */
+function geminiEntries(now: number) {
+  return PRELOADED_GEMINI_KEYS.map((value) => ({
+    id: newKeyId(),
+    value,
+    label: "preloaded gemini pool",
+    provider: "google" as const,
+    status: "active" as HandlerEntryStatus,
+    addedAt: now,
+    uses: 0,
+    failures: 0,
+  }));
+}
+
+/** Append the Gemini keys that are missing from one option (value-deduped). */
+function mergeGeminiKeys(
+  option: ApiHandlerConfig["system"],
+  now: number,
+): { option: ApiHandlerConfig["system"]; added: number } {
+  const present = new Set(option.keys.map((entry) => entry.value));
+  const added = geminiEntries(now).filter((entry) => !present.has(entry.value));
+  if (added.length === 0) return { option, added: 0 };
+  return {
+    option: {
+      ...option,
+      keys: [...option.keys, ...added],
+      activeKeyId: option.activeKeyId ?? added[0]?.id,
+      updatedAt: now,
+    },
+    added: added.length,
+  };
+}
+
 function newKeyId(): string {
   return `key_${Date.now().toString(36)}${Math.random()
     .toString(36)
@@ -71,10 +127,9 @@ async function mirrorLegacyKey(
 ): Promise<void> {
   const owner = await findOwnerUser(ctx.db);
   if (!owner) return;
-  const systemKey = attemptableEntries(
-    config.system.keys,
-    config.system.activeKeyId,
-  )[0]?.value;
+  // Only a real OpenRouter credential may land in the OpenRouter slot: a Google
+  // key mirrored here is sent to openrouter.ai by every OpenRouter-only module.
+  const systemKey = firstKeyForProvider(config.system, "openrouter");
   await ctx.db.patch(owner._id, { openrouterApiKey: systemKey || undefined });
 }
 
@@ -105,30 +160,39 @@ async function seedPoolInto(ctx: MutationCtx): Promise<{
       uses: 0,
       failures: 0,
     }));
+    const gemini = geminiEntries(now);
     config.system = {
       ...config.system,
-      keys,
+      keys: [...keys, ...gemini],
       activeKeyId: keys[0]?.id,
+      updatedAt: now,
+    };
+    // Harrington AI runs on Google Gemini, so the same batch seeds its own
+    // option too: the multimodal builder never waits for a manual key paste.
+    config.harrington = {
+      ...config.harrington,
+      keys: gemini,
+      activeKeyId: gemini[0]?.id,
       updatedAt: now,
     };
     await ctx.db.insert("aiApiHandler", {
       scope: SCOPE,
       options: config,
       updatedAt: now,
-      seedVersion: POOL_SEED_VERSION,
+      seedVersion: EFFECTIVE_SEED_VERSION,
     });
     await mirrorLegacyKey(ctx, config);
     return {
-      added: keys.length,
-      total: keys.length,
-      version: POOL_SEED_VERSION,
+      added: keys.length + gemini.length,
+      total: config.system.keys.length,
+      version: EFFECTIVE_SEED_VERSION,
       seededNow: true,
     };
   }
 
   const config = normalizeConfig(row.options);
   const storedVersion = row.seedVersion ?? 0;
-  if (storedVersion >= POOL_SEED_VERSION) {
+  if (storedVersion >= EFFECTIVE_SEED_VERSION) {
     return {
       added: 0,
       total: config.system.keys.length,
@@ -159,18 +223,26 @@ async function seedPoolInto(ctx: MutationCtx): Promise<{
     };
   }
 
+  // Gemini batch: merged into System-Wide AI (the universal fallback every
+  // assistant can borrow) and into Harrington's own option.
+  const systemGemini = mergeGeminiKeys(config.system, now);
+  const harringtonGemini = mergeGeminiKeys(config.harrington, now);
+  config.system = systemGemini.option;
+  config.harrington = harringtonGemini.option;
+
   await ctx.db.patch(row._id, {
     options: config,
     updatedAt: now,
-    seedVersion: POOL_SEED_VERSION,
+    seedVersion: EFFECTIVE_SEED_VERSION,
   });
   await mirrorLegacyKey(ctx, config);
 
+  const totalAdded = added.length + systemGemini.added + harringtonGemini.added;
   return {
-    added: added.length,
+    added: totalAdded,
     total: config.system.keys.length,
-    version: POOL_SEED_VERSION,
-    seededNow: added.length > 0,
+    version: EFFECTIVE_SEED_VERSION,
+    seededNow: totalAdded > 0,
   };
 }
 
@@ -228,7 +300,10 @@ export const poolSummary = query({
       ...counts,
       total: config.system.keys.length,
       seedVersion: row?.seedVersion ?? 0,
-      targetSeedVersion: POOL_SEED_VERSION,
+      targetSeedVersion: EFFECTIVE_SEED_VERSION,
+      geminiKeys: config.system.keys.filter(
+        (entry) => resolveProvider(entry) === "google",
+      ).length,
       seededKeys: PRELOADED_OPENROUTER_KEYS.length,
       updatedAt: row?.updatedAt ?? null,
     };
@@ -243,12 +318,25 @@ export const readKeyForProbeInternal = internalQuery({
     if (!row) return null;
     const config = normalizeConfig(row.options) as unknown as Record<
       string,
-      { keys: Array<{ id: string; value: string; label?: string }> }
+      {
+        keys: Array<{
+          id: string;
+          value: string;
+          label?: string;
+          provider?: string;
+        }>;
+      }
     >;
     const bucket = config[option];
     const entry = bucket?.keys.find((key) => key.id === id);
     if (!entry) return null;
-    return { value: entry.value, label: entry.label ?? null };
+    // The owner-assigned provider travels with the key so the health probe
+    // tests it against the provider it is actually routed to.
+    return {
+      value: entry.value,
+      label: entry.label ?? null,
+      provider: entry.provider ?? null,
+    };
   },
 });
 
@@ -289,8 +377,12 @@ export const recordProbe = internalMutation({
     let next: HandlerEntryStatus = entry.status;
     if (args.ok) {
       next = parked ? entry.status : "active";
-    } else if (args.status === 401 || args.status === 403 || args.status === 404) {
+    } else if (args.status === 401 || args.status === 403) {
       next = "invalid";
+    } else if (args.status === 404) {
+      // A 404 from a probe route is a routing/model detail, never proof that
+      // the credential itself is bad — keep the key usable.
+      next = entry.status;
     } else if (args.status === 429) {
       next = "rate_limited";
     } else if (args.status === 402) {

@@ -1,0 +1,82 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# The Archive — Capgo Live Updates (OTA web/UI bundles).
+#
+# Every push to `main` rebuilds the web bundle and uploads it to the Capgo
+# `production` channel. Installed Android/iOS binaries check that channel on
+# every cold start (`autoUpdate: "onLaunch"` in capacitor.config.ts) and swap
+# the downloaded bundle in behind the splash screen, so a UI change lands on
+# users' devices the next time they open the app — no store release, no
+# reinstall. Native code changes still require a fresh binary from
+# build-all-platforms.yml; only the web layer ships OTA.
+#
+# Setup: create the app in Capgo (appId `com.thearchive.app`), copy its API
+# key into the repository secret `CAPGO_API_KEY`. Without the secret this
+# workflow still builds and verifies the bundle but skips the upload, so a
+# fork or an unconfigured repo never fails on a missing key.
+#
+# YAML conventions match build-all-platforms.yml: strictly lowercase keys,
+# two-space indentation, third-party actions pinned to a major tag.
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: Capgo live updates
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# One upload per push: a burst of commits must not race the channel upload.
+concurrency:
+  group: capgo-live-updates
+  cancel-in-progress: true
+
+# CI only reads the repository; it never needs to write.
+permissions:
+  contents: read
+
+jobs:
+  publish-ota-bundle:
+    name: Publish OTA bundle to Capgo
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      # Read through the `env` context so the step condition below can skip
+      # the upload on repos where the secret has not been configured yet
+      # (the `secrets` context is not allowed inside `if:`).
+      CAPGO_API_KEY: ${{ secrets.CAPGO_API_KEY }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Build the offline web bundle
+        run: npm run build
+
+      # `--path` points the CLI at the Vite output (the appId is read from
+      # capacitor.config.ts). `--delta` uploads only the changed files, which
+      # is what keeps the `onLaunch` instant-apply swap fast enough to stay
+      # behind the splash screen.
+      - name: Upload the bundle to the production channel
+        if: env.CAPGO_API_KEY != ''
+        run: |
+          npx @capgo/cli@latest bundle upload \
+            --apikey "$CAPGO_API_KEY" \
+            --path ./dist \
+            --channel production \
+            --delta
+
+      - name: Skip notice when no Capgo key is configured
+        if: env.CAPGO_API_KEY == ''
+        run: |
+          echo "::notice::CAPGO_API_KEY secret is not set — built the bundle but skipped the Capgo upload."

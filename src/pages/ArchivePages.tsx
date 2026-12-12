@@ -1,7 +1,9 @@
 import { AppShell } from "@/components/archive/AppShell";
+import { InlineAdSlot } from "@/components/archive/AdSlots";
 import { BeyondTheGateButton } from "@/components/archive/BeyondTheGate";
 import { DropDialog } from "@/components/archive/DropDialog";
 import { GridHub } from "@/components/archive/GridHub";
+import { KnowMoreAboutUs } from "@/components/archive/KnowMoreAboutUs";
 import {
   DropGrid,
   TagChips,
@@ -10,6 +12,8 @@ import {
   type Post,
 } from "@/components/archive/DropGrid";
 import { ChatPanel } from "@/components/archive/ChatPanel";
+import { DeviceGuardGlobal } from "@/components/archive/DeviceGuard";
+import { FocusBarrierGuard } from "@/components/archive/FocusBarrierGuard";
 import { GhostInbox } from "@/components/archive/GhostInbox";
 import { ProfileView } from "@/components/archive/ProfileView";
 import { ReserveView } from "@/components/archive/ReserveView";
@@ -46,7 +50,15 @@ import { toast } from "sonner";
 
 // Authenticated The Archive shell (onboarding gate + composer + nav).
 export function AppDashboard() {
-  return <AppShell />;
+  // The focus barrier and the multi-device guard both live inside the router:
+  // the barrier watches every navigation, the guard heartbeats this device.
+  return (
+    <>
+      <FocusBarrierGuard />
+      <DeviceGuardGlobal />
+      <AppShell />
+    </>
+  );
 }
 
 // ── The Grid (the module launcher) ─────────────────────────────────────────
@@ -59,6 +71,16 @@ export function GridPage() {
     <div className="px-4 pt-6 sm:px-6">
       <GridHub />
       <BeyondTheGateButton className="mx-auto mt-3 w-full max-w-5xl" />
+      {/* Directly under Beyond the Gate: the three creator cards (and their
+          portfolios) that make up Know More About Us. */}
+      <KnowMoreAboutUs className="mx-auto mt-4 w-full max-w-5xl" />
+      {/* Static inline ad slot under the brand manifesto. The container always
+          exists so the layout geometry is identical for exempt accounts, which
+          render nothing inside it. */}
+      <InlineAdSlot
+        slot="manifesto_inline"
+        className="mx-auto mt-3 w-full max-w-5xl"
+      />
     </div>
   );
 }

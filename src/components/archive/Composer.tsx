@@ -87,9 +87,12 @@ export default function Composer({
 }) {
   const dmMode = Boolean(dmTag) || Boolean(dmGroupId);
   const createDrop = useMutation(api.posts.createDrop);
+  const createTextPost = useMutation(api.posts.createTextPost);
   const sendMessage = useMutation(api.messages.sendMessage);
   const generateUploadUrl = useMutation(api.files.generateUploadUrl);
 
+  const [mode, setMode] = useState<"media" | "text">("media");
+  const [textBody, setTextBody] = useState("");
   const [queue, setQueue] = useState<Prepared[]>([]);
   const [caption, setCaption] = useState("");
   const [pinOn, setPinOn] = useState(false);
@@ -109,6 +112,8 @@ export default function Composer({
   );
   if (open && nonce !== sessionNonce) {
     setSessionNonce(nonce);
+    setMode("media");
+    setTextBody("");
     setQueue([]);
     setCaption(initialCaption ?? "");
     setPinOn(false);
@@ -183,11 +188,33 @@ export default function Composer({
   // into a small .txt drop so it is stored and downloadable exactly like any
   // other file — no schema change, and the Feed stays one posting surface.
   const noteOnly = !dmMode && ready.length === 0 && caption.trim().length > 0;
-  const canPublish =
-    (ready.length > 0 || noteOnly) && !busy && !publishing && pinValid;
+  const textMode = !dmMode && mode === "text";
+  const canPublish = textMode
+    ? textBody.trim().length > 0 && !publishing
+    : (ready.length > 0 || noteOnly) && !busy && !publishing && pinValid;
 
   async function publish() {
     if (!canPublish) return;
+    if (textMode) {
+      setPublishing(true);
+      try {
+        await createTextPost({
+          text: textBody.trim(),
+          caption: caption.trim() || undefined,
+          reserved: reserve,
+          tags: parseTags(tagsInput),
+        });
+        toast.success(reserve ? "Shielded in your Personal Reserve" : "Text post published to The Feed");
+        onClose();
+      } catch (err) {
+        toast.error("Post failed", {
+          description: convexErrorMessage(err, "Try again"),
+        });
+      } finally {
+        setPublishing(false);
+      }
+      return;
+    }
     if (ready.length === 0 && !noteOnly) return;
     setPublishing(true);
     try {
@@ -338,7 +365,44 @@ export default function Composer({
           </DialogDescription>
         </DialogHeader>
 
+        {/* Media or pure text */}
+        {!dmMode && (
+          <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/40 p-0.5">
+            {([["media", "Media"], ["text", "Text post"]] as const).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setMode(value)}
+                aria-pressed={mode === value}
+                className={cn(
+                  "flex-1 cursor-pointer rounded-md px-3 py-1.5 font-mono text-[11px] uppercase tracking-wide transition-colors",
+                  mode === value
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Dropzone */}
+        {textMode ? (
+          <div>
+            <Textarea
+              value={textBody}
+              onChange={(e) => setTextBody(e.target.value.slice(0, 4000))}
+              placeholder="Say something to The Feed…"
+              aria-label="Text post body"
+              className="min-h-40 resize-y bg-muted/40"
+              maxLength={4000}
+            />
+            <p className="mt-1 text-right font-mono text-[10px] text-muted-foreground">
+              {textBody.length}/4000
+            </p>
+          </div>
+        ) : (
         <div
           role="button"
           tabIndex={0}
@@ -379,9 +443,10 @@ export default function Composer({
             }}
           />
         </div>
+        )}
 
         {/* Attachment queue */}
-        {queue.length > 0 && (
+        {!textMode && queue.length > 0 && (
           <div className="space-y-2">
             {queue.map((item) => {
               const Icon = kindIconOf(item.file.type, item.file.name);
@@ -444,7 +509,7 @@ export default function Composer({
         )}
 
         {/* Caption / message */}
-        <Textarea
+        {!textMode && <Textarea
           value={caption}
           onChange={(e) => setCaption(e.target.value)}
           placeholder={
@@ -454,7 +519,7 @@ export default function Composer({
           }
           className="min-h-16 resize-none bg-muted/40"
           maxLength={1000}
-        />
+        />}
 
         {/* PIN lock */}
         <div className="rounded-xl border border-border bg-muted/30 p-3">
@@ -554,9 +619,11 @@ export default function Composer({
           ) : (
             <>
               <Sparkles className="size-4" />
-              {noteOnly
-                ? "Publish note"
-                : `Publish ${ready.length > 1 ? `${ready.length} drops` : "drop"}`}
+              {textMode
+                ? "Publish text post"
+                : noteOnly
+                  ? "Publish note"
+                  : `Publish ${ready.length > 1 ? `${ready.length} drops` : "drop"}`}
             </>
           )}
         </Button>

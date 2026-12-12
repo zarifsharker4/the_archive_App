@@ -2,6 +2,7 @@ import {
   Archive,
   ArrowUpRight,
   Code2,
+  Copy,
   Crown,
   Eye,
   Github,
@@ -13,9 +14,15 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
+import { useQuery } from "convex/react";
+import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
 import { Archive_ai, Henderson } from "./Chatbots";
 import { useAuth } from "@/hooks/use-auth";
 import { entitlementOf } from "@/lib/entitlements";
+import { useCoins } from "@/hooks/use-coins";
+import { TIER_LABEL, aiPriceFor } from "@/lib/economy";
+import { isGuestUser } from "@/lib/guest-session";
 import { cn } from "@/lib/utils";
 
 /**
@@ -74,6 +81,19 @@ const HARRINGTON_CAPABILITIES = [
 
 export function AIHub({ initial }: { initial?: AiBotId }) {
   const [active, setActive] = useState<AiBotId>(initial ?? "henderson");
+  // Server-resolved access: Free accounts get the locked hub with Henderson AI
+  // (always unlimited) and an upgrade path; Pro/Ultra and the Dungeon Master /
+  // Co-Owner open the full hub. The backend enforces the same rule, so this is
+  // presentation, not the security boundary.
+  const planStatus = useQuery(api.monetization.planStatus);
+  const hubLocked = planStatus ? !planStatus.aiHubUnlocked : false;
+  const { tier, balance } = useCoins();
+  const { user } = useAuth();
+  // Henderson AI is free for guest sessions; Standard / Pro / Ultra keep the
+  // tier prices in `AI_DAILY_PRICE`.
+  const guest = isGuestUser(user);
+  const priceFor = (id: AiBotId) =>
+    aiPriceFor(id === "archive" ? "archive" : "henderson", tier, guest);
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-8 pt-4">
@@ -82,9 +102,33 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
         <p className="font-mono text-xs text-muted-foreground">
           Harrington · Henderson · Archive — one console
         </p>
+        <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-1 font-mono text-[10px] text-muted-foreground">
+          {TIER_LABEL[tier]} · {Number.isFinite(balance) ? `${balance} coins` : "∞ coins (unlimited)"} · daily unlimited use
+        </p>
       </header>
 
+      {hubLocked && (
+        <section className="rounded-2xl border border-border bg-card/50 p-3">
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <Lock className="size-4 text-muted-foreground" />
+            AI Hub is locked on {planStatus?.label ?? "Free"}
+          </p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            Henderson AI stays unlimited on every tier and is open below.
+            Harrington AI, Cerebro Studio and the Zcode terminal are part of
+            Pro and Ultra — 25 ads/day, 20 or 35 instant skips.
+          </p>
+          <Link
+            to="/dashboard/settings"
+            className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-primary/60 bg-primary/10 px-3 py-2 text-xs font-bold text-primary"
+          >
+            <Crown className="size-3.5" /> See plans &amp; perks
+          </Link>
+        </section>
+      )}
+
       {/* The three top controls — compact, equal, one row on every screen. */}
+      {!hubLocked && (
       <div
         role="tablist"
         aria-label="AI Hub assistants"
@@ -112,12 +156,22 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
               <span className="text-[11px] font-semibold leading-none sm:text-xs">
                 {pillar.label}
               </span>
+              <span className="font-mono text-[10px] text-muted-foreground/80">
+                {priceFor(pillar.id) === 0
+                  ? "free for your tier"
+                  : `${priceFor(pillar.id)} coins / day · ${TIER_LABEL[tier]}`}
+              </span>
             </button>
           );
         })}
       </div>
+      )}
 
-      {active === "harrington" ? (
+      {hubLocked ? (
+        <div className="h-[62dvh] min-h-80">
+          <Henderson key="henderson-free" />
+        </div>
+      ) : active === "harrington" ? (
         <HarringtonPanel />
       ) : (
         /* The active assistant. `key` remounts so each bot keeps its own thread. */
@@ -198,6 +252,8 @@ function HarringtonPanel() {
         })}
       </div>
 
+      {isPro && <HarringtonConfigCode />}
+
       {isLoading ? (
         <p className="font-mono text-[11px] text-muted-foreground">
           Checking your Pro entitlement…
@@ -237,5 +293,68 @@ function HarringtonPanel() {
         </div>
       )}
     </section>
+  );
+}
+
+
+/**
+ * "Get Config Code" — Pro and Ultra only.
+ *
+ * Z Code already attaches Harrington automatically for a Pro/Ultra session;
+ * this descriptor can be pasted into the terminal's prompt box to carry the
+ * same assistant context across surfaces. It contains no key and no secret —
+ * only the surface, tier and attachment the terminal resolves server-side.
+ */
+function HarringtonConfigCode() {
+  const { user } = useAuth();
+  const planStatus = useQuery(api.monetization.planStatus);
+  const [copied, setCopied] = useState(false);
+
+  const code = JSON.stringify(
+    {
+      app: "the-archive",
+      surface: "harrington",
+      tier: planStatus?.plan ?? "pro",
+      attach: "zcode-terminal",
+      account: user?.tag ?? null,
+    },
+    null,
+    2,
+  );
+
+  return (
+    <div className="rounded-lg border border-primary/30 bg-primary/5 p-2.5">
+      <p className="flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-primary">
+        <Terminal className="size-3" /> Harrington config code
+      </p>
+      <pre className="mt-1.5 overflow-x-auto rounded-md border border-border bg-background/70 p-2 font-mono text-[10px] leading-4 text-muted-foreground">
+        {code}
+      </pre>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(code);
+              setCopied(true);
+              toast.success("Config code copied — paste it into Z Code");
+              window.setTimeout(() => setCopied(false), 2000);
+            } catch {
+              toast.error("Clipboard unavailable — select the code and copy it.");
+            }
+          }}
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-primary/50 bg-primary/10 px-2 py-1 font-mono text-[10px] font-semibold text-primary"
+        >
+          <Copy className="size-3" />
+          {copied ? "Copied" : "Get config code"}
+        </button>
+        <Link
+          to="/dashboard/tools/zcode"
+          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground hover:text-primary"
+        >
+          Open Z Code <ArrowUpRight className="size-3" />
+        </Link>
+      </div>
+    </div>
   );
 }

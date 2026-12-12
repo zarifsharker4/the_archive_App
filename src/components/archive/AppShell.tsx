@@ -16,6 +16,7 @@ import {
   Droplets,
   Fingerprint,
   Flame,
+  FolderLock,
   Ghost,
   Grid3X3,
   HardDrive,
@@ -23,7 +24,7 @@ import {
   Lock,
   Menu,
   MessageSquare,
-  Mic,
+  NotebookPen,
   Palette,
   PanelLeft,
   Plus,
@@ -50,15 +51,18 @@ import {
 } from "@/components/ui/drawer";
 import { useEffect, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
+import { FloatingAdBanner } from "@/components/archive/AdSlots";
 import { ChatPanel } from "./ChatPanel";
 import { AmbientMuteButton } from "./AudioControls";
-import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
-import { AccountDrawer } from "./AccountDrawer";
+import { AccountsHub } from "./AccountsHub";
 import { MusicDock } from "./MusicDock";
-import { VecnaWidget } from "./VecnaWidget";
 import { AppLogo } from "@/components/AppLogo";
+import { HeaderBrand } from "./HeaderBrand";
+import { NotificationsBell } from "./NotificationsBell";
+import { RouteTransition } from "./RouteTransition";
+import { CallProvider } from "./CallPanel";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
 // Modules listed in `src/lib/module-visibility.ts` are filtered out of every
@@ -70,7 +74,9 @@ const NAV = (
     // The Feed is its own view (posts, notes and uploads), so it gets a primary
     // entry in the rail and the mobile drawer instead of being buried in a tile.
     { to: "/dashboard/feed", label: "Feed", icon: Droplets, end: true, moduleKey: "feed" },
-    { to: "/dashboard/messages", label: "Cerebro", icon: MessageSquare, end: true, moduleKey: "dms" },
+    // Distinct from Cerebro Studio below: two rail entries both titled
+    // "Cerebro" made the navigation ambiguous.
+    { to: "/dashboard/messages", label: "Messages", icon: MessageSquare, end: true, moduleKey: "dms" },
     { to: "/dashboard/ai", label: "AI Studio", icon: Bot, end: true, moduleKey: "ai" },
     { to: "/dashboard/nina", label: "Nina Project", icon: Ghost, end: true, moduleKey: "nina" },
     { to: "/dashboard/forums", label: "Forums", icon: Shield, end: true, moduleKey: "forums" },
@@ -80,6 +86,9 @@ const NAV = (
     { to: "/dashboard/tools/studio", label: "Archive Studio", icon: Wand2, end: true, moduleKey: "studio" },
     { to: "/dashboard/tools/radar", label: "Radar", icon: Radar, end: true, moduleKey: "radar" },
     { to: "/dashboard/tools/shield", label: "Shield", icon: Fingerprint, end: true, moduleKey: "shield" },
+    // Workspace — the making tools — and the Vault directly below it.
+    { to: "/dashboard/workspace", label: "Workspace", icon: Wand2, end: true, moduleKey: "workspace" },
+    { to: "/dashboard/vault", label: "Vault", icon: FolderLock, end: true, moduleKey: "vault" },
     {
       to: "/dashboard/themes",
       label: "Themes, Music, UI & Scaling Presets",
@@ -103,7 +112,7 @@ const NAV = (
 const MODULE_NAV = (
   [
     { to: "/dashboard/users", label: "User Directory", icon: Users, ownerOnly: false, moduleKey: "users" },
-    { to: "/dashboard/tools/voice", label: "Voice Notebook", icon: Mic, ownerOnly: false, moduleKey: "voice" },
+    { to: "/dashboard/tools/notebook", label: "Notebook", icon: NotebookPen, ownerOnly: false, moduleKey: "notebook" },
     { to: "/dashboard/modules/logs", label: "System Logs", icon: HardDrive, ownerOnly: false, moduleKey: "logs" },
     { to: "/dashboard/modules/pin", label: "Security PIN Hub", icon: Lock, ownerOnly: false, moduleKey: "pin" },
     { to: "/dashboard/modules/analytics", label: "Analytics", icon: BarChart3, ownerOnly: false, moduleKey: "analytics" },
@@ -194,10 +203,6 @@ function Shell() {
     }
   }, [openComposer]);
 
-  // Server-driven: false for every non-owner and while "Turn On Vecna" is off.
-  const vecnaSettings = useQuery(api.vecna.getSettings);
-  const vecnaOn = Boolean(vecnaSettings?.enabled);
-
   const profileTo = user?.tag ? `/dashboard/u/${encodeURIComponent(user.tag)}` : "/dashboard";
   const chatMatch = location.pathname.match(/^\/dashboard\/messages\/(.+)$/);
   const chatTag = chatMatch ? decodeURIComponent(chatMatch[1]) : null;
@@ -215,18 +220,24 @@ function Shell() {
   // bed (see RealmProvider). The interactive-FX listener stays global.
   useEffect(() => {
     const unbindFx = getFxEngine().bindGlobal();
-    return () => {
-      unbindFx();
-      getFxEngine().destroy();
-      getAmbientEngine().destroy();
-    };
+    // Unbind only. The FX and ambient engines are process-wide singletons and
+    // their `destroy()` used to run here, on every unmount of the shell. That
+    // teardown notifies the audio subscribers while React is unmounting the
+    // same tree, which re-entered the render loop and threw "Maximum update
+    // depth exceeded" (React error #185) right after the dashboard mounted.
+    // A page teardown needs no engine reset: the document itself is going away.
+    return () => unbindFx();
   }, []);
 
   // Ghost / Decoy Mode has been removed entirely — the Privacy Shield (Panic
   // Lock 2.0) now covers duress scenarios by replacing the screen with the
   // fake developer view from Settings, and no decoy dashboard survives.
   return (
+    <CallProvider>
     <div className="min-h-dvh bg-background text-foreground">
+      {/* Floating / overlay ad banner — zero permanent layout space, hidden
+          entirely for Dungeon Master and Co-Owner accounts (server-exempt). */}
+      <FloatingAdBanner />
       {/* ── Desktop: top menu bar + multi-column workspace ──────────────── */}
       <div className="flex h-dvh max-lg:hidden flex-col">
         <DesktopMenubar
@@ -236,13 +247,54 @@ function Shell() {
           onToggleChat={toggleChat}
           actions={
             <>
-              {/* Vecna sits in the header gap beside the project controls. It
-                  renders nothing at all for a non-owner or while "Turn On
-                  Vecna" is off, so the bar is unchanged in a normal view. */}
-              <VecnaWidget compact />
+              {/* Cerebro (normal 1:1 chat / DMs) and the Nina Project sit in
+                  the header's open middle slots; Hellfire stays the group
+                  chat inside Cerebro. */}
+              <Button
+                variant="ghost"
+                size="icon"
+                asChild
+                className="relative size-7 text-muted-foreground hover:text-primary"
+                title="Cerebro — direct messages"
+              >
+                <Link to="/dashboard/messages" aria-label="Cerebro">
+                  <MessageSquare className="size-4" />
+                  {unread > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 grid min-w-3.5 place-items-center rounded-full bg-[var(--neon-2)] px-1 font-mono text-[8px] font-bold text-background">
+                      {unread > 9 ? "9+" : unread}
+                    </span>
+                  )}
+                </Link>
+              </Button>
+              {/* Nina Project: a short labelled button rather than a bare
+                  icon, so the destination is obvious without opening it. */}
+              <Button
+                variant="ghost"
+                size="sm"
+                asChild
+                className="h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-primary"
+                title="Nina Project — anonymous chat"
+              >
+                <Link to="/dashboard/nina" aria-label="Nina Project">
+                  <Ghost className="size-4" />
+                  Nina
+                </Link>
+              </Button>
               {/* The background-music bubble is parked in the header itself,
                   so it is permanently visible on every screen without
                   covering the page. */}
+              {/* Accounts — opens the full-screen switcher. */}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setAccountOpen(true)}
+                className="h-7 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+                aria-label="Accounts"
+                aria-expanded={accountOpen}
+                title="Accounts"
+              >
+                <Users className="size-3.5" aria-hidden /> Accounts
+              </Button>
               <MusicDock />
               <OfflineBadge pending={pending} online={online} />
               <AmbientMuteButton />
@@ -369,9 +421,14 @@ function Shell() {
           )}
         </aside>
 
-        {/* Center — routed content */}
-        <main className="h-full overflow-y-auto">
-          <Outlet />
+        {/* Center — routed content. `overflow-anchor: none` keeps the browser's
+            own scroll anchoring from fighting the route swap, and the
+            contained overscroll stops the rail from handing a gesture to the
+            page behind it. */}
+        <main className="archive-scroll h-full overflow-y-auto" style={{ overflowAnchor: "none" }}>
+          <RouteTransition>
+            <Outlet />
+          </RouteTransition>
         </main>
 
         {/* Right — chat rail; toggleable from the View menu or Ctrl+Shift+B */}
@@ -393,7 +450,10 @@ function Shell() {
             offline/mute/lock controls and the Nina shortcut always fit inside
             the header instead of overflowing it. */}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-2 py-3 backdrop-blur-xl sm:px-3">
-          <div className="flex min-w-0 items-center gap-1">
+          {/* Left: menu · logo · the Archive. The brand is always visible (the
+              wordmark is no longer dropped on small phones), so the header
+              reads as one anchored identity instead of a row of stray icons. */}
+          <div className="flex min-w-0 items-center gap-1.5">
             <Button
               variant="ghost"
               size="icon"
@@ -405,79 +465,83 @@ function Shell() {
             >
               <Menu className="size-5" />
             </Button>
-            <Link
-              to="/dashboard"
-              aria-label="The Archive — home"
-              className="flex min-w-0 items-center gap-2"
-            >
-              <AppLogo className="size-8 shrink-0 rounded-lg" />
-              <span className="hidden truncate text-base font-black tracking-tight sm:inline">
-                The Archive
-              </span>
-            </Link>
+            <HeaderBrand logoClassName="size-7 rounded-lg" />
           </div>
-          {/* Music bubble: centred in the sticky header so it never sits over
-              page content and never disappears when navigating. When Vecna's
-              T + microphone controls are on (Master Owner only), the bubble
-              moves to its own row below the header instead of competing for
-              the same space. */}
-          <div className="flex min-w-0 flex-1 justify-center px-1">
-            {!vecnaOn && <MusicDock />}
-          </div>
+          {/* Right, anchored: music · status · Notifications (never moved to
+              the left) · the short Nina Project button · account. */}
           <div className="flex shrink-0 items-center gap-0.5">
-            {/* Vecna: owner-only, renders nothing unless switched on. */}
-            <VecnaWidget compact />
-            <OfflineBadge pending={pending} online={online} />
-            <AmbientMuteButton />
-            {/* Settings moved up here from the bottom bar, next to the other
-                top-level system triggers. Privacy Shield (Panic Lock) lives in
-                Settings now — no stealth trigger sits in the shell header. */}
+            <MusicDock />
+            <span className="hidden sm:inline-flex">
+              <OfflineBadge pending={pending} online={online} />
+              <AmbientMuteButton />
+            </span>
+            <NotificationsBell />
             <Button
               variant="ghost"
-              size="icon"
+              size="sm"
               asChild
-              aria-label="Settings"
+              className="h-8 gap-1 px-1.5 text-[11px] font-semibold text-muted-foreground hover:text-primary"
+              title="Nina Project"
             >
-              <Link to="/dashboard/settings">
-                <Settings className="size-4" />
+              <Link to="/dashboard/nina" aria-label="Nina Project">
+                <Ghost className="size-4" />
+                Nina
               </Link>
             </Button>
+            {/* Settings deliberately has no header icon: it is the last tab of
+                the bottom bar, so the header stays uncluttered. */}
+            {/* Account drawer: its bottom-bar tab was replaced by the six
+                required tabs, so it lives here instead. */}
             <Button
               variant="ghost"
               size="icon"
-              asChild
-              className="relative"
-              aria-label="Nina Project"
+              className="size-8"
+              aria-label="Accounts"
+              aria-expanded={accountOpen}
+              onClick={() => setAccountOpen(true)}
             >
-              <Link to="/dashboard/nina">
-                <Ghost className="size-4" />
-              </Link>
+              <Users className="size-4" />
             </Button>
           </div>
         </header>
 
-        {/* Music row for the Master Owner with Vecna switched on: the header's
-            right cluster now carries T + microphone, so the bubble gets its own
-            full-width row. It stays hidden for every other account. */}
-        {vecnaOn && (
-          <div className="flex min-h-9 items-center justify-center border-b border-border/70 bg-background/85 px-2 py-1 backdrop-blur-xl">
-            <MusicDock />
-          </div>
-        )}
 
         {/* Mobile primary content area. The bottom padding clears the fixed
             bar below plus any home-indicator inset, so the last row of any
             page is never hidden behind the nav. */}
         <main className="flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
-          <Outlet />
+          <RouteTransition>
+            <Outlet />
+          </RouteTransition>
         </main>
 
         {/* Mobile bottom nav — part of the shell on every dashboard screen, in
             every state (signed in, guest, deep link). */}
         <nav
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
+          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
           aria-label="Mobile primary"
         >
+          {/* Exactly six tabs, left to right: The Feed · Cerebro · The Grid ·
+              AI Hub · Workspace · Settings. Cerebro is the second target and
+              keeps its full label, so the messaging section is unmistakable
+              instead of hiding behind an icon or a different name. */}
+          <Link
+            to="/dashboard/feed"
+            aria-label="The Feed"
+            aria-current={
+              location.pathname.startsWith("/dashboard/feed") ? "page" : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/feed")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Droplets className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">The Feed</span>
+          </Link>
+
           <Link
             to="/dashboard/messages"
             aria-label="Cerebro"
@@ -493,46 +557,16 @@ function Shell() {
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <MessageSquare className="size-5 shrink-0" aria-hidden />
+            <span className="relative">
+              <MessageSquare className="size-5 shrink-0" aria-hidden />
+              {unread > 0 && (
+                <span className="absolute -top-1 -right-1.5 grid min-w-3.5 place-items-center rounded-full bg-[var(--neon-2)] px-1 font-mono text-[8px] font-bold text-background">
+                  {unread > 9 ? "9+" : unread}
+                </span>
+              )}
+            </span>
             <span className="w-full truncate">Cerebro</span>
-            {unread > 0 && (
-              <span className="absolute top-0.5 right-1.5 rounded-full bg-[var(--neon-2)] px-1.5 py-px font-mono text-[9px] font-bold text-background">
-                {unread > 9 ? "9+" : unread}
-              </span>
-            )}
           </Link>
-
-          <Link
-            to="/dashboard/feed"
-            aria-label="Feed"
-            aria-current={
-              location.pathname.startsWith("/dashboard/feed")
-                ? "page"
-                : undefined
-            }
-            className={cn(
-              MOBILE_TAB_CLASS,
-              location.pathname.startsWith("/dashboard/feed")
-                ? "text-primary"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Droplets className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">Feed</span>
-          </Link>
-
-          <button
-            type="button"
-            onClick={() => openComposer()}
-            aria-label="Create a new drop"
-            className={cn(
-              MOBILE_TAB_CLASS,
-              "text-muted-foreground hover:text-primary",
-            )}
-          >
-            <Plus className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">Create</span>
-          </button>
 
           <Link
             to="/dashboard"
@@ -549,16 +583,60 @@ function Shell() {
             <span className="w-full truncate">The Grid</span>
           </Link>
 
-          <button
-            type="button"
-            onClick={() => setAccountOpen(true)}
-            aria-label="Account and profile"
-            aria-expanded={accountOpen}
-            className={cn(MOBILE_TAB_CLASS, "text-muted-foreground hover:text-foreground")}
+          <Link
+            to="/dashboard/ai"
+            aria-label="AI Hub"
+            aria-current={
+              location.pathname.startsWith("/dashboard/ai") ? "page" : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/ai")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
           >
-            <User className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">Account</span>
-          </button>
+            <Bot className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">AI Hub</span>
+          </Link>
+
+          <Link
+            to="/dashboard/workspace"
+            aria-label="Workspace"
+            aria-current={
+              location.pathname.startsWith("/dashboard/workspace")
+                ? "page"
+                : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/workspace")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Wand2 className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">Workspace</span>
+          </Link>
+
+          <Link
+            to="/dashboard/settings"
+            aria-label="Settings"
+            aria-current={
+              location.pathname.startsWith("/dashboard/settings")
+                ? "page"
+                : undefined
+            }
+            className={cn(
+              MOBILE_TAB_CLASS,
+              location.pathname.startsWith("/dashboard/settings")
+                ? "text-primary"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Settings className="size-5 shrink-0" aria-hidden />
+            <span className="w-full truncate">Settings</span>
+          </Link>
         </nav>
 
         {/* Collapsible sidebar — swipe in from the left edge or tap the menu
@@ -575,16 +653,18 @@ function Shell() {
           }
         />
 
-        {/* The Account / Profile drawer — switch profiles, add accounts,
-            log out (session-only) or wipe the local device state. */}
-        <AccountDrawer open={accountOpen} onOpenChange={setAccountOpen} />
       </div>
+
+      {/* The full-screen Accounts view — one mount for both shells, since the
+          desktop menubar and the mobile header share the same trigger. */}
+      <AccountsHub open={accountOpen} onOpenChange={setAccountOpen} />
 
       {/* Background music is mounted inside both headers above (desktop
           menubar + mobile sticky header) rather than floating over the routed
           content, so the control survives every navigation and is always at
           the top of the screen. */}
     </div>
+    </CallProvider>
   );
 }
 

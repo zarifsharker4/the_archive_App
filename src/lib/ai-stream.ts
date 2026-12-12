@@ -54,6 +54,11 @@ interface StreamEvent {
   done?: boolean;
   text?: string;
   error?: string;
+  /**
+   * The server recovered a broken stream with a buffered retry. The text is the
+   * whole reply, so any partial tokens already rendered are replaced.
+   */
+  reset?: boolean;
 }
 
 export const AI_STREAM_ENDPOINT = `${CONVEX_HTTP_URL}/ai/stream`;
@@ -146,8 +151,9 @@ export async function streamAi(options: StreamAiOptions): Promise<string> {
         }
         if (event.done && typeof event.text === "string") {
           // The server's authoritative text wins over our accumulation, in
-          // case a frame was dropped in transit.
-          if (event.text.length !== full.length) {
+          // case a frame was dropped in transit or a broken stream was
+          // recovered by a buffered retry.
+          if (event.reset || event.text.length !== full.length) {
             full = event.text;
             onDelta?.("", full);
           }

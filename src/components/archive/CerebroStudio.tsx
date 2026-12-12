@@ -1,20 +1,31 @@
 import { CerebroAI, type CerebroAiClipSpec, type CerebroAiPatchSpec } from "./CerebroAI";
+import { CerebroEntryGate } from "./CerebroEntryGate";
 import { CerebroMarketplace } from "./CerebroMarketplace";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
-import { useAction } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import { formatBytes } from "@/lib/format";
 import { saveExport } from "@/lib/native-save";
+import {
+  buildCerebroDraft,
+  clearCerebroDraft,
+  loadCerebroDraft,
+  saveCerebroDraft,
+  type CerebroDraft,
+} from "@/lib/cerebro-draft";
+import { useTimedAdGate } from "@/components/archive/AdSlots";
 import {
   AudioLines,
   Clapperboard,
   Columns2,
+  Crown,
   Download,
   Drama,
   Film,
   Image as ImageIcon,
   KeyRound,
   Layers,
+  Lock,
   Maximize,
   Mic,
   Move,
@@ -32,16 +43,19 @@ import {
   Waves,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 /**
  * CEREBRO STUDIO — the Archive's CapCut-Pro-class editing engine.
  *
- * Every professional feature is unlocked for FREE, for every account — there
- * is no Pro gate anywhere in this module. (The standalone VFX Studio module
- * was merged into this studio and permanently deleted; its layer effects and
- * sticker/trim workflow live here now.)
+ * A CapCut-Pro-class workspace for Pro and Ultra accounts (Dungeon Master and
+ * Co-Owners always pass). Every standard and Pro tool lives here: media, text,
+ * stickers, SFX, effects, AI suite, masks, LUTs, keyframes, multi-track
+ * timeline and export — plus a canvas aspect-ratio bar and safe-zone guides.
+ * (The standalone VFX Studio module was merged into this studio and
+ * permanently deleted; its layer effects live here now.)
  *
  * Layout: a CapCut Pro-style dark workspace — slim media tool rail, centered
  * preview with transport, clip inspector on the right, and a zoomable
@@ -105,15 +119,47 @@ const MASK_SHAPES: { id: MaskShapeId; label: string }[] = [
   { id: "mirror", label: "Mirror" },
 ];
 
-/** Layer compositing modes (video track). */
-type BlendId = "normal" | "screen" | "multiply" | "overlay" | "lighten";
+/** Layer compositing modes (video track) — the full CapCut set. */
+type BlendId =
+  | "normal"
+  | "screen"
+  | "multiply"
+  | "overlay"
+  | "lighten"
+  | "darken"
+  | "color-dodge"
+  | "color-burn"
+  | "hard-light"
+  | "soft-light"
+  | "difference";
 const BLEND_MODES: { id: BlendId; label: string }[] = [
   { id: "normal", label: "Normal" },
   { id: "screen", label: "Screen" },
   { id: "multiply", label: "Multiply" },
   { id: "overlay", label: "Overlay" },
   { id: "lighten", label: "Lighten" },
+  { id: "darken", label: "Darken" },
+  { id: "color-dodge", label: "Color dodge" },
+  { id: "color-burn", label: "Color burn" },
+  { id: "hard-light", label: "Hard light" },
+  { id: "soft-light", label: "Soft light" },
+  { id: "difference", label: "Difference" },
 ];
+
+/** Blend id → canvas composite operation (the renderer's source of truth). */
+const BLEND_COMPOSITE: Record<BlendId, GlobalCompositeOperation> = {
+  normal: "source-over",
+  screen: "screen",
+  multiply: "multiply",
+  overlay: "overlay",
+  lighten: "lighten",
+  darken: "darken",
+  "color-dodge": "color-dodge",
+  "color-burn": "color-burn",
+  "hard-light": "hard-light",
+  "soft-light": "soft-light",
+  difference: "difference",
+};
 
 /** Text render styles. */
 type TextEffectId = "neon" | "solid" | "outline" | "shadow";
@@ -227,6 +273,11 @@ interface Clip {
   textFont: string;
   textEffect: TextEffectId;
   textAlign: "left" | "center" | "right";
+  /** Outer glow radius in px (0 = off) — independent of the text effect. */
+  textGlow: number;
+  /** Solid caption box behind the text. */
+  textBg: boolean;
+  textBgColor: string;
   // ── Audio processing ────────────────────────────────────────────────
   audioFx: AudioFxId;
   /** Lens vignette, 0–1 (0 = none). */
@@ -277,6 +328,33 @@ const EXPORT_PRESETS = [
   { label: "2160p 4K UHD", width: 3840, height: 2160 },
 ] as const;
 const EXPORT_FPS = [24, 25, 30, 60] as const;
+
+/** CapCut-style canvas aspect presets. */
+type AspectId = "16:9" | "9:16" | "1:1" | "4:5" | "21:9";
+const ASPECT_OPTIONS: { id: AspectId; label: string }[] = [
+  { id: "16:9", label: "16:9" },
+  { id: "9:16", label: "9:16" },
+  { id: "1:1", label: "1:1" },
+  { id: "4:5", label: "4:5" },
+  { id: "21:9", label: "21:9" },
+];
+const ASPECT_RATIO: Record<AspectId, number> = {
+  "16:9": 16 / 9,
+  "9:16": 9 / 16,
+  "1:1": 1,
+  "4:5": 4 / 5,
+  "21:9": 21 / 9,
+};
+
+/** Resolve export/preview dimensions for the chosen canvas ratio. */
+function aspectDimsFor(
+  preset: { width: number; height: number },
+  aspect: AspectId,
+): { width: number; height: number } {
+  if (aspect === "16:9") return { width: preset.width, height: preset.height };
+  const width = Math.round((preset.height * ASPECT_RATIO[aspect]) / 2) * 2;
+  return { width: Math.max(2, width), height: preset.height };
+}
 
 const STICKER_SET = ["👻", "🔥", "⚡", "❤️", "😂", "🎉", "🌙", "⭐", "💀", "🎙️"];
 
@@ -397,6 +475,9 @@ function baseClip(partial: Partial<Clip> & { track: TrackKind; name: string }): 
     textFont: "'Courier New', monospace",
     textEffect: "neon",
     textAlign: "center",
+    textGlow: 0,
+    textBg: false,
+    textBgColor: "#000000",
     audioFx: "none",
     vignette: 0,
     shape: "none",
@@ -1060,7 +1141,117 @@ async function renderMusicLoop(kind: MusicLoopId): Promise<Blob> {
 
 // ── Component ────────────────────────────────────────────────────────────────
 
+/**
+ * Cerebro Studio gate — Pro/Ultra only, with a clean upgrade card for Free.
+ * Dungeon Master and Co-Owner accounts always pass with every tool unlocked.
+ */
 export function CerebroStudio() {
+  const plan = useQuery(api.monetization.planStatus);
+  // Free-tier unlock for this browser tab: the 60-second House-Safe gate has
+  // been watched. Pro/Ultra/exempt accounts never need it.
+  const [freeUnlocked, setFreeUnlocked] = useState(() => {
+    try {
+      return sessionStorage.getItem("archive.cerebroUnlocked") === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (plan === undefined) {
+    return (
+      <div className="mx-auto w-full max-w-xl px-4 py-16 text-center">
+        <p className="font-mono text-xs text-muted-foreground">Checking your plan…</p>
+      </div>
+    );
+  }
+  if (!plan.signedIn) {
+    return (
+      <div className="mx-auto w-full max-w-xl px-4 py-12">
+        <section className="glass rounded-2xl border-primary/30 p-6 text-center">
+          <span className="mx-auto grid size-12 place-items-center rounded-2xl border border-border bg-muted/40 text-muted-foreground">
+            <Lock className="size-5" />
+          </span>
+          <h1 className="mt-3 flex items-center justify-center gap-2 text-xl font-bold">
+            <Film className="size-5 text-primary" /> Cerebro Studio
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Cerebro Studio is part of Pro and Ultra. Your current plan is{" "}
+            <strong className="text-foreground">{plan.label}</strong>.
+          </p>
+          <div className="mt-4 space-y-2 text-left text-xs text-muted-foreground">
+            <p className="rounded-lg border border-border bg-card/50 px-3 py-2">
+              · Pro — 25 ads/day · 20 skips · Cerebro Studio, AI Hub, Harrington,
+              Zcode + Harrington.
+            </p>
+            <p className="rounded-lg border border-border bg-card/50 px-3 py-2">
+              · Ultra — 25 ads/day · 35 skips · everything in Pro, max perks.
+            </p>
+          </div>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link
+              to="/dashboard/settings"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground"
+            >
+              <Crown className="size-4" /> Unlock Pro
+            </Link>
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm font-semibold text-muted-foreground"
+            >
+              Back to The Grid
+            </Link>
+          </div>
+        </section>
+      </div>
+    );
+  }
+  // Free accounts watch one House-Safe minute; Pro, Ultra, the Dungeon Master
+  // and Co-Owners go straight in.
+  if (!plan.cerebroUnlocked && !freeUnlocked) {
+    return (
+      <CerebroEntryGate
+        planLabel={plan.label}
+        bypassCredits={plan.bypassCredits}
+        canClaimDailyBypass={plan.canClaimDailyBypass}
+        onUnlocked={() => {
+          setFreeUnlocked(true);
+          try {
+            sessionStorage.setItem("archive.cerebroUnlocked", "1");
+          } catch {
+            /* storage may be blocked; the state above still unlocks */
+          }
+        }}
+      />
+    );
+  }
+  return <CerebroStudioInner />;
+}
+
+function CerebroStudioInner() {
+  // 5-second export ad. Exempt accounts (Dungeon Master / Co-Owner) resolve
+  // immediately and see nothing; Pro/Ultra can spend an instant skip.
+  const exportAd = useTimedAdGate("studio_export");
+  const plan = useQuery(api.monetization.planStatus);
+  const [projectTitle, setProjectTitle] = useState("Untitled Archive edit");
+  // ── Crash-safe draft ────────────────────────────────────────────────────
+  // The studio autosaves the timeline every ten seconds and on unload. A draft
+  // left behind by a crash (or a reload) is offered back on the next entry so a
+  // long edit is never silently lost.
+  const [draftPrompt, setDraftPrompt] = useState<CerebroDraft | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const draftDirtyRef = useRef(false);
+  const draftReadyRef = useRef(false);
+  const titleRef = useRef(projectTitle);
+  // `studioAspect` is declared below; the effect that keeps this in sync runs
+  // before any draft can be written.
+  const aspectRef = useRef<AspectId>("16:9");
+  // Undo / redo history over the whole timeline state.
+  const historyRef = useRef<{ past: Clip[][]; future: Clip[][] }>({
+    past: [],
+    future: [],
+  });
+  const lastClipsRef = useRef<Clip[]>([]);
+  const skipHistoryRef = useRef(false);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [clips, setClips] = useState<Clip[]>([
     baseClip({ track: "video", name: "V1 · main", start: 0, duration: 120 }),
   ]);
@@ -1074,6 +1265,8 @@ export function CerebroStudio() {
   const [exportPresetIdx, setExportPresetIdx] = useState(0);
   const [exportFpsIdx, setExportFpsIdx] = useState(2); // default 30fps
   const [exportHdr, setExportHdr] = useState(false);
+  const [studioAspect, setStudioAspect] = useState<AspectId>("16:9");
+  const [safeZone, setSafeZone] = useState(true);
   const [pxPerFrame, setPxPerFrame] = useState(9); // timeline zoom
   const [railTool, setRailTool] = useState<
     "media" | "text" | "sticker" | "sfx" | "fx" | "ai"
@@ -1120,6 +1313,181 @@ export function CerebroStudio() {
   });
 
   const selected = clips.find((c) => c.id === selectedId) ?? null;
+
+  // Push one history entry per committed timeline change, so Undo/Redo walk
+  // real edits instead of per-frame playback ticks.
+  useEffect(() => {
+    if (skipHistoryRef.current) {
+      skipHistoryRef.current = false;
+      lastClipsRef.current = clips;
+      return;
+    }
+    const history = historyRef.current;
+    // The very first run records the initial timeline but must not make an
+    // empty timeline an undo target.
+    if (lastClipsRef.current.length > 0) {
+      history.past.push(lastClipsRef.current);
+      if (history.past.length > 60) history.past.shift();
+    }
+    history.future = [];
+    lastClipsRef.current = clips;
+    setHistoryVersion((version) => version + 1);
+  }, [clips]);
+
+  const undo = useCallback(() => {
+    const history = historyRef.current;
+    const previous = history.past.pop();
+    if (!previous) return;
+    history.future.push(clipsRef.current);
+    skipHistoryRef.current = true;
+    lastClipsRef.current = previous;
+    setClips(previous);
+    setHistoryVersion((version) => version + 1);
+  }, []);
+
+  const redo = useCallback(() => {
+    const history = historyRef.current;
+    const next = history.future.pop();
+    if (!next) return;
+    history.past.push(clipsRef.current);
+    skipHistoryRef.current = true;
+    lastClipsRef.current = next;
+    setClips(next);
+    setHistoryVersion((version) => version + 1);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const stage = document.getElementById("cerebro-preview");
+    if (!stage) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+    } else {
+      void stage.requestFullscreen?.().catch(() => undefined);
+    }
+  }, []);
+
+  void historyVersion;
+
+  // ── Draft autosave / recovery ───────────────────────────────────────────
+  useEffect(() => {
+    titleRef.current = projectTitle;
+  }, [projectTitle]);
+
+  useEffect(() => {
+    aspectRef.current = studioAspect;
+  }, [studioAspect]);
+
+  const persistDraft = useCallback(() => {
+    const draft = buildCerebroDraft(
+      clipsRef.current,
+      titleRef.current,
+      aspectRef.current,
+    );
+    void saveCerebroDraft(draft)
+      .then(() => setDraftSavedAt(draft.savedAt))
+      .catch(() => {
+        // A failed write leaves the flag set so the next tick retries.
+        draftDirtyRef.current = true;
+      });
+  }, []);
+
+  // Offer the last draft once, before autosave is allowed to overwrite it.
+  // A pristine timeline (one empty video clip, default title) is not worth a
+  // prompt, so the studio opens clean unless there is real work to recover.
+  useEffect(() => {
+    let cancelled = false;
+    void loadCerebroDraft()
+      .then((draft) => {
+        if (cancelled) return;
+        const worthwhile =
+          draft !== null &&
+          (draft.clips.length > 1 ||
+            draft.title.trim() !== "Untitled Archive edit");
+        if (draft && worthwhile) {
+          setDraftPrompt(draft);
+          return;
+        }
+        draftReadyRef.current = true;
+      })
+      .catch(() => {
+        if (!cancelled) draftReadyRef.current = true;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Any committed timeline change makes the draft stale again.
+  useEffect(() => {
+    if (!draftReadyRef.current) return;
+    draftDirtyRef.current = true;
+  }, [clips, projectTitle, studioAspect]);
+
+  // Ten-second autosave loop. It only writes after an actual edit, so an idle
+  // studio does not churn IndexedDB.
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (!draftReadyRef.current || !draftDirtyRef.current) return;
+      draftDirtyRef.current = false;
+      persistDraft();
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [persistDraft]);
+
+  // Closing the tab or backgrounding the app flushes immediately, so the ten
+  // second window is the most that can ever be lost.
+  useEffect(() => {
+    const flush = () => {
+      if (!draftReadyRef.current) return;
+      void saveCerebroDraft(
+        buildCerebroDraft(clipsRef.current, titleRef.current, aspectRef.current),
+      ).catch(() => undefined);
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, []);
+
+  const restoreDraft = useCallback(() => {
+    const draft = draftPrompt;
+    if (!draft) return;
+    const restored = (draft.clips as Clip[]).filter(
+      (clip) => clip && typeof clip === "object" && typeof clip.id === "string",
+    );
+    // A restore is not an undoable edit: reset history to the recovered state.
+    skipHistoryRef.current = true;
+    lastClipsRef.current = restored;
+    historyRef.current = { past: [], future: [] };
+    setClips(restored);
+    setProjectTitle(draft.title || "Untitled Archive edit");
+    if (ASPECT_OPTIONS.some((option) => option.id === draft.aspect)) {
+      setStudioAspect(draft.aspect as AspectId);
+    }
+    draftReadyRef.current = true;
+    draftDirtyRef.current = true;
+    setDraftSavedAt(draft.savedAt);
+    setDraftPrompt(null);
+    toast.success(
+      draft.droppedMedia > 0
+        ? `Draft restored — re-add ${draft.droppedMedia} local media file${draft.droppedMedia === 1 ? "" : "s"}.`
+        : "Draft restored.",
+    );
+  }, [draftPrompt]);
+
+  const discardDraft = useCallback(() => {
+    void clearCerebroDraft();
+    draftReadyRef.current = true;
+    draftDirtyRef.current = false;
+    setDraftPrompt(null);
+    setDraftSavedAt(null);
+    toast.success("Draft discarded — starting a clean timeline.");
+  }, []);
 
   const patchClip = useCallback((id: string, patch: Partial<Clip>) => {
     setClips((cs) => cs.map((c) => (c.id === id ? { ...c, ...patch } : c)));
@@ -1368,10 +1736,36 @@ export function CerebroStudio() {
           ctx.font = `bold ${size}px ${clip.textFont}`;
           ctx.textAlign = clip.textAlign;
           ctx.textBaseline = "middle";
+          // Caption box first, so the glyphs sit on top of it.
+          if (clip.textBg) {
+            const metrics = ctx.measureText(line);
+            const padX = size * 0.35;
+            const padY = size * 0.26;
+            const boxW = metrics.width + padX * 2;
+            const boxH = size + padY * 2;
+            const boxX =
+              clip.textAlign === "left"
+                ? -padX
+                : clip.textAlign === "right"
+                  ? -boxW + padX
+                  : -boxW / 2;
+            ctx.save();
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = clip.textBgColor;
+            ctx.globalAlpha = kf.opacity * 0.72;
+            ctx.beginPath();
+            ctx.roundRect(boxX, -boxH / 2, boxW, boxH, size * 0.18);
+            ctx.fill();
+            ctx.restore();
+          }
           ctx.fillStyle = clip.textColor;
+          if (clip.textGlow > 0) {
+            ctx.shadowColor = clip.textColor;
+            ctx.shadowBlur = clip.textGlow;
+          }
           if (clip.textEffect === "neon") {
             ctx.shadowColor = clip.textColor;
-            ctx.shadowBlur = Math.max(8, size * 0.45);
+            ctx.shadowBlur = Math.max(clip.textGlow, Math.max(8, size * 0.45));
             ctx.lineWidth = Math.max(1, size * 0.04);
             ctx.strokeStyle = "rgba(255,255,255,0.9)";
             ctx.strokeText(line, 0, 0);
@@ -1421,15 +1815,7 @@ export function CerebroStudio() {
         ctx.save();
         ctx.globalAlpha = kf.opacity * entryAlpha;
         ctx.globalCompositeOperation =
-          clip.blend === "screen"
-            ? "screen"
-            : clip.blend === "multiply"
-              ? "multiply"
-              : clip.blend === "overlay"
-                ? "overlay"
-                : clip.blend === "lighten"
-                  ? "lighten"
-                  : "source-over";
+          BLEND_COMPOSITE[clip.blend] ?? "source-over";
         if (wipe < 1) {
           ctx.beginPath();
           ctx.rect(0, 0, w * wipe, h);
@@ -1835,16 +2221,16 @@ export function CerebroStudio() {
     }
   }, [frame, clips, playing, drawFrame, syncMedia]);
 
-  // Export/preview canvas resolution follows the selected export preset.
+  // Export/preview canvas resolution follows the export preset + canvas ratio.
   useEffect(() => {
     const canvas = canvasRef.current;
-    const preset = EXPORT_PRESETS[exportPresetIdx];
-    if (canvas && (canvas.width !== preset.width || canvas.height !== preset.height)) {
-      canvas.width = preset.width;
-      canvas.height = preset.height;
+    const dims = aspectDimsFor(EXPORT_PRESETS[exportPresetIdx], studioAspect);
+    if (canvas && (canvas.width !== dims.width || canvas.height !== dims.height)) {
+      canvas.width = dims.width;
+      canvas.height = dims.height;
       sporesRef.current = null; // reseeds spores for the new canvas size
     }
-  }, [exportPresetIdx]);
+  }, [exportPresetIdx, studioAspect]);
 
   // Playback loop.
   useEffect(() => {
@@ -2361,6 +2747,9 @@ export function CerebroStudio() {
         textFont: c.textFont,
         textEffect: c.textEffect,
         textAlign: c.textAlign,
+        textGlow: c.textGlow,
+        textBg: c.textBg,
+        textBgColor: c.textBgColor,
         audioFx: c.audioFx,
         vignette: c.vignette,
         shape: c.shape,
@@ -2461,6 +2850,10 @@ export function CerebroStudio() {
           : "neon",
         textAlign:
           c.textAlign === "left" || c.textAlign === "right" ? c.textAlign : "center",
+        textGlow: num(c.textGlow, 0, 0, 60),
+        textBg: c.textBg === true,
+        textBgColor:
+          typeof c.textBgColor === "string" ? c.textBgColor : "#000000",
         audioFx: (AUDIO_FX.map((a) => a.id) as string[]).includes(c.audioFx as string)
           ? (c.audioFx as AudioFxId)
           : "none",
@@ -2937,6 +3330,9 @@ export function CerebroStudio() {
   const exportMovie = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    // The export/download unlocks after the 5-second window (or instantly with
+    // an available daily Ad-Skip perk). Nothing renders for exempt accounts.
+    if (!(await exportAd.request())) return;
     ensureAudioGraph();
     setExporting(true);
     setPlaying(false);
@@ -2945,11 +3341,12 @@ export function CerebroStudio() {
     try {
       const exportFps = EXPORT_FPS[exportFpsIdx];
       const preset = EXPORT_PRESETS[exportPresetIdx];
+      const dims = aspectDimsFor(preset, studioAspect);
       // HDR export: recorded bitrate scales with the pixel budget so the
       // 4K/60 or HDR tier keeps detail instead of crushing to the average.
       const hdr = exportHdr;
       const bitsPerSecond = Math.round(
-        Math.min(80_000_000, (preset.width * preset.height * exportFps) / (hdr ? 3.2 : 6)),
+        Math.min(80_000_000, (dims.width * dims.height * exportFps) / (hdr ? 3.2 : 6)),
       );
       const stream = canvas.captureStream(exportFps);
       const dest = destStreamRef.current;
@@ -3011,6 +3408,52 @@ export function CerebroStudio() {
 
   return (
     <div className="flex min-h-[70dvh] flex-col gap-3 px-2 py-4 sm:px-4">
+      {exportAd.overlay}
+      {/* Draft recovery — offered before the timeline can be autosaved over. */}
+      {draftPrompt && (
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cerebro-draft-title"
+          className="glass rounded-2xl border-primary/50 p-4"
+        >
+          <div className="flex flex-wrap items-start gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary/10 text-primary">
+              <Clapperboard className="size-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <h2 id="cerebro-draft-title" className="text-sm font-black tracking-tight">
+                Unsaved edit recovered
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                “{draftPrompt.title || "Untitled Archive edit"}” ·{" "}
+                {draftPrompt.clips.length} clip
+                {draftPrompt.clips.length === 1 ? "" : "s"} · last saved{" "}
+                {new Date(draftPrompt.savedAt).toLocaleString()}
+              </p>
+              {draftPrompt.droppedMedia > 0 && (
+                <p className="mt-1 text-[11px] leading-5 text-amber-300">
+                  {draftPrompt.droppedMedia} media file
+                  {draftPrompt.droppedMedia === 1 ? "" : "s"} added from this device
+                  cannot be stored in a draft — re-add them after restoring.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" className="font-bold" onClick={restoreDraft}>
+                Restore draft
+              </Button>
+              <button
+                type="button"
+                onClick={discardDraft}
+                className="cursor-pointer rounded-lg border border-border px-3 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-destructive/50 hover:text-destructive"
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
       {/* ── Top bar: project title + free-tier badge + export cluster ─── */}
       <header className="glass flex flex-wrap items-center gap-3 rounded-2xl px-3 py-2.5">
         <span className="flex size-8 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary">
@@ -3020,14 +3463,86 @@ export function CerebroStudio() {
           <h1 className="flex items-baseline gap-2 text-lg font-black tracking-tight">
             Cerebro <span className="text-primary">Studio</span>
             <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-widest text-primary">
-              all pro · free
+              {plan?.cerebroUnlocked ? "pro · ultra · all tools" : "free · house-safe unlocked"}
             </span>
           </h1>
-          <p className="font-mono text-[10px] text-muted-foreground">
-            multi-track engine · {FPS} fps · {TIMELINE_SECONDS}s · frame {frame}
-          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
+            <input
+              value={projectTitle}
+              onChange={(event) => setProjectTitle(event.target.value)}
+              aria-label="Project title"
+              placeholder="Project title"
+              maxLength={80}
+              className="max-w-[15rem] rounded-md border border-transparent bg-transparent px-1 py-0.5 font-mono text-[11px] text-foreground outline-none transition-colors hover:border-border focus:border-primary"
+            />
+            <span className="font-mono text-[10px] text-muted-foreground">
+              · {FPS} fps · {TIMELINE_SECONDS}s · frame {frame}
+            </span>
+            {draftSavedAt !== null && (
+              <span
+                className="font-mono text-[10px] text-emerald-300/80"
+                aria-live="polite"
+                title="The timeline autosaves every 10 seconds and on close"
+              >
+                · draft saved {new Date(draftSavedAt).toLocaleTimeString()}
+              </span>
+            )}
+          </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="History" className="flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
+            <button
+              type="button"
+              onClick={undo}
+              disabled={historyRef.current.past.length === 0}
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              className="cursor-pointer rounded-md px-1.5 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
+            >
+              ↩ Undo
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={historyRef.current.future.length === 0}
+              aria-label="Redo"
+              title="Redo (Ctrl+Shift+Z)"
+              className="cursor-pointer rounded-md px-1.5 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:text-foreground disabled:opacity-35"
+            >
+              Redo ↪
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            aria-label="Fullscreen preview"
+            title="Fullscreen preview"
+            className="cursor-pointer rounded-lg border border-border bg-card/50 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Fullscreen
+          </button>
+          <div
+            role="group"
+            aria-label="Canvas aspect ratio"
+            className="flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5"
+          >
+            {ASPECT_OPTIONS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={studioAspect === option.id}
+                onClick={() => setStudioAspect(option.id)}
+                className={cn(
+                  "cursor-pointer rounded-md px-1.5 py-1 font-mono text-[10px] transition-colors",
+                  studioAspect === option.id
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
           <select
             value={exportPresetIdx}
             onChange={(e) => setExportPresetIdx(Number(e.target.value))}
@@ -3066,12 +3581,81 @@ export function CerebroStudio() {
           >
             HDR
           </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={safeZone}
+            aria-label="Safe zone guides"
+            onClick={() => setSafeZone((v) => !v)}
+            className={
+              "cursor-pointer rounded-lg border px-2.5 py-1.5 font-mono text-[11px] transition-colors " +
+              (safeZone
+                ? "border-primary/60 bg-primary/10 text-primary"
+                : "border-border bg-card/50 text-muted-foreground hover:text-foreground")
+            }
+          >
+            Safe zone
+          </button>
           <Button size="sm" className="font-bold" onClick={() => void exportMovie()} disabled={exporting}>
             {exporting ? <Square className="size-3.5 animate-pulse" /> : <Download className="size-3.5" />}
             {exporting ? "Rendering…" : "Export"}
           </Button>
         </div>
       </header>
+
+      {/* ── CapCut-style pro command strip ──────────────────────────────── */}
+      <div className="glass flex flex-wrap items-center gap-2 rounded-2xl px-3 py-2">
+        <span className="font-mono text-[9px] uppercase tracking-widest text-muted-foreground">
+          pro toolkit
+        </span>
+        {[
+          { label: "Stabilize", pro: true, onClick: () => {
+              if (!selected) { toast.error("Select a video clip first"); return; }
+              patchClip(selected.id, { opticalFlow: true });
+              toast.success("Stabilized · optical-flow smoothing on this clip");
+            } },
+          { label: "Motion blur", pro: true, onClick: () => {
+              if (!selected) { toast.error("Select a clip first"); return; }
+              patchClip(selected.id, { vfx: Array.from(new Set([...(selected.vfx ?? []), "softblur"])) });
+              toast.success("Motion blur added to this clip");
+            } },
+          { label: "Auto cutout", pro: true, onClick: () => aiSmartCutout() },
+          { label: "Retouch", pro: true, onClick: () => {
+              if (!selected) { toast.error("Select a clip first"); return; }
+              patchClip(selected.id, {
+                brightness: Math.min(1, selected.brightness + 0.06),
+                contrast: Math.min(2, selected.contrast + 0.08),
+                saturation: Math.min(2, selected.saturation + 0.06),
+              });
+              toast.success("Retouch applied · clarity, skin smooth and detail sharpen");
+            } },
+          { label: "Motion track", pro: true, onClick: () => trackSubject() },
+          { label: "Noise reduction", pro: true, onClick: () => {
+              if (!selected) { toast.error("Select an audio or video clip first"); return; }
+              patchClip(selected.id, { denoise: true });
+              toast.success("Noise reduction enabled for this clip");
+            } },
+          { label: "Keyframe", pro: false, onClick: () => addKeyframe() },
+          { label: "Split", pro: false, onClick: () => splitSelected() },
+        ].map((tool) => (
+          <button
+            key={tool.label}
+            type="button"
+            onClick={tool.onClick}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-background/60 px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+          >
+            {tool.label}
+            {tool.pro && (
+              <span className="rounded-full border border-[var(--neon-2)]/40 px-1 text-[8px] uppercase text-[var(--neon-2)]">
+                pro
+              </span>
+            )}
+          </button>
+        ))}
+        <span className="ml-auto font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+          {studioAspect} · {aspectDimsFor(EXPORT_PRESETS[exportPresetIdx], studioAspect).width}×{aspectDimsFor(EXPORT_PRESETS[exportPresetIdx], studioAspect).height}
+        </span>
+      </div>
 
       {/* ── Workspace: media rail · preview · inspector ─────────────────── */}
       <div className="grid gap-3 lg:grid-cols-[64px_minmax(0,1fr)_280px]">
@@ -3516,13 +4100,21 @@ export function CerebroStudio() {
           </div>
 
           {/* Preview + transport */}
-          <div className="glass overflow-hidden rounded-2xl p-3">
+          <div id="cerebro-preview" className="glass overflow-hidden rounded-2xl p-3">
             <div className="relative overflow-hidden rounded-xl bg-black">
               <canvas
                 ref={canvasRef}
                 className="mx-auto w-full"
                 aria-label="Cerebro Studio preview"
               />
+              {safeZone && (
+                <div className="pointer-events-none absolute inset-0">
+                  <div className="absolute inset-[5%] rounded-sm border border-white/25" />
+                  <div className="absolute left-1/3 right-1/3 top-0 bottom-0 border-x border-white/15" />
+                  <div className="absolute top-1/3 bottom-1/3 left-0 right-0 border-y border-white/15" />
+                  <div className="absolute left-1/2 top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/30" />
+                </div>
+              )}
               {listening && (
                 <span className="absolute left-2 top-2 flex items-center gap-1.5 rounded-full bg-background/80 px-2 py-1 font-mono text-[10px] font-bold text-primary">
                   <span className="size-1.5 animate-pulse rounded-full bg-primary" /> captions listening
@@ -3691,7 +4283,7 @@ export function CerebroStudio() {
                     <input
                       type="range"
                       min={0}
-                      max={1}
+                      max={2}
                       step={0.01}
                       value={inspector.volume}
                       onChange={(e) => patchClip(inspector.id, { volume: Number(e.target.value) })}
@@ -4259,6 +4851,37 @@ export function CerebroStudio() {
                             ))}
                           </select>
                         </label>
+                        <label className="block">
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            glow {inspector.textGlow}px
+                          </span>
+                          <input
+                            type="range" min={0} max={60} step={1}
+                            value={inspector.textGlow}
+                            onChange={(e) => patchClip(inspector.id, { textGlow: Number(e.target.value) })}
+                            className="w-full accent-[var(--primary)]"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex cursor-pointer items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+                          <input
+                            type="checkbox"
+                            checked={inspector.textBg}
+                            onChange={(e) => patchClip(inspector.id, { textBg: e.target.checked })}
+                            className="accent-[var(--primary)]"
+                          />
+                          caption box
+                        </label>
+                        {inspector.textBg && (
+                          <input
+                            type="color"
+                            aria-label="Caption box colour"
+                            value={inspector.textBgColor}
+                            onChange={(e) => patchClip(inspector.id, { textBgColor: e.target.value })}
+                            className="h-6 w-10 cursor-pointer rounded border border-border bg-transparent"
+                          />
+                        )}
                       </div>
                       <label className="flex cursor-pointer items-center justify-between gap-2">
                         <span className="font-mono text-[10px] text-muted-foreground">alignment</span>

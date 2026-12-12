@@ -111,6 +111,58 @@ const NOTIFY_FOLLOWERS = makeFunctionReference<"action", {
   postId: string;
 }>("pushNode.js:notifyFollowersOfDrop");
 
+/**
+ * Pure text post — The Feed is no longer uploads-only.
+ *
+ * A text post stores its body in `text`, carries no bytes, and is rendered as
+ * a normal card. Tags and the Personal Reserve work exactly as they do for
+ * file drops.
+ */
+export const createTextPost = mutation({
+  args: {
+    text: v.string(),
+    caption: v.optional(v.string()),
+    reserved: v.boolean(),
+    tags: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args) => {
+    const { userId, user } = await requireUser(ctx);
+    if (!user.tag) throw new Error("Claim your @tag first");
+    const body = args.text.trim();
+    if (!body) throw new Error("Write something before posting");
+    if (body.length > 4000) throw new Error("Text posts are capped at 4,000 characters");
+
+    const bytes = new TextEncoder().encode(body).byteLength;
+    const postId = await ctx.db.insert("posts", {
+      ownerId: userId,
+      ownerTag: user.tag,
+      fileName: "Text post",
+      mime: "text/plain",
+      caption: args.caption?.trim() || undefined,
+      text: body,
+      originalSize: bytes,
+      compressedSize: bytes,
+      reserved: args.reserved,
+      tags: normalizeTags(args.tags),
+      onDeviceOnly: false,
+      createdAt: Date.now(),
+    });
+
+    if (!args.reserved) {
+      try {
+        await ctx.scheduler.runAfter(0, NOTIFY_FOLLOWERS, {
+          ownerTag: user.tag,
+          fileName: "a text post",
+          postId,
+        });
+      } catch {
+        // Push is best-effort.
+      }
+    }
+    return postId;
+  },
+});
+
 export const createDrop = mutation({
   args: {
     fileName: v.string(),
