@@ -105,11 +105,11 @@ export function VecnaLinkCard() {
     }
   };
 
-  const decide = async (id: string, allow: boolean) => {
+  const decide = async (id: string, allow: boolean, once = false) => {
     if (busy) return;
     setBusy(id);
     try {
-      if (allow) await grant({ id: id as Id<"vecnaApprovals"> });
+      if (allow) await grant({ id: id as Id<"vecnaApprovals">, singleUse: once });
       else await deny({ id: id as Id<"vecnaApprovals"> });
       toast.success(allow ? "Allowed. The app can post once." : "Denied.");
     } catch (error) {
@@ -324,10 +324,19 @@ export function VecnaLinkCard() {
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => void decide(request.id, true)}
+                  onClick={() => void decide(request.id, true, false)}
                   disabled={busy !== null}
                 >
                   <Check className="size-3.5" /> Allow
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void decide(request.id, true, true)}
+                  disabled={busy !== null}
+                >
+                  Allow once
                 </Button>
                 <Button
                   type="button"
@@ -343,6 +352,35 @@ export function VecnaLinkCard() {
           </ul>
         </div>
       )}
+
+      {/* ── About Vecna ─────────────────────────────────────────────────── */}
+      <div className="mt-3 rounded-xl border border-border bg-background/40 p-3">
+        <p className="text-[11px] font-semibold">About Vecna</p>
+        <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+          Vecna is a private assistant that lives on the Dungeon Master&apos;s Android phone. He reads the archive in the dark and answers only its two keepers. He does not run in a browser; he carries the archive in his hand.
+        </p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="rounded-lg border border-border bg-background/60 p-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--neon-2)]">
+              Dungeon Master
+            </p>
+            <p className="mt-0.5 text-[10px] text-muted-foreground">
+              The owner. Full control, cannot be denied, sees all settings.
+            </p>
+          </div>
+          <div className="rounded-lg border border-border bg-background/60 p-2">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Master
+            </p>
+            <p className="mt-0.5 text-[10px] text-muted-foreground">
+              The friend. Full app use, but every outside-world action asks first.
+            </p>
+          </div>
+        </div>
+        <p className="mt-2 text-[10px] text-muted-foreground">
+          Guests never see Vecna, its keys, or Master Controls.
+        </p>
+      </div>
 
       {/* ── Checkout ─────────────────────────────────────────────────────── */}
       <div className="mt-4 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-3">
