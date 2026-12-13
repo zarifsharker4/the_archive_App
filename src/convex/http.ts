@@ -10,6 +10,7 @@ import {
   RELAY_HEALTH_PATH,
   RELAY_STALE_MS,
 } from "./discordBridge";
+import { LINK_PATH, link, linkPreflight } from "./vecnaLink";
 
 const http = httpRouter();
 
@@ -567,5 +568,15 @@ http.route({
     }
   }),
 });
+
+/**
+ * VECNA LINK — the Vecna Android app's only door into The Archive.
+ *
+ * Registered here, beside the Discord bridge, but entirely separate from it:
+ * same router, own path, own token table, own handler. The bridge routes above
+ * are untouched. See `vecnaLink.ts` for the operations and the auth rules.
+ */
+http.route({ path: LINK_PATH, method: "OPTIONS", handler: linkPreflight });
+http.route({ path: LINK_PATH, method: "POST", handler: link });
 
 export default http;

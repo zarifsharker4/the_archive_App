@@ -1381,6 +1381,50 @@ const schema = defineSchema(
       count: v.number(),
     }).index("by_key", ["key"]),
 
+    // ── Vecna link (see `convex/vecnaLink.ts`) ────────────────────────────
+    // One row per connection between the Vecna Android app and one Archive
+    // account. Only the SHA-256 digest of the token is stored: the plaintext
+    // is returned once at creation and is never written or logged again.
+    vecnaLinks: defineTable({
+      userId: v.id("users"),
+      tag: v.string(),
+      role: v.union(v.literal("dungeon_master"), v.literal("master")),
+      label: v.string(),
+      tokenHash: v.string(),
+      /** Last four characters, for the card. Never enough to use the token. */
+      tokenHint: v.string(),
+      createdAt: v.number(),
+      createdByTag: v.string(),
+      lastUsedAt: v.optional(v.number()),
+      requestCount: v.optional(v.number()),
+      revokedAt: v.optional(v.number()),
+      revokedByTag: v.optional(v.string()),
+    })
+      .index("by_user", ["userId", "createdAt"])
+      .index("by_hash", ["tokenHash"])
+      .index("by_createdAt", ["createdAt"]),
+
+    // Outside-world actions a `master` link asks for. The Dungeon Master grants
+    // or denies the row, then the call it authorises consumes it once.
+    vecnaApprovals: defineTable({
+      linkId: v.id("vecnaLinks"),
+      userId: v.id("users"),
+      tag: v.string(),
+      action: v.string(),
+      summary: v.string(),
+      status: v.union(
+        v.literal("pending"),
+        v.literal("granted"),
+        v.literal("denied"),
+        v.literal("used"),
+      ),
+      createdAt: v.number(),
+      decidedAt: v.optional(v.number()),
+      decidedByTag: v.optional(v.string()),
+    })
+      .index("by_status", ["status", "createdAt"])
+      .index("by_link", ["linkId", "createdAt"]),
+
   },
   {
     schemaValidation: false,

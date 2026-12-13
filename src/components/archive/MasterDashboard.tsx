@@ -17,6 +17,7 @@ import {
   Radio,
   RotateCcw,
   Shield,
+  Smartphone,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -47,6 +48,7 @@ import { MasterVoiceControls } from "@/components/archive/MasterVoiceControls";
 import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
+import { VecnaLinkCard } from "@/components/archive/VecnaLinkCard";
 import { Vecna001TestBench } from "@/components/archive/Vecna001TestBench";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
 import { DungeonMasterDailyPin } from "@/components/archive/DungeonMasterDailyPin";
@@ -199,6 +201,24 @@ export function MasterDashboard() {
           </Link>
         </div>
       </section>
+
+      {/* ── Vecna · the Android app's link ───────────────────────────────────
+          The only Vecna entry point in Master Controls: connection state, the
+          link token, the two roles, the permission queue and the download
+          button. The old in-app switch and Discord bridge panel stay below in
+          Signals & Broadcasts, untouched, because that panel is also the
+          bridge's own console. */}
+      <MasterSector
+        id="sector-vecna"
+        title="Vecna"
+        hint="Android link · token · roles · permission queue · Checkout"
+        icon={Smartphone}
+        count={1}
+        accent="pink"
+        defaultOpen
+      >
+        <VecnaLinkCard />
+      </MasterSector>
 
       {/* ── Sectors 2–15 · every control, grouped and collapsible ─────────────
           Nothing was removed: each entry below is the same component as before,
