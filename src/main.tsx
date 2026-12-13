@@ -386,6 +386,67 @@ class ToolbarErrorBoundary extends React.Component<
   }
 }
 
+/**
+ * A deploy can remove a Convex function while a tab still runs the previous
+ * bundle. Convex then answers `Could not find public function for '…'`, or the
+ * browser fails to import a hashed chunk that no longer exists, and React
+ * throws while rendering.
+ *
+ * Reloading into the same cache cannot fix that, so a stale-build error is
+ * treated as an update signal: drop the service worker and its caches once,
+ * then load the current build. A second failure in the same session stops the
+ * automatic retry and offers the manual button instead, so a real crash can
+ * never turn into a reload loop.
+ */
+const BUILD_RECOVERY_KEY = "archive.build.recovery";
+
+const STALE_BUILD_HINTS = [
+  "Could not find public function",
+  "Could not find the public function",
+  "Failed to fetch dynamically imported module",
+  "error loading dynamically imported module",
+  "Importing a module script failed",
+  "ChunkLoadError",
+];
+
+function isStaleBuildError(message: string): boolean {
+  return STALE_BUILD_HINTS.some((hint) => message.includes(hint));
+}
+
+async function recoverFromStaleBuild(): Promise<void> {
+  try {
+    const registrations = (await navigator.serviceWorker?.getRegistrations?.()) ?? [];
+    await Promise.all(registrations.map((registration) => registration.unregister()));
+  } catch {
+    /* no worker support: the reload below still gets the new build */
+  }
+  try {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys.filter((key) => key.startsWith("the-archive-")).map((key) => caches.delete(key)),
+      );
+    }
+  } catch {
+    /* private mode or no CacheStorage */
+  }
+  const url = new URL(window.location.href);
+  // A one-off query keeps any shared proxy from replaying the old document.
+  url.searchParams.set("build", Date.now().toString(36));
+  window.location.replace(url.toString());
+}
+
+/** True exactly once per session: the caller may start the automatic reload. */
+function claimBuildRecovery(): boolean {
+  try {
+    if (sessionStorage.getItem(BUILD_RECOVERY_KEY)) return false;
+    sessionStorage.setItem(BUILD_RECOVERY_KEY, "1");
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 /** Hard guard so runtime errors never leave the preview as a blank page. */
 class RootErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -401,27 +462,40 @@ class RootErrorBoundary extends React.Component<
   }
   componentDidCatch(err: Error) {
     console.error("[Preview] Root crash:", err);
+    // An old bundle calling a function this deployment no longer has heals
+    // itself once; the screen below then offers the manual update.
+    if (isStaleBuildError(err.message) && claimBuildRecovery()) {
+      void recoverFromStaleBuild();
+    }
   }
   render() {
     if (this.state.hasError) {
+      const staleBuild = isStaleBuildError(this.state.message);
       // A calm, on-theme recovery screen — never a raw red stack trace in the
       // user's face. The technical detail stays collapsed for debugging.
       return (
         <div className="min-h-dvh flex items-center justify-center bg-background text-foreground p-6">
           <div className="max-w-md text-center">
             <p className="text-sm font-semibold tracking-tight">
-              The Archive hit a snag
+              {staleBuild ? "A new version of The Archive is live" : "The Archive hit a snag"}
             </p>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              Something interrupted that screen. Reloading usually clears it —
-              your session and drops are untouched.
+              {staleBuild
+                ? "This tab is still running an older build, so one of its requests no longer matches the server. Updating loads the current build — your session and drops are untouched."
+                : "Something interrupted that screen. Reloading usually clears it — your session and drops are untouched."}
             </p>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => {
+                if (staleBuild) {
+                  void recoverFromStaleBuild();
+                  return;
+                }
+                window.location.reload();
+              }}
               className="mt-4 rounded-lg border border-border bg-primary/10 px-4 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
             >
-              Reload
+              {staleBuild ? "Update and reload" : "Reload"}
             </button>
             {(this.state.message || this.state.stack) && (
               <details className="mt-4 text-left">
@@ -471,6 +545,11 @@ class ToolRouteErrorBoundary extends React.Component<
   }
   componentDidCatch(err: Error) {
     console.error("[ToolRoute] Screen crash:", err);
+    // Same stale-build rule as the root boundary: update instead of retrying a
+    // chunk or a Convex function that this deployment no longer ships.
+    if (isStaleBuildError(err.message) && claimBuildRecovery()) {
+      void recoverFromStaleBuild();
+    }
   }
   render() {
     if (this.state.hasError) {
