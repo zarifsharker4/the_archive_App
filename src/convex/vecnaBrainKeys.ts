@@ -291,7 +291,7 @@ export const list = query({
 
 export const addKey = action({
   args: { key: v.string() },
-  handler: async (ctx, { key }) => {
+  handler: async (ctx, { key }): Promise<any> => {
     const clean = key.trim();
     if (clean.length < 8) {
       throw new ConvexError("That does not look like a full API key.");
@@ -305,7 +305,7 @@ export const addKey = action({
     const sealed = await seal(clean);
     const masked = maskKey(clean);
     const model = pickDefaultModel(detected.models);
-    const id = await ctx.runMutation((internal as any).vecnaBrainKeys.insertKey, {
+    const id: any = await ctx.runMutation((internal as any).vecnaBrainKeys.insertKey, {
       provider: detected.provider,
       model,
       models: detected.models,
