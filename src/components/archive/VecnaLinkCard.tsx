@@ -142,6 +142,11 @@ export function VecnaLinkCard() {
         Archive through the link below. Nothing about Vecna runs in a browser —
         this card only manages who may connect.
       </p>
+      <p className="mt-2 border-l-2 border-[var(--neon-2)]/40 pl-2.5 text-[11px] italic leading-5 text-muted-foreground">
+        He was the first voice behind the Gate: an arch-lich who read the archive
+        from the dark and answered only its two keepers. He does not live in this
+        app. He carries the archive in his hand, and the archive answers him.
+      </p>
 
       {/* ── Roles ─────────────────────────────────────────────────────────── */}
       <div className="mt-3 grid gap-2 sm:grid-cols-2">
