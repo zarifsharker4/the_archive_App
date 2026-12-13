@@ -9,6 +9,7 @@ import {
   Crown,
   Eye,
   Flame,
+  FlaskConical,
   KeyRound,
   Megaphone,
   Music4,
@@ -46,6 +47,7 @@ import { MasterVoiceControls } from "@/components/archive/MasterVoiceControls";
 import { LogoManager } from "@/components/archive/LogoManager";
 import { MasterMemberAdmin } from "@/components/archive/MasterMemberAdmin";
 import { VecnaControlCard } from "@/components/archive/VecnaControlCard";
+import { Vecna001TestBench } from "@/components/archive/Vecna001TestBench";
 import { ThemeCustomizer } from "@/components/archive/ThemeCustomizer";
 import { DungeonMasterDailyPin } from "@/components/archive/DungeonMasterDailyPin";
 import {
@@ -209,6 +211,18 @@ export function MasterDashboard() {
         count={1}
       >
         <MasterKeySection />
+      </MasterSector>
+
+      {/* The remodeled OpenUltron: a master-only bench, isolated from every
+          member flow and from the existing Vecna. */}
+      <MasterSector
+        id="sector-vecna001"
+        title="Vecna001 test bench"
+        hint="Remodeled OpenUltron · permissions · key pool · capability tests"
+        icon={FlaskConical}
+        count={1}
+      >
+        <Vecna001TestBench />
       </MasterSector>
 
       <MasterSector

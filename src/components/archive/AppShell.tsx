@@ -24,7 +24,6 @@ import {
   Lock,
   Menu,
   MessageSquare,
-  Mic,
   NotebookPen,
   Palette,
   PanelLeft,
@@ -55,7 +54,6 @@ import { Link, Outlet, useLocation } from "react-router";
 import { FloatingAdBanner } from "@/components/archive/AdSlots";
 import { ChatPanel } from "./ChatPanel";
 import { AmbientMuteButton } from "./AudioControls";
-import { getAmbientEngine } from "@/lib/audio";
 import { getFxEngine } from "@/lib/audio-fx";
 import { useCloudMusicLibrary } from "@/hooks/use-cloud-music";
 import { AccountsHub } from "./AccountsHub";
@@ -222,11 +220,13 @@ function Shell() {
   // bed (see RealmProvider). The interactive-FX listener stays global.
   useEffect(() => {
     const unbindFx = getFxEngine().bindGlobal();
-    return () => {
-      unbindFx();
-      getFxEngine().destroy();
-      getAmbientEngine().destroy();
-    };
+    // Unbind only. The FX and ambient engines are process-wide singletons and
+    // their `destroy()` used to run here, on every unmount of the shell. That
+    // teardown notifies the audio subscribers while React is unmounting the
+    // same tree, which re-entered the render loop and threw "Maximum update
+    // depth exceeded" (React error #185) right after the dashboard mounted.
+    // A page teardown needs no engine reset: the document itself is going away.
+    return () => unbindFx();
   }, []);
 
   // Ghost / Decoy Mode has been removed entirely — the Privacy Shield (Panic

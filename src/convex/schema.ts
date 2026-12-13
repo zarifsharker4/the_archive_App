@@ -193,6 +193,21 @@ const schema = defineSchema(
           cerebro: v.optional(v.string()),
         }),
       ),
+      // ── Universal, auto-detected AI key (see `aiUserKeys.ts`) ────────
+      // One key pasted by the member, with the provider the server detected
+      // from it. Replaces the old per-provider dropdown: the detected provider
+      // and base URL are stored here so the right client is configured without
+      // asking the user to choose. When the provider is OpenRouter or Google,
+      // the key is also mirrored into `aiKeys` above so the assistants use it.
+      aiKeyVault: v.optional(
+        v.object({
+          provider: v.string(),
+          label: v.string(),
+          baseUrl: v.string(),
+          key: v.string(),
+          verifiedAt: v.number(),
+        }),
+      ),
       // ── Quarantine (Co-Owner wipe / Master restore) ──────────────────
       // A quarantined account is signed out and invisible everywhere in the
       // app, but NOTHING is destroyed: the profile, credentials, artifacts and
@@ -1311,6 +1326,49 @@ const schema = defineSchema(
     })
       .index("by_user", ["userId"])
       .index("by_user_device", ["userId", "deviceId"]),
+
+    // ── Vecna001 parked assistant (see `convex/vecna001.ts`) ───────────
+    // The remodeled OpenUltron module ships dormant. Only its API key is
+    // manageable here, so the Dungeon Master can clear or restore the default
+    // without mounting or starting the assistant. One row, key `vecna001`.
+    vecna001Settings: defineTable({
+      key: v.string(),
+      apiKey: v.optional(v.string()),
+      /** True once the owner cleared the default key. */
+      keyCleared: v.boolean(),
+      /**
+       * The managed test key pool. Absent or empty means the shipped pair in
+       * `vecna001/config.ts` is used. Disabled keys stay in the vault.
+       */
+      testKeys: v.optional(
+        v.array(
+          v.object({
+            id: v.string(),
+            label: v.string(),
+            value: v.string(),
+            enabled: v.boolean(),
+            addedAt: v.number(),
+          }),
+        ),
+      ),
+      /** Explicit grants recorded from the Master Controls test bench. */
+      permissions: v.optional(
+        v.object({
+          mail: v.boolean(),
+          notes: v.boolean(),
+          files: v.boolean(),
+          browser: v.boolean(),
+          system: v.boolean(),
+          network: v.boolean(),
+          knowledge: v.boolean(),
+          media: v.boolean(),
+          agents: v.boolean(),
+          automation: v.boolean(),
+        }),
+      ),
+      updatedAt: v.number(),
+      updatedBy: v.optional(v.string()),
+    }).index("by_key", ["key"]),
 
     // Fixed-window rate limiter (see `rateLimit.ts`). One row per limited key,
     // reset in place when its window elapses, so the table stays as small as

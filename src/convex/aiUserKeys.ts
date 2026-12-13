@@ -7,6 +7,7 @@ import {
   sanitizeKey,
   type Provider,
 } from "./aiProviders";
+import { providerById } from "../lib/ai-key-detect";
 import { requireUser } from "./util";
 
 /**
@@ -193,6 +194,111 @@ export const keyReport = query({
       archive: stateFor("archive"),
       gemini: stateFor("gemini"),
       harrington: stateFor("harrington"),
+    };
+  },
+});
+
+/**
+ * Assistants whose transport matches a detected provider.
+ *
+ * OpenRouter keys power the three OpenRouter assistants; Google keys power the
+ * Gemini surface and Harrington AI. Every other provider is stored in the
+ * vault and configured by base URL, but it is not silently fed into a transport
+ * that cannot use it.
+ */
+const PROVIDER_MIRROR: Record<string, Provider[]> = {
+  openrouter: ["henderson", "archive", "cerebro"],
+  gemini: ["gemini", "harrington"],
+};
+
+/**
+ * Save a key whose provider the server detected from the key itself.
+ *
+ * This is the replacement for the manual provider dropdown: the UI probes the
+ * key, receives `provider`/`baseUrl`, and stores it here in one call. The
+ * detected identity is kept alongside the key so the right client can be built
+ * later, and OpenRouter/Google keys are mirrored onto the matching assistant
+ * slots so the running assistants use them immediately.
+ */
+export const saveDetectedKey = mutation({
+  args: {
+    key: v.string(),
+    provider: v.string(),
+    label: v.string(),
+    baseUrl: v.string(),
+  },
+  handler: async (ctx, { key, provider, label, baseUrl }) => {
+    const { userId } = await requireUser(ctx);
+    const info = providerById(provider);
+    if (!info) throw new Error("That provider is not recognised.");
+    const clean = sanitizeKey(key);
+    if (clean.length < MIN_KEY_LENGTH) {
+      throw new Error(
+        "That does not look like an API key — paste the full key from your provider dashboard.",
+      );
+    }
+    if (clean.length > MAX_KEY_LENGTH) {
+      throw new Error("That API key is too long to be valid.");
+    }
+
+    const user = await ctx.db.get(userId);
+    if (!user) throw new Error("Sign in required");
+
+    const mirrored = PROVIDER_MIRROR[info.id] ?? [];
+    const aiKeys = { ...(user.aiKeys ?? {}) };
+    for (const slot of mirrored) aiKeys[slot] = clean;
+
+    await ctx.db.patch(userId, {
+      aiKeys: mirrored.length > 0 ? aiKeys : user.aiKeys,
+      aiKeyVault: {
+        provider: info.id,
+        label: info.label,
+        baseUrl: baseUrl || info.baseUrl,
+        key: clean,
+        verifiedAt: Date.now(),
+      },
+    });
+    return { saved: true, provider: info.id, label: info.label, hint: maskKey(clean) };
+  },
+});
+
+/** Remove the auto-detected key and the assistant slots it filled. */
+export const removeDetectedKey = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const { userId } = await requireUser(ctx);
+    const user = await ctx.db.get(userId);
+    if (!user) return { removed: false };
+    const vault = user.aiKeyVault;
+    const aiKeys = { ...(user.aiKeys ?? {}) };
+    if (vault) {
+      for (const slot of PROVIDER_MIRROR[vault.provider] ?? []) {
+        if (aiKeys[slot] === vault.key) delete aiKeys[slot];
+      }
+    }
+    await ctx.db.patch(userId, {
+      aiKeyVault: undefined,
+      aiKeys,
+    });
+    return { removed: Boolean(vault) };
+  },
+});
+
+/** The caller's auto-detected key — provider metadata and a masked hint only. */
+export const detectedKey = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const user = await ctx.db.get(userId);
+    const vault = user?.aiKeyVault;
+    if (!vault) return null;
+    return {
+      provider: vault.provider,
+      label: vault.label,
+      baseUrl: vault.baseUrl,
+      hint: maskKey(vault.key),
+      verifiedAt: vault.verifiedAt,
     };
   },
 });

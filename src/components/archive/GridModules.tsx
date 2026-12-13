@@ -4,7 +4,12 @@ import { NotificationEngine } from "@/components/archive/NotificationEngine";
 import { ProPanel } from "@/components/archive/SettingsHub";
 import { Button } from "@/components/ui/button";
 import { api } from "@/convex/_generated/api";
-import { useMutation, useQuery } from "convex/react";
+import {
+  guessProvider,
+  looksLikeApiKey,
+  sanitizeApiKey,
+} from "@/lib/ai-key-detect";
+import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Activity,
   BarChart3,
@@ -14,7 +19,7 @@ import {
   Loader2,
   ShieldCheck,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
@@ -174,252 +179,259 @@ function AnalyticsPanel() {
   );
 }
 
-type AiProviderId =
-  | "henderson"
-  | "archive"
-  | "cerebro"
-  | "gemini"
-  | "harrington";
+/** Result shape of the server-side detection probe. */
+interface DetectedProvider {
+  verified: boolean;
+  provider: string | null;
+  label: string | null;
+  baseUrl: string | null;
+  tried: number;
+}
 
 /**
- * The three assistants and the credential each one needs.
+ * API Integrations — one key box, automatic provider detection.
  *
- * `label` names the provider the user must sign up with, because pasting an
- * OpenRouter key into the Cerebro field is the single most common mistake here —
- * the backend rejects that combination explicitly as well.
- */
-const AI_KEY_ROWS: {
-  id: AiProviderId;
-  label: string;
-  help: string;
-  placeholder: string;
-}[] = [
-  {
-    id: "henderson",
-    label: "OpenRouter — Henderson AI",
-    help: "General assistant",
-    placeholder: "sk-or-v1-…",
-  },
-  {
-    id: "archive",
-    label: "OpenRouter — Archive AI",
-    help: "The Archive expert",
-    placeholder: "sk-or-v1-…",
-  },
-  {
-    id: "cerebro",
-    label: "OpenRouter — Cerebro AI",
-    help: "Cerebro Studio copilot (OpenRouter only — Google keys are not used)",
-    placeholder: "sk-or-v1-…",
-  },
-  {
-    id: "gemini",
-    label: "Google AI Studio — legacy Gemini key",
-    help: "Kept for older saved keys; no Cerebro tool reads it any more",
-    placeholder: "AIza…",
-  },
-  {
-    id: "harrington",
-    label: "Google AI Studio — Harrington AI",
-    help: "Premium multimodal builder (Pro accounts)",
-    placeholder: "AQ.… or AIza…",
-  },
-];
-
-/**
- * API Integrations — system key status plus the per-user key replacement.
- *
- * Two distinct things are reported here, and they used to be conflated:
- *
- *   1. **Which key serves each assistant right now**, from `aiUserKeys.keyReport`
- *      — your own key, the Dungeon Master's system-wide key, a fallback
- *      transport, or nothing. Modes and masked hints only; no key value ever
- *      crosses the wire.
- *   2. **How to replace it.** The system-wide keys belong to the Dungeon Master
- *      and are the default for everybody. A member who pays for their own key can
- *      paste it here and it replaces the system key *for their requests only*;
- *      removing it drops them straight back onto the system key. Nothing about
- *      the owner's keys is ever exposed, and no member can edit another's.
+ * The provider dropdown is gone. A member pastes any supported key and the
+ * server probes the providers whose prefixes match it, then returns the one
+ * that accepted the key. The detected provider and base URL are shown, so the
+ * right client is configured without a manual choice. Keys stay server-side and
+ * only a masked hint is ever displayed.
  */
 function ApiIntegrationPanel() {
   const report = useQuery(api.aiUserKeys.keyReport);
-  const saveKey = useMutation(api.aiUserKeys.saveKey);
-  const removeKey = useMutation(api.aiUserKeys.removeKey);
-  const [editing, setEditing] = useState<AiProviderId | null>(null);
-  const [draft, setDraft] = useState("");
-  const [busy, setBusy] = useState<AiProviderId | null>(null);
+  const stored = useQuery(api.aiUserKeys.detectedKey);
+  const detect = useAction(api.aiKeyDetect.detect);
+  const saveKey = useMutation(api.aiUserKeys.saveDetectedKey);
+  const removeKey = useMutation(api.aiUserKeys.removeDetectedKey);
 
-  const submit = async (provider: AiProviderId) => {
-    const key = draft.trim();
-    if (!key || busy) return;
-    setBusy(provider);
+  const [draft, setDraft] = useState("");
+  const [detecting, setDetecting] = useState(false);
+  const [result, setResult] = useState<DetectedProvider | null>(null);
+  const [detectError, setDetectError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Detect as soon as the pasted value looks like a key. Debounced so a paste
+  // produces one probe, not one per keystroke.
+  useEffect(() => {
+    const key = sanitizeApiKey(draft);
+    setResult(null);
+    setDetectError(null);
+    if (!looksLikeApiKey(key)) {
+      setDetecting(false);
+      return;
+    }
+    let alive = true;
+    setDetecting(true);
+    const timer = setTimeout(() => {
+      void detect({ key })
+        .then((outcome) => {
+          if (alive) setResult(outcome);
+        })
+        .catch((error: unknown) => {
+          if (alive) {
+            setDetectError(
+              error instanceof Error ? error.message : "Detection failed.",
+            );
+          }
+        })
+        .finally(() => {
+          if (alive) setDetecting(false);
+        });
+    }, 650);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [draft, detect]);
+
+  const guess = guessProvider(draft);
+  const canSave = Boolean(result?.verified && result.provider && !busy);
+
+  const save = async () => {
+    if (!result?.verified || !result.provider) return;
+    setBusy(true);
     try {
-      const saved = await saveKey({ provider, key });
-      toast.success("Your key is now in use", {
-        description: `${saved.hint} replaces the system key for your requests only.`,
+      const saved = await saveKey({
+        key: draft,
+        provider: result.provider,
+        label: result.label ?? result.provider,
+        baseUrl: result.baseUrl ?? "",
+      });
+      toast.success(`${saved.label} key detected and saved`, {
+        description: `${saved.hint} is now used for your requests only.`,
       });
       setDraft("");
-      setEditing(null);
-    } catch (err) {
+      setResult(null);
+    } catch (error) {
       toast.error(
-        err instanceof Error ? err.message : "Could not save that key.",
+        error instanceof Error ? error.message : "Could not save that key.",
       );
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  const clear = async (provider: AiProviderId) => {
+  const clear = async () => {
     if (busy) return;
-    setBusy(provider);
+    setBusy(true);
     try {
-      await removeKey({ provider });
-      toast.success("Back on the system key");
-    } catch (err) {
+      await removeKey({});
+      toast.success("Detected key removed");
+    } catch (error) {
       toast.error(
-        err instanceof Error ? err.message : "Could not remove that key.",
+        error instanceof Error ? error.message : "Could not remove that key.",
       );
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
   return (
     <>
-      {AI_KEY_ROWS.map((row) => {
-        const state = report?.[row.id];
-        const pending = state === undefined;
-        const mode = state?.mode ?? "none";
-        const personal = mode === "personal";
-
-        const status = pending
-          ? "checking…"
-          : mode === "personal"
-            ? `your key ${state?.hint ?? ""}`
-            : mode === "system"
-              ? "system key — Dungeon Master default"
-              : mode === "fallback"
-                ? `served by ${state?.via ?? "fallback"} (dedicated key unavailable)`
-                : "no key — this assistant is offline";
-
-        const badge = pending
-          ? "…"
-          : mode === "personal"
-            ? "MINE"
-            : mode === "system"
-              ? "CONNECTED"
-              : mode === "fallback"
-                ? "FALLBACK"
-                : "NOT SET";
-
-        const healthy = mode === "personal" || mode === "system";
-
-        return (
-          <section
-            key={row.id}
-            className="glass rounded-2xl p-4"
-            aria-label={row.label}
-          >
-            <div className="flex flex-wrap items-center gap-4">
-              <span className="glow-cyan flex size-10 items-center justify-center rounded-xl bg-primary/10">
-                <KeyRound className="size-5 text-primary" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">{row.label}</p>
-                <p className="font-mono text-[11px] text-muted-foreground">
-                  {status}
-                </p>
-              </div>
-              <span
-                className={
-                  healthy || (!pending && mode === "fallback")
-                    ? "rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[10px] text-primary"
-                    : "rounded-full bg-muted px-2.5 py-1 font-mono text-[10px] text-muted-foreground"
-                }
-              >
-                {badge}
-              </span>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              {editing === row.id ? (
-                <>
-                  <input
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void submit(row.id);
-                      if (e.key === "Escape") {
-                        setEditing(null);
-                        setDraft("");
-                      }
-                    }}
-                    autoFocus
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={row.placeholder}
-                    aria-label={`${row.label} API key`}
-                    className="min-w-0 flex-1 rounded-lg border border-border bg-input px-3 py-2 font-mono text-xs outline-none focus:border-primary/60"
-                  />
-                  <Button
-                    size="sm"
-                    disabled={!draft.trim() || busy === row.id}
-                    onClick={() => void submit(row.id)}
-                  >
-                    {busy === row.id ? "Saving…" : "Use my key"}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setEditing(null);
-                      setDraft("");
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setEditing(row.id);
-                      setDraft("");
-                    }}
-                  >
-                    <KeyRound className="size-3.5" />
-                    {personal ? "Replace my key" : "Use my own key"}
-                  </Button>
-                  {personal && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy === row.id}
-                      onClick={() => void clear(row.id)}
-                    >
-                      Remove — back to system key
-                    </Button>
-                  )}
-                </>
-              )}
-            </div>
-
-            <p className="mt-2 font-mono text-[10px] text-muted-foreground/80">
-              {row.help} · keys are stored server-side and never shown again
+      <section className="glass rounded-2xl p-4" aria-label="Add an AI API key">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="glow-cyan flex size-10 items-center justify-center rounded-xl bg-primary/10">
+            <KeyRound className="size-5 text-primary" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Add an AI API key</p>
+            <p className="font-mono text-[11px] text-muted-foreground">
+              Paste any provider key — the provider is detected for you
             </p>
-          </section>
-        );
-      })}
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Paste your key — e.g. sk-or-v1-…, AIza…, sk-apx…, gsk_…"
+            aria-label="AI API key"
+            className="min-w-0 flex-1 rounded-lg border border-border bg-input px-3 py-2 font-mono text-xs outline-none focus:border-primary/60"
+          />
+          <Button size="sm" disabled={!canSave} onClick={() => void save()}>
+            {busy ? "Saving…" : "Use my key"}
+          </Button>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+          {detecting ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-muted-foreground">
+              <Loader2 className="size-3 animate-spin" />
+              detecting provider…
+            </span>
+          ) : result?.verified ? (
+            <>
+              <span className="rounded-full bg-primary/15 px-2.5 py-1 text-primary">
+                detected: {result.label}
+              </span>
+              <span className="rounded-full bg-emerald-400/10 px-2.5 py-1 text-emerald-300">
+                key verified
+              </span>
+              <span className="truncate text-muted-foreground">
+                {result.baseUrl}
+              </span>
+            </>
+          ) : result ? (
+            <span className="rounded-full bg-destructive/10 px-2.5 py-1 text-destructive">
+              no provider accepted this key ({result.tried} tried)
+            </span>
+          ) : detectError ? (
+            <span className="rounded-full bg-destructive/10 px-2.5 py-1 text-destructive">
+              {detectError}
+            </span>
+          ) : guess ? (
+            <span className="rounded-full bg-muted px-2.5 py-1 text-muted-foreground">
+              looks like {guess.label} — paste the full key to verify
+            </span>
+          ) : (
+            <span className="text-muted-foreground">
+              APInex · Gemini · OpenRouter · NVIDIA · Anthropic · OpenAI · Groq ·
+              xAI · Mistral · DeepSeek · Together · Fireworks · Cohere
+            </span>
+          )}
+        </div>
+
+        {stored && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-background p-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold">
+                Saved: {stored.label}{" "}
+                <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                  {stored.hint}
+                </span>
+              </p>
+              <p className="truncate font-mono text-[10px] text-muted-foreground">
+                {stored.baseUrl || "custom endpoint"}
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void clear()}
+            >
+              Remove key
+            </Button>
+          </div>
+        )}
+
+        <p className="mt-2 font-mono text-[10px] leading-4 text-muted-foreground/80">
+          Detection runs on the server: the key prefix narrows the provider and a
+          short probe confirms it. Keys are stored server-side and never shown
+          again. Your key replaces the system key for your requests only.
+        </p>
+      </section>
+
+      {report && (
+        <section className="glass rounded-2xl p-4" aria-label="Assistant key status">
+          <p className="text-xs font-semibold">Assistant status</p>
+          <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+            {(["archive", "henderson", "cerebro", "harrington"] as const).map(
+              (id) => {
+                const state = report[id];
+                const label =
+                  id === "archive"
+                    ? "Archive AI"
+                    : id === "henderson"
+                      ? "Henderson AI"
+                      : id === "cerebro"
+                        ? "Cerebro AI"
+                        : "Harrington AI";
+                const text =
+                  state?.mode === "personal"
+                    ? `your key ${state.hint ?? ""}`
+                    : state?.mode === "system"
+                      ? "system key"
+                      : state?.mode === "fallback"
+                        ? `via ${state.via ?? "fallback"}`
+                        : "no key";
+                return (
+                  <li
+                    key={id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-1.5"
+                  >
+                    <span className="text-[11px]">{label}</span>
+                    <span className="truncate font-mono text-[10px] text-muted-foreground">
+                      {text}
+                    </span>
+                  </li>
+                );
+              },
+            )}
+          </ul>
+        </section>
+      )}
 
       <section className="glass rounded-2xl p-4">
         <p className="text-xs text-muted-foreground">
           The default keys are the Dungeon Master&apos;s system-wide keys and are
-          never exposed to a browser. Paste your own paid key above to replace
-          one for your account only — your usage is then billed to you, and
-          removing it puts you straight back on the system key.
+          never exposed to a browser. A key you paste here replaces the matching
+          system route for your account only, and removing it puts you straight
+          back on the system key.
         </p>
         <Button asChild variant="outline" className="mt-3 font-semibold">
           <Link to="/dashboard/settings">Open the key manager</Link>
