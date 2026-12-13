@@ -8,12 +8,10 @@ import { cn } from "@/lib/utils";
 import {
   BookOpen,
   ChevronRight,
-  Dices,
   Coins,
   Crown,
   Droplets,
   Fingerprint,
-  Flame,
   HardDrive,
   Lock,
   RadioTower,
@@ -75,10 +73,6 @@ const TILES: Tile[] = [
   // named frequency, open to every signed-in account, radio text and Morse.
   { label: "Cerebro Transmitter", tag: "signal", to: "/dashboard/signal", accent: "emerald", icon: RadioTower, subtitle: "Freq 87.6 · global · text & Morse" },
   { label: "Breach Alerts", tag: "breach", to: "/dashboard/tools/breach", accent: "pink", icon: ShieldAlert, subtitle: "Demogorgon · security log" },
-  // Hawkins Club is invite-only: the tile is rendered ONLY for the Master
-  // Owner and members (see the `clubVisible` filter below). Everyone else has
-  // no tile, no route listing and no member data.
-  { label: "Hawkins Club", tag: "club", to: "/dashboard/club", accent: "pink", icon: Flame, subtitle: "Invite only · Hellfire in Cerebro" },
   // Master Owner only: filtered out of every other account's Grid below.
   { label: "Chronicles", tag: "chronicles", to: "/dashboard/chronicles", accent: "neutral", icon: ScrollText, subtitle: "Version history · patch notes · hints", exclusive: true },
   // The document reader is deliberately NOT a tile: it is the built-in engine
@@ -92,9 +86,6 @@ const TILES: Tile[] = [
   // `monetization.planStatus`).
   { label: "Zcode terminal", tag: "zcode", to: "/dashboard/tools/zcode", accent: "emerald", icon: Terminal, subtitle: "Pro & Ultra · Harrington editor" },
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
-  // D&D — a faithful tabletop board game, free for everyone (no coins, no
-  // unlock, no AI). Its public `/dnd` route serves the account-free invite.
-  { label: "D&D Table", tag: "dnd", to: "/dashboard/dnd", accent: "amber", icon: Dices, subtitle: "Tabletop board game · free · no AI" },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
   { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },
@@ -142,13 +133,8 @@ export function GridHub() {
   // Ultra, Dungeon Master and Co-Owner do. The tile still renders for everyone
   // so the product surface is discoverable.
   const planStatus = useQuery(api.monetization.planStatus);
-  const club = useQuery(api.club.myStatus);
-  const clubVisible = club?.master === true || club?.member === true;
   const tiles = TILES.filter(
-    (tile) =>
-      !isModuleHidden(tile.moduleKey) &&
-      (!tile.exclusive || isMaster) &&
-      (tile.tag !== "club" || clubVisible),
+    (tile) => !isModuleHidden(tile.moduleKey) && (!tile.exclusive || isMaster),
   );
 
   return (

@@ -34,7 +34,6 @@ import type * as calls from "../calls.js";
 import type * as cerebroImages from "../cerebroImages.js";
 import type * as cerebroTemplates from "../cerebroTemplates.js";
 import type * as chat from "../chat.js";
-import type * as club from "../club.js";
 import type * as community from "../community.js";
 import type * as crons from "../crons.js";
 import type * as devices from "../devices.js";
@@ -131,7 +130,6 @@ declare const fullApi: ApiFromModules<{
   cerebroImages: typeof cerebroImages;
   cerebroTemplates: typeof cerebroTemplates;
   chat: typeof chat;
-  club: typeof club;
   community: typeof community;
   crons: typeof crons;
   devices: typeof devices;

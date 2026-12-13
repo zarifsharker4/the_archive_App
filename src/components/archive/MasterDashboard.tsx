@@ -307,9 +307,9 @@ export function MasterDashboard() {
       </MasterSector>
 
       <MasterSector
-        id="sector-club"
-        title="Club & Hellfire"
-        hint="Hellfire wipe engine · Hawkins Club controls"
+        id="sector-hellfire"
+        title="Hellfire Wipe"
+        hint="Permanent account wipe · PIN protected"
         icon={Flame}
         count={1}
         accent="pink"

@@ -152,15 +152,6 @@ export const listGroups = query({
       .order("desc")
       .take(30);
     const mine = groups.filter((g) => g.memberIds.includes(userId));
-    // Hawkins Club's Hellfire is never crowded out of the list by the 30-row
-    // activity window: a member always finds it, and nobody else receives it.
-    const club = await ctx.db
-      .query("dmGroups")
-      .withIndex("by_club", (q) => q.eq("clubKey", "hawkins-club"))
-      .first();
-    if (club && club.memberIds.includes(userId) && !mine.some((g) => g._id === club._id)) {
-      mine.push(club);
-    }
     return mine;
   },
 });
