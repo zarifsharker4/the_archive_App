@@ -13,6 +13,7 @@ import {
   renderShareDocument,
   renderShareError,
 } from "./src/lib/share-target";
+import { appVersionManifest } from "./scripts/app-version.mjs";
 
 /** Extensions that belong in the offline precache. */
 const PRECACHE_EXTENSIONS = /\.(?:js|css|woff2?)$/;
@@ -107,6 +108,39 @@ function archiveServiceWorker(): Plugin {
 }
 
 /**
+ * Writes `/app-version.json` into every web build.
+ *
+ * The installed Android app reads this file from the live site to learn which
+ * APK is current. It is a plain public file on purpose: no token, no GitHub
+ * login, no API call — the same values the Android workflow stamps into
+ * `android/app/build.gradle`, so a build never disagrees with itself.
+ */
+function archiveAppVersion(): Plugin {
+  let outDir = "dist";
+  let root = process.cwd();
+
+  return {
+    name: "archive-app-version",
+    apply: "build",
+    configResolved(config) {
+      root = config.root;
+      outDir = config.build.outDir;
+    },
+    writeBundle() {
+      const resolvedOut = path.isAbsolute(outDir) ? outDir : path.join(root, outDir);
+      const manifest = appVersionManifest();
+      writeFileSync(
+        path.join(resolvedOut, "app-version.json"),
+        `${JSON.stringify(manifest, null, 2)}\n`,
+      );
+      this.info(
+        `app version → ${manifest.versionName} (${manifest.versionCode}), apk ${manifest.apkUrl}`,
+      );
+    },
+  };
+}
+
+/**
  * Serves `POST /api/share` during `vite dev`.
  *
  * In production the share target is answered by `api/share.ts` (or, once the
@@ -191,7 +225,14 @@ function archiveShareEndpoint(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), vlyPlugin(), tailwindcss(), archiveServiceWorker(), archiveShareEndpoint()],
+  plugins: [
+    react(),
+    vlyPlugin(),
+    tailwindcss(),
+    archiveServiceWorker(),
+    archiveAppVersion(),
+    archiveShareEndpoint(),
+  ],
   define: {
     // Stamped into the bundle so the running deployment can be identified from
     // Settings alone. Vercel supplies the commit SHA; local builds say "dev".

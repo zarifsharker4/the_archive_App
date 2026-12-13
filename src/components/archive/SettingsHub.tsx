@@ -32,6 +32,7 @@ import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
 import { DeviceGuardPanel } from "@/components/archive/DeviceGuard";
 import { GhostSettingsEntry } from "@/components/archive/GhostPanel";
 import { SignInCredentials } from "@/components/archive/SignInCredentials";
+import { AppVersionCard } from "@/components/archive/AppUpdateNotice";
 import { PlanPerksCard } from "@/components/archive/PlanPerks";
 import { useAccounts } from "@/lib/account-context";
 import { timeAgo } from "@/lib/format";
@@ -297,6 +298,10 @@ export function SettingsHub() {
         </span>
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
       </Link>
+
+      {/* About — the running Android build, the published build and the
+          download link. Renders only inside the APK. */}
+      <AppVersionCard />
 
       {/* Reset to Default — only while one of the ten specialised UIs is
           active. Restores that UI's dedicated theme and its default background

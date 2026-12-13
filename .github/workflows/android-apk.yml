@@ -2,14 +2,26 @@
 # The Archive — automatic Android APK.
 #
 # Runs on every push to `main` (and on demand). It builds the offline web
-# bundle, syncs it into the Capacitor Android project, and produces a debug APK
-# that is uploaded as a workflow artifact:
+# bundle, syncs it into the Capacitor Android project, produces a debug APK,
+# and publishes it twice:
+#
+#   1. a release tagged `apk-<short sha>` — one immutable release per commit;
+#   2. a rolling release tagged `apk-latest`, marked "latest", whose asset name
+#      never changes. That fixed URL is what `app-version.json` points at, so
+#      the installed app always downloads the newest APK without a GitHub login.
+#
+# The workflow also uploads the APK as a workflow artifact, as before.
 #
 #   Actions → Android APK → the run → Artifacts → TheArchive-android-apk
 #
 # The APK carries the whole bundle inside the binary (Capacitor copies `dist/`
 # into `android/app/src/main/assets/public/`), so the installed app opens with
 # the network switched off.
+#
+# Versioning: `scripts/app-version.mjs` uses the git commit count as
+# `versionCode` (and `1.0.<count>` as `versionName`), stamping both the Gradle
+# file and `/app-version.json`. Full history is required for that count, which
+# is why checkout uses `fetch-depth: 0`.
 # ─────────────────────────────────────────────────────────────────────────────
 
 name: Android APK
@@ -26,7 +38,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -34,9 +46,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
+    env:
+      # Fixed asset name: the download URL in app-version.json depends on it.
+      APK_ASSET: TheArchive-android.apk
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # The commit count is the versionCode, so the full history is needed.
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -47,6 +66,25 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
+      # Stamps versionCode/versionName into android/app/build.gradle. The web
+      # build below computes the same numbers, so the APK and the public
+      # /app-version.json can never disagree.
+      - name: Stamp the Android version
+        run: node scripts/app-version.mjs --gradle
+
+      - name: Read the stamped version
+        run: |
+          set -euo pipefail
+          VERSION_LINE="$(node scripts/app-version.mjs)"
+          echo "$VERSION_LINE"
+          VERSION_NAME="$(node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(v.versionName)' <<< "$VERSION_LINE")"
+          BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "BUILD_TIME=$BUILD_TIME" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+
+      # Also writes dist/app-version.json (see the Vite plugin), which Vercel
+      # deploys to https://thearchiveapp.vercel.app/app-version.json.
       - name: Build the web bundle
         run: npm run build
 
@@ -100,3 +138,50 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      # ── Public releases ───────────────────────────────────────────────────
+      # `gh` is preinstalled on the runner and uses the workflow token; the
+      # token never leaves CI and is never shipped inside the app.
+      - name: Name the APK for the stable download URL
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk \
+            "$RUNNER_TEMP/apk/$APK_ASSET"
+          sha256sum "$RUNNER_TEMP/apk/$APK_ASSET"
+
+      - name: Publish the commit release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: apk-${{ github.sha }}
+        run: |
+          set -euo pipefail
+          NOTES="$(printf 'The Archive for Android — %s (versionCode from the commit count)\n\n- Commit: `%s`\n- Short commit: `%s`\n- Built: %s\n- APK: `%s`\n' \
+            "$VERSION_NAME" "$GITHUB_SHA" "$SHORT_SHA" "$BUILD_TIME" "$APK_ASSET")"
+          if gh release view "apk-${GITHUB_SHA}" > /dev/null 2>&1; then
+            gh release upload "apk-${GITHUB_SHA}" "$RUNNER_TEMP/apk/$APK_ASSET" --clobber
+          else
+            gh release create "apk-${GITHUB_SHA}" "$RUNNER_TEMP/apk/$APK_ASSET" \
+              --title "APK $VERSION_NAME · $SHORT_SHA" \
+              --notes "$NOTES" \
+              --latest=false
+          fi
+
+      - name: Publish apk-latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APK_LATEST: apk-latest
+        run: |
+          set -euo pipefail
+          NOTES="$(printf 'The newest The Archive APK. This release and its asset name stay the same on every build, so the in-app download link never changes.\n\n- Version: %s\n- Commit: `%s`\n- Built: %s\n- Asset: `%s`\n' \
+            "$VERSION_NAME" "$GITHUB_SHA" "$BUILD_TIME" "$APK_ASSET")"
+          if ! gh release view "$APK_LATEST" > /dev/null 2>&1; then
+            gh release create "$APK_LATEST" \
+              --title "The Archive — latest Android APK" \
+              --notes "$NOTES"
+          fi
+          gh release upload "$APK_LATEST" "$RUNNER_TEMP/apk/$APK_ASSET" --clobber
+          gh release edit "$APK_LATEST" \
+            --title "The Archive — latest Android APK · $VERSION_NAME · $SHORT_SHA" \
+            --notes "$NOTES" \
+            --latest

@@ -61,6 +61,7 @@ import { MusicDock } from "./MusicDock";
 import { AppLogo } from "@/components/AppLogo";
 import { HeaderBrand } from "./HeaderBrand";
 import { NotificationsBell } from "./NotificationsBell";
+import { AppUpdateNotice } from "./AppUpdateNotice";
 import { RouteTransition } from "./RouteTransition";
 import { CallProvider } from "./CallPanel";
 
@@ -426,6 +427,9 @@ function Shell() {
             contained overscroll stops the rail from handing a gesture to the
             page behind it. */}
         <main className="archive-scroll h-full overflow-y-auto" style={{ overflowAnchor: "none" }}>
+          {/* Android only: tells the owner a newer APK is published. Renders
+              nothing in a browser or desktop shell. */}
+          <AppUpdateNotice />
           <RouteTransition>
             <Outlet />
           </RouteTransition>
@@ -510,6 +514,7 @@ function Shell() {
             bar below plus any home-indicator inset, so the last row of any
             page is never hidden behind the nav. */}
         <main className="flex-1 px-4 pt-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
+          <AppUpdateNotice />
           <RouteTransition>
             <Outlet />
           </RouteTransition>
