@@ -39,8 +39,8 @@ export const ASSISTANT_META: Record<VoiceAssistant, VoiceAssistantMeta> = {
   vecna: {
     id: "vecna",
     label: "Vecna",
-    hint: "The Dungeon Master's console. Every Vecna reply can be spoken.",
-    surface: "/dashboard/vecna",
+    hint: "Reserved for Vecna. His voice is spoken on the phone; no in-app console uses this scope now.",
+    surface: "Vecna Android app — no in-app page",
     defaultVoiceId: "JBFqnCBsd6RMkjVDRZzb",
     voiceName: "George — warm storyteller",
   },

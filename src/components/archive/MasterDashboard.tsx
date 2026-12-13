@@ -166,19 +166,10 @@ export function MasterDashboard() {
         </h2>
         <p className="mt-1 text-xs leading-5 text-muted-foreground">
           These entries no longer appear in The Grid for any account. Each
-          destination re-checks the Dungeon Master tag server-side.
+          destination re-checks the Dungeon Master tag server-side. The Discord
+          bridge lives in Signals &amp; Broadcasts below.
         </p>
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          <Link
-            to="/dashboard/vecna"
-            className="flex items-center gap-2 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 px-3 py-2 transition-colors hover:bg-[var(--neon-2)]/10"
-          >
-            <Eye className="size-4 shrink-0 text-[var(--neon-2)]" />
-            <span className="min-w-0 flex-1 truncate text-xs font-semibold">
-              Discord bridge &amp; media
-            </span>
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-          </Link>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
           <Link
             to="/dashboard/modules/analytics"
             className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 transition-colors hover:border-primary/50"
