@@ -18,10 +18,11 @@
 # into `android/app/src/main/assets/public/`), so the installed app opens with
 # the network switched off.
 #
-# Versioning: `scripts/app-version.mjs` uses the git commit count as
-# `versionCode` (and `1.0.<count>` as `versionName`), stamping both the Gradle
-# file and `/app-version.json`. Full history is required for that count, which
-# is why checkout uses `fetch-depth: 0`.
+# Versioning: `scripts/app-version.mjs` uses the commit timestamp as
+# `versionCode` (Unix minutes) and `1.0.<YYYYMMDD>.<HHMM>` as `versionName`,
+# stamping both the Gradle file and `/app-version.json`. Vercel builds the same
+# commit from a shallow clone, so a commit-based value must never depend on how
+# much history is present — the commit date is always there.
 # ─────────────────────────────────────────────────────────────────────────────
 
 name: Android APK
@@ -53,9 +54,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          # The commit count is the versionCode, so the full history is needed.
-          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -156,7 +154,7 @@ jobs:
           TAG: apk-${{ github.sha }}
         run: |
           set -euo pipefail
-          NOTES="$(printf 'The Archive for Android — %s (versionCode from the commit count)\n\n- Commit: `%s`\n- Short commit: `%s`\n- Built: %s\n- APK: `%s`\n' \
+          NOTES="$(printf 'The Archive for Android — %s\n\n- Commit: `%s`\n- Short commit: `%s`\n- Built: %s\n- APK: `%s`\n' \
             "$VERSION_NAME" "$GITHUB_SHA" "$SHORT_SHA" "$BUILD_TIME" "$APK_ASSET")"
           if gh release view "apk-${GITHUB_SHA}" > /dev/null 2>&1; then
             gh release upload "apk-${GITHUB_SHA}" "$RUNNER_TEMP/apk/$APK_ASSET" --clobber

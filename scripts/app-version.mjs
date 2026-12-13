@@ -2,20 +2,24 @@
  * One source of truth for The Archive's Android version.
  *
  * The APK's `versionCode` has to grow on every build, otherwise Android treats
- * a new file as the same app and the in-app update check can never fire. The
- * build uses the git commit count as that number, because it is monotonic and
- * it is identical for the Vercel build and the GitHub Actions build of the same
- * commit — no extra file, no state to keep.
+ * a new file as the same app and the in-app update check can never fire.
  *
- *   versionCode = `git rev-list --count HEAD`
- *   versionName = `1.0.<versionCode>`
+ * The number is derived from the commit's timestamp (Unix minutes): it is
+ * monotonic across commits, and it is identical for the Vercel build and the
+ * GitHub Actions build of the same commit — Vercel checks out a shallow clone,
+ * so a commit *count* would differ between the two, but the commit object and
+ * its date are always present.
+ *
+ *   versionCode = floor(commit time / 60)
+ *   versionName = 1.0.<YYYYMMDD>.<HHMM>   (commit time, UTC)
  *
  * Used by:
  *   - `vite.config.ts`, which writes `/app-version.json` into every web build;
  *   - the Android workflow, which patches `android/app/build.gradle` before
  *     Gradle runs, so the installed app and the published JSON always agree.
  *
- * Run directly to patch the Gradle file:
+ * Run directly to print the manifest, or to patch the Gradle file:
+ *   node scripts/app-version.mjs
  *   node scripts/app-version.mjs --gradle
  */
 
@@ -50,35 +54,45 @@ function gitCommit() {
   }
 }
 
-/** Commit count of the checked-out branch. Falls back to 1 on a bare tree. */
-function gitVersionCode() {
+/** Unix seconds of the commit. Falls back to "now" on a bare tree. */
+function commitSeconds() {
   try {
-    const count = Number(
-      execFileSync("git", ["rev-list", "--count", "HEAD"], {
+    const seconds = Number(
+      execFileSync("git", ["log", "-1", "--format=%ct"], {
         cwd: ROOT,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
       }).trim(),
     );
-    return Number.isFinite(count) && count > 0 ? Math.floor(count) : 1;
+    if (Number.isFinite(seconds) && seconds > 0) return Math.floor(seconds);
   } catch {
-    return 1;
+    /* not a git checkout */
   }
+  return Math.floor(Date.now() / 1000);
+}
+
+/** `20261213.0952` — the commit date, UTC, as an Android-legal version name. */
+function readableStamp(seconds) {
+  const iso = new Date(seconds * 1000).toISOString();
+  return `${iso.slice(0, 10).replace(/-/g, "")}.${iso.slice(11, 13)}${iso.slice(14, 16)}`;
 }
 
 /**
  * The version this build carries.
  *
- * `VERSION_CODE` lets the workflow force a number if it ever needs to (for
- * example on a shallow checkout); otherwise the commit count is used.
+ * `VERSION_CODE` lets CI force a number if it ever needs to; otherwise the
+ * commit time is used.
  */
 export function appVersion() {
+  const seconds = commitSeconds();
   const forced = Number(process.env.VERSION_CODE);
   const versionCode =
-    Number.isFinite(forced) && forced > 0 ? Math.floor(forced) : gitVersionCode();
+    Number.isFinite(forced) && forced > 0
+      ? Math.floor(forced)
+      : Math.floor(seconds / 60);
   return {
     versionCode,
-    versionName: `1.0.${versionCode}`,
+    versionName: `1.0.${readableStamp(seconds)}`,
     commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || gitCommit(),
   };
 }
