@@ -29,6 +29,11 @@ const config: CapacitorConfig = {
     // `https://localhost` as the origin: secure-context APIs (localStorage,
     // IndexedDB, crypto.subtle) all work exactly as they do on the web build.
     androidScheme: "https",
+    // Deliberately no `url` and no `allowNavigation`: every app route is served
+    // from the packaged `dist/` on this origin, so routing, refresh and deep
+    // links all stay inside the WebView. Outside addresses (the Google/GitHub
+    // sign-in page, the APK download, GitHub) go to the phone's browser through
+    // `archiveNative.openExternal` and the link policy in `lib/native-app.ts`.
   },
   plugins: {
     // ── Capgo Live Updates (Capacitor Updater) ──────────────────────────

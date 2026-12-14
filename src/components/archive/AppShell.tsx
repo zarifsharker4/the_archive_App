@@ -459,7 +459,7 @@ function Shell() {
         {/* Phones only: the wordmark is dropped below `sm` so the badge, the
             offline/mute/lock controls and the Nina shortcut always fit inside
             the header instead of overflowing it. */}
-        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-2 py-3 backdrop-blur-xl sm:px-3">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-border/70 bg-background/85 px-2 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] backdrop-blur-xl sm:px-3">
           {/* Left: menu · logo · the Archive. The brand is always visible (the
               wordmark is no longer dropped on small phones), so the header
               reads as one anchored identity instead of a row of stray icons. */}

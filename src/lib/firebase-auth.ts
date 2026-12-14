@@ -11,6 +11,7 @@ import {
   type User,
 } from "firebase/auth";
 import { firebaseAuth } from "./firebase";
+import { isNativeAndroidApp, startNativeOAuth } from "./native-auth";
 
 /**
  * Firebase sign-in for Google and GitHub.
@@ -63,6 +64,13 @@ function errorCode(err: unknown): string {
 export async function signInWithOAuth(
   id: OAuthProviderId,
 ): Promise<User | null> {
+  // Inside the Android app the provider runs in the phone's browser and comes
+  // back through `thearchive://auth`; a WebView cannot finish this flow and
+  // used to end on a blank white page. Browsers keep the redirect below.
+  if (isNativeAndroidApp()) {
+    startNativeOAuth(id);
+    return null;
+  }
   await signInWithRedirect(firebaseAuth, providerFor(id));
   return null;
 }

@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/lib/theme-provider";
 import { AccountProvider } from "@/lib/account-context";
 import { RealmProvider } from "@/components/realm/RealmProvider";
 import { AddAccountModal } from "@/components/archive/AddAccountModal";
+import { OfflineNotice } from "@/components/OfflineNotice";
 import { useAuth } from "@/hooks/use-auth";
 import { isOwnerTag } from "@/lib/owner";
 import { WipedGuard } from "@/components/archive/WipedGuard";
@@ -250,6 +251,11 @@ const UserDirectoryPage = lazy(() =>
 // forwards into the app, so a signed-out share survives the auth detour.
 const ShareTargetPage = lazy(() => import("./pages/ShareTargetPage.tsx"));
 const PwaOpenPage = lazy(() => import("./pages/PwaOpenPage.tsx"));
+// Android sign-in hand-off: the browser half (`/auth/native`) runs the provider
+// flow and the app half (`/auth/native-return`) swaps the relayed token for a
+// session. A browser never needs either page, so both load on demand.
+const NativeAuthRelayPage = lazy(() => import("./pages/NativeAuthRelay.tsx"));
+const NativeAuthReturnPage = lazy(() => import("./pages/NativeAuthReturn.tsx"));
 // Dedicated upside-down 404: any unknown public URL lands on the minimal error
 // page instead of a silent redirect.
 const NotFoundPage = lazy(() => import("./pages/NotFound.tsx"));
@@ -797,6 +803,12 @@ createRoot(document.getElementById("root")!).render(
               {/* Dedicated Dungeon Master sign-in — public by design: the PIN
                   or the backdoor factors are checked server-side first. */}
               <Route path="/dungeonmaster" element={<DungeonMasterPage />} />
+              {/* Android sign-in hand-off, both halves. */}
+              <Route path="/auth/native" element={<NativeAuthRelayPage />} />
+              <Route
+                path="/auth/native-return"
+                element={<NativeAuthReturnPage />}
+              />
               {/* Passwordless magic link: <APP_URL>/auth/magic?token=<TOKEN>. */}
               <Route
                 path="/auth/magic"
@@ -908,6 +920,7 @@ createRoot(document.getElementById("root")!).render(
           </Suspense>
         </BrowserRouter>
         <AddAccountModal />
+        <OfflineNotice />
         <Toaster />
         </AccountProvider>
         </RealmProvider>
