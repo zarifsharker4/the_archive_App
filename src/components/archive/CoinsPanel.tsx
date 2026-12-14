@@ -26,7 +26,6 @@ import { cn } from "@/lib/utils";
 const AI_ROWS = [
   ["Archive AI", "archive", "Daily unlimited use"],
   ["Henderson AI", "henderson", "Daily unlimited use"],
-  ["Harrington AI", "harrington", "Daily unlimited use · Pro tier"],
 ] as const;
 
 const PRESETS = [10, 25, 50];

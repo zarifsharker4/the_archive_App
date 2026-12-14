@@ -217,7 +217,7 @@ export function MasterDashboard() {
       <MasterSector
         id="sector-ai"
         title="AI & Models"
-        hint="Henderson · Harrington · Archive · 404 · system keys"
+        hint="Henderson · Archive · 404 · system keys"
         icon={Sparkles}
         count={1}
       >

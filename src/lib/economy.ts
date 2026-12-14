@@ -11,7 +11,7 @@
  *   - No monthly / 30-day streak reward: the daily grant is the whole
  *     allocation. (`STREAK_GIFT_REWARD` survives only as a display constant
  *     for older ledgers; nothing awards it any more.)
- *   - Tier pricing for Henderson AI, Archive AI, Harrington AI and Notepad saves.
+ *   - Tier pricing for Henderson AI, Archive AI and Notepad saves.
  *   - Dungeon Master: unlimited coins, grant/deduct any amount to any account.
  *   - Cerebro Mystery Box: 100-coin send, then a 50/50 roll (+100 / -50).
  */
@@ -133,7 +133,7 @@ export const NOTEPAD_PRICE: Record<CoinTier, number> = {
 export const AI_FEATURE_LABEL: Record<AiFeature, string> = {
   henderson: "Henderson AI",
   archive: "Archive AI",
-  harrington: "Harrington AI",
+  harrington: "AI builder",
 };
 
 export const TIER_LABEL: Record<CoinTier, string> = {

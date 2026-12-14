@@ -225,14 +225,9 @@ const InviteQueryBridge = lazy(() =>
     default: m.InviteQueryBridge,
   })),
 );
-// Harrington AI — the premium multimodal builder. The component itself is the
-// Pro gate (it renders the upgrade surface for a free/non-Pro session), and
-// `/ai/stream` refuses the provider server-side.
-const HarringtonAIPage = lazy(() =>
-  import("./components/archive/HarringtonAI.tsx").then((m) => ({
-    default: m.HarringtonAI,
-  })),
-);
+// Harrington AI is switched off for everyone. Its component and server code
+// stay in the repository, but no route loads them and `/ai/stream` refuses the
+// provider, so nothing can open it.
 const DropDetailPage = lazy(() =>
   import("./pages/DropDetailPage.tsx").then((m) => ({ default: m.DropDetailPage })),
 );

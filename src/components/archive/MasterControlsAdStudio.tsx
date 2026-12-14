@@ -903,13 +903,13 @@ export function MasterControlsAdStudio() {
               plan: "Free",
               cap: `${FREE_CAP_MIN}–${FREE_CAP_MAX} ads/day`,
               skips: "0 instant skips",
-              access: "Henderson AI unlimited · AI Hub, Harrington, Cerebro, Zcode locked",
+              access: "Henderson AI unlimited · AI Hub, Cerebro, Zcode locked",
             },
             {
               plan: "Pro",
               cap: "25 ads/day",
               skips: `${PRO_DAILY_SKIPS} instant skips/day`,
-              access: "AI Hub always open · Harrington · Cerebro · Zcode · Henderson unlimited",
+              access: "AI Hub always open · Cerebro · Zcode · Henderson unlimited",
             },
             {
               plan: "Ultra",
