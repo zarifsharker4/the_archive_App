@@ -23,6 +23,17 @@ import {
   looksLikeApiKey,
   sanitizeApiKey,
 } from "@/lib/ai-key-detect";
+/**
+ * The options this card lists.
+ *
+ * Harrington AI is switched off for everyone and must not appear in any card,
+ * so it is left out here. Its stored configuration stays untouched on the
+ * server, together with the rest of the module's code.
+ */
+const VISIBLE_HANDLER_OPTIONS = HANDLER_OPTIONS.filter(
+  (option) => option !== "harrington",
+);
+
 import {
   HANDLER_OPTIONS,
   KEY_PROVIDER_OPTIONS,
@@ -852,17 +863,9 @@ function UniversalKeyCard() {
   }, [draft, detect]);
 
   const target =
-    result?.provider === "openrouter"
-      ? "system"
-      : result?.provider === "gemini"
-        ? "harrington"
-        : null;
+    result?.provider === "openrouter" ? "system" : null;
   const targetLabel =
-    target === "system"
-      ? "System-Wide AI (OpenRouter)"
-      : target === "harrington"
-        ? "Harrington AI (Google)"
-        : null;
+    target === "system" ? "System-Wide AI (OpenRouter)" : null;
 
   const add = async () => {
     if (!result?.verified || !target) return;
@@ -1215,8 +1218,8 @@ export function MasterApiHandler() {
         </span>
       </h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        One place for every AI credential in The Archive. Seven options —
-        Henderson AI, Harrington AI, Archive AI, 404 Game, Cerebro Helper, Vecna
+        One place for every AI credential in The Archive. Six options —
+        Henderson AI, Archive AI, 404 Game, Cerebro Helper, Vecna
         and System-Wide AI — each with unlimited keys and models, live rotation
         state and the routing behaviour printed beside it. The system-wide pool
         ships with 27 OpenRouter keys; pause, resume, revoke or delete any of them
@@ -1277,7 +1280,7 @@ export function MasterApiHandler() {
         aria-label="API Handler options"
         className="mt-3 flex flex-wrap gap-1.5"
       >
-        {HANDLER_OPTIONS.map((option) => {
+        {VISIBLE_HANDLER_OPTIONS.map((option) => {
           const meta = OPTION_META[option];
           const count = options[option].keys.length;
           const active = selected === option;

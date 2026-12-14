@@ -69,7 +69,7 @@ export function PlanPerksCard() {
               "25–40 ads/day (calibrated)",
               "0 instant skips · 5s timer",
               "Henderson AI unlimited",
-              "AI Hub · Harrington · Cerebro · Zcode locked",
+              "AI Hub · Cerebro · Zcode locked",
             ],
           },
           {
@@ -79,7 +79,7 @@ export function PlanPerksCard() {
               "25 ads/day",
               "20 instant skips/day",
               "AI Hub always open",
-              "Harrington AI · Cerebro · Zcode",
+              "AI Hub · Cerebro Studio · Zcode",
             ],
           },
           {

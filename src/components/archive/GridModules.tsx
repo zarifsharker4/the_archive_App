@@ -390,7 +390,7 @@ function ApiIntegrationPanel() {
         <section className="glass rounded-2xl p-4" aria-label="Assistant key status">
           <p className="text-xs font-semibold">Assistant status</p>
           <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
-            {(["archive", "henderson", "cerebro", "harrington"] as const).map(
+            {(["archive", "henderson", "cerebro"] as const).map(
               (id) => {
                 const state = report[id];
                 const label =
@@ -398,9 +398,7 @@ function ApiIntegrationPanel() {
                     ? "Archive AI"
                     : id === "henderson"
                       ? "Henderson AI"
-                      : id === "cerebro"
-                        ? "Cerebro AI"
-                        : "Harrington AI";
+                      : "Cerebro AI";
                 const text =
                   state?.mode === "personal"
                     ? `your key ${state.hint ?? ""}`

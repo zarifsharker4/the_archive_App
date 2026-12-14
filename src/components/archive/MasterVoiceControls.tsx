@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import {
   ASSISTANT_META,
   ELEVENLABS_MODELS,
-  VOICE_ASSISTANTS,
+  VISIBLE_VOICE_ASSISTANTS,
   type VoiceAssistant,
   type VoiceScope,
 } from "@/lib/voice-meta";
@@ -90,13 +90,9 @@ function useVoiceTest() {
     setTesting(true);
     setResult(null);
     const sample =
-      scope === "chess"
-        ? "Chess coach online. A pawn moves one square forward and captures diagonally."
-        : scope === "morse"
-          ? "Morse guide online. A is dot dash."
-          : scope === "system"
-            ? "System-wide voice is online. Every assistant can use this voice."
-            : "Vecna is online. The voice controls are yours, Dungeon Master.";
+      scope === "system"
+        ? "System-wide voice is online. Every assistant can use this voice."
+        : "Vecna is online. The voice controls are yours, Dungeon Master.";
     try {
       const response = await preview({ scope, text: sample });
       if (response.ok) {
@@ -448,7 +444,7 @@ export function MasterVoiceControls() {
         </div>
 
         <div className="grid gap-3 lg:grid-cols-3">
-          {VOICE_ASSISTANTS.map((assistant) => {
+          {VISIBLE_VOICE_ASSISTANTS.map((assistant) => {
             const row = settings.assistants[assistant];
             const meta = ASSISTANT_META[assistant];
             return (

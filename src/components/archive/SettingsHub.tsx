@@ -386,7 +386,7 @@ export function SettingsHub() {
               premiumActive
                 ? temporary
                   ? `Pro is active today · ends in ${formatRemaining((expiresAt ?? now) - now)}.`
-                  : "Pro is active permanently — Harrington AI and the full Pro toolset."
+                  : "Pro is active permanently — the full Pro toolset."
                 : me?.isGuest
                   ? "Locked. Redeem today's One-Time / Daily PIN below — guests are supported."
                   : "Locked. Redeem a One-Time Link (lifetime) or today's PIN."
@@ -677,8 +677,8 @@ function AccountSwitcher({
 /**
  * Premium tier panel — one clean surface for the whole Pro model.
  *
- * It shows the live grant (lifetime, today-only or none), links Harrington AI
- * as an included Pro capability, and exposes exactly two redemption inputs:
+ * It shows the live grant (lifetime, today-only or none) and exposes exactly
+ * two redemption inputs:
  *
  *   - One-Time / Daily PIN — four digits, works for guests and full accounts,
  *     grants Pro only for the current UTC day and then reverts to Standard.
@@ -786,30 +786,11 @@ export function ProPanel({
         </div>
 
         <p className="mt-1 text-xs text-muted-foreground">
-          Premium unlocks Harrington AI, Cerebro Studio, the Voice Notebook and
-          the full Pro toolset. A One-Time Link is permanent; a One-Time / Daily
+          Premium unlocks Cerebro Studio, the Voice Notebook and the full Pro
+          toolset. A One-Time Link is permanent; a One-Time / Daily
           PIN is day-scoped and switches the account back to Standard when the
           day ends.
         </p>
-
-        {/* Harrington AI is part of the Pro tier — one clean entry point. */}
-        <Link
-          to="/dashboard/tools/harrington"
-          className="mt-3 flex items-center gap-3 rounded-xl border border-border bg-card/50 p-3 transition-colors hover:border-primary/50"
-        >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/40 bg-primary/10 text-primary">
-            <Sparkles className="size-4" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold">Harrington AI</span>
-            <span className="block truncate text-[11px] text-muted-foreground">
-              {active
-                ? "Included in Premium · chat, coding, live preview, TTS, GitHub & secrets"
-                : "Included in Premium · redeem below to activate"}
-            </span>
-          </span>
-          <ArrowUpRight className="size-4 shrink-0 text-muted-foreground" />
-        </Link>
 
         {me?.isGuest && (
           <p className="mt-3 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 font-mono text-[10px] text-amber-200">

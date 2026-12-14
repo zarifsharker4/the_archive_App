@@ -207,29 +207,18 @@ export const streamAi = httpAction(async (ctx, request) => {
   const provider = body.provider;
 
   /**
-   * Harrington AI is a Premium module, enforced here rather than in the UI.
+   * Harrington AI is switched off for everyone, and this is the boundary.
    *
-   * The Grid tile, the route guard and the tile badge are presentation; this is
-   * the boundary that actually stops a free or guest session from spending the
-   * Dungeon Master's key. Anonymous guests and Co-Owners without an active Pro
-   * entitlement are refused exactly like a signed-out visitor.
+   * The module is hidden in the app (no tile, no menu row, no label), so the
+   * only way to reach it is a direct request. It is refused here for every
+   * account — Pro, Ultra, Co-Owner and the Dungeon Master included — so an old
+   * grant, an allow-list entry or a saved config code opens nothing.
    */
-  if (provider === "harrington") {
-    const me = await ctx.runQuery(api.users.currentUser, {});
-    const tag = me?.tag ?? "";
-    const guest = !!me?.isAnonymous || /^@guest_\d+$/i.test(tag.trim());
-    const pro =
-      !guest &&
-      (isOwnerTag(tag) || (!!me?.proUnlocked && !me?.premiumRevokedAt));
-    if (!me || !pro) {
-      return new Response(
-        JSON.stringify({
-          error:
-            "Harrington AI is a Premium module. Sign in with a Pro account to use it.",
-        }),
-        { status: 403, headers: jsonHeaders(origin) },
-      );
-    }
+  if ((provider as string) === "harrington") {
+    return new Response(
+      JSON.stringify({ error: "This tool is not available." }),
+      { status: 403, headers: jsonHeaders(origin) },
+    );
   }
 
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";

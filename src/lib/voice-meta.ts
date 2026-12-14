@@ -1,7 +1,7 @@
 /**
  * ElevenLabs voice — shared metadata for the browser and the backend.
  *
- * Dependency-free on purpose: Master Controls (browser), the Learn module
+ * Dependency-free on purpose: Master Controls (browser) and the voice tools
  * (browser) and Convex (`voiceControls.ts`) all read the same voice ids,
  * defaults and limits from here, so a default can never drift between the
  * panel that saves it and the code that speaks with it.
@@ -11,7 +11,17 @@
  */
 
 /** The three assistants that speak with ElevenLabs. */
+/**
+ * Voice scopes kept in the stored model.
+ *
+ * `morse` and `chess` remain only so existing saved settings still read back;
+ * no page uses them and Master Controls does not list them (see
+ * `VISIBLE_VOICE_ASSISTANTS`).
+ */
 export const VOICE_ASSISTANTS = ["vecna", "morse", "chess"] as const;
+
+/** The scopes the app still offers. */
+export const VISIBLE_VOICE_ASSISTANTS = ["vecna"] as const;
 export type VoiceAssistant = (typeof VOICE_ASSISTANTS)[number];
 
 /** A scope is the System-Wide configuration plus the three assistants. */
@@ -46,17 +56,17 @@ export const ASSISTANT_META: Record<VoiceAssistant, VoiceAssistantMeta> = {
   },
   morse: {
     id: "morse",
-    label: "Morse Guide",
-    hint: "Letters A–Z, the drilling chat and Exam mode in Learn → Morse.",
-    surface: "/dashboard/learn → Morse",
+    label: "Morse voice",
+    hint: "Not used by any page.",
+    surface: "none",
     defaultVoiceId: "Xb7hH8MSUJpSbSDYk0k2",
     voiceName: "Alice — clear educator",
   },
   chess: {
     id: "chess",
-    label: "Chess Coach",
-    hint: "Pre-game lessons, move coaching and piece-movement drills in Learn → Chess.",
-    surface: "/dashboard/learn → Chess",
+    label: "Chess voice",
+    hint: "Not used by any page.",
+    surface: "none",
     defaultVoiceId: "IKne3meq5aSn9XLyUdCD",
     voiceName: "Charlie — deep and confident",
   },
@@ -95,7 +105,7 @@ export const DEFAULT_SIMILARITY = 0.75;
 export const DEFAULT_SPEED = 1;
 
 /**
- * Hard cap on one spoken request. The Learn coach answers in short sentences,
+ * Hard cap on one spoken request. A spoken reply stays in short sentences,
  * so this only ever trims something unexpectedly long — and it keeps a single
  * click from spending a large slice of the monthly character allowance.
  */

@@ -72,17 +72,6 @@ import { GrammarFixerDialog } from "./GrammarFixer";
 import { MysteryBoxPanel } from "./MysteryBox";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { useCall } from "./CallPanel";
-import { useSecretChat } from "@/hooks/use-secret-chat";
-import {
-  SECRET_CHAT_CHIP,
-  SECRET_CHAT_KEYWORDS,
-  SECRET_CHAT_NAME,
-  SECRET_CHAT_TAGLINE,
-} from "@/lib/secret-chat";
-
-// Loaded on demand: the Echo Room's clone book, transcripts and editor never
-// sit in the first paint of the conversation list.
-const SecretChat = lazy(() => import("./SecretChat"));
 
 type Message = Doc<"messages">;
 
@@ -95,14 +84,12 @@ const GROUP_WINDOW_MS = 5 * 60 * 1000;
  */
 export type ChatThread =
   | { kind: "dm"; tag: string }
-  | { kind: "group"; groupId: Id<"dmGroups">; name: string }
-  | { kind: "secret" };
+  | { kind: "group"; groupId: Id<"dmGroups">; name: string };
 
-/** A thread stored in Convex — everything except the private Echo Room. */
-export type DirectChatThread = Exclude<ChatThread, { kind: "secret" }>;
+/** Kept as an alias so callers do not have to change shape. */
+export type DirectChatThread = ChatThread;
 
 function threadKeyOf(thread: ChatThread): string {
-  if (thread.kind === "secret") return "secret";
   return thread.kind === "dm" ? `dm:${thread.tag}` : `group:${thread.groupId}`;
 }
 
@@ -181,7 +168,6 @@ export function ChatPanel({
           startingNew={startingNew}
           startMode={startMode}
           onStartNew={startNew}
-          onOpenSecret={() => openThread({ kind: "secret" })}
           onOpenDm={(tag) => openThread({ kind: "dm", tag })}
           onOpenGroup={(groupId, name) => openThread({ kind: "group", groupId, name })}
         />
@@ -195,24 +181,12 @@ export function ChatPanel({
         )}
       >
         {active ? (
-          active.kind === "secret" ? (
-            <Suspense
-              fallback={
-                <div className="flex h-full items-center justify-center text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" />
-                </div>
-              }
-            >
-              <SecretChat onBack={closeThread} hideBackOnDesktop={isPage} />
-            </Suspense>
-          ) : (
-            <ThreadView
-              key={activeKey ?? "thread"}
-              thread={active}
-              onBack={closeThread}
-              hideBackOnDesktop={isPage}
-            />
-          )
+          <ThreadView
+            key={activeKey ?? "thread"}
+            thread={active}
+            onBack={closeThread}
+            hideBackOnDesktop={isPage}
+          />
         ) : (
           <ThreadPlaceholder />
         )}
@@ -228,7 +202,6 @@ function ThreadList({
   startingNew,
   startMode,
   onStartNew,
-  onOpenSecret,
   onOpenDm,
   onOpenGroup,
 }: {
@@ -236,7 +209,6 @@ function ThreadList({
   startingNew: boolean;
   startMode: "dm" | "group";
   onStartNew: (mode: "dm" | "group") => void;
-  onOpenSecret: () => void;
   onOpenDm: (tag: string) => void;
   onOpenGroup: (groupId: Id<"dmGroups">, name: string) => void;
 }) {
@@ -245,7 +217,6 @@ function ThreadList({
   const directory = useQuery(api.profile.listDirectory);
   const { user } = useAuth();
   const tier = useQuery(api.referrals.me);
-  const secret = useSecretChat();
   const [query, setQuery] = useState("");
 
   // Real threads moved into the Pro / Ultra stealth partition are concealed
@@ -298,16 +269,8 @@ function ThreadList({
   );
   const loading = conversations === undefined || groups === undefined;
 
-  // The Echo Room is an ordinary, findable row: it obeys the same search box as
-  // every other conversation, and its own description is searchable too.
-  const showSecret =
-    matches(SECRET_CHAT_NAME) ||
-    matches(SECRET_CHAT_TAGLINE) ||
-    matches(SECRET_CHAT_KEYWORDS);
-
   const empty =
     !loading &&
-    !showSecret &&
     main.length === 0 &&
     filteredRequests.length === 0 &&
     visibleGroups.length === 0 &&
@@ -387,7 +350,6 @@ function ThreadList({
           initialMode={startMode}
           onPick={onOpenDm}
           onOpenGroup={onOpenGroup}
-          onOpenSecret={onOpenSecret}
           onCancel={() => onStartNew("dm")}
         />
       ) : (
@@ -438,23 +400,6 @@ function ThreadList({
                 </div>
               ) : (
                 <>
-                  {showSecret && (
-                    <>
-                      <p className="px-2 pb-1 pt-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                        Private
-                      </p>
-                      <SecretRoomRow
-                        active={activeKey === "secret"}
-                        locked={!secret.access.allowed}
-                        unread={secret.state.unread}
-                        lastPreview={secret.state.lastPreview}
-                        lastMine={secret.state.lastMine}
-                        cloneCount={secret.state.clones.length}
-                        onOpen={onOpenSecret}
-                      />
-                    </>
-                  )}
-
                   {tagMatches.length > 0 && (
                     <>
                       <p className="px-2 pb-1 pt-1 font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
@@ -563,93 +508,6 @@ function RowSkeleton({ count }: { count: number }) {
         </div>
       ))}
     </div>
-  );
-}
-
-/**
- * The Echo Room's row in the ordinary conversation list.
- *
- * Deliberately the same shape as a Cerebro thread (avatar, name, preview,
- * unread badge) but with a `SIM` mark and its own one-line description, so it
- * can never be mistaken for a real conversation with a real person.
- */
-function SecretRoomRow({
-  active,
-  locked,
-  unread,
-  lastPreview,
-  lastMine,
-  cloneCount,
-  onOpen,
-}: {
-  active: boolean;
-  locked: boolean;
-  unread: number;
-  lastPreview: string;
-  lastMine: boolean;
-  cloneCount: number;
-  onOpen: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-current={active ? "true" : undefined}
-      className={cn(
-        "group flex w-full items-center gap-3 rounded-xl border px-2.5 py-2.5 text-left transition-colors",
-        active
-          ? "border-primary/40 bg-primary/10"
-          : "border-border/70 bg-card/30 hover:border-primary/40 hover:bg-muted/40",
-      )}
-    >
-      <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/12 text-primary">
-        <Sparkles className="size-4" />
-        <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-full border border-border bg-background px-1 font-mono text-[7px] uppercase leading-3 tracking-wide text-muted-foreground">
-          {SECRET_CHAT_CHIP}
-        </span>
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline gap-1.5">
-          <span
-            className={cn(
-              "truncate text-xs font-bold",
-              active ? "text-primary" : "text-foreground",
-            )}
-          >
-            {SECRET_CHAT_NAME}
-          </span>
-          <span className="shrink-0 rounded-full border border-primary/30 px-1.5 font-mono text-[8px] uppercase tracking-wide text-primary/80">
-            private
-          </span>
-          {unread > 0 && (
-            <span className="ml-auto shrink-0 rounded-full bg-primary px-1.5 font-mono text-[9px] font-bold text-primary-foreground">
-              {unread > 9 ? "9+" : unread}
-            </span>
-          )}
-        </span>
-        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
-          {SECRET_CHAT_TAGLINE}
-        </span>
-        <span className="mt-0.5 flex items-center gap-1 truncate text-[11px]">
-          {locked ? (
-            <span className="flex items-center gap-1 text-muted-foreground">
-              <Lock className="size-3 shrink-0" /> Locked — sign in to open
-            </span>
-          ) : lastPreview ? (
-            <span className="truncate text-muted-foreground">
-              {lastMine && <span className="text-primary">You: </span>}
-              {lastPreview}
-            </span>
-          ) : (
-            <span className="truncate text-muted-foreground">
-              {cloneCount > 0
-                ? `No messages yet · ${cloneCount} clone${cloneCount === 1 ? "" : "s"} ready`
-                : "No messages yet · create your first clone"}
-            </span>
-          )}
-        </span>
-      </span>
-    </button>
   );
 }
 
@@ -782,13 +640,11 @@ function StartChat({
   initialMode = "dm",
   onPick,
   onOpenGroup,
-  onOpenSecret,
   onCancel,
 }: {
   initialMode?: "dm" | "group";
   onPick: (tag: string) => void;
   onOpenGroup: (groupId: Id<"dmGroups">, name: string) => void;
-  onOpenSecret: () => void;
   onCancel?: () => void;
 }) {
   const [mode, setMode] = useState<"dm" | "group">(initialMode);
@@ -823,7 +679,7 @@ function StartChat({
         </Button>
       </div>
       {mode === "dm" ? (
-        <PickDm onPick={onPick} onOpenSecret={onOpenSecret} />
+        <PickDm onPick={onPick} />
       ) : (
         <CreateGroup onDone={onOpenGroup} />
       )}
@@ -831,13 +687,7 @@ function StartChat({
   );
 }
 
-function PickDm({
-  onPick,
-  onOpenSecret,
-}: {
-  onPick: (tag: string) => void;
-  onOpenSecret: () => void;
-}) {
+function PickDm({ onPick }: { onPick: (tag: string) => void }) {
   const users = useQuery(api.profile.listDirectory);
   const [q, setQ] = useState("");
 
@@ -848,46 +698,16 @@ function PickDm({
     return list.filter((u) => u.tag.toLowerCase().includes(needle)).slice(0, 20);
   }, [users, q]);
 
-  const [flashing, setFlashing] = useState(false);
-  const secretTimer = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!flashing) return;
-    const id = window.setTimeout(() => setFlashing(false), 900);
-    return () => window.clearTimeout(id);
-  }, [flashing]);
-
-  useEffect(
-    () => () => {
-      if (secretTimer.current !== null) window.clearTimeout(secretTimer.current);
-    },
-    [],
-  );
-
-  return (
+    return (
     <div className="min-h-0 flex-1 overflow-y-auto p-3">
       <div className="relative mb-3">
         <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            if (e.target.value === "011") {
-              // The original hidden flicker stays exactly as it was; the room it
-              // used to only hint at now actually opens.
-              setFlashing(true);
-              if (secretTimer.current !== null) {
-                window.clearTimeout(secretTimer.current);
-              }
-              secretTimer.current = window.setTimeout(() => {
-                secretTimer.current = null;
-                onOpenSecret();
-              }, 700);
-            }
-          }}
+          onChange={(e) => setQ(e.target.value)}
           placeholder="Find a @tag…"
           aria-label="Find a member by tag"
-          className={cn("pl-9 font-mono text-xs", flashing && "neon-011-flicker")}
+          className="pl-9 font-mono text-xs"
           autoFocus
         />
       </div>

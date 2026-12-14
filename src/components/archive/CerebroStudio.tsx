@@ -1179,8 +1179,8 @@ export function CerebroStudio() {
           </p>
           <div className="mt-4 space-y-2 text-left text-xs text-muted-foreground">
             <p className="rounded-lg border border-border bg-card/50 px-3 py-2">
-              · Pro — 25 ads/day · 20 skips · Cerebro Studio, AI Hub, Harrington,
-              Zcode + Harrington.
+              · Pro — 25 ads/day · 20 skips · Cerebro Studio, AI Hub and the
+              Zcode terminal.
             </p>
             <p className="rounded-lg border border-border bg-card/50 px-3 py-2">
               · Ultra — 25 ads/day · 35 skips · everything in Pro, max perks.

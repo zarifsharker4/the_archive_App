@@ -432,7 +432,7 @@ export const planStatus = query({
         state.lastBypassClaim !== today &&
         state.bypassCredits < MAX_BYPASS_CREDITS,
       aiHubUnlocked: proSurface,
-      harringtonUnlocked: proSurface,
+      harringtonUnlocked: false,
       cerebroUnlocked: proSurface,
       zcodeUnlocked: true,
       hendersonUnlimited: true,

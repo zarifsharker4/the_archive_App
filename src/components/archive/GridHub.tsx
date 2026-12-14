@@ -73,18 +73,16 @@ const TILES: Tile[] = [
   // named frequency, open to every signed-in account, radio text and Morse.
   { label: "Cerebro Transmitter", tag: "signal", to: "/dashboard/signal", accent: "emerald", icon: RadioTower, subtitle: "Freq 87.6 · global · text & Morse" },
   { label: "Breach Alerts", tag: "breach", to: "/dashboard/tools/breach", accent: "pink", icon: ShieldAlert, subtitle: "Demogorgon · security log" },
-  // Master Owner only: filtered out of every other account's Grid below.
-  { label: "Chronicles", tag: "chronicles", to: "/dashboard/chronicles", accent: "neutral", icon: ScrollText, subtitle: "Version history · patch notes · hints", exclusive: true },
   // The document reader is deliberately NOT a tile: it is the built-in engine
   // behind every file's "Archive Documents" action (`FileOpenMenu`), opened on
   // demand from the Feed, messages and Hawkins Archive. The route stays live.
   // One AI entry for every assistant. The AI Hub page links Harrington AI,
   // Cerebro Studio and Cerebro messages so no route is orphaned.
-  { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Harrington · Cerebro" },
+  { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Cerebro" },
   // Zcode terminal — Pro/Ultra coding bay. Free accounts see the tile locked
   // and the page itself refuses to mount an editor for them (server-gated by
   // `monetization.planStatus`).
-  { label: "Zcode terminal", tag: "zcode", to: "/dashboard/tools/zcode", accent: "emerald", icon: Terminal, subtitle: "Pro & Ultra · Harrington editor" },
+  { label: "Zcode terminal", tag: "zcode", to: "/dashboard/tools/zcode", accent: "emerald", icon: Terminal, subtitle: "Pro & Ultra · code editor & live preview" },
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
   { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
   { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },

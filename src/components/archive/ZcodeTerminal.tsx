@@ -32,11 +32,9 @@ import {
 import {
   ZCODE_PROVIDERS,
   clearZcodeApiKey,
-  hasHarringtonConfig,
   maskKey,
   readZcodeSettings,
   saveZcodeApiKey,
-  saveZcodeConfigCode,
   saveZcodeProvider,
   type ZcodeProvider,
   type ZcodeSettings,
@@ -47,9 +45,8 @@ import {
  *
  * A single-document code editor (HTML · CSS · JS) with a live preview and a
  * compact vertical tool rail on the left. Opening and editing the document is
- * free for every account; the Harrington AI rewrite box is the Pro/Ultra
- * add-on and is gated server-side by `monetization.planStatus`.
- * Dungeon Master and Co-Owners always get both.
+ * free for every account. The old AI rewrite box is switched off and leaves no
+ * trace in this page.
  *
  * The preview is theme-adaptive: before every render it reads the Archive's
  * live CSS variables, so the sandbox matches whatever theme is active.
@@ -110,19 +107,14 @@ export function ZcodeTerminal() {
   const [code, setCode] = useState(STARTER);
   const [preview, setPreview] = useState(STARTER);
   const [vars, setVars] = useState<Record<string, string>>({});
-  const [prompt, setPrompt] = useState("");
-  const [busy, setBusy] = useState(false);
   const [previewKey, setPreviewKey] = useState(0);
   const editorRef = useRef<HTMLTextAreaElement>(null);
 
-  // ── Z Code settings: the Harrington config code and provider API keys ────
+  // ── Z Code settings: provider API keys ──────────────────────────────
   const [settings, setSettings] = useState<ZcodeSettings>(() => readZcodeSettings());
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [codeDraft, setCodeDraft] = useState(() => readZcodeSettings().configCode);
   const [keyDraft, setKeyDraft] = useState("");
 
-  const harringtonReady =
-    status?.harringtonUnlocked === true || hasHarringtonConfig(settings);
   const savedKey = settings.apiKeys[settings.provider] ?? "";
   const providerHint =
     ZCODE_PROVIDERS.find((option) => option.id === settings.provider)?.hint ?? "";
@@ -160,37 +152,6 @@ export function ZcodeTerminal() {
     );
   }
 
-  const runHarrington = async () => {
-    const instruction = prompt.trim();
-    if (!instruction || busy) return;
-    setBusy(true);
-    try {
-      const result = await ask({
-        bot: "Henderson",
-        text:
-          `Current document:\n\n\`\`\`html\n${code.slice(0, 6000)}\n\`\`\`\n\n` +
-          `Task: ${instruction}\n\n` +
-          "Return the complete updated HTML document in one ```html code block and nothing else.",
-        role:
-          "you are Harrington, the Archive's Pro builder: you write complete, self-contained, production-quality front-end code and you always return one full HTML document",
-      });
-      const match = result.text.match(/```(?:html)?\s*([\s\S]*?)```/i);
-      const next = (match ? match[1] : result.text).trim();
-      if (!next.includes("<")) {
-        toast.error("Harrington did not return a document — try a more specific request.");
-        return;
-      }
-      setCode(next);
-      setPreview(next);
-      setPreviewKey((n) => n + 1);
-      toast.success("Harrington rewrote the document");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Harrington could not answer");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="mx-auto w-full max-w-6xl px-3 pb-10 pt-4">
       <header className="mb-3 flex flex-wrap items-center gap-2">
@@ -199,9 +160,6 @@ export function ZcodeTerminal() {
         </h1>
         <span className="rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-primary">
           free editor · {status.label}
-        </span>
-        <span className="rounded-full border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-[var(--neon-2)]">
-          Harrington {harringtonReady ? "attached" : "add-on"}
         </span>
         <div className="ml-auto flex items-center gap-1.5">
           <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
@@ -222,75 +180,11 @@ export function ZcodeTerminal() {
                   <Settings className="size-4 text-primary" /> Z Code settings
                 </DialogTitle>
                 <DialogDescription>
-                  Attach Harrington with a config code, or connect your own
-                  provider key. Everything stays on this device.
+                  Connect your own provider key. Everything stays on this device.
                 </DialogDescription>
               </DialogHeader>
 
-              {/* 1 · Config code → Harrington */}
-              <section className="rounded-xl border border-border bg-card/40 p-3">
-                <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-                  <Terminal className="size-3.5 text-primary" /> Add your config
-                  code
-                </h3>
-                <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                  Paste the code from AI Hub → Harrington AI → “Get config
-                  code”. Saving it attaches Harrington to this terminal.
-                </p>
-                <textarea
-                  value={codeDraft}
-                  onChange={(event) => setCodeDraft(event.target.value)}
-                  spellCheck={false}
-                  rows={4}
-                  aria-label="Harrington config code"
-                  placeholder={'{ "app": "the-archive", "surface": "harrington", … }'}
-                  className="mt-2 w-full resize-y rounded-lg border border-border bg-background p-2 font-mono text-[11px] leading-5 outline-none focus:border-primary"
-                />
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = saveZcodeConfigCode(codeDraft);
-                      setSettings(next);
-                      if (hasHarringtonConfig(next)) {
-                        setSettingsOpen(false);
-                        toast.success("Config code saved — Harrington is connected");
-                      } else {
-                        toast.error("That code is too short to connect Harrington.");
-                      }
-                    }}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-2.5 py-1.5 font-mono text-[11px] font-semibold text-primary"
-                  >
-                    <Check className="size-3.5" /> Save config code
-                  </button>
-                  {settings.configCode && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = saveZcodeConfigCode("");
-                        setSettings(next);
-                        setCodeDraft("");
-                        toast.success("Config code removed");
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground hover:text-foreground"
-                    >
-                      <Trash2 className="size-3.5" /> Remove
-                    </button>
-                  )}
-                  <span
-                    className={cn(
-                      "ml-auto rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
-                      harringtonReady
-                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-500"
-                        : "border-border text-muted-foreground",
-                    )}
-                  >
-                    {harringtonReady ? "Harrington connected" : "Not connected"}
-                  </span>
-                </div>
-              </section>
-
-              {/* 2 · Provider API key */}
+              {/* Provider API key */}
               <section className="rounded-xl border border-border bg-card/40 p-3">
                 <h3 className="flex items-center gap-1.5 text-sm font-semibold">
                   <KeyRound className="size-3.5 text-primary" /> Provider API key
@@ -435,53 +329,6 @@ export function ZcodeTerminal() {
             aria-label="Zcode document editor"
             className="min-h-[320px] flex-1 resize-y rounded-xl border border-border bg-background/80 p-3 font-mono text-[12px] leading-5 outline-none focus:border-primary"
           />
-          {harringtonReady ? (
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <input
-                value={prompt}
-                onChange={(event) => setPrompt(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void runHarrington();
-                  }
-                }}
-                placeholder="Tell Harrington what to build…"
-                aria-label="Harrington instruction"
-                className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
-              />
-              <button
-                type="button"
-                disabled={busy || !prompt.trim()}
-                onClick={() => void runHarrington()}
-                className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-2 font-mono text-xs font-semibold text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20",
-                  "disabled:cursor-not-allowed disabled:opacity-40",
-                )}
-              >
-                {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Wand2 className="size-3.5" />}
-                {busy ? "Harrington…" : "Build"}
-              </button>
-            </div>
-          ) : (
-            <div className="mt-2 rounded-xl border border-[var(--neon-2)]/40 bg-[var(--neon-2)]/5 p-2.5">
-              <p className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--neon-2)]">
-                <Lock className="size-3" /> Harrington AI · Pro / Ultra add-on
-              </p>
-              <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
-                The editor, tabs and live preview are free. Harrington AI —
-                generate, refactor and debug the document for you — is a Pro and
-                Ultra add-on: redeem an invitation link or a Pro PIN in Settings,
-                or open the gear in this header and add your config code.
-              </p>
-              <Link
-                to="/dashboard/settings"
-                className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/50 bg-[var(--neon-2)]/10 px-2.5 py-1.5 font-mono text-[10px] font-semibold text-[var(--neon-2)]"
-              >
-                <Crown className="size-3" /> Unlock Harrington
-              </Link>
-            </div>
-          )}
         </section>
 
         {/* Preview column */}

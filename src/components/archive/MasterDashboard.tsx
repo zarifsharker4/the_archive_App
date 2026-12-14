@@ -280,8 +280,8 @@ export function MasterDashboard() {
 
       <MasterSector
         id="sector-workspace"
-        title="Workspace, Voice & Learn"
-        hint="Voice controls · Learn pass behaviour"
+        title="Workspace & Voice"
+        hint="Voice controls and spoken replies"
         icon={Brain}
         count={1}
       >

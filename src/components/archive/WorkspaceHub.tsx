@@ -1,11 +1,6 @@
-import { useQuery } from "convex/react";
 import { Link } from "react-router";
-import { api } from "@/convex/_generated/api";
-import { useAuth } from "@/hooks/use-auth";
-import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
 import {
   Bot,
-  Brain,
   ChevronRight,
   Clock3,
   Clapperboard,
@@ -41,7 +36,7 @@ const TOOLS = [
   {
     to: "/dashboard/tools/zcode",
     label: "Z Code",
-    note: "Free terminal for every account · Harrington add-on",
+    note: "Free terminal for every account · editor and live preview",
     icon: Terminal,
   },
   {
@@ -53,7 +48,7 @@ const TOOLS = [
   {
     to: "/dashboard/ai",
     label: "AI Hub",
-    note: "Archive AI · Henderson AI · Harrington AI",
+    note: "Archive AI · Henderson AI",
     icon: Bot,
   },
   {
@@ -72,13 +67,6 @@ const TOOLS = [
   },
   // The Vault sits directly below the Workspace tools: device-local, PIN- and
   // biometric-locked files that never leave this device.
-  // Learn sits above the Vault: Morse and chess with a coach, 20 coins/day.
-  {
-    to: "/dashboard/learn",
-    label: "Learn",
-    note: "Morse code and chess with a coach · 20 coins/day",
-    icon: Brain,
-  },
   {
     to: "/dashboard/vault",
     label: "Vault",
@@ -88,11 +76,7 @@ const TOOLS = [
 ] as const;
 
 export function WorkspaceHub() {
-  const { user } = useAuth();
-  // Learn is Master Owner only: no tile, no route listing for anyone else.
-  const me = useQuery(api.referrals.me);
-  const isMaster = isOwnerTag(user?.tag) || isOwnerEmail(user?.email) || !!me?.isOwner;
-  const tools = TOOLS.filter((tool) => tool.to !== "/dashboard/learn" || isMaster);
+  const tools = TOOLS;
   return (
     <div className="mx-auto w-full max-w-4xl pb-6">
       <header className="mb-4">

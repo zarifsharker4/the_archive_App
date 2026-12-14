@@ -146,9 +146,8 @@ const WorkspaceHubPage = lazy(() =>
     default: m.WorkspaceHub,
   })),
 );
-// The Workspace Vault — PIN + WebAuthn fingerprint/face unlock.
-const LearnHubPage = lazy(() =>
-  import("./components/archive/LearnHub.tsx").then((m) => ({ default: m.LearnHub })),
+const NotAvailablePage = lazy(() =>
+  import("./pages/NotAvailable.tsx").then((m) => ({ default: m.NotAvailable })),
 );
 
 const VaultPage = lazy(() =>
@@ -198,11 +197,6 @@ const VecnaClockPage = lazy(() =>
 const BreachAlertsPage = lazy(() =>
   import("./components/archive/BreachAlerts.tsx").then((m) => ({
     default: m.BreachAlerts,
-  })),
-);
-const ArchiveChroniclesPage = lazy(() =>
-  import("./components/archive/ArchiveChronicles.tsx").then((m) => ({
-    default: m.ArchiveChronicles,
   })),
 );
 // The free all-documents reader: books from Hawkins Archive, a dropped file or
@@ -864,22 +858,16 @@ createRoot(document.getElementById("root")!).render(
                 {/* The old Voice Notebook entry now lands on the Notebook;
                     its Pro component and every saved transcript stay intact. */}
                 <Route path="tools/voice" element={<Navigate to="/dashboard/tools/notebook" replace />} />
-                <Route path="tools/harrington" element={<ToolRoute toolKey="harrington"><HarringtonAIPage /></ToolRoute>} />
+                {/* Harrington AI is switched off for everyone. Its source stays in
+                    the repo; the address opens the plain "not available" page
+                    so a bookmark cannot reach the tool. */}
+                <Route path="tools/harrington" element={<NotAvailablePage />} />
                 <Route path="tools/zcode" element={<ZcodeTerminalPage />} />
                 <Route path="tools/radar" element={<ToolRoute toolKey="radar"><RadarDrop /></ToolRoute>} />
                 <Route path="tools/shield" element={<ToolRoute toolKey="shield"><StegoShield /></ToolRoute>} />
                 <Route path="community" element={<CommunityPage />} />
                 <Route path="ai" element={<AIHubPage />} />
                 <Route path="workspace" element={<WorkspaceHubPage />} />
-                {/* Learn — Morse and chess with a coach, 20 coins/day. */}
-                <Route
-                  path="learn"
-                  element={
-                    <ToolRoute toolKey="learn">
-                      <LearnHubPage />
-                    </ToolRoute>
-                  }
-                />
                 {/* Vault — directly below the Workspace tools. */}
                 <Route path="vault" element={<ToolRoute toolKey="vault"><VaultPage /></ToolRoute>} />
                 <Route path="coins" element={<CoinsHubPage />} />
@@ -888,20 +876,13 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="mirror" element={<UpsideMirrorPage />} />
                 <Route path="reader" element={<DocumentReaderPage />} />
                 <Route path="signal" element={<CerebroTransmitterPage />} />
-                {/* Chronicles is the Master Owner's own log. Every other
-                    account is sent back to The Grid instead of opening it. */}
-                <Route
-                  path="chronicles"
-                  element={
-                    <MasterOnly>
-                      <ArchiveChroniclesPage />
-                    </MasterOnly>
-                  }
-                />
                 <Route path="tools/rift" element={<RiftVaultPage />} />
                 {/* Activity Radar was removed for every account. A stale
                     bookmark lands back on The Grid instead of a 404. */}
                 <Route path="tools/mindflayer" element={<Navigate to="/dashboard" replace />} />
+                {/* Removed modules: a typed address lands on The Grid. */}
+                <Route path="learn" element={<Navigate to="/dashboard" replace />} />
+                <Route path="chronicles" element={<Navigate to="/dashboard" replace />} />
                 <Route path="tools/vecna-clock" element={<VecnaClockPage />} />
                 <Route path="tools/breach" element={<BreachAlertsPage />} />
                 <Route path="forums" element={<ForumsHubPage />} />
