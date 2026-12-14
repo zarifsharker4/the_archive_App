@@ -1338,7 +1338,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {flow === "signUp"
-                        ? "Register with an email address and password, then claim your @tag."
+                        ? "Register with an email address and password. You will set your six-digit A_ccount PIN next; a @tag is optional."
                         : "Enter the email address and password on your Archive account."}
                     </p>
                   </div>

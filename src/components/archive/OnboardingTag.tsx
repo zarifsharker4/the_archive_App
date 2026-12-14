@@ -31,7 +31,7 @@ import { toast } from "sonner";
  *     index-only query debounced at 300 ms, so typing never re-queries the
  *     database per keystroke.
  */
-export function OnboardingTag() {
+export function OnboardingTag({ onSkip }: { onSkip?: () => void } = {}) {
   const { user, signOut } = useAuth();
   const updateProfile = useMutation(api.profile.updateProfile);
   const claimGuestTag = useMutation(api.profile.claimGuestTag);
@@ -153,10 +153,11 @@ export function OnboardingTag() {
         ) : (
           <>
             <p className="mb-6 text-sm leading-6 text-muted-foreground">
-              Your tag is your handle across the global grid, Cerebro and every drop
-              you publish. It starts with{" "}
+              A tag is optional. It is your handle across the global grid,
+              Cerebro and every drop you publish: it starts with{" "}
               <span className="font-mono text-primary">@</span> and uses letters,
-              digits and underscores only.
+              digits and underscores only. Claim one now, or skip and claim one
+              later.
             </p>
 
             <div className="relative">
@@ -201,6 +202,19 @@ export function OnboardingTag() {
                 "Claim tag & enter"
               )}
             </Button>
+
+            {/* Tags are optional: entry is never blocked on one. The account
+                keeps its coins, tier and data either way, and the tag picker
+                stays available at /auth?step=newTag. */}
+            {onSkip && (
+              <button
+                type="button"
+                onClick={onSkip}
+                className="mt-3 w-full text-center text-xs text-muted-foreground underline transition-colors hover:text-primary"
+              >
+                Skip for now — enter without a tag
+              </button>
+            )}
           </>
         )}
 

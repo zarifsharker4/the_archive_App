@@ -853,6 +853,18 @@ function OfflineBadge({ pending, online }: { pending: number; online: boolean })
 export function AppShell() {
   const { user } = useAuth();
 
+  // Tags are optional now. The gate is still offered to anyone without one,
+  // but "Skip for now" records the choice per account on this device so the
+  // Archive opens without a handle. Guests are unaffected: their handle is
+  // allocated by the server and the gate simply waits for it.
+  const skipKey = user?._id ? `archive.tag.skip.${user._id}` : "";
+  const [tagSkipped, setTagSkipped] = useState(() =>
+    skipKey ? localStorage.getItem(skipKey) === "1" : false,
+  );
+  useEffect(() => {
+    setTagSkipped(skipKey ? localStorage.getItem(skipKey) === "1" : false);
+  }, [skipKey]);
+
   // The Dungeon Master is never sent to the "claim a @tag" gate. `ensureMasterOwner`
   // commits the owner handle server-side, but there is a brief window right
   // after sign-in where the promoted tag has not reached this component yet —
@@ -860,7 +872,19 @@ export function AppShell() {
   // prompt they can never satisfy.
   const isMasterSession =
     !!user && (user.role === "master_owner" || isOwnerTag(user.tag));
-  if (!user?.tag && !isMasterSession) return <OnboardingTag />;
+  if (!user?.tag && !isMasterSession && !tagSkipped)
+    return (
+      <OnboardingTag
+        onSkip={() => {
+          try {
+            if (skipKey) localStorage.setItem(skipKey, "1");
+          } catch {
+            /* private mode — the choice holds for this document only */
+          }
+          setTagSkipped(true);
+        }}
+      />
+    );
 
   return (
     <ComposerProvider>
