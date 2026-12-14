@@ -31,7 +31,6 @@ import { isModuleHidden } from "@/lib/module-visibility";
 import { CoOwnerWipePanel } from "@/components/archive/AccountPurge";
 import { DeviceGuardPanel } from "@/components/archive/DeviceGuard";
 import { GhostSettingsEntry } from "@/components/archive/GhostPanel";
-import { SignInCredentials } from "@/components/archive/SignInCredentials";
 import { AppVersionCard } from "@/components/archive/AppUpdateNotice";
 import { PlanPerksCard } from "@/components/archive/PlanPerks";
 import { useAccounts } from "@/lib/account-context";
@@ -337,10 +336,6 @@ export function SettingsHub() {
           );
         })}
       </section>
-
-      {/* Email sign-in credentials — the PIN and Secret Word that let this
-          account sign in without Google or GitHub. Editable at any time. */}
-      <SignInCredentials />
 
       {/* Dungeon Master tools live on their own route; this is the only door to
           them from Settings, and it renders for the owner only. */}

@@ -2,12 +2,8 @@ import {
   GithubAuthProvider,
   GoogleAuthProvider,
   RecaptchaVerifier,
-  createUserWithEmailAndPassword,
   getRedirectResult,
-  sendEmailVerification,
-  signInWithEmailAndPassword,
   signInWithPhoneNumber,
-  signInWithPopup,
   signInWithRedirect,
   signOut,
   type AuthProvider,
@@ -17,22 +13,19 @@ import {
 import { firebaseAuth } from "./firebase";
 
 /**
- * Firebase sign-in for the four ways into the Archive.
+ * Firebase sign-in for Google and GitHub.
  *
- * Every method below produces a Firebase user; the screen then hands that
- * user's fresh ID token to the Convex `firebase` provider, which verifies the
- * token and mints the Archive session. Roles, @tags, entitlements and Dungeon
- * Master privileges are still resolved from the Convex user row, exactly as
- * before.
+ * Every method here produces a Firebase user. The screen then hands that user's
+ * fresh ID token to the Convex `firebase` provider, which verifies the token and
+ * mints the Archive session. Roles, @tags, entitlements and Dungeon Master
+ * privileges are resolved from the Convex user row, exactly as before.
  *
- *   • Google / GitHub — federated OAuth (popup, with a redirect fallback).
- *   • Email / password — Firebase email/password sign-in and registration.
- *   • Phone (SMS)      — Firebase phone sign-in with an invisible reCAPTCHA.
- *
- * The reCAPTCHA verifier is a single module-level instance on purpose: Firebase
- * only tolerates one on the page, and every new attempt must reuse a cleared
- * container instead of stacking widget iframes. `resetPhoneSignIn()` is called
- * on success, error, cancellation, method switch and unmount.
+ * The sign-in is a **redirect**, not a popup. The provider pages send
+ * `Cross-Origin-Opener-Policy`, which cuts the `window.opener` link a popup
+ * needs: the popup reached Google, the person signed in, and the Archive never
+ * heard about it — the buttons stayed disabled for ever with no message. A
+ * redirect hands the result back to `getRedirectResult` on the next page load,
+ * so there is nothing to lose.
  */
 
 export type OAuthProviderId = "google" | "github";
@@ -60,80 +53,18 @@ function errorCode(err: unknown): string {
   return (err as { code?: string } | null)?.code ?? "";
 }
 
-/** An error carrying a Firebase-style code, so one mapper handles every path. */
-function codedError(code: string, message: string): Error {
-  return Object.assign(new Error(message), { code });
-}
-
 /**
  * Start a Google/GitHub sign-in.
  *
- * Returns the signed-in Firebase user, or `null` when the visitor dismissed the
- * popup (no error worth showing) or when the flow is continuing through a
- * redirect — in which case the page is navigating away and
- * `completeRedirectSignIn` will finish the job.
+ * The browser leaves for the provider. `completeRedirectSignIn` finishes the
+ * job when it comes back — the returned value is always `null` on purpose, so
+ * the caller does not expect a user object from this call.
  */
 export async function signInWithOAuth(
   id: OAuthProviderId,
 ): Promise<User | null> {
-  const provider = providerFor(id);
-  try {
-    const result = await signInWithPopup(firebaseAuth, provider);
-    return result.user;
-  } catch (err) {
-    const code = errorCode(err);
-    if (
-      code === "auth/popup-closed-by-user" ||
-      code === "auth/cancelled-popup-request"
-    ) {
-      return null;
-    }
-    if (
-      code === "auth/popup-blocked" ||
-      code === "auth/operation-not-supported-in-this-environment" ||
-      code === "auth/web-storage-unsupported"
-    ) {
-      await signInWithRedirect(firebaseAuth, provider);
-      return null;
-    }
-    throw err;
-  }
-}
-
-/** Sign in an existing email/password account. */
-export async function signInWithEmailPassword(
-  email: string,
-  password: string,
-): Promise<User> {
-  const result = await signInWithEmailAndPassword(
-    firebaseAuth,
-    email.trim().toLowerCase(),
-    password,
-  );
-  return result.user;
-}
-
-/**
- * Register a new email/password account.
- *
- * A verification email is requested in the background because only a verified
- * address may be linked to an Archive row that already exists for it. The
- * registration itself never waits on delivery: a mail failure is not a
- * registration failure, and the account can sign in immediately.
- */
-export async function signUpWithEmailPassword(
-  email: string,
-  password: string,
-): Promise<User> {
-  const result = await createUserWithEmailAndPassword(
-    firebaseAuth,
-    email.trim().toLowerCase(),
-    password,
-  );
-  void sendEmailVerification(result.user).catch(() => {
-    /* delivery problems are surfaced by the fallback note, not by failing sign-up */
-  });
-  return result.user;
+  await signInWithRedirect(firebaseAuth, providerFor(id));
+  return null;
 }
 
 // ── Phone (SMS) ────────────────────────────────────────────────────────────
@@ -183,10 +114,9 @@ export async function startPhoneSignIn(
 export async function confirmPhoneCode(code: string): Promise<User> {
   const confirmation = phoneConfirmation;
   if (!confirmation) {
-    throw codedError(
-      "auth/invalid-verification-id",
-      "No SMS verification is in progress.",
-    );
+    throw Object.assign(new Error("No SMS verification is in progress."), {
+      code: "auth/invalid-verification-id",
+    });
   }
   try {
     const result = await confirmation.confirm(code);
@@ -257,112 +187,37 @@ export async function signOutFirebase(): Promise<void> {
 }
 
 /**
- * A sentence a visitor can act on for Google/GitHub errors. The setup failures
- * (provider disabled, domain not authorized) name the exact Firebase console
- * screen, because they are configuration problems, not user mistakes.
+ * One plain sentence for a Google/GitHub failure, with the next step.
+ *
+ * Setup failures name the Firebase screen that fixes them, because they are
+ * configuration problems and not something the visitor did. Everything else
+ * says what to do next and never shows a raw Firebase code.
  */
 export function oauthErrorMessage(err: unknown): string {
   switch (errorCode(err)) {
     case "auth/operation-not-allowed":
-      return "That sign-in method is not enabled in Firebase yet. Enable Google and GitHub under Authentication → Sign-in method.";
+    case "auth/admin-restricted-operation":
+      return "Google and GitHub sign-in are turned off in Firebase. Turn them on in Firebase → Authentication → Sign-in method, then try again.";
     case "auth/unauthorized-domain":
-      return "This domain is not authorized in Firebase. Add it under Authentication → Settings → Authorized domains.";
+    case "auth/unauthorized-continue-uri":
+      return "This site is not allowed in Firebase yet. Add thearchiveapp.vercel.app in Firebase → Authentication → Settings → Authorized domains, then try again.";
     case "auth/account-exists-with-different-credential":
-      return "That email already signs in with a different provider. Use the provider you signed up with.";
+      return "That email already signs in with the other provider. Use the same provider you used the first time.";
     case "auth/popup-blocked":
-      return "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.";
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+    case "auth/web-storage-unsupported":
+      return "The sign-in did not finish. Try again, or sign in with a one-time email code below.";
     case "auth/network-request-failed":
-      return "Network error. Check your connection and try again.";
+      return "The connection dropped. Check your internet and try again.";
     case "auth/user-disabled":
-      return "This account has been disabled.";
+      return "This account is disabled. Contact the owner of The Archive.";
     case "auth/too-many-requests":
-      return "Too many attempts. Wait a moment and try again.";
-    case "auth/internal-error":
-      return "Firebase could not complete the sign-in. Try again.";
-    default:
-      return err instanceof Error && err.message
-        ? err.message
-        : "That sign-in did not work. Try again.";
-  }
-}
-
-/**
- * Human-readable copy for every email/password failure the flow can produce.
- *
- * The wrong-password and unknown-address cases share one sentence on purpose:
- * it never confirms which addresses have accounts, and both mean the same thing
- * to the visitor — check the pair, or create an account.
- */
-export function emailAuthErrorMessage(err: unknown): string {
-  switch (errorCode(err)) {
-    case "auth/invalid-email":
-    case "auth/missing-email":
-      return "That email address is not valid. Check it and try again.";
-    case "auth/wrong-password":
+      return "Too many attempts. Wait a minute, then try again.";
     case "auth/invalid-credential":
-    case "auth/invalid-login-credentials":
-    case "auth/user-not-found":
-      return "That email and password did not match. Check them, or create a new account.";
-    case "auth/email-already-in-use":
-      return "That email already has an account. Sign in instead, or continue with Google or GitHub.";
-    case "auth/weak-password":
-      return "That password is too weak. Use at least 6 characters.";
-    case "auth/missing-password":
-      return "Enter your password.";
-    case "auth/too-many-requests":
-      return "Too many attempts. Wait a few minutes and try again, or use Google or GitHub.";
-    case "auth/network-request-failed":
-      return "Network error. Check your connection and try again.";
-    case "auth/operation-not-allowed":
-      return "Email & password sign-in is not enabled in Firebase yet. Enable Email/Password under Authentication → Sign-in method.";
-    case "auth/unauthorized-domain":
-      return "This domain is not authorized in Firebase. Add it under Authentication → Settings → Authorized domains.";
-    case "auth/user-disabled":
-      return "This account has been disabled.";
-    case "auth/internal-error":
-      return "Firebase could not complete the sign-in. Try again.";
+    case "auth/invalid-oauth-provider":
+      return "That sign-in was refused. Try again, or use a one-time email code below.";
     default:
-      return oauthErrorMessage(err);
-  }
-}
-
-/**
- * Human-readable copy for Phone (SMS) failures, including the reCAPTCHA and
- * quota cases that have no equivalent in the email flow.
- */
-export function phoneAuthErrorMessage(err: unknown): string {
-  switch (errorCode(err)) {
-    case "auth/invalid-phone-number":
-    case "auth/missing-phone-number":
-      return "That phone number is not valid. Include the country code and check the digits.";
-    case "auth/invalid-verification-code":
-      return "That code is not correct. Check the SMS and try again.";
-    case "auth/invalid-verification-id":
-      return "That verification expired or was already used. Send a new code.";
-    case "auth/code-expired":
-      return "That code has expired. Send a new one.";
-    case "auth/too-many-requests":
-      return "Too many SMS requests from this device. Wait a few minutes before trying again.";
-    case "auth/quota-exceeded":
-      return "Firebase's daily SMS quota has been reached. Try again later, or use Email & password, Google, or GitHub.";
-    case "auth/billing-not-enabled":
-      return "Phone sign-in needs billing enabled on the Firebase project. Use Email & password, Google, or GitHub for now.";
-    case "auth/captcha-check-failed":
-    case "auth/invalid-app-credential":
-    case "auth/missing-app-credential":
-    case "auth/argument-error":
-      return "reCAPTCHA could not verify this browser. Reload the page and try again; if it keeps happening, add this domain under Firebase Authentication → Settings → Authorized domains.";
-    case "auth/operation-not-allowed":
-      return "Phone sign-in is not enabled in Firebase yet. Enable Phone under Authentication → Sign-in method.";
-    case "auth/unauthorized-domain":
-      return "This domain is not authorized in Firebase. Add it under Authentication → Settings → Authorized domains.";
-    case "auth/network-request-failed":
-      return "Network error. Check your connection and try again.";
-    case "auth/user-disabled":
-      return "This account has been disabled.";
-    case "auth/internal-error":
-      return "Firebase could not complete the SMS sign-in. Try again.";
-    default:
-      return oauthErrorMessage(err);
+      return "The sign-in did not finish. Try again, or use a one-time email code below.";
   }
 }

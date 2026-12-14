@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { isOwnerTag } from "@/lib/owner";
 import { WipedGuard } from "@/components/archive/WipedGuard";
 import { GuestSessionGuard } from "@/components/archive/GuestSessionGuard";
+import { SessionExpiryWatcher } from "@/components/auth/SessionExpiryWatcher";
 import { VlyToolbar } from "../vly-toolbar-readonly.tsx";
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { CONVEX_URL } from "@/lib/convex-url";
@@ -770,6 +771,8 @@ createRoot(document.getElementById("root")!).render(
         <BrowserRouter>
           <RouteSyncer />
           <SingleSessionExit />
+          {/* A session that ends by itself says so once, in one line. */}
+          <SessionExpiryWatcher />
           <CrossDomainSessionBootstrap />
           <SessionHandoffBanner />
           {/* Section 1d: force-logout + local purge if this account was wiped. */}

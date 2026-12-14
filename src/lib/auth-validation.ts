@@ -4,13 +4,10 @@ import { isValidEmail } from "./email";
  * Client-side validation for the sign-in screen.
  *
  * These checks only decide whether a request is worth sending and what to tell
- * the visitor before it is sent. Firebase remains the authority on whether an
- * address, password or phone number is accepted, and its errors are mapped to
- * human-readable copy in `firebase-auth.ts`.
+ * the visitor before it is sent. The server remains the authority on every
+ * credential, and its errors are mapped to human-readable copy next to the
+ * form.
  */
-
-/** Firebase Authentication's minimum password length. */
-export const MIN_PASSWORD_LENGTH = 6;
 
 /** The country codes offered by the Phone (SMS) step, default first. */
 export const PHONE_COUNTRIES: readonly {
@@ -35,30 +32,6 @@ export const PHONE_COUNTRIES: readonly {
 /** True when the value looks like an address worth sending to Firebase. */
 export function isValidEmailAddress(value: string): boolean {
   return isValidEmail(value.trim().toLowerCase());
-}
-
-/**
- * The problem with an email/password pair, or `null` when it can be submitted.
- *
- * A sign-in only requires both fields. Creating an account additionally requires
- * Firebase's minimum password length, which is explained before submission
- * rather than after the request comes back rejected.
- */
-export function emailPasswordProblem(
-  email: string,
-  password: string,
-  mode: "signIn" | "signUp",
-): string | null {
-  if (!isValidEmailAddress(email)) {
-    return "Enter a valid email address, like you@example.com.";
-  }
-  if (!password) {
-    return "Enter your password.";
-  }
-  if (mode === "signUp" && password.length < MIN_PASSWORD_LENGTH) {
-    return `Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`;
-  }
-  return null;
 }
 
 /**
