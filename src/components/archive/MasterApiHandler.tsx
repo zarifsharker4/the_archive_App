@@ -996,6 +996,172 @@ function Vecna001KeyCard() {
   );
 }
 
+function VecnaBrainKeyCard() {
+  const list = (api as any).vecnaBrainKeys?.list;
+  const addKey = (api as any).vecnaBrainKeys?.addKey;
+  const removeKey = (api as any).vecnaBrainKeys?.removeKey;
+  const testKey = (api as any).vecnaBrainKeys?.testKey;
+
+  const data = useQuery(list ?? (api as any).vecnaBrainKeys.list);
+  const add = useMutation(addKey ?? (api as any).vecnaBrainKeys.addKey);
+  const remove = useMutation(removeKey ?? (api as any).vecnaBrainKeys.removeKey);
+  const test = useMutation(testKey ?? (api as any).vecnaBrainKeys.testKey);
+
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
+
+  if (!data || !data.allowed) {
+    return null;
+  }
+
+  const keys = data.keys ?? [];
+
+  const onAdd = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await add({ key: draft });
+      toast.success(
+        `${result.label ?? result.provider} key added (${result.masked ?? ""}).`,
+      );
+      setDraft("");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not add that key.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onTest = async (id: string) => {
+    if (testingId) return;
+    setTestingId(id);
+    try {
+      const result = await test({ id });
+      if (result.ok) toast.success("Key is working.");
+      else toast.error(result.reason ?? "Key failed.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not test that key.",
+      );
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  const onDelete = async (id: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await remove({ id });
+      toast.success("Key deleted.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Could not delete that key.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const statusTone = (status: string) =>
+    status === "working"
+      ? "text-emerald-400"
+      : status === "failed"
+        ? "text-destructive"
+        : "text-muted-foreground";
+
+  return (
+    <div className="mt-3 rounded-xl border border-[var(--neon-2)]/40 bg-background p-3">
+      <p className="flex items-center gap-1.5 text-xs font-semibold">
+        <KeyRound className="size-3.5 text-[var(--neon-2)]" />
+        Vecna brain keys (used by the linked phone)
+      </p>
+      <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+        Paste a key; the server detects the provider, tests it, and stores it
+        encrypted. Only a masked label leaves the server. The phone uses these
+        first, then its own on-device keys.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Paste an API key: sk-..., AIza..., gsk_..., ..."
+          aria-label="Vecna brain API key"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 font-mono text-[11px] outline-none focus:border-primary"
+        />
+        <button
+          type="button"
+          disabled={!draft.trim() || busy}
+          onClick={() => void onAdd()}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--neon-2)]/60 bg-[var(--neon-2)]/10 px-3 py-1.5 font-mono text-[11px] text-[var(--neon-2)] transition-colors hover:bg-[var(--neon-2)]/20 disabled:opacity-40"
+        >
+          <Plus className="size-3" />
+          {busy ? "Adding…" : "Add key"}
+        </button>
+      </div>
+
+      {keys.length === 0 ? (
+        <p className="mt-3 font-mono text-[10px] text-muted-foreground">
+          No brain keys saved yet.
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {keys.map((entry: any) => (
+            <li
+              key={entry.id}
+              className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-card/50 px-2.5 py-2"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-mono text-[11px] text-foreground">
+                  {entry.maskedLabel}
+                </span>
+                <span className="flex flex-wrap items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+                  <span className="rounded-full bg-primary/10 px-1.5 text-primary">
+                    {entry.provider}
+                  </span>
+                  <span className={statusTone(entry.status)}>{entry.status}</span>
+                  {entry.lastUsedAt ? (
+                    <span>· last used {new Date(entry.lastUsedAt).toLocaleString()}</span>
+                  ) : null}
+                </span>
+                {entry.failureReason ? (
+                  <span className="mt-0.5 block truncate text-[10px] text-destructive">
+                    {entry.failureReason}
+                  </span>
+                ) : null}
+              </span>
+              <button
+                type="button"
+                disabled={testingId === entry.id}
+                onClick={() => void onTest(entry.id)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border px-2 py-1 font-mono text-[10px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground disabled:opacity-40"
+              >
+                <RefreshCw className="size-3" />
+                {testingId === entry.id ? "Testing…" : "Test"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onDelete(entry.id)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-destructive/40 px-2 py-1 font-mono text-[10px] text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-40"
+              >
+                <Trash2 className="size-3" />
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function MasterApiHandler() {
   const data = useQuery(api.aiApiHandler.getHandler);
   const summary = useQuery(api.aiPool.poolSummary);
@@ -1104,6 +1270,7 @@ export function MasterApiHandler() {
 
       <UniversalKeyCard />
       <Vecna001KeyCard />
+      <VecnaBrainKeyCard />
 
       <div
         role="tablist"

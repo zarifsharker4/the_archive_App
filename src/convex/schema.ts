@@ -1421,6 +1421,8 @@ const schema = defineSchema(
       createdAt: v.number(),
       decidedAt: v.optional(v.number()),
       decidedByTag: v.optional(v.string()),
+      /** When true the grant is spent by the first consume and never reused. */
+      singleUse: v.optional(v.boolean()),
     })
       .index("by_status", ["status", "createdAt"])
       .index("by_link", ["linkId", "createdAt"]),
@@ -1485,6 +1487,38 @@ const schema = defineSchema(
     })
       .index("by_hash", ["tokenHash"])
       .index("by_account", ["accountId", "createdAt"]),
+    // ── Vecna brain keys (owner's API keys, used by the linked phone) ──────
+    // Stored encrypted at rest. Only the masked label and metadata leave the
+    // server for a browser; the raw key is returned only to a linked device
+    // through the token-checked endpoint.
+    vecnaBrainKeys: defineTable({
+      provider: v.string(),
+      model: v.string(),
+      models: v.array(v.string()),
+      maskedLabel: v.string(),
+      /** AES-GCM sealed key: { iv, ct } as base64. */
+      sealedKey: v.string(),
+      status: v.union(
+        v.literal("untested"),
+        v.literal("working"),
+        v.literal("failed"),
+      ),
+      failureReason: v.optional(v.string()),
+      lastUsedAt: v.optional(v.number()),
+      createdAt: v.number(),
+      createdByTag: v.string(),
+    })
+      .index("by_createdAt", ["createdAt"]),
+
+    // Short audit trail of every capability decision (time, capability, who, result).
+    vecnaAudit: defineTable({
+      capability: v.string(),
+      who: v.string(),
+      result: v.string(),
+      detail: v.optional(v.string()),
+      createdAt: v.number(),
+    })
+      .index("by_createdAt", ["createdAt"]),
 
   },
   {

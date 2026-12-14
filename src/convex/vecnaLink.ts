@@ -278,8 +278,8 @@ export const revokeLink = mutation({
 
 /** Dungeon Master: allow one outside-world action a Master link asked for. */
 export const grantApproval = mutation({
-  args: { id: v.id("vecnaApprovals") },
-  handler: async (ctx, { id }) => {
+  args: { id: v.id("vecnaApprovals"), singleUse: v.optional(v.boolean()) },
+  handler: async (ctx, { id, singleUse }) => {
     const owner = await ownerContext(ctx);
     if (!owner) {
       throw new ConvexError("Only the Dungeon Master can grant this request.");
@@ -291,6 +291,7 @@ export const grantApproval = mutation({
       status: "granted",
       decidedAt: Date.now(),
       decidedByTag: owner.user.tag ?? "@owner",
+      singleUse: singleUse ?? false,
     });
     return { status: "granted" as const };
   },
@@ -494,7 +495,10 @@ export const consumeApprovalInternal = internalMutation({
     if (Date.now() - (row.decidedAt ?? 0) > APPROVAL_TTL_MS) {
       return { ok: false, reason: "expired" as const };
     }
-    await ctx.db.patch(id, { status: "used" });
+    // "Allow once" spends the grant; a plain "Allow" stays reusable for its window.
+    if ((row as any).singleUse) {
+      await ctx.db.patch(id, { status: "used" });
+    }
     return { ok: true, reason: "used" as const };
   },
 });
@@ -710,9 +714,126 @@ export const link = httpAction(async (ctx, request) => {
     return json({ ok: true, delivered: true });
   }
 
+  if (op === "brainkeys" || op === "keys") {
+    // Linked device uses the owner's brain keys. Revoked token → no access.
+    const keys = (await ctx.runQuery(
+      (internal as any).vecnaBrainKeys.readKeysForDevice,
+      {},
+    )) as any[];
+    await ctx.runMutation((internal as any).vecnaBrainKeys.audit, {
+      capability: "brainKeys.read",
+      who: link.tag,
+      result: "granted",
+      detail: `${keys.length} key(s)`,
+    });
+    return json({ ok: true, keys });
+  }
+
+  if (op === "capability" || op === "requestpermission") {
+    const capability = String(
+      payload.capability ?? payload.action ?? payload.name ?? "",
+    )
+      .trim()
+      .slice(0, 60);
+    const summary = String(payload.summary ?? payload.description ?? capability)
+      .trim()
+      .slice(0, 160);
+    if (!capability) {
+      return fail("missing_capability", "Send a `capability` field.", 400);
+    }
+    const capabilityList = [
+      "notes.read",
+      "notes.write",
+      "email.draft",
+      "email.send",
+      "phone.button",
+      "freebuff.command",
+    ];
+    if (!capabilityList.includes(capability)) {
+      return fail("unknown_capability", "That capability is not registered.", 400);
+    }
+
+    // Dungeon Master runs without a prompt.
+    if (owner) {
+      await ctx.runMutation((internal as any).vecnaBrainKeys.audit, {
+        capability,
+        who: link.tag,
+        result: "granted",
+        detail: summary,
+      });
+      return json({ ok: true, granted: true, capability });
+    }
+
+    const rawApproval = String(payload.approvalId ?? payload.id ?? "").trim();
+    if (!rawApproval) {
+      const asked = (await ctx.runMutation(
+        internal.vecnaLink.requestApprovalInternal,
+        {
+          linkId,
+          userId: link.userId as Id<"users">,
+          tag: link.tag,
+          action: capability,
+          summary,
+        },
+      )) as { status: "pending" | "granted"; id: string };
+      if (asked.status !== "granted") {
+        await ctx.runMutation((internal as any).vecnaBrainKeys.audit, {
+          capability,
+          who: link.tag,
+          result: "pending",
+          detail: summary,
+        });
+        return fail(
+          "permission_required",
+          "The Dungeon Master must allow this in Master Controls → Vecna.",
+          202,
+          { approvalId: asked.id, approval: asked.status, capability },
+        );
+      }
+      await ctx.runMutation(internal.vecnaLink.consumeApprovalInternal, {
+        id: asked.id as Id<"vecnaApprovals">,
+        linkId,
+      });
+      await ctx.runMutation((internal as any).vecnaBrainKeys.audit, {
+        capability,
+        who: link.tag,
+        result: "granted",
+        detail: summary,
+      });
+      return json({ ok: true, granted: true, capability, approvalId: asked.id });
+    }
+    const spent = (await ctx.runMutation(
+      internal.vecnaLink.consumeApprovalInternal,
+      { id: rawApproval as Id<"vecnaApprovals">, linkId },
+    )) as { ok: boolean; reason: string };
+    if (!spent.ok) {
+      await ctx.runMutation((internal as any).vecnaBrainKeys.audit, {
+        capability,
+        who: link.tag,
+        result: "denied",
+        detail: summary,
+      });
+      return fail(
+        "permission_required",
+        spent.reason === "denied"
+          ? "The Dungeon Master denied this action."
+          : "That permission has not been granted, or it has expired. Ask again.",
+        403,
+        { capability },
+      );
+    }
+    await ctx.runMutation((internal as any).vecnaBrainKeys.audit, {
+      capability,
+      who: link.tag,
+      result: "granted",
+      detail: summary,
+    });
+    return json({ ok: true, granted: true, capability });
+  }
+
   return fail(
     "unknown_op",
-    "Unknown `op`. Use ping, sendMessage, recent, discordPost or approval.",
+    "Unknown `op`. Use ping, sendMessage, recent, discordPost, brainKeys, capability or approval.",
     400,
   );
 });

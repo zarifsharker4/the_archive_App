@@ -97,6 +97,7 @@ import type * as util from "../util.js";
 import type * as vault from "../vault.js";
 import type * as vecna from "../vecna.js";
 import type * as vecna001 from "../vecna001.js";
+import type * as vecnaBrainKeys from "../vecnaBrainKeys.js";
 import type * as vecnaConsole from "../vecnaConsole.js";
 import type * as vecnaLink from "../vecnaLink.js";
 import type * as vecnaWeb from "../vecnaWeb.js";
@@ -200,6 +201,7 @@ declare const fullApi: ApiFromModules<{
   vault: typeof vault;
   vecna: typeof vecna;
   vecna001: typeof vecna001;
+  vecnaBrainKeys: typeof vecnaBrainKeys;
   vecnaConsole: typeof vecnaConsole;
   vecnaLink: typeof vecnaLink;
   vecnaWeb: typeof vecnaWeb;
