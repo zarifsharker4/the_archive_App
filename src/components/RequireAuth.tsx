@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useAccounts } from "@/lib/account-context";
 import { clearAccountSwitchMarker, readAccountSwitchMarker } from "@/lib/accounts";
 import { SlotAvatar } from "@/components/archive/bits";
+import { AAccountPinGate } from "@/components/auth/AAccountPinGate";
 import { cn } from "@/lib/utils";
 import {
   clearGuestEntrance,
@@ -170,7 +171,11 @@ export function RequireAuth({ children, guestAccess = true }: RequireAuthProps) 
     );
   }
 
-  if (isAuthenticated) return <>{children}</>;
+  // Signed in: the A_ccount PIN gate runs first. A new or older account that
+  // has no six-digit PIN yet must set one before any app surface opens; guest
+  // sessions and signed-out visitors pass straight through.
+  if (isAuthenticated)
+    return <AAccountPinGate>{children}</AAccountPinGate>;
 
   if (holding) {
     return (

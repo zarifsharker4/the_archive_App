@@ -1425,6 +1425,67 @@ const schema = defineSchema(
       .index("by_status", ["status", "createdAt"])
       .index("by_link", ["linkId", "createdAt"]),
 
+    // ── A_ccount (see `convex/accountAuth.ts`) ────────────────────────────
+    // One master login record shared by every app the owner ships. The
+    // Archive is the only app that creates one; other apps only sign in with
+    // it. Keyed by the canonical email, so a person has exactly one A_ccount.
+    accounts: defineTable({
+      email: v.string(),
+      // bcrypt hash of the 6-digit PIN (`salt$2b$...`). Absent until the
+      // mandatory PIN screen has been completed. Never plaintext anywhere.
+      pinHash: v.optional(v.string()),
+      pinSetAt: v.optional(v.number()),
+      // Failed PIN attempts since the last success, plus the end of a lockout.
+      pinFailedAttempts: v.optional(v.number()),
+      pinLockedUntil: v.optional(v.number()),
+      createdAt: v.number(),
+      lastSignInAt: v.optional(v.number()),
+      disabled: v.optional(v.boolean()),
+      // The Archive's own account for this A_ccount. A different app keeps a
+      // different link (Vecna's account lives on the phone), so this field is
+      // the per-app account, never the identity itself.
+      archiveUserId: v.optional(v.id("users")),
+    })
+      .index("by_email", ["email"])
+      .index("by_createdAt", ["createdAt"]),
+
+    // An A_ccount can prove itself with Google, GitHub, an emailed code or a
+    // PIN. Each proof is one row; `provider: "archive"`/`"vecna"` rows are the
+    // per-app account links, so one A_ccount opens every app while each app
+    // keeps its own account and data.
+    accountIdentities: defineTable({
+      accountId: v.id("accounts"),
+      provider: v.union(
+        v.literal("google"),
+        v.literal("github"),
+        v.literal("email"),
+        v.literal("pin"),
+        v.literal("archive"),
+        v.literal("vecna"),
+      ),
+      // Provider subject (OAuth id), the email, or an Archive user id.
+      subject: v.string(),
+      email: v.optional(v.string()),
+      linkedAt: v.number(),
+    })
+      .index("by_provider_subject", ["provider", "subject"])
+      .index("by_account", ["accountId"]),
+
+    // Bearer tokens handed to another app (Vecna) after an email + PIN
+    // sign-in. Only the SHA-256 digest is stored; the plaintext is returned
+    // once and never written or logged.
+    accountSessions: defineTable({
+      accountId: v.id("accounts"),
+      tokenHash: v.string(),
+      app: v.string(),
+      createdAt: v.number(),
+      expiresAt: v.number(),
+      lastUsedAt: v.optional(v.number()),
+      revokedAt: v.optional(v.number()),
+    })
+      .index("by_hash", ["tokenHash"])
+      .index("by_account", ["accountId", "createdAt"]),
+
   },
   {
     schemaValidation: false,

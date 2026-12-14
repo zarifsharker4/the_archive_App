@@ -11,6 +11,11 @@ import {
   RELAY_STALE_MS,
 } from "./discordBridge";
 import { LINK_PATH, link, linkPreflight } from "./vecnaLink";
+import {
+  ACCOUNT_PATH,
+  accountDoor,
+  accountDoorPreflight,
+} from "./accountVecna";
 
 const http = httpRouter();
 
@@ -578,5 +583,18 @@ http.route({
  */
 http.route({ path: LINK_PATH, method: "OPTIONS", handler: linkPreflight });
 http.route({ path: LINK_PATH, method: "POST", handler: link });
+
+/**
+ * A_ccount door — "Sign in with your A_ccount" from another app (Vecna).
+ *
+ * Email + six-digit PIN only, and it returns a bearer token. No creation and
+ * no emailed code on this path. See `accountVecna.ts`.
+ */
+http.route({
+  path: ACCOUNT_PATH,
+  method: "OPTIONS",
+  handler: accountDoorPreflight,
+});
+http.route({ path: ACCOUNT_PATH, method: "POST", handler: accountDoor });
 
 export default http;

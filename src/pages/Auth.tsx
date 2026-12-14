@@ -36,6 +36,7 @@ import { isValidTag, normalizeTagInput, sanitizeTagInput } from "@/lib/tags";
 import { AppLogo } from "@/components/AppLogo";
 import { MasterBackdoor } from "@/components/archive/MasterBackdoor";
 import { EmailOtpPanel } from "@/components/auth/EmailOtpPanel";
+import { AAccountSignIn } from "@/components/auth/AAccountSignIn";
 import { emailOtpErrorMessage } from "@/lib/email-otp";
 import {
   endGuestSession,
@@ -114,6 +115,7 @@ type Step =
   | "pin"
   | "secret"
   | "newTag"
+  | "account"
   | "resume";
 type Flow = "signIn" | "signUp";
 type Busy =
@@ -413,11 +415,9 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
     // A real session is confirmed: any pending account switch is settled.
     clearAccountSwitchMarker();
 
-    if (!accountTag) {
-      setStep("newTag");
-      return;
-    }
-
+    // User tags are optional now. A brand-new account goes straight into the
+    // Archive and can claim a @tag later from its profile; entry is never held
+    // up by tag creation.
     navigate(redirect, { replace: true });
   };
 
@@ -927,7 +927,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                   <div className="space-y-1">
                     <p className="text-sm font-semibold">Enter the Archive</p>
                     <p className="text-sm text-muted-foreground">
-                      Create an account, open one you already have, or look
+                      One A_ccount signs you in to The Archive and the
+                      owner&apos;s other apps. Create one here, sign in, or look
                       around as a guest.
                     </p>
                   </div>
@@ -943,7 +944,7 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                       }}
                     >
                       <UserPlus className="h-4 w-4" />
-                      Create Account
+                      Create A_ccount
                     </Button>
                     <Button
                       type="button"
@@ -957,6 +958,18 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                     >
                       <LogIn className="h-4 w-4" />
                       Sign In
+                    </Button>
+                    <Button
+                      type="button"
+                      className="w-full justify-center gap-2 border-primary/40"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        setError(null);
+                        goToStep("account");
+                      }}
+                    >
+                      <KeyRound className="h-4 w-4 text-primary" />
+                      Sign in with A_ccount (email + 6-digit PIN)
                     </Button>
                     <Button
                       type="button"
@@ -1058,17 +1071,25 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
                 </div>
               )}
 
+              {/* ── A_ccount: email + six-digit PIN, with PIN reset ── */}
+              {step === "account" && (
+                <AAccountSignIn
+                  onBack={() => goToStep("landing")}
+                  onSignedIn={() => finish()}
+                />
+              )}
+
               {/* ── Provider chooser: Google or GitHub only ── */}
               {step === "provider" && (
                 <div className="space-y-4">
                   <div className="space-y-1">
                     <p className="text-sm font-semibold">
-                      {flow === "signUp" ? "Create Account" : "Sign In"}
+                      {flow === "signUp" ? "Create your A_ccount" : "Sign In"}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {flow === "signUp"
-                        ? "Choose how to create your Archive account. You will claim a @tag next."
-                        : "Choose how to get back into the Archive. Every method keeps your @tag, role and data."}
+                        ? "Choose how to create your A_ccount. A_ccounts can only be made here in The Archive. You will set a six-digit PIN next."
+                        : "Choose how to get back in. Every method keeps your @tag, role, coins and data."}
                     </p>
                   </div>
 

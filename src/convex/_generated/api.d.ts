@@ -8,6 +8,9 @@
  * @module
  */
 
+import type * as accountAuth from "../accountAuth.js";
+import type * as accountHash from "../accountHash.js";
+import type * as accountVecna from "../accountVecna.js";
 import type * as aiApiHandler from "../aiApiHandler.js";
 import type * as aiDiagnostics from "../aiDiagnostics.js";
 import type * as aiHandlerConfig from "../aiHandlerConfig.js";
@@ -24,6 +27,7 @@ import type * as appSettings from "../appSettings.js";
 import type * as archiveGateway from "../archiveGateway.js";
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
+import type * as auth_accountPinAuth from "../auth/accountPinAuth.js";
 import type * as auth_cleanError from "../auth/cleanError.js";
 import type * as auth_dailyPinAuth from "../auth/dailyPinAuth.js";
 import type * as auth_firebaseAuth from "../auth/firebaseAuth.js";
@@ -107,6 +111,9 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  accountAuth: typeof accountAuth;
+  accountHash: typeof accountHash;
+  accountVecna: typeof accountVecna;
   aiApiHandler: typeof aiApiHandler;
   aiDiagnostics: typeof aiDiagnostics;
   aiHandlerConfig: typeof aiHandlerConfig;
@@ -123,6 +130,7 @@ declare const fullApi: ApiFromModules<{
   archiveGateway: typeof archiveGateway;
   attachments: typeof attachments;
   auth: typeof auth;
+  "auth/accountPinAuth": typeof auth_accountPinAuth;
   "auth/cleanError": typeof auth_cleanError;
   "auth/dailyPinAuth": typeof auth_dailyPinAuth;
   "auth/firebaseAuth": typeof auth_firebaseAuth;
