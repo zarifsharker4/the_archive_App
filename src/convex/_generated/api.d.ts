@@ -43,6 +43,7 @@ import type * as community from "../community.js";
 import type * as crons from "../crons.js";
 import type * as devices from "../devices.js";
 import type * as discordBridge from "../discordBridge.js";
+import type * as downloads from "../downloads.js";
 import type * as dungeonMasterPin from "../dungeonMasterPin.js";
 import type * as emailOtpAuth from "../emailOtpAuth.js";
 import type * as emailOtpSend from "../emailOtpSend.js";
@@ -147,6 +148,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   devices: typeof devices;
   discordBridge: typeof discordBridge;
+  downloads: typeof downloads;
   dungeonMasterPin: typeof dungeonMasterPin;
   emailOtpAuth: typeof emailOtpAuth;
   emailOtpSend: typeof emailOtpSend;

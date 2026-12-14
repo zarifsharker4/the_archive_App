@@ -227,6 +227,33 @@ export function dismissUpdate(versionCode: number): void {
  * shows the normal install prompt. The app itself never installs anything and
  * asks for no permission.
  */
+/**
+ * Start the newest APK download on the spot.
+ *
+ * Used by the update banner's button and the "About" card: an ordinary
+ * anchor with a `download` attribute in a browser, and the system browser in
+ * the packaged Android app (the WebView cannot save a file itself). Either way
+ * the download begins with the tap — no extra page, no extra click.
+ */
+export function downloadApkNow(url: string): void {
+  if (isAndroidApp()) {
+    openApkDownload(url);
+    return;
+  }
+  try {
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = url.split("/").pop() || "the-archive.apk";
+    anchor.rel = "noopener";
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  } catch {
+    openApkDownload(url);
+  }
+}
+
 export function openApkDownload(url: string): void {
   try {
     const opened = window.open(url, "_system");

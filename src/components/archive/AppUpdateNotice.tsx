@@ -3,6 +3,7 @@ import {
   APP_VERSION_URL,
   checkForAppUpdate,
   dismissUpdate,
+  downloadApkNow,
   isAndroidApp,
   isUpdateDismissed,
   openApkDownload,
@@ -96,19 +97,20 @@ export function AppUpdateNotice() {
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-semibold leading-5">
-          New version {latest.versionName} is ready
+          Please update to the newest version
         </p>
         <p className="text-[11px] leading-4 text-muted-foreground">
-          Download the new APK, then tap install when Android asks.
+          Version {latest.versionName} is published. Tap the button to start the
+          download, then tap install when Android asks.
         </p>
         <Button
           type="button"
           size="sm"
           className="mt-2 h-7 gap-1.5 px-2.5 text-[11px] font-semibold"
-          onClick={() => openApkDownload(latest.apkUrl)}
+          onClick={() => downloadApkNow(latest.apkUrl)}
         >
           <Download className="size-3.5" />
-          Download APK
+          Download newest APK
         </Button>
       </div>
       <Button
@@ -163,7 +165,7 @@ export function AppVersionCard() {
           type="button"
           size="sm"
           className="mt-3 h-8 w-full gap-1.5 text-[12px] font-semibold"
-          onClick={() => openApkDownload(latest.apkUrl)}
+          onClick={() => downloadApkNow(latest.apkUrl)}
         >
           <Download className="size-3.5" />
           Download version {latest.versionName}

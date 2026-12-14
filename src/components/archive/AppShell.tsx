@@ -62,6 +62,7 @@ import { AppLogo } from "@/components/AppLogo";
 import { HeaderBrand } from "./HeaderBrand";
 import { NotificationsBell } from "./NotificationsBell";
 import { AppUpdateNotice } from "./AppUpdateNotice";
+import { DownloadFooter } from "./DownloadFooter";
 import { RouteTransition } from "./RouteTransition";
 import { CallProvider } from "./CallPanel";
 
@@ -433,6 +434,11 @@ function Shell() {
           <RouteTransition>
             <Outlet />
           </RouteTransition>
+          {/* Downloads — always the last block of the page, so any dashboard
+              screen reaches it by scrolling down. */}
+          <div className="border-t border-border/60">
+            <DownloadFooter />
+          </div>
         </main>
 
         {/* Right — chat rail; toggleable from the View menu or Ctrl+Shift+B */}
@@ -518,6 +524,10 @@ function Shell() {
           <RouteTransition>
             <Outlet />
           </RouteTransition>
+          {/* Phones: the same download block, at the very bottom. */}
+          <div className="mt-6 border-t border-border/60">
+            <DownloadFooter />
+          </div>
         </main>
 
         {/* Mobile bottom nav — part of the shell on every dashboard screen, in

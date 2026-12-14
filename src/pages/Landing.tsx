@@ -34,6 +34,7 @@ import { useState, useCallback } from "react";
 import { relaySessionToTarget } from "@/lib/cross-domain-session";
 import { AppLogo } from "@/components/AppLogo";
 import { MasterBackdoor } from "@/components/archive/MasterBackdoor";
+import { DownloadFooter } from "@/components/archive/DownloadFooter";
 
 const fadeUp = {
   initial: { opacity: 0, y: 24 },
@@ -707,6 +708,9 @@ export default function Landing() {
             IndexedDB · Convex relay · offline-ready
           </p>
         </div>
+        {/* Downloads — the last thing on the page, so it is always reachable
+            by scrolling down. The Vecna entry is decided server-side. */}
+        <DownloadFooter />
         <div className="border-t border-border/40 px-5 py-7">
           <p className="mx-auto max-w-2xl text-center text-[11px] leading-relaxed">
             <span className="block font-semibold text-foreground">
