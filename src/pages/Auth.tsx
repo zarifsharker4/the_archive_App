@@ -211,7 +211,8 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
       : "start";
 
   const [step, setStep] = useState<Step>(initialStep);
-  const [flow, setFlow] = useState<Flow>(initialFlow);
+  // `?flow=signUp` only changes the wording of the one start screen.
+  const flow: Flow = initialFlow;
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [newTag, setNewTag] = useState("");
