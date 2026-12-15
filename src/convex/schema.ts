@@ -1302,17 +1302,6 @@ const schema = defineSchema(
       createdAt: v.number(),
     }).index("by_createdAt", ["createdAt"]),
 
-    // ── Hawkins Signal (see convex/signal.ts) ───────────────────────────────
-    // Codename-only room messages. `authorId` is kept server-side for
-    // moderation; the UI only ever renders the chosen codename.
-    signalMessages: defineTable({
-      room: v.string(),
-      authorId: v.id("users"),
-      codename: v.string(),
-      body: v.string(),
-      createdAt: v.number(),
-    }).index("by_room_time", ["room", "createdAt"]),
-
     // ── Multi-device guard (see convex/devices.ts) ─────────────────────────
     // One presence row per signed-in device. No location, no IP, no content.
     // Deleting a row is a remote sign-out for that device.

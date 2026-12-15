@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCoins } from "@/hooks/use-coins";
 import { TIER_LABEL, aiPriceFor } from "@/lib/economy";
 import { isGuestUser } from "@/lib/guest-session";
+import { AI_PILLARS_HIDDEN } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 
 /**
@@ -57,6 +58,19 @@ export function AIHub({ initial }: { initial?: AiBotId }) {
   const guest = isGuestUser(user);
   const priceFor = (id: AiBotId) =>
     aiPriceFor(id === "archive" ? "archive" : "henderson", tier, guest);
+
+  if (AI_PILLARS_HIDDEN) {
+    return (
+      <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-8 pt-4">
+        <header>
+          <h1 className="text-2xl font-bold tracking-tight">AI Hub</h1>
+        </header>
+        <p className="rounded-xl border border-border bg-card/50 px-3 py-6 text-center text-sm text-muted-foreground">
+          No assistants are open right now.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-3 pb-8 pt-4">

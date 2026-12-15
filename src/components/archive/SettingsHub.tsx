@@ -449,7 +449,78 @@ export function SettingsHub() {
 
       {/* Section 3 — co-owner quarantine wipe (Master + Secondary Owners) */}
       <CoOwnerWipePanel />
+
+      {/* Security System — read-only A_ccount counts, Dungeon Master only. */}
+      {me?.isOwner && <SecuritySystemPanel />}
     </div>
+  );
+}
+
+/**
+ * Security System — read-only A_ccount counts for the Dungeon Master.
+ * The Convex query re-checks the owner tag and returns `null` for anyone else.
+ */
+function SecuritySystemPanel() {
+  const stats = useQuery(api.accountAuth.accountSecurityStats, {});
+  if (stats === null) return null;
+
+  const rows: [string, number | string][] = stats
+    ? [
+        ["Total A_ccounts", stats.total],
+        ["Signed in · last 7 days", stats.active7],
+        ["Signed in · last 30 days", stats.active30],
+        ["Inactive · 30+ days or never", stats.inactive],
+        ["Disabled", stats.disabled],
+        ["Linked to Archive", stats.linkedArchive],
+        ["Linked to Vecna", stats.linkedVecna],
+      ]
+    : [];
+
+  return (
+    <section className="glass rounded-2xl p-4 sm:p-5" aria-label="Security System">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Shield className="size-4 text-primary" />
+        Security System
+      </h2>
+      <p className="mt-1 text-xs text-muted-foreground">Only you can see this.</p>
+      {!stats ? (
+        <p className="mt-3 font-mono text-[11px] text-muted-foreground">Loading…</p>
+      ) : (
+        <>
+          <div className="mt-3 overflow-hidden rounded-xl border border-border">
+            {rows.map(([label, value]) => (
+              <div
+                key={label}
+                className="flex items-center justify-between gap-3 border-b border-border/60 px-3 py-2 text-xs last:border-b-0"
+              >
+                <span className="text-muted-foreground">{label}</span>
+                <span className="font-mono font-semibold">{value}</span>
+              </div>
+            ))}
+          </div>
+          {stats.newestSignIns.length > 0 && (
+            <div className="mt-3">
+              <p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                Newest sign-ins
+              </p>
+              <ul className="mt-1.5 space-y-1">
+                {stats.newestSignIns.map((row) => (
+                  <li
+                    key={`${row.email}-${row.at}`}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border/60 px-3 py-1.5 font-mono text-[11px]"
+                  >
+                    <span className="min-w-0 truncate">{row.email}</span>
+                    <span className="shrink-0 text-muted-foreground">
+                      {new Date(row.at).toLocaleString()}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 

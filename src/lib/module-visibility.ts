@@ -30,3 +30,31 @@ const HIDDEN = new Set(HIDDEN_MODULES.map((key) => key.toLowerCase()));
 export function isModuleHidden(key: string | undefined): boolean {
   return key ? HIDDEN.has(key.toLowerCase()) : false;
 }
+
+/**
+ * Grid-only hidden modules — tiles hidden from The Grid while the rest of the
+ * app (rail, drawer, Go menu) stays untouched. Restore one tile by removing
+ * its key from this list.
+ */
+export const GRID_HIDDEN_MODULES: readonly string[] = [
+  "ai", // AI Hub
+  "zcode", // Zcode terminal
+  "studio", // Archive Studio
+  "shield", // Stego Shield
+  "cerebro", // Cerebro Studio
+  "notebook", // Notebook
+  "breach", // Breach Alerts
+];
+
+const GRID_HIDDEN = new Set(GRID_HIDDEN_MODULES.map((key) => key.toLowerCase()));
+
+/** True when a module key is hidden from The Grid tile list only. */
+export function isGridModuleHidden(key: string | undefined): boolean {
+  return key ? GRID_HIDDEN.has(key.toLowerCase()) : false;
+}
+
+/**
+ * AI Hub assistant buttons — one switch. Set to `false` to bring every
+ * assistant button, chat and link back on the AI Hub page.
+ */
+export const AI_PILLARS_HIDDEN = true;

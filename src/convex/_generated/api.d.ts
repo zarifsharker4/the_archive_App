@@ -89,7 +89,6 @@ import type * as push from "../push.js";
 import type * as pushNode from "../pushNode.js";
 import type * as rateLimit from "../rateLimit.js";
 import type * as referrals from "../referrals.js";
-import type * as signal from "../signal.js";
 import type * as social from "../social.js";
 import type * as tagPins from "../tagPins.js";
 import type * as themeOverrides from "../themeOverrides.js";
@@ -194,7 +193,6 @@ declare const fullApi: ApiFromModules<{
   pushNode: typeof pushNode;
   rateLimit: typeof rateLimit;
   referrals: typeof referrals;
-  signal: typeof signal;
   social: typeof social;
   tagPins: typeof tagPins;
   themeOverrides: typeof themeOverrides;

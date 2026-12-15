@@ -183,13 +183,6 @@ const RiftVaultPage = lazy(() =>
     default: m.RiftVault,
   })),
 );
-// Cerebro Transmitter replaced Hawkins Signal / Mind Flayer Signal. The route
-// path stays `/dashboard/signal` so old bookmarks and the Grid tile agree.
-const CerebroTransmitterPage = lazy(() =>
-  import("./components/archive/CerebroTransmitter.tsx").then((m) => ({
-    default: m.CerebroTransmitter,
-  })),
-);
 const VecnaClockPage = lazy(() =>
   import("./components/archive/VecnasClock.tsx").then((m) => ({
     default: m.VecnasClock,
@@ -882,7 +875,7 @@ createRoot(document.getElementById("root")!).render(
                 {/* Upside Mirror — shadow profile paired with the standard one. */}
                 <Route path="mirror" element={<UpsideMirrorPage />} />
                 <Route path="reader" element={<DocumentReaderPage />} />
-                <Route path="signal" element={<CerebroTransmitterPage />} />
+                <Route path="signal" element={<Navigate to="/dashboard" replace />} />
                 <Route path="tools/rift" element={<RiftVaultPage />} />
                 {/* Activity Radar was removed for every account. A stale
                     bookmark lands back on The Grid instead of a 404. */}

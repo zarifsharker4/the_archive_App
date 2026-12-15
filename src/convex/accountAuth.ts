@@ -11,7 +11,7 @@ import {
   mutation,
   query,
 } from "./_generated/server";
-import { isGuestUser, isQuarantined } from "./util";
+import { isGuestUser, isOwnerEmail, isOwnerTag, isQuarantined } from "./util";
 
 /**
  * A_ccount — one master login for every app the owner ships.
@@ -617,6 +617,71 @@ export const revokeAppSession = internalMutation({
     if (!row || row.revokedAt) return { revoked: false };
     await ctx.db.patch(row._id, { revokedAt: Date.now() });
     return { revoked: true };
+  },
+});
+
+/**
+ * Security System — owner-only, read-only A_ccount counts for Settings.
+ *
+ * Returns `null` for anyone who is not the Dungeon Master; the client hides
+ * the panel for those accounts as well.
+ */
+export const accountSecurityStats = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return null;
+    const user = await ctx.db.get(userId);
+    if (!user) return null;
+    if (!isOwnerTag(user.tag) && !isOwnerEmail(user.email)) return null;
+
+    const now = Date.now();
+    const weekAgo = now - 7 * 24 * 60 * 60 * 1000;
+    const monthAgo = now - 30 * 24 * 60 * 60 * 1000;
+
+    const accounts = await ctx.db.query("accounts").collect();
+    const identities = await ctx.db.query("accountIdentities").collect();
+    const sessions = await ctx.db.query("accountSessions").collect();
+
+    const vecnaLinked = new Set<string>();
+    for (const identity of identities) {
+      if (identity.provider === "vecna") vecnaLinked.add(String(identity.accountId));
+    }
+    for (const session of sessions) {
+      if (session.app === "vecna") vecnaLinked.add(String(session.accountId));
+    }
+
+    let active7 = 0;
+    let active30 = 0;
+    let inactive = 0;
+    let disabled = 0;
+    let linkedArchive = 0;
+    let linkedVecna = 0;
+    const signIns: { email: string; at: number }[] = [];
+
+    for (const account of accounts) {
+      const last = account.lastSignInAt;
+      if (last !== undefined && last >= weekAgo) active7 += 1;
+      if (last !== undefined && last >= monthAgo) active30 += 1;
+      if (last === undefined || last < monthAgo) inactive += 1;
+      if (account.disabled) disabled += 1;
+      if (account.archiveUserId) linkedArchive += 1;
+      if (vecnaLinked.has(String(account._id))) linkedVecna += 1;
+      if (last !== undefined) signIns.push({ email: account.email, at: last });
+    }
+
+    signIns.sort((a, b) => b.at - a.at);
+
+    return {
+      total: accounts.length,
+      active7,
+      active30,
+      inactive,
+      disabled,
+      linkedArchive,
+      linkedVecna,
+      newestSignIns: signIns.slice(0, 5),
+    };
   },
 });
 

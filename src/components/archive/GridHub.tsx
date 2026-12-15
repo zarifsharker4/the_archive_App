@@ -3,7 +3,7 @@ import { api } from "@/convex/_generated/api";
 import { Link } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
 import { isOwnerEmail, isOwnerTag } from "@/lib/owner";
-import { isModuleHidden } from "@/lib/module-visibility";
+import { isGridModuleHidden, isModuleHidden } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 import {
   BookOpen,
@@ -14,7 +14,6 @@ import {
   Fingerprint,
   HardDrive,
   Lock,
-  RadioTower,
   ScrollText,
   ShieldAlert,
   MessageSquare,
@@ -69,24 +68,22 @@ const TILES: Tile[] = [
   // published for everyone and read through the 5-coin daily pass.
   { label: "Hawkins Archive", tag: "hawkins", to: "/dashboard/hawkins", accent: "amber", icon: BookOpen, subtitle: "Books · publish & read · 5-coin daily pass" },
   { label: "Rift Vault", tag: "rift", to: "/dashboard/tools/rift", accent: "pink", icon: Lock, subtitle: "Encrypted dead drops · PIN & time lock" },
-  // Cerebro Transmitter replaced Hawkins Signal / Mind Flayer Signal: one
-  // named frequency, open to every signed-in account, radio text and Morse.
-  { label: "Cerebro Transmitter", tag: "signal", to: "/dashboard/signal", accent: "emerald", icon: RadioTower, subtitle: "Freq 87.6 · global · text & Morse" },
-  { label: "Breach Alerts", tag: "breach", to: "/dashboard/tools/breach", accent: "pink", icon: ShieldAlert, subtitle: "Demogorgon · security log" },
+  // Breach Alerts tile is hidden from The Grid through `GRID_HIDDEN_MODULES`.
+  { label: "Breach Alerts", tag: "breach", to: "/dashboard/tools/breach", accent: "pink", icon: ShieldAlert, subtitle: "Demogorgon · security log", moduleKey: "breach" },
   // The document reader is deliberately NOT a tile: it is the built-in engine
   // behind every file's "Archive Documents" action (`FileOpenMenu`), opened on
   // demand from the Feed, messages and Hawkins Archive. The route stays live.
   // One AI entry for every assistant. The AI Hub page links Harrington AI,
   // Cerebro Studio and Cerebro messages so no route is orphaned.
-  { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Cerebro" },
+  { label: "AI Hub", tag: "ai", to: "/dashboard/ai", accent: "pink", icon: Sparkles, subtitle: "Henderson · Archive · Cerebro", moduleKey: "ai" },
   // Zcode terminal — Pro/Ultra coding bay. Free accounts see the tile locked
   // and the page itself refuses to mount an editor for them (server-gated by
   // `monetization.planStatus`).
-  { label: "Zcode terminal", tag: "zcode", to: "/dashboard/tools/zcode", accent: "emerald", icon: Terminal, subtitle: "Pro & Ultra · code editor & live preview" },
+  { label: "Zcode terminal", tag: "zcode", to: "/dashboard/tools/zcode", accent: "emerald", icon: Terminal, subtitle: "Pro & Ultra · code editor & live preview", moduleKey: "zcode" },
   { label: "Forums", tag: "forums", to: "/dashboard/forums", accent: "cyan", icon: MessageSquare },
-  { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2 },
+  { label: "Archive Studio", tag: "studio", to: "/dashboard/tools/studio", accent: "amber", icon: Wand2, moduleKey: "studio" },
   { label: "System Logs", tag: "logs", to: "/dashboard/modules/logs", accent: "amber", icon: HardDrive },
-  { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint },
+  { label: "Stego Shield", tag: "shield", to: "/dashboard/tools/shield", accent: "amber", icon: Fingerprint, moduleKey: "shield" },
   // Hidden by the module-visibility registry today. Kept in the list so
   // restoring a module is a one-line change there, not a rewrite here.
   { label: "Cerebro Studio", tag: "studio", to: "/dashboard/tools/cerebro", accent: "pink", icon: Sparkles, subtitle: "All Pro · Free", moduleKey: "cerebro" },
@@ -94,7 +91,7 @@ const TILES: Tile[] = [
   // account, lives on the Grid, and carries its own voice dictation. The old
   // Voice Notebook source, route and data stay intact (see
   // `HIDDEN_MODULES`), so nothing that was saved there is lost.
-  { label: "Notebook", tag: "notebook", to: "/dashboard/tools/notebook", accent: "amber", icon: NotebookPen, subtitle: "Notes · voice · AI cleanup · Free" },
+  { label: "Notebook", tag: "notebook", to: "/dashboard/tools/notebook", accent: "amber", icon: NotebookPen, subtitle: "Notes · voice · AI cleanup · Free", moduleKey: "notebook" },
   { label: "User Directory", tag: "users", to: "/dashboard/users", accent: "neutral", icon: Users, moduleKey: "users" },
   { label: "Community", tag: "community", to: "/dashboard/community", accent: "cyan", icon: Users, moduleKey: "community" },
   { label: "Radar Drop", tag: "radar", to: "/dashboard/tools/radar", accent: "emerald", icon: Radar, moduleKey: "radar" },
@@ -132,7 +129,10 @@ export function GridHub() {
   // so the product surface is discoverable.
   const planStatus = useQuery(api.monetization.planStatus);
   const tiles = TILES.filter(
-    (tile) => !isModuleHidden(tile.moduleKey) && (!tile.exclusive || isMaster),
+    (tile) =>
+      !isModuleHidden(tile.moduleKey) &&
+      !isGridModuleHidden(tile.moduleKey) &&
+      (!tile.exclusive || isMaster),
   );
 
   return (
