@@ -58,3 +58,15 @@ export function isGridModuleHidden(key: string | undefined): boolean {
  * assistant button, chat and link back on the AI Hub page.
  */
 export const AI_PILLARS_HIDDEN = true;
+
+/**
+ * AI Hub in the navigation — one switch. Set to `false` to bring back the
+ * AI Hub row in Workspace, the AI Studio rail entry and the phone bottom tab.
+ */
+export const AI_HUB_NAV_HIDDEN = true;
+
+/**
+ * AI parts of Z Code (the settings/API-key block and AI buttons) — one switch.
+ * Set to `false` to bring them back on the Z Code page.
+ */
+export const ZCODE_AI_HIDDEN = true;

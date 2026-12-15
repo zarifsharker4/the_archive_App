@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { AI_HUB_NAV_HIDDEN } from "@/lib/module-visibility";
 import {
   Bot,
   ChevronRight,
@@ -50,6 +51,7 @@ const TOOLS = [
     label: "AI Hub",
     note: "Archive AI · Henderson AI",
     icon: Bot,
+    moduleKey: "ai",
   },
   {
     to: "/dashboard/tools/shield",
@@ -76,7 +78,9 @@ const TOOLS = [
 ] as const;
 
 export function WorkspaceHub() {
-  const tools = TOOLS;
+  const tools = TOOLS.filter(
+    (tool) => !("moduleKey" in tool && tool.moduleKey === "ai" && AI_HUB_NAV_HIDDEN),
+  );
   return (
     <div className="mx-auto w-full max-w-4xl pb-6">
       <header className="mb-4">

@@ -6,7 +6,7 @@ import { api } from "@/convex/_generated/api";
 import { useAuth } from "@/hooks/use-auth";
 import { useOfflineQueueRuntime } from "@/hooks/use-offline-queue";
 import { isOwnerTag } from "@/lib/owner";
-import { isModuleHidden } from "@/lib/module-visibility";
+import { AI_HUB_NAV_HIDDEN, isModuleHidden } from "@/lib/module-visibility";
 import { cn } from "@/lib/utils";
 import { useQuery } from "convex/react";
 import {
@@ -100,7 +100,11 @@ const NAV = (
     },
     { to: "/dashboard/settings", label: "Settings", icon: Settings, end: true, moduleKey: "settings" },
   ] as const
-).filter(({ moduleKey }) => !isModuleHidden(moduleKey));
+).filter(
+  ({ moduleKey }) =>
+    !isModuleHidden(moduleKey) &&
+    !(moduleKey === "ai" && AI_HUB_NAV_HIDDEN),
+);
 
 /**
  * Secondary destinations — the GridHub tiles and the module console.
@@ -533,11 +537,14 @@ function Shell() {
         {/* Mobile bottom nav — part of the shell on every dashboard screen, in
             every state (signed in, guest, deep link). */}
         <nav
-          className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl"
+          className={cn(
+            "fixed inset-x-0 bottom-0 z-40 grid items-stretch border-t border-border/70 bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl",
+            AI_HUB_NAV_HIDDEN ? "grid-cols-5" : "grid-cols-6",
+          )}
           aria-label="Mobile primary"
         >
-          {/* Exactly six tabs, left to right: The Feed · Cerebro · The Grid ·
-              AI Hub · Workspace · Settings. Cerebro is the second target and
+          {/* Tabs, left to right: The Feed · Cerebro · The Grid · (AI Hub when
+              shown) · Workspace · Settings. Cerebro is the second target and
               keeps its full label, so the messaging section is unmistakable
               instead of hiding behind an icon or a different name. */}
           <Link
@@ -598,22 +605,24 @@ function Shell() {
             <span className="w-full truncate">The Grid</span>
           </Link>
 
-          <Link
-            to="/dashboard/ai"
-            aria-label="AI Hub"
-            aria-current={
-              location.pathname.startsWith("/dashboard/ai") ? "page" : undefined
-            }
-            className={cn(
-              MOBILE_TAB_CLASS,
-              location.pathname.startsWith("/dashboard/ai")
-                ? "text-primary"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            <Bot className="size-5 shrink-0" aria-hidden />
-            <span className="w-full truncate">AI Hub</span>
-          </Link>
+          {!AI_HUB_NAV_HIDDEN && (
+            <Link
+              to="/dashboard/ai"
+              aria-label="AI Hub"
+              aria-current={
+                location.pathname.startsWith("/dashboard/ai") ? "page" : undefined
+              }
+              className={cn(
+                MOBILE_TAB_CLASS,
+                location.pathname.startsWith("/dashboard/ai")
+                  ? "text-primary"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <Bot className="size-5 shrink-0" aria-hidden />
+              <span className="w-full truncate">AI Hub</span>
+            </Link>
+          )}
 
           <Link
             to="/dashboard/workspace"
