@@ -96,6 +96,9 @@ export function DungeonMasterPage() {
       if (!resolved) await sleep(100);
     }
     if (!resolved) throw new Error("The Dungeon Master session did not settle.");
+    // Give the client auth context one tick to observe the new session, so
+    // `/dashboard/master` does not bounce a fresh Master to The Grid.
+    await sleep(350);
     navigate("/dashboard/master", { replace: true });
   };
 
