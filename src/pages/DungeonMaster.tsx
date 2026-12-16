@@ -27,7 +27,11 @@ import {
   markSingleSessionSignedIn,
   setSingleSessionEnabled,
 } from "@/lib/single-session";
-import { markGuestSessionActive } from "@/lib/guest-session";
+import {
+  clearGuestEntrance,
+  markGuestEntrancePending,
+  markGuestSessionActive,
+} from "@/lib/guest-session";
 import { cn } from "@/lib/utils";
 
 /**
@@ -138,18 +142,23 @@ export function DungeonMasterPage() {
     setBusy(true);
     setError(null);
     setNotice(null);
+    // Same lifecycle as a guest session: this document owns the temporary
+    // account, and closing the tab/browser deletes it server-side. The markers
+    // are set BEFORE signIn so the guest guard can never mistake this fresh
+    // session for an inherited one and sweep it mid-navigation.
+    markGuestSessionActive();
+    markGuestEntrancePending();
     try {
       const result = await signIn("temp-master", { password: value });
       if (result && result.signingIn === false) {
         throw new Error("wrong temporary master password");
       }
-      // Same lifecycle as a guest session: this document owns the temporary
-      // account, and closing the tab/browser deletes it server-side.
-      markGuestSessionActive();
       setNotice("Temporary Master open · this account is deleted when the tab or browser closes.");
       setTempPassword("");
       await settleSession();
+      clearGuestEntrance();
     } catch {
+      clearGuestEntrance();
       setNotice(null);
       setError("That password did not work.");
       setTempPassword("");
