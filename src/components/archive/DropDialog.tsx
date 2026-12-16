@@ -577,7 +577,7 @@ export function DropDialog({
             />
           ) : preview?.url && preview.kind === "audio" ? (
             <div className="flex size-full flex-col items-center justify-center gap-4 p-4">
-              <p className="max-w-[85%] break-all text-center font-mono text-xs text-muted-foreground">
+              <p className="max-w-[85%] break-all text-center font-mono text-xs text-white/80">
                 {post.fileName}
               </p>
               <audio src={preview.url} controls className="w-full max-w-xs" />
@@ -595,7 +595,7 @@ export function DropDialog({
               className="size-full bg-white"
             />
           ) : preview?.text !== null && preview?.text !== undefined ? (
-            <pre className="size-full overflow-auto p-3 text-left font-mono text-[11px] leading-5 break-words whitespace-pre-wrap text-foreground/90">
+            <pre className="size-full overflow-auto p-3 text-left font-mono text-[11px] leading-5 break-words whitespace-pre-wrap text-white/90">
               {preview.text}
             </pre>
           ) : post.thumb ? (
@@ -616,7 +616,7 @@ export function DropDialog({
                 {post.fileName}
               </p>
               {preview?.note ? (
-                <p className="max-w-[85%] text-center font-mono text-[10px] text-muted-foreground">
+                <p className="max-w-[85%] text-center font-mono text-[10px] text-white/70">
                   {preview.note}
                 </p>
               ) : previewLoading ? (
