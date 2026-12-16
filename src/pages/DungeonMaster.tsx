@@ -134,8 +134,12 @@ export function DungeonMasterPage() {
     }
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      await signIn("temp-master", { password: value });
+      const result = await signIn("temp-master", { password: value });
+      if (result && result.signingIn === false) {
+        throw new Error("wrong temporary master password");
+      }
       // Same lifecycle as a guest session: this document owns the temporary
       // account, and closing the tab/browser deletes it server-side.
       markGuestSessionActive();
@@ -143,6 +147,7 @@ export function DungeonMasterPage() {
       setTempPassword("");
       await settleSession();
     } catch {
+      setNotice(null);
       setError("That password did not work.");
       setTempPassword("");
     } finally {

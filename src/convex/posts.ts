@@ -1,3 +1,4 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import { Doc } from "./_generated/dataModel";
@@ -288,11 +289,19 @@ export const getById = query({
 
 export const listFeed = query({
   args: {},
-  handler: async (_ctx) => {
+  handler: async (ctx) => {
     // Public feed: every published drop is visible to all accounts and guests.
     // Block lists are intentionally not enforced on public read paths here, so
     // that publishing a drop to The Grid is genuinely public.
-    const rows = await _ctx.db
+    // Own drops are marked `mine` so the owner can delete them from the feed;
+    // signed-out viewers simply get `mine: false`.
+    let userId: Doc<"users">["_id"] | null = null;
+    try {
+      userId = await getAuthUserId(ctx);
+    } catch {
+      userId = null;
+    }
+    const rows = await ctx.db
       .query("posts")
       .withIndex("by_created", (q) => q.gt("createdAt", 0))
       .order("desc")
@@ -301,7 +310,7 @@ export const listFeed = query({
     return rows
       .filter((p) => !p.reserved && !p.deletedAt)
       .slice(0, 60)
-      .map((p) => ({ ...p, mine: false }));
+      .map((p) => ({ ...p, mine: !!userId && p.ownerId === userId }));
   },
 });
 
