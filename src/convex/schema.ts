@@ -229,6 +229,12 @@ const schema = defineSchema(
       // cleared when the code is verified. An abandoned reservation older than
       // 30 minutes stops blocking the handle (see `profile.tagAvailable`).
       registrationPending: v.optional(v.boolean()),
+
+      // ── Z guide (see `convex/zGuide.ts`) ─────────────────────────────
+      // The Settings on/off switch, stored on the account so it follows the
+      // member to another device. Absent means on. The seen ids live in the
+      // tiny `zGuideSeen` table below.
+      zGuideEnabled: v.optional(v.boolean()),
     })
       .index("by_quarantined", ["quarantined"])
       .index("email", ["email"])
@@ -444,6 +450,18 @@ const schema = defineSchema(
       opened: v.boolean(),
       createdAt: v.number(),
     }).index("by_to_time", ["toId", "createdAt"]),
+
+    // ── Z guide seen tips (see `zGuide.ts`) ────────────────────────────
+    // One small row per (account, guide id) the account has dismissed. The
+    // first visit to a screen inserts its id here; the switch lives on the
+    // user row (`zGuideEnabled`). No content is stored, only the id.
+    zGuideSeen: defineTable({
+      userId: v.id("users"),
+      guideId: v.string(),
+      seenAt: v.number(),
+    })
+      .index("by_user_guide", ["userId", "guideId"])
+      .index("by_user", ["userId"]),
 
     // Nina Project / Ghost Inbox preferences. One row per receiver so the
     // controls survive reloads, guest-session hand-offs and Single Session

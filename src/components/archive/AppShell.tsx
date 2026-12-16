@@ -65,6 +65,7 @@ import { AppUpdateNotice } from "./AppUpdateNotice";
 import { DownloadFooter } from "./DownloadFooter";
 import { RouteTransition } from "./RouteTransition";
 import { CallProvider } from "./CallPanel";
+import { ZGuideCard } from "./ZGuide";
 
 // The primary layout section is "The Grid" (formerly "The Feed").
 // Modules listed in `src/lib/module-visibility.ts` are filtered out of every
@@ -678,6 +679,10 @@ function Shell() {
         />
 
       </div>
+
+      {/* Z — one first-visit tip per screen and account. Docked above the
+          phone bottom bar, never over it and never over a load or sign-in. */}
+      <ZGuideCard />
 
       {/* The full-screen Accounts view — one mount for both shells, since the
           desktop menubar and the mobile header share the same trigger. */}
