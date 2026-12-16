@@ -104,6 +104,7 @@ import type * as vecnaWeb from "../vecnaWeb.js";
 import type * as voiceControls from "../voiceControls.js";
 import type * as voiceNotes from "../voiceNotes.js";
 import type * as voiceSeed from "../voiceSeed.js";
+import type * as zGuide from "../zGuide.js";
 
 import type {
   ApiFromModules,
@@ -208,6 +209,7 @@ declare const fullApi: ApiFromModules<{
   voiceControls: typeof voiceControls;
   voiceNotes: typeof voiceNotes;
   voiceSeed: typeof voiceSeed;
+  zGuide: typeof zGuide;
 }>;
 
 /**

@@ -46,6 +46,7 @@ import { getExperienceAudio } from "@/lib/experience-audio";
 import { useTheme } from "@/lib/theme-provider";
 
 import { RoleBadge, SlotAvatar } from "./bits";
+import { ZGuideSettings } from "./ZGuide";
 import { cn } from "@/lib/utils";
 
 /**
@@ -336,6 +337,9 @@ export function SettingsHub() {
           );
         })}
       </section>
+
+      {/* Z guide — one row, on by default, saved with the account. */}
+      <ZGuideSettings />
 
       {/* Dungeon Master tools live on their own route; this is the only door to
           them from Settings, and it renders for the owner only. */}
