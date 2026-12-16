@@ -58,6 +58,7 @@ import { saveExport } from "@/lib/native-save";
 import { textToPdf } from "@/lib/pdf";
 import { cn } from "@/lib/utils";
 import { saveBlob } from "@/lib/zip";
+import { unwrapLegacyFile } from "@/lib/archive-unwrap";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -77,7 +78,7 @@ const CORNERS: Array<{ id: SignatureCorner; label: string }> = [
 ];
 
 function editableExtension(kind: DocumentKind, name: string): string {
-  if (kind === "word" || kind === "sheet" || kind === "slides") return "txt";
+  if (kind === "word" || kind === "sheet" || kind === "slides" || kind === "epub") return "txt";
   if (kind === "markdown") return "md";
   if (kind === "json") return "json";
   if (kind === "csv") return "csv";
@@ -327,6 +328,18 @@ export function DocumentReader() {
   const [external, setExternal] = useState<"tab" | "device" | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // One object URL per opened image (revoked when the document changes), so
+  // the image is not re-fetched on every render.
+  const imageUrl = useMemo(
+    () => (doc && kind === "image" ? URL.createObjectURL(bytesToBlob(doc.bytes, doc.mime)) : null),
+    [doc, kind],
+  );
+  useEffect(() => {
+    return () => {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+    };
+  }, [imageUrl]);
+
   // Signature state
   const [sigMode, setSigMode] = useState<"typed" | "drawn">("typed");
   const [sigName, setSigName] = useState("");
@@ -369,11 +382,12 @@ export function DocumentReader() {
 
   const openFile = async (file: File) => {
     try {
-      const bytes = await file.arrayBuffer();
+      const raw = await file.arrayBuffer();
+      const unwrapped = await unwrapLegacyFile(file.name || "document", file.type, raw);
       const next: ReaderDocument = {
-        name: file.name || "document",
-        mime: file.type,
-        bytes,
+        name: unwrapped.name || "document",
+        mime: unwrapped.mime,
+        bytes: unwrapped.bytes,
         source: "This device",
       };
       setDoc(next);
@@ -763,7 +777,7 @@ export function DocumentReader() {
           {kind === "image" && (
             <div className="rounded-2xl border border-border bg-muted/30 p-3">
               <img
-                src={URL.createObjectURL(bytesToBlob(doc.bytes, doc.mime))}
+                src={imageUrl ?? undefined}
                 alt={doc.name}
                 className="mx-auto max-h-[70dvh] rounded-lg object-contain"
               />

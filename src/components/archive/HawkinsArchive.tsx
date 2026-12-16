@@ -16,6 +16,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useCoins } from "@/hooks/use-coins";
 import { logBreach } from "@/lib/breach-log";
 import { stageReaderDocument } from "@/lib/doc-reader";
+import { unwrapLegacyFile } from "@/lib/archive-unwrap";
 import {
   READING_PASS_PRICE,
   readingPassActive,
@@ -117,11 +118,16 @@ export function HawkinsArchive() {
     try {
       const response = await fetch(book.url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const bytes = await response.arrayBuffer();
+      const rawBytes = await response.arrayBuffer();
+      const unwrapped = await unwrapLegacyFile(
+        book.fileName || `${book.title}.pdf`,
+        book.mime || response.headers.get("content-type") || "",
+        rawBytes,
+      );
       stageReaderDocument({
-        name: book.fileName || `${book.title}.pdf`,
-        mime: book.mime || response.headers.get("content-type") || "",
-        bytes,
+        name: unwrapped.name,
+        mime: unwrapped.mime,
+        bytes: unwrapped.bytes,
         source: "Hawkins Archive",
       });
       navigate("/dashboard/reader");
@@ -147,7 +153,7 @@ export function HawkinsArchive() {
     }
     setPublishing(true);
     try {
-      const storageId = await uploadToConvexStorage(file, generateUploadUrl);
+      const storageId = await uploadToConvexStorage(file, generateUploadUrl, file.type);
       if (!storageId) {
         logBreach(account, {
           kind: "upload",

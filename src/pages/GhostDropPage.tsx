@@ -108,8 +108,10 @@ export default function GhostDropPage() {
         // This page is public and session-less by design, so the upload names
         // its recipient — the access check `files.generateUploadUrl` applies
         // to anonymous callers (see src/convex/files.ts).
-        const storageId = await uploadToConvexStorage(bytes, () =>
-          generateUploadUrl({ toTag: normalized }),
+        const storageId = await uploadToConvexStorage(
+          bytes,
+          () => generateUploadUrl({ toTag: normalized }),
+          prepared.file.type,
         );
         const relayable = bytes.byteLength <= RELAY_BYTE_CAP;
         if (!storageId && !relayable) {

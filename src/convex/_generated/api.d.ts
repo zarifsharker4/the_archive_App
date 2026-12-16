@@ -32,6 +32,7 @@ import type * as auth_cleanError from "../auth/cleanError.js";
 import type * as auth_dailyPinAuth from "../auth/dailyPinAuth.js";
 import type * as auth_firebaseAuth from "../auth/firebaseAuth.js";
 import type * as auth_masterHandoff from "../auth/masterHandoff.js";
+import type * as auth_tempMasterAuth from "../auth/tempMasterAuth.js";
 import type * as authTag from "../authTag.js";
 import type * as books from "../books.js";
 import type * as branding from "../branding.js";
@@ -137,6 +138,7 @@ declare const fullApi: ApiFromModules<{
   "auth/dailyPinAuth": typeof auth_dailyPinAuth;
   "auth/firebaseAuth": typeof auth_firebaseAuth;
   "auth/masterHandoff": typeof auth_masterHandoff;
+  "auth/tempMasterAuth": typeof auth_tempMasterAuth;
   authTag: typeof authTag;
   books: typeof books;
   branding: typeof branding;

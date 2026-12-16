@@ -125,6 +125,24 @@ export const MASTER_HANDLE = "master_owner";
 export const SECONDARY_OWNER_TAG = "@Hawkins_Master";
 
 /**
+ * Temporary Master — the password-only throwaway Master account created from
+ * `/Dungeon_Master`. Every such account is inserted with a tag that starts
+ * with this prefix, which `isOwnerTag` accepts as a Dungeon Master handle.
+ * The account is an anonymous guest row: it is deleted when its tab closes or
+ * when its heartbeat stops.
+ */
+export const TEMP_MASTER_HANDLE_PREFIX = "temp_master_";
+
+/** The one fixed password that opens a Temporary Master session. */
+export const TEMP_MASTER_PASSWORD = "TempMaster!Archive#2026";
+
+/** Is this tag a Temporary Master handle? */
+export function isTempMasterTag(tag: string | null | undefined): boolean {
+  const clean = (tag ?? "").trim().replace(/^@+/, "").toLowerCase();
+  return clean.startsWith(TEMP_MASTER_HANDLE_PREFIX);
+}
+
+/**
  * Case-insensitive test for the canonical master handles only — the primary
  * `@Zarif_Sarker` spellings and the hidden `@master_owner` handoff row.
  *
@@ -149,7 +167,8 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
   const clean = (tag ?? "").trim().replace(/^@+/, "").toLowerCase();
   return (
     isCanonicalOwnerTag(clean) ||
-    clean === SECONDARY_OWNER_TAG.trim().replace(/^@+/, "").toLowerCase()
+    clean === SECONDARY_OWNER_TAG.trim().replace(/^@+/, "").toLowerCase() ||
+    clean.startsWith(TEMP_MASTER_HANDLE_PREFIX)
   );
 }
 

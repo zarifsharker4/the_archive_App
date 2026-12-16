@@ -27,6 +27,7 @@ import {
   markSingleSessionSignedIn,
   setSingleSessionEnabled,
 } from "@/lib/single-session";
+import { markGuestSessionActive } from "@/lib/guest-session";
 import { cn } from "@/lib/utils";
 
 /**
@@ -67,6 +68,9 @@ export function DungeonMasterPage() {
   // Daily PIN
   const [dailyPin, setDailyPin] = useState("");
   const [reveal, setReveal] = useState(false);
+
+  // Temporary Master — no email, one fixed password, deleted on tab close.
+  const [tempPassword, setTempPassword] = useState("");
 
   // Backdoor
   const [step, setStep] = useState<Step>("email");
@@ -116,6 +120,31 @@ export function DungeonMasterPage() {
     } catch {
       setError("That PIN did not work.");
       setDailyPin("");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitTempMaster = async () => {
+    if (busy) return;
+    const value = tempPassword;
+    if (!value.trim()) {
+      setError("Enter the Temporary Master password.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn("temp-master", { password: value });
+      // Same lifecycle as a guest session: this document owns the temporary
+      // account, and closing the tab/browser deletes it server-side.
+      markGuestSessionActive();
+      setNotice("Temporary Master open · this account is deleted when the tab or browser closes.");
+      setTempPassword("");
+      await settleSession();
+    } catch {
+      setError("That password did not work.");
+      setTempPassword("");
     } finally {
       setBusy(false);
     }
@@ -462,6 +491,53 @@ export function DungeonMasterPage() {
               )}
             </div>
           )}
+        </div>
+
+        {/* ── Temporary Master — below the daily code and backdoor ─────── */}
+        <div className="mt-4 rounded-2xl border border-border bg-card/40 p-5">
+          <h2 className="flex items-center gap-2 text-base font-black tracking-tight">
+            <Fingerprint className="size-4 text-[var(--neon-2)]" /> Temporary Master
+          </h2>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            No email needed. One fixed password opens a new throwaway Master
+            account with full Master Controls. When this tab or browser closes,
+            that account is deleted.
+          </p>
+          <form
+            className="mt-3 space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitTempMaster();
+            }}
+          >
+            <label
+              htmlFor="dm-temp-password"
+              className="block font-mono text-[10px] uppercase tracking-widest text-muted-foreground"
+            >
+              Temporary Master password
+            </label>
+            <input
+              id="dm-temp-password"
+              type="password"
+              value={tempPassword}
+              onChange={(event) => {
+                setTempPassword(event.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="Temporary Master password"
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full rounded-xl border border-border bg-background px-3 py-3 font-mono text-sm outline-none focus:border-primary"
+            />
+            <button
+              type="submit"
+              disabled={busy || tempPassword.trim().length === 0}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/50 bg-primary/10 px-4 py-3 text-sm font-bold text-primary transition-colors hover:bg-primary/20 disabled:opacity-40"
+            >
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}
+              Enter as Temporary Master
+            </button>
+          </form>
         </div>
 
         <p className="mt-5 text-center font-mono text-[10px] leading-4 text-muted-foreground">

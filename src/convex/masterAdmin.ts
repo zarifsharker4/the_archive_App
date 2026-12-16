@@ -56,9 +56,9 @@ export const listMembers = query({
   args: {},
   handler: async (ctx) => {
     const { userId } = await requireMaster(ctx);
-    const rows = await ctx.db.query("users").take(400);
+    // Every account is listed — ordinary, guest and master rows alike.
+    const rows = await ctx.db.query("users").take(2000);
     return rows
-      .filter((row) => !row.isAnonymous || !!row.tag)
       .map((row) => ({
         _id: row._id,
         tag: row.tag ?? null,
@@ -70,6 +70,7 @@ export const listMembers = query({
         quarantineReason: row.quarantineReason ?? null,
         proUnlocked: !!row.proUnlocked && !row.premiumRevokedAt,
         isGuest: !!row.isAnonymous,
+        isTempMaster: row.isTempMaster === true,
         isMe: row._id === userId,
         isOwner: isOwnerTag(row.tag),
       }))

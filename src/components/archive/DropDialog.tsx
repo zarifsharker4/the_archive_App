@@ -22,7 +22,8 @@ import {
   shareDrop,
 } from "@/lib/drops";
 import { isOwnerTag } from "@/lib/owner";
-import { stageReaderDocument } from "@/lib/doc-reader";
+import { readDocument, stageReaderDocument } from "@/lib/doc-reader";
+import { unwrapLegacyFile } from "@/lib/archive-unwrap";
 import { useNavigate } from "react-router";
 import { useAuth } from "@/hooks/use-auth";
 import { GRID_DOWNLOAD_PRICE, chargeGridDownload } from "@/lib/economy";
@@ -126,6 +127,122 @@ export function DropDialog({
     };
   }, [key, post?.pinHash]);
 
+  // ── In-app playback ────────────────────────────────────────────────────
+  // Every feed file (video, audio, image, PDF, text, Office, EPUB) is loaded
+  // here and played/rendered inside the dialog — no download needed first.
+  // Legacy single-file ZIP drops are unwrapped to the real file before use.
+  const [preview, setPreview] = useState<{
+    url: string | null;
+    kind: string;
+    text: string | null;
+    note: string | null;
+  } | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    let objectUrl: string | null = null;
+    if (!post || !unlocked) {
+      setPreview(null);
+      setPreviewLoading(false);
+      return;
+    }
+    setPreview(null);
+    setPreviewLoading(true);
+    const sid = post.storageId;
+    (async () => {
+      let url: string | null = registryUrl ?? null;
+      if (!url && post.mine && sid) {
+        try {
+          url = await downloadApi({ storageId: sid });
+        } catch {
+          /* next resolver */
+        }
+      }
+      if (!url && sid) {
+        url = await resolveStoredUrl({ storageId: sid, postId: post._id });
+      }
+      let bytes: Uint8Array | null = null;
+      if (url) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) bytes = new Uint8Array(await res.arrayBuffer());
+        } catch {
+          /* try local copies below */
+        }
+      }
+      if (!bytes && post.mine) {
+        try {
+          const local = await getVaultFileByPostId(post._id);
+          if (local) bytes = new Uint8Array(local.data);
+        } catch {
+          /* no local copy */
+        }
+      }
+      if (!bytes && post.payload && !post.pinHash) {
+        try {
+          bytes = base64ToBytes(post.payload);
+        } catch {
+          /* unreadable relay payload */
+        }
+      }
+      if (!alive) return;
+      if (!bytes) {
+        setPreview({
+          url: null,
+          kind: "none",
+          text: null,
+          note: post.pinHash
+            ? "Unlock to preview this drop."
+            : post.storageId || post.payload
+              ? "This file could not be loaded here."
+              : "This drop has no file bytes on this device.",
+        });
+        setPreviewLoading(false);
+        return;
+      }
+      const unwrapped = await unwrapLegacyFile(post.fileName, post.mime ?? "", bytes);
+      const playKind = kindOf(unwrapped.mime, unwrapped.name);
+      const buffer = unwrapped.bytes;
+      if (
+        playKind === "video" ||
+        playKind === "audio" ||
+        playKind === "image" ||
+        playKind === "pdf"
+      ) {
+        objectUrl = URL.createObjectURL(new Blob([buffer], { type: unwrapped.mime }));
+        if (!alive) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        setPreview({ url: objectUrl, kind: playKind, text: null, note: null });
+      } else {
+        const result = await readDocument({
+          name: unwrapped.name,
+          mime: unwrapped.mime,
+          bytes: buffer,
+        });
+        if (!alive) return;
+        setPreview({
+          url: null,
+          kind: result.kind,
+          text: result.text,
+          note: result.note ?? null,
+        });
+      }
+      setPreviewLoading(false);
+    })().catch(() => {
+      if (alive) {
+        setPreview({ url: null, kind: "none", text: null, note: "This file could not be loaded here." });
+        setPreviewLoading(false);
+      }
+    });
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [post, unlocked, registryUrl, downloadApi]);
+
   if (!post) return null;
 
   const kind = kindOf(post.mime, post.fileName);
@@ -140,55 +257,67 @@ export function DropDialog({
   // from any device — browser tab or Capacitor shell. Only stored files can
   // open (inline relay payloads cannot become a servable URL).
   const openFile = async () => {
-    if (!post.storageId || opening) return;
+    if (opening) return;
     setOpening(true);
     try {
-      let url: string | null = null;
-      if (post.mine) {
+      // Fetch the real bytes first so the new tab gets the true file with the
+      // right MIME type — legacy drops are unwrapped out of their ZIP wrapper,
+      // and the stored copy is never re-labelled.
+      let url: string | null = registryUrl ?? null;
+      if (!url && post.mine && post.storageId) {
         try {
           url = await downloadApi({ storageId: post.storageId });
         } catch {
-          /* registry gap — the universal resolver is next */
+          /* next resolver */
         }
       }
-      if (!url && registryUrl) {
-        url = registryUrl;
-      }
-      if (!url) {
+      if (!url && post.storageId) {
         url = await resolveStoredUrl({ storageId: post.storageId, postId: post._id });
       }
-      // The cloud could not mint: try the bytes this near device actually
-      // holds before saying no — this device's vault copy for your own drops,
-      // then the inline relay payload for received public drops.
-      if (!url) {
-        let bytes: Uint8Array | null = null;
+      let bytes: Uint8Array | null = null;
+      if (url) {
         try {
-          if (post.mine) {
-            const local = await getVaultFileByPostId(post._id);
-            if (local) bytes = new Uint8Array(local.data);
-          }
-          if (!bytes && post.payload && !post.pinHash) {
-            bytes = base64ToBytes(post.payload);
-          }
+          const res = await fetch(url);
+          if (res.ok) bytes = new Uint8Array(await res.arrayBuffer());
+        } catch {
+          /* try local copies below */
+        }
+      }
+      if (!bytes && post.mine) {
+        try {
+          const local = await getVaultFileByPostId(post._id);
+          if (local) bytes = new Uint8Array(local.data);
+        } catch {
+          /* no local copy */
+        }
+      }
+      if (!bytes && post.payload && !post.pinHash) {
+        try {
+          bytes = base64ToBytes(post.payload);
         } catch {
           bytes = null;
         }
-        if (bytes) {
-          url = localBlobUrl(bytes, post.mime);
-        } else {
-          toast.error("Nothing to open", {
-            description: post.pinHash
-              ? "This PIN-locked drop's bytes stay on the device that dropped it."
-              : "This drop has no stored copy — download from the dropping device.",
-          });
-          return;
-        }
+      }
+      let target: string | null = null;
+      if (bytes) {
+        const unwrapped = await unwrapLegacyFile(post.fileName, post.mime ?? "", bytes);
+        target = localBlobUrl(new Uint8Array(unwrapped.bytes), unwrapped.mime);
+      } else if (url) {
+        target = url;
+      }
+      if (!target) {
+        toast.error("Nothing to open", {
+          description: post.pinHash
+            ? "This PIN-locked drop's bytes stay on the device that dropped it."
+            : "This drop has no stored copy — download from the dropping device.",
+        });
+        return;
       }
       // A new tab with an isolated window handle, so the drop page cannot
       // reach back into the app's context. Works in every shell — browser
       // tabs and the Android/iOS WebViews both resolve external URLs here.
       if (typeof window !== "undefined") {
-        window.open(url, "_blank", "noopener,noreferrer");
+        window.open(target, "_blank", "noopener,noreferrer");
       }
     } finally {
       setOpening(false);
@@ -201,19 +330,18 @@ export function DropDialog({
    * file can be read, edited and signed without leaving the app.
    */
   const openInArchive = async () => {
-    if (!post.storageId || openingArchive) return;
+    if ((!post.storageId && !post.payload && !post.mine) || openingArchive) return;
     setOpeningArchive(true);
     try {
-      let url: string | null = null;
-      if (post.mine) {
+      let url: string | null = registryUrl ?? null;
+      if (!url && post.mine && post.storageId) {
         try {
           url = await downloadApi({ storageId: post.storageId });
         } catch {
           /* next resolver */
         }
       }
-      if (!url && registryUrl) url = registryUrl;
-      if (!url) {
+      if (!url && post.storageId) {
         url = await resolveStoredUrl({ storageId: post.storageId, postId: post._id });
       }
 
@@ -236,10 +364,11 @@ export function DropDialog({
         });
         return;
       }
+      const unwrapped = await unwrapLegacyFile(post.fileName, post.mime ?? "", bytes);
       stageReaderDocument({
-        name: post.fileName,
-        mime: post.mime ?? "",
-        bytes,
+        name: unwrapped.name,
+        mime: unwrapped.mime,
+        bytes: unwrapped.bytes,
         source: "The Feed",
       });
       navigate("/dashboard/reader");
@@ -437,7 +566,39 @@ export function DropDialog({
       <DialogContent className="glass max-h-[92dvh] w-[calc(100vw-2rem)] max-w-md overflow-y-auto rounded-2xl p-0 sm:rounded-2xl">
         {/* Preview */}
         <div className="scanlines relative aspect-square w-full overflow-hidden rounded-t-2xl bg-black">
-          {post.thumb ? (
+          {preview?.url && preview.kind === "video" ? (
+            <video
+              key={preview.url}
+              src={preview.url}
+              controls
+              playsInline
+              preload="metadata"
+              className="size-full object-contain"
+            />
+          ) : preview?.url && preview.kind === "audio" ? (
+            <div className="flex size-full flex-col items-center justify-center gap-4 p-4">
+              <p className="max-w-[85%] break-all text-center font-mono text-xs text-muted-foreground">
+                {post.fileName}
+              </p>
+              <audio src={preview.url} controls className="w-full max-w-xs" />
+            </div>
+          ) : preview?.url && preview.kind === "image" ? (
+            <img
+              src={preview.url}
+              alt={post.fileName}
+              className="size-full object-contain"
+            />
+          ) : preview?.url && preview.kind === "pdf" ? (
+            <iframe
+              src={preview.url}
+              title={post.fileName}
+              className="size-full bg-white"
+            />
+          ) : preview?.text !== null && preview?.text !== undefined ? (
+            <pre className="size-full overflow-auto p-3 text-left font-mono text-[11px] leading-5 break-words whitespace-pre-wrap text-foreground/90">
+              {preview.text}
+            </pre>
+          ) : post.thumb ? (
             <img
               src={post.thumb}
               alt={post.fileName}
@@ -454,6 +615,13 @@ export function DropDialog({
               <p className="max-w-[80%] break-all text-center font-mono text-xs text-muted-foreground">
                 {post.fileName}
               </p>
+              {preview?.note ? (
+                <p className="max-w-[85%] text-center font-mono text-[10px] text-muted-foreground">
+                  {preview.note}
+                </p>
+              ) : previewLoading ? (
+                <Loader2 className="size-4 animate-spin text-muted-foreground" />
+              ) : null}
             </div>
           )}
           {post.pinHash && !unlocked && (
@@ -539,7 +707,7 @@ export function DropDialog({
                   : "Unavailable"}
               </Button>
             )}
-            {unlocked && post.storageId && (
+            {unlocked && (post.storageId || post.payload || post.mine) && (
               <>
               <Button
                 variant="outline"

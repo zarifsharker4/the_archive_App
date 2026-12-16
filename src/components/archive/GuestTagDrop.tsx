@@ -108,8 +108,10 @@ export function GuestTagDrop() {
       // the access check `files.generateUploadUrl` now applies to anonymous
       // callers (see src/convex/files.ts).
       const storageId = bytes
-        ? await uploadToConvexStorage(bytes, () =>
-            generateUploadUrl({ toTag: normalized }),
+        ? await uploadToConvexStorage(
+            bytes,
+            () => generateUploadUrl({ toTag: normalized }),
+            baseFile?.type,
           )
         : undefined;
       const relayable = bytes !== null && bytes.byteLength <= RELAY_BYTE_CAP;

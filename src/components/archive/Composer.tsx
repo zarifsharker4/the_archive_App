@@ -16,6 +16,7 @@ import { formatBytes, kindIconOf } from "@/lib/format";
 import { isValidPin, makePinHash } from "@/lib/pin";
 import { makeThumb } from "@/lib/thumb";
 import { uploadToConvexStorage } from "@/lib/storage";
+import { mimeFromName } from "@/lib/archive-unwrap";
 import { readFileBytes } from "@/lib/zip";
 import type { Id } from "@/convex/_generated/dataModel";
 import { useMutation } from "convex/react";
@@ -244,7 +245,7 @@ export default function Composer({
           ]
         : ready.map((f) => ({
             fileName: f.file.name,
-            mime: f.file.type || "application/octet-stream",
+            mime: mimeFromName(f.file.name, f.file.type),
             size: f.size,
             bytes: f.bytes!,
             thumb: f.thumb,
@@ -261,12 +262,16 @@ export default function Composer({
         // the inline relay cannot carry the bytes (oversized file), the drop
         // is NOT published at all — a half-published, unopenable drop is
         // exactly the failure this guard exists to prevent.
-        let storageId = await uploadToConvexStorage(bytes, () =>
-          generateUploadUrl({}),
+        let storageId = await uploadToConvexStorage(
+          bytes,
+          () => generateUploadUrl({}),
+          f.mime,
         );
         if (!storageId) {
-          storageId = await uploadToConvexStorage(bytes, () =>
-            generateUploadUrl({}),
+          storageId = await uploadToConvexStorage(
+            bytes,
+            () => generateUploadUrl({}),
+            f.mime,
           );
         }
         if (!storageId && !relayable) {

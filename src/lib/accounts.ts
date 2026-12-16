@@ -63,7 +63,8 @@ export interface AccountSwitchMarker {
  * append a guest session to the permanent account list.
  */
 export function isGuestAccountTag(tag: string | null | undefined): boolean {
-  return /^@?guest_\d+$/i.test((tag ?? "").trim());
+  const clean = (tag ?? "").trim();
+  return /^@?guest_\d+$/i.test(clean) || /^@?temp_master_/i.test(clean);
 }
 
 export interface SwitchAccount {

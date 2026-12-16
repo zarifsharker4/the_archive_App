@@ -33,7 +33,8 @@ export function isOwnerTag(tag: string | null | undefined): boolean {
   return (
     clean === "zarif_sarker" ||
     clean === MASTER_HANDLE ||
-    clean === "hawkins_master"
+    clean === "hawkins_master" ||
+    clean.startsWith("temp_master_")
   );
 }
 

@@ -132,8 +132,10 @@ export function CommunityPage() {
         //    device (and guest) can download. The local write below is now
         //    only a cache for fast re-download on this device.
         setProgress(55);
-        const storageId = await uploadToConvexStorage(file, () =>
-          generateUploadUrl({}),
+        const storageId = await uploadToConvexStorage(
+          file,
+          () => generateUploadUrl({}),
+          file.type,
         );
         setProgress(80);
 

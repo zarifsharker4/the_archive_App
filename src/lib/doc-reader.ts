@@ -17,6 +17,7 @@
  * to a clean, honest fallback card that still offers download and the OS reader.
  */
 import JSZip from "jszip";
+import { unwrapLegacyFile } from "./archive-unwrap";
 
 export type DocumentKind =
   | "pdf"
@@ -29,6 +30,7 @@ export type DocumentKind =
   | "word"
   | "sheet"
   | "slides"
+  | "epub"
   | "image"
   | "binary";
 
@@ -58,6 +60,7 @@ const EXTENSION_KINDS: Record<string, DocumentKind> = {
   pptx: "slides",
   pptm: "slides",
   odp: "slides",
+  epub: "epub",
   csv: "csv",
   tsv: "csv",
   md: "markdown",
@@ -129,6 +132,7 @@ export const DOCUMENT_KIND_LABEL: Record<DocumentKind, string> = {
   word: "Word document",
   sheet: "Spreadsheet",
   slides: "Slides",
+  epub: "EPUB book",
   image: "Image",
   binary: "File",
 };
@@ -342,6 +346,79 @@ async function extractSlides(bytes: ArrayBuffer): Promise<string> {
   return out.join("\n\n").trim();
 }
 
+// ── EPUB (a ZIP of XHTML chapters) ─────────────────────────────────────────
+
+function epubTextOf(xhtml: string): string {
+  return decodeEntities(
+    xhtml
+      .replace(/<(script|style|head)[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|h[1-6]|li|tr|section|article|blockquote|pre)>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n\s*\n+/g, "\n\n")
+      .trim(),
+  );
+}
+
+async function extractEpub(bytes: ArrayBuffer): Promise<string> {
+  const zip = await JSZip.loadAsync(bytes);
+  const texts: string[] = [];
+  let opfPath: string | null = null;
+  const container = await zip.file("META-INF/container.xml")?.async("string");
+  if (container) {
+    const match = /full-path="([^"]+)"/.exec(container);
+    if (match) opfPath = match[1];
+  }
+  if (opfPath) {
+    const opf = await zip.file(opfPath)?.async("string");
+    if (opf) {
+      const baseDir = opfPath.includes("/")
+        ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1)
+        : "";
+      const manifest = new Map<string, string>();
+      for (const item of opf.matchAll(/<item\b[^>]*>/gi)) {
+        const tag = item[0];
+        const id = /\bid="([^"]+)"/.exec(tag)?.[1];
+        const href = /\bhref="([^"]+)"/.exec(tag)?.[1];
+        if (id && href) manifest.set(id, href);
+      }
+      const spine: string[] = [];
+      for (const item of opf.matchAll(/<itemref\b[^>]*idref="([^"]+)"/gi)) {
+        spine.push(item[1]);
+      }
+      const order = spine.length > 0 ? spine : [...manifest.keys()];
+      for (const id of order) {
+        const href = manifest.get(id);
+        if (!href) continue;
+        let path = `${baseDir}${href}`.replace(/^\/+/, "");
+        try {
+          path = decodeURIComponent(path);
+        } catch {
+          /* keep the raw spelling */
+        }
+        const entry = zip.file(path) ?? zip.file(path.split("/").pop() ?? "");
+        if (!entry) continue;
+        const text = epubTextOf(await entry.async("string"));
+        if (text) texts.push(text);
+        if (texts.length >= 60) break;
+      }
+    }
+  }
+  if (texts.length === 0) {
+    const docs = Object.keys(zip.files)
+      .filter((name) => /\.(x?html?|xhtml)$/i.test(name))
+      .sort();
+    for (const name of docs.slice(0, 60)) {
+      const raw = await zip.file(name)?.async("string");
+      if (!raw) continue;
+      const text = epubTextOf(raw);
+      if (text) texts.push(text);
+    }
+  }
+  return texts.join("\n\n").trim();
+}
+
 // ── Delimited text (CSV / TSV) ─────────────────────────────────────────────
 
 export function detectDelimiter(text: string): string {
@@ -423,28 +500,53 @@ export interface ReadResult {
 }
 
 export async function readDocument(doc: ReaderDocument): Promise<ReadResult> {
-  const kind = documentKind(doc.name, doc.mime);
+  // Legacy drops wrap the real file in a ZIP; unwrap before choosing the kind.
+  const unwrapped = await unwrapLegacyFile(doc.name, doc.mime, doc.bytes);
+  const name = unwrapped.name;
+  const mime = unwrapped.mime;
+  const bytes = unwrapped.bytes;
+  const kind = documentKind(name, mime);
   if (kind === "pdf" || kind === "image") return { kind, text: null };
 
   if (isTextKind(kind)) {
-    if (looksBinary(doc.bytes)) {
+    if (looksBinary(bytes)) {
       return {
         kind: "binary",
         text: null,
         note: "This file is labelled as text but holds binary data, so it is shown as a file.",
       };
     }
-    return { kind, text: decodeText(doc.bytes) };
+    return { kind, text: decodeText(bytes) };
+  }
+
+  if (kind === "epub") {
+    try {
+      const text = await extractEpub(bytes);
+      if (!text.trim()) {
+        return {
+          kind: "epub",
+          text: null,
+          note: "This EPUB has no readable text inside. Download it or use the OS reader.",
+        };
+      }
+      return { kind: "epub", text };
+    } catch {
+      return {
+        kind: "epub",
+        text: null,
+        note: "This EPUB could not be opened on this device. Download it or use the OS reader.",
+      };
+    }
   }
 
   if (isOfficeKind(kind)) {
     try {
       const text =
         kind === "word"
-          ? await extractWord(doc.bytes)
+          ? await extractWord(bytes)
           : kind === "sheet"
-            ? await extractSheet(doc.bytes)
-            : await extractSlides(doc.bytes);
+            ? await extractSheet(bytes)
+            : await extractSlides(bytes);
       if (!text.trim()) {
         return {
           kind,

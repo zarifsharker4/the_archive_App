@@ -62,6 +62,9 @@ const schema = defineSchema(
       email: v.optional(v.string()), // email of the user. do not remove
       emailVerificationTime: v.optional(v.number()), // email verification time. do not remove
       isAnonymous: v.optional(v.boolean()), // is the user anonymous. do not remove
+      // Temporary Master: a throwaway Master account from `/Dungeon_Master`.
+      // It is swept exactly like a guest when its tab closes.
+      isTempMaster: v.optional(v.boolean()),
 
       // ── Guest presence (see `convex/guestCleanup.ts`) ────────────────
       // Last heartbeat from a guest session. Guests never outlive the tab:

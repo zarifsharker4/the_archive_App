@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { makeFunctionReference } from "convex/server";
 import { Doc } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
@@ -127,7 +127,7 @@ export const createTextPost = mutation({
   },
   handler: async (ctx, args) => {
     const { userId, user } = await requireUser(ctx);
-    if (!user.tag) throw new Error("Claim your @tag first");
+    if (!user.tag) throw new ConvexError("Claim your @tag first — pick a @tag, then post again.");
     const body = args.text.trim();
     if (!body) throw new Error("Write something before posting");
     if (body.length > 4000) throw new Error("Text posts are capped at 4,000 characters");
@@ -182,7 +182,7 @@ export const createDrop = mutation({
   },
   handler: async (ctx, args) => {
     const { userId, user } = await requireUser(ctx);
-    if (!user.tag) throw new Error("Claim your @tag first");
+    if (!user.tag) throw new ConvexError("Claim your @tag first — pick a @tag, then post again.");
 
     if (args.payload && args.payload.length > MAX_PAYLOAD_B64) {
       throw new Error("Payload exceeds relay cap");

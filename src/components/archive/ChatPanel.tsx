@@ -985,9 +985,9 @@ function ThreadView({
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
     const fileName = `voice-${stamp}.${extension}`;
 
-    let storageId = await uploadToConvexStorage(blob, () => generateUploadUrl({}));
+    let storageId = await uploadToConvexStorage(blob, () => generateUploadUrl({}), mime);
     if (!storageId) {
-      storageId = await uploadToConvexStorage(blob, () => generateUploadUrl({}));
+      storageId = await uploadToConvexStorage(blob, () => generateUploadUrl({}), mime);
     }
     const relayable = bytes.byteLength <= 630_000;
     if (!storageId && !relayable) {

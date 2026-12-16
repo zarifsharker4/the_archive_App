@@ -22,6 +22,7 @@ import { emailPinAuth } from "./emailPinAuth";
 import { firebaseAuth } from "./auth/firebaseAuth";
 import { masterHandoff } from "./auth/masterHandoff";
 import { dailyPinAuth } from "./auth/dailyPinAuth";
+import { tempMasterAuth } from "./auth/tempMasterAuth";
 // A_ccount: the master login shared by every app the owner ships. Created
 // only inside The Archive; anywhere else it is a sign-in method, not a sign-up.
 import { accountPinAuth } from "./auth/accountPinAuth";
@@ -33,6 +34,7 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
     emailPinAuth,
     masterHandoff,
     dailyPinAuth,
+    tempMasterAuth,
     Anonymous,
   ],
 });

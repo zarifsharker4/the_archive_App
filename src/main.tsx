@@ -796,6 +796,7 @@ createRoot(document.getElementById("root")!).render(
               {/* Dedicated Dungeon Master sign-in — public by design: the PIN
                   or the backdoor factors are checked server-side first. */}
               <Route path="/dungeonmaster" element={<DungeonMasterPage />} />
+              <Route path="/Dungeon_Master" element={<DungeonMasterPage />} />
               {/* Android sign-in hand-off, both halves. */}
               <Route path="/auth/native" element={<NativeAuthRelayPage />} />
               <Route

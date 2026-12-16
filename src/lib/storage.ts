@@ -10,13 +10,17 @@ import type { Id } from "@/convex/_generated/dataModel";
 export async function uploadToConvexStorage(
   data: ArrayBuffer | Blob,
   generateUploadUrl: () => Promise<string>,
+  mime?: string,
 ): Promise<Id<"_storage"> | undefined> {
   try {
     const uploadUrl = await generateUploadUrl();
-    const blob =
+    // Keep the file's real MIME type: the old hard-coded `application/zip`
+    // made every uploaded video/audio refuse to play from cloud storage.
+    const type =
       data instanceof Blob
-        ? data
-        : new Blob([data], { type: "application/zip" });
+        ? data.type || mime || "application/octet-stream"
+        : mime || "application/octet-stream";
+    const blob = data instanceof Blob ? data : new Blob([data], { type });
     const res = await fetch(uploadUrl, {
       method: "POST",
       // The URL is one-shot and already authenticates, so send raw bytes.

@@ -55,9 +55,13 @@ const HEARTBEAT_WRITE_MS = 40 * 1000;
 function isSweepableGuest(user: {
   tag?: string | null;
   isAnonymous?: boolean;
+  isTempMaster?: boolean;
   email?: string | null;
   emailVerificationTime?: number | null;
 }): boolean {
+  // Temporary Master is a throwaway guest that holds Master privileges: it
+  // lives only while its tab is open and is swept like any other guest.
+  if (user.isTempMaster === true) return true;
   if (isOwnerTag(user.tag)) return false;
   if (user.email) return false;
   if (user.emailVerificationTime) return false;

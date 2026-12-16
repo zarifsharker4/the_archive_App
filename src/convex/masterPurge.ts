@@ -47,22 +47,49 @@ const CONTENT_TABLES = [
   "posts",
   "postVersions",
   "messages",
+  "dmGroups",
+  "calls",
   "follows",
   "blocks",
   "restrictions",
   "ghostMessages",
+  "inboxSettings",
   "guestDrops",
   "referrals",
   "pushSubscriptions",
   "burnNotes",
+  "notebooks",
+  "economy",
+  "coinLedger",
   "voiceNotes",
+  "voiceSettings",
   "communityFiles",
-  "files",
-  "forumCategories",
   "forumThreads",
   "forumReplies",
+  "files",
+  "tagPins",
   "thursdayState",
   "lighthouse",
+  "books",
+  "emailOtpCodes",
+  "magicLinks",
+  "adUserState",
+  "adInvites",
+  "devices",
+  "cerebroTemplates",
+  "cerebroImages",
+  "vecnaChat",
+  "vecnaMedia",
+  "vecnaPlans",
+  "vecnaFlags",
+  "vecnaAudit",
+  "vecnaLinks",
+  "vecnaApprovals",
+  "accounts",
+  "accountIdentities",
+  "accountSessions",
+  "rateLimits",
+  "aiFailureLog",
 ] as const;
 
 /** Convex Auth's own tables: credentials, sessions, refresh tokens, codes. */
@@ -161,7 +188,18 @@ export const _purgeTableBatch = internalMutation({
   handler: async (ctx, { table }): Promise<{ deleted: number; hasMore: boolean }> => {
     const rows = await takeRows(ctx, table, BATCH);
     const db = ctx.db as unknown as { delete: (id: never) => Promise<void> };
-    for (const row of rows) await db.delete(row._id as never);
+    for (const row of rows) {
+      // Drop the stored bytes of a deleted row so no file outlives its account.
+      const storageId = (row as unknown as { storageId?: unknown }).storageId;
+      if (storageId) {
+        try {
+          await ctx.storage.delete(storageId as never);
+        } catch {
+          /* already gone */
+        }
+      }
+      await db.delete(row._id as never);
+    }
     return { deleted: rows.length, hasMore: rows.length === BATCH };
   },
 });

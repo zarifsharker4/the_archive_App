@@ -2,6 +2,7 @@ import { getAuthUserId } from "@convex-dev/auth/server";
 import { internalMutation, query } from "./_generated/server";
 import { mutation } from "./_generated/server";
 import {
+  isOwnerTag,
   isQuarantined,
   isStaleReservation,
   maskEmail,
@@ -36,9 +37,7 @@ export const currentUser = query({
     // row (and any key a future write put on a member) was one careless render
     // away from a leak. Only the Dungeon Master's own session keeps the fields;
     // everyone else — including Co-Owners — receives the row without them.
-    const handle = (user.tag ?? "").trim().replace(/^@+/, "").toLowerCase();
-    const owner = handle === "zarif_sarker" || handle === "master_owner";
-    if (owner) return user;
+    if (isOwnerTag(user.tag)) return user;
     return {
       ...user,
       openrouterApiKey: undefined,

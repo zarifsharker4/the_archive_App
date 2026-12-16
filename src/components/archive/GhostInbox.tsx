@@ -59,7 +59,7 @@ async function buildGhostAttachment(
   generateUploadUrl: () => Promise<string>,
 ) {
   const raw = await readFileBytes(file);
-  const storageId = await uploadToConvexStorage(raw.data, generateUploadUrl);
+  const storageId = await uploadToConvexStorage(raw.data, generateUploadUrl, file.type);
   const relayable = raw.size <= RELAY_BYTE_CAP;
   if (!storageId && !relayable) {
     throw new Error(
