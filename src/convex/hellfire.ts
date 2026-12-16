@@ -304,6 +304,19 @@ export const _sweepTarget = internalMutation({
       out.pushSubscriptions += 1;
     }
 
+    // Device rows belong to the account too — remove them so nothing linked
+    // to the wiped identity survives.
+    try {
+      for (const d of await db
+        .query("devices")
+        .withIndex("by_user", (q) => q.eq("userId", userId))
+        .collect()) {
+        await db.delete(d._id);
+      }
+    } catch {
+      /* deployment without the devices table */
+    }
+
     // File-registry rows for this account, so a wiped identity leaves no
     // dangling ownership record for the storage access check to find.
     for (const f of await db
