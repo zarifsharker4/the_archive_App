@@ -4,7 +4,7 @@ import {
   completeRedirectSignIn,
   firebaseIdToken,
   oauthErrorMessage,
-  signInWithOAuth,
+  signInWithOAuthRedirect,
   type OAuthProviderId,
 } from "@/lib/firebase-auth";
 import { NATIVE_AUTH_LINK } from "@/lib/native-auth";
@@ -80,7 +80,7 @@ export default function NativeAuthRelay() {
         } catch {
           /* private mode */
         }
-        await signInWithOAuth(provider);
+        await signInWithOAuthRedirect(provider);
       } catch (err) {
         if (cancelled) return;
         setMessage(oauthErrorMessage(err));

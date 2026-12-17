@@ -98,10 +98,15 @@ async function ensureOwnerRow(ctx: MutationCtx): Promise<OwnerRow> {
   const needsRole = target.role !== "master_owner" || !!target.quarantined;
   const needsEmail = !isOwnerEmail(target.email);
   const needsTag = !isOwnerTag(target.tag);
-  if (needsRole || needsEmail || needsTag) {
+  const needsEmailVerification = !target.emailVerificationTime;
+  if (needsRole || needsEmail || needsTag || needsEmailVerification) {
     await ctx.db.patch(target._id, {
       role: "master_owner",
       quarantined: false,
+      // The owner addresses are trusted by the backend itself. Marking the row
+      // verified lets a Google sign-in link into THIS row instead of creating a
+      // duplicate master account with the same email.
+      ...(needsEmailVerification ? { emailVerificationTime: Date.now() } : {}),
       ...(needsEmail ? { email: OWNER_EMAIL } : {}),
       ...(needsTag ? { tag: OWNER_TAG } : {}),
     });
@@ -111,7 +116,7 @@ async function ensureOwnerRow(ctx: MutationCtx): Promise<OwnerRow> {
   return {
     user: fresh ?? target,
     created,
-    healed: needsRole || needsEmail || needsTag,
+    healed: needsRole || needsEmail || needsTag || needsEmailVerification,
   };
 }
 

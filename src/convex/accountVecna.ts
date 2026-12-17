@@ -1,6 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
+import { sha256Hex } from "./accountAuth";
+import { isOwnerTag } from "./util";
 
 /**
  * VECNA — the A_ccount door.
@@ -140,12 +142,31 @@ export const accountDoor = httpAction(async (ctx, request) => {
       internal.accountAuth.issueAppSession,
       { accountId: account._id, app: APP },
     );
+    const profile = (await ctx.runQuery(
+      internal.accountAuth.archiveUserInternal,
+      { userId: userId as never },
+    )) as { tag: string; role: string; name: string } | null;
+    const role = isOwnerTag(profile?.tag)
+      ? ("dungeon_master" as const)
+      : ("master" as const);
+    const tag = profile?.tag || account.email;
+    // The token Vecna stores is also its link credential for `/vecna/link`.
+    await ctx.runMutation(internal.vecnaLink.registerAccountLinkInternal, {
+      userId: userId as never,
+      tokenHash: await sha256Hex(session.token),
+      tokenHint: `…${session.token.slice(-4)}`,
+      tag,
+      role,
+      label: "Vecna on Android (A_ccount)",
+    });
     return json({
       ok: true,
       email: account.email,
       token: session.token,
       expiresAt: session.expiresAt,
       archiveUserId: userId,
+      role,
+      tag,
     });
   }
 
@@ -170,6 +191,8 @@ export const accountDoor = httpAction(async (ctx, request) => {
       email: session.email,
       expiresAt: session.expiresAt,
       pinSet: session.pinSet,
+      role: session.role,
+      tag: session.tag || session.email,
     });
   }
 

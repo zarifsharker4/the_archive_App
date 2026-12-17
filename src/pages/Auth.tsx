@@ -391,9 +391,15 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
           signOut: () => signOutFirebase(),
         });
       }
-      // The browser leaves for the provider; this page comes back to the same
-      // address and `completeRedirectSignIn` finishes the job.
-      await signInWithOAuth(provider);
+      // A popup hands the signed-in Firebase user straight back. If the browser
+      // blocked the popup, the helper falls back to a redirect and returns null;
+      // the effect below then finishes the job on the next page load.
+      const user = await signInWithOAuth(provider);
+      if (user) {
+        await exchangeFirebaseUser(user);
+      } else {
+        setBusy(null);
+      }
     } catch (err) {
       setError(oauthErrorMessage(err));
       setBusy(null);
@@ -405,23 +411,20 @@ function Auth({ redirectAfterAuth }: AuthProps = {}) {
   useEffect(() => {
     if (redirectHandled.current) return;
     redirectHandled.current = true;
-    let cancelled = false;
     void (async () => {
       try {
         const user = await completeRedirectSignIn();
-        if (!user || cancelled) return;
+        if (!user) return;
         setBusy("firebase");
         await exchangeFirebaseUser(user);
       } catch (err) {
-        if (!cancelled) setError(oauthErrorMessage(err));
+        setError(oauthErrorMessage(err));
       } finally {
-        if (!cancelled) setBusy(null);
+        setBusy(null);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-    // Runs once per page load: the redirect result is single-use.
+    // Runs once per page load: the redirect result is single-use (and cached
+    // inside `completeRedirectSignIn` against React's double effect).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

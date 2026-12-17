@@ -347,6 +347,103 @@ export const resolveTokenInternal = internalQuery({
   },
 });
 
+/**
+ * Link row behind an A_ccount session token (`ac_…`) handed to Vecna.
+ *
+ * The Vecna app signs in with email + PIN at `/vecna/account` and then sends
+ * that same bearer token to `/vecna/link`. Giving the token its own link row
+ * means every op — ping, chat, brain keys, approvals — works unchanged and
+ * Master Controls shows the phone as linked.
+ */
+export const registerAccountLinkInternal = internalMutation({
+  args: {
+    userId: v.id("users"),
+    tokenHash: v.string(),
+    tokenHint: v.string(),
+    tag: v.string(),
+    role: v.union(v.literal("dungeon_master"), v.literal("master")),
+    label: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("vecnaLinks")
+      .withIndex("by_hash", (q) => q.eq("tokenHash", args.tokenHash))
+      .first();
+    if (existing) return { id: existing._id };
+    const id = await ctx.db.insert("vecnaLinks", {
+      userId: args.userId,
+      tag: args.tag,
+      role: args.role,
+      label: args.label,
+      tokenHash: args.tokenHash,
+      tokenHint: args.tokenHint,
+      createdAt: Date.now(),
+      createdByTag: "A_ccount",
+    });
+    return { id };
+  },
+});
+
+/**
+ * Resolve an `ac_…` A_ccount token for `/vecna/link`.
+ *
+ * Covers tokens issued before link rows existed: the session is checked,
+ * its Archive user resolved and the link row created on demand.
+ */
+export const resolveAccountTokenInternal = internalMutation({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    if (!token.startsWith("ac_")) return null;
+    const tokenHash = await sha256(token);
+    const session = await ctx.db
+      .query("accountSessions")
+      .withIndex("by_hash", (q) => q.eq("tokenHash", tokenHash))
+      .first();
+    if (!session || session.app !== "vecna" || session.revokedAt) return null;
+    if (session.expiresAt <= Date.now()) return null;
+    const account = await ctx.db.get(session.accountId);
+    if (!account || account.disabled) return null;
+    const linked = account.archiveUserId
+      ? await ctx.db.get(account.archiveUserId)
+      : null;
+    const user =
+      linked ??
+      (await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", account.email))
+        .first());
+    if (!user) return null;
+
+    const role: VecnaRole = isOwnerTag(user.tag) ? "dungeon_master" : "master";
+    const tag = user.tag ?? account.email;
+    let existing = await ctx.db
+      .query("vecnaLinks")
+      .withIndex("by_hash", (q) => q.eq("tokenHash", tokenHash))
+      .first();
+    if (!existing) {
+      const id = await ctx.db.insert("vecnaLinks", {
+        userId: user._id,
+        tag,
+        role,
+        label: "Vecna on Android (A_ccount)",
+        tokenHash,
+        tokenHint: `…${token.slice(-4)}`,
+        createdAt: Date.now(),
+        createdByTag: "A_ccount",
+      });
+      existing = await ctx.db.get(id);
+    }
+    if (!existing || existing.revokedAt) return null;
+    return {
+      linkId: existing._id as unknown as string,
+      userId: user._id as unknown as string,
+      tag: existing.tag,
+      role: existing.role,
+      label: existing.label,
+    };
+  },
+});
+
 /** Record one successful call, so the card can show the link is alive. */
 export const touchLinkInternal = internalMutation({
   args: { linkId: v.id("vecnaLinks") },
@@ -575,15 +672,22 @@ export const link = httpAction(async (ctx, request) => {
     return fail("missing_token", "A Vecna link token is required.", 401);
   }
 
-  const link = (await ctx.runQuery(internal.vecnaLink.resolveTokenInternal, {
-    tokenHash: await sha256(token),
-  })) as {
+  type ResolvedLink = {
     linkId: string;
     userId: string;
     tag: string;
     role: VecnaRole;
     label: string;
-  } | null;
+  };
+  let link = (await ctx.runQuery(internal.vecnaLink.resolveTokenInternal, {
+    tokenHash: await sha256(token),
+  })) as ResolvedLink | null;
+  if (!link && token.startsWith("ac_")) {
+    link = (await ctx.runMutation(
+      internal.vecnaLink.resolveAccountTokenInternal,
+      { token },
+    )) as ResolvedLink | null;
+  }
   if (!link) {
     return fail("invalid_token", "That Vecna link token is unknown or revoked.", 401);
   }

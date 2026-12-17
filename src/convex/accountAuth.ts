@@ -352,32 +352,55 @@ export const resolveArchiveUser = internalMutation({
       throw new ConvexError("This A_ccount is disabled.");
     }
 
-    if (account.archiveUserId) {
-      const linked = await ctx.db.get(account.archiveUserId);
-      if (linked) return { userId: linked._id };
-    }
-
-    const existing = await ctx.db
-      .query("users")
-      .withIndex("email", (q) => q.eq("email", account.email))
-      .first();
-    if (existing) {
-      if (isQuarantined(existing)) {
-        throw new ConvexError("This account is not available.");
+    let userId: Id<"users">;
+    const linked = account.archiveUserId
+      ? await ctx.db.get(account.archiveUserId)
+      : null;
+    if (linked) {
+      userId = linked._id;
+    } else {
+      const existing = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", account.email))
+        .first();
+      if (existing) {
+        if (isQuarantined(existing)) {
+          throw new ConvexError("This account is not available.");
+        }
+        userId = existing._id;
+        await ctx.db.patch(account._id, { archiveUserId: userId });
+        await addIdentity(ctx, account._id, "archive", String(userId), account.email);
+      } else {
+        userId = await ctx.db.insert("users", {
+          email: account.email,
+          name: account.email.split("@")[0],
+          isAnonymous: false,
+        });
+        await ctx.db.patch(account._id, { archiveUserId: userId });
+        await addIdentity(ctx, account._id, "archive", String(userId), account.email);
       }
-      await ctx.db.patch(account._id, { archiveUserId: existing._id });
-      await addIdentity(ctx, account._id, "archive", String(existing._id), account.email);
-      return { userId: existing._id };
     }
 
-    const userId = await ctx.db.insert("users", {
-      email: account.email,
-      name: account.email.split("@")[0],
-      isAnonymous: false,
-    });
-    await ctx.db.patch(account._id, { archiveUserId: userId });
-    await addIdentity(ctx, account._id, "archive", String(userId), account.email);
+    // A master address always opens Master Controls, even when its first
+    // sign-in came from the Vecna app instead of the website.
+    if (isOwnerEmail(account.email)) {
+      await ctx.runMutation(internal.referrals.promoteOwnerById, { userId });
+    }
     return { userId };
+  },
+});
+
+/** Tag, role and name for an Archive user row (internal). */
+export const archiveUserInternal = internalQuery({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId }) => {
+    const user = await ctx.db.get(userId);
+    if (!user) return null;
+    return {
+      tag: user.tag ?? "",
+      role: user.role ?? "free",
+      name: user.name ?? "",
+    };
   },
 });
 
@@ -577,6 +600,12 @@ export const issueAppSession = internalMutation({
       createdAt: now,
       expiresAt,
     });
+    if (app === "vecna") {
+      const account = await ctx.db.get(accountId);
+      if (account) {
+        await addIdentity(ctx, accountId, "vecna", String(accountId), account.email);
+      }
+    }
     return { token, expiresAt };
   },
 });
@@ -596,11 +625,23 @@ export const verifyAppSession = internalMutation({
     const account = await ctx.db.get(row.accountId);
     if (!account || account.disabled) return null;
     await ctx.db.patch(row._id, { lastUsedAt: Date.now() });
+    const linked = account.archiveUserId
+      ? await ctx.db.get(account.archiveUserId)
+      : null;
+    const user =
+      linked ??
+      (await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", account.email))
+        .first());
     return {
       accountId: account._id,
       email: account.email,
       expiresAt: row.expiresAt,
       pinSet: !!account.pinHash,
+      archiveUserId: user?._id ?? null,
+      tag: user?.tag ?? "",
+      role: user && isOwnerTag(user.tag) ? ("dungeon_master" as const) : ("master" as const),
     };
   },
 });
@@ -615,7 +656,17 @@ export const revokeAppSession = internalMutation({
       .withIndex("by_hash", (q) => q.eq("tokenHash", tokenHash))
       .first();
     if (!row || row.revokedAt) return { revoked: false };
-    await ctx.db.patch(row._id, { revokedAt: Date.now() });
+    const revokedAt = Date.now();
+    await ctx.db.patch(row._id, { revokedAt });
+    // A Vecna sign-in token also owns a link row; retire it with the session so
+    // the phone stops working everywhere at once.
+    const link = await ctx.db
+      .query("vecnaLinks")
+      .withIndex("by_hash", (q) => q.eq("tokenHash", tokenHash))
+      .first();
+    if (link && !link.revokedAt) {
+      await ctx.db.patch(link._id, { revokedAt, revokedByTag: "A_ccount sign-out" });
+    }
     return { revoked: true };
   },
 });

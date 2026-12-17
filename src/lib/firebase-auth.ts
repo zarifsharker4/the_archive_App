@@ -4,6 +4,7 @@ import {
   RecaptchaVerifier,
   getRedirectResult,
   signInWithPhoneNumber,
+  signInWithPopup,
   signInWithRedirect,
   signOut,
   type AuthProvider,
@@ -57,20 +58,45 @@ function errorCode(err: unknown): string {
 /**
  * Start a Google/GitHub sign-in.
  *
- * The browser leaves for the provider. `completeRedirectSignIn` finishes the
- * job when it comes back — the returned value is always `null` on purpose, so
- * the caller does not expect a user object from this call.
+ * A popup is used first because modern browsers partition third-party storage:
+ * the redirect result lives in the Firebase handler origin's storage and is no
+ * longer readable when the browser comes back, so `getRedirectResult` returns
+ * null and the sign-in silently lands back on the sign-in page. A popup is a
+ * top-level window and hands the result straight back.
+ *
+ * If the browser blocks the popup, the flow falls back to a full-page redirect
+ * (`completeRedirectSignIn` finishes it on return); the returned value is then
+ * `null`, because the page is leaving for the provider.
  */
 export async function signInWithOAuth(
   id: OAuthProviderId,
 ): Promise<User | null> {
   // Inside the Android app the provider runs in the phone's browser and comes
   // back through `thearchive://auth`; a WebView cannot finish this flow and
-  // used to end on a blank white page. Browsers keep the redirect below.
+  // used to end on a blank white page.
   if (isNativeAndroidApp()) {
     startNativeOAuth(id);
     return null;
   }
+  try {
+    const result = await signInWithPopup(firebaseAuth, providerFor(id));
+    return result.user;
+  } catch (err) {
+    const code = errorCode(err);
+    const popupUnavailable =
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment" ||
+      code === "auth/web-storage-unsupported";
+    if (!popupUnavailable) throw err;
+    await signInWithRedirect(firebaseAuth, providerFor(id));
+    return null;
+  }
+}
+
+/** Always use the full-page redirect (the Android browser relay needs it). */
+export async function signInWithOAuthRedirect(
+  id: OAuthProviderId,
+): Promise<null> {
   await signInWithRedirect(firebaseAuth, providerFor(id));
   return null;
 }
@@ -172,9 +198,20 @@ export function resetPhoneSignIn(): void {
 }
 
 /** Finish a redirect-based Google/GitHub sign-in after the browser returns. */
+let redirectResultPromise: Promise<User | null> | null = null;
 export async function completeRedirectSignIn(): Promise<User | null> {
-  const result = await getRedirectResult(firebaseAuth);
-  return result?.user ?? null;
+  // `getRedirectResult` is single-use. Caching the promise lets React's
+  // development double-effect (and any retry) await the same answer instead of
+  // consuming the result once and then reading null.
+  if (!redirectResultPromise) {
+    redirectResultPromise = getRedirectResult(firebaseAuth)
+      .then((result) => result?.user ?? null)
+      .catch((err) => {
+        redirectResultPromise = null;
+        throw err;
+      });
+  }
+  return redirectResultPromise;
 }
 
 /** Fresh ID token for the Convex session exchange. */

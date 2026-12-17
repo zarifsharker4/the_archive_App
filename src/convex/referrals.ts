@@ -1,6 +1,6 @@
 import { sha256 } from "@oslojs/crypto/sha2";
 import { v } from "convex/values";
-import { Doc, TableNames } from "./_generated/dataModel";
+import { Doc, Id, TableNames } from "./_generated/dataModel";
 import {
   internalMutation,
   mutation,
@@ -72,6 +72,44 @@ async function takeOwnerTag(
   return released;
 }
 
+/** Give one user row its Dungeon Master role and tag. Shared by every path. */
+async function grantOwner(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  user: Doc<"users">,
+): Promise<{ granted: boolean; released: string | null }> {
+  if (isOwnerTag(user.tag) && user.role === "master_owner") {
+    return { granted: true, released: null };
+  }
+
+  // The primary inbox owns the canonical `@Zarif_Sarker` row.
+  if ((user.email ?? "").trim().toLowerCase() === OWNER_EMAIL) {
+    const released = await takeOwnerTag(ctx, userId);
+    return { granted: true, released };
+  }
+
+  // The second authorized inbox gets its own owner handle. Sharing
+  // `@Zarif_Sarker` would make the two master accounts steal the tag (and
+  // therefore each other's records) on every sign-in.
+  const holder = await ctx.db
+    .query("users")
+    .withIndex("by_tag", (q) => q.eq("tag", SECONDARY_OWNER_TAG))
+    .first();
+  if (holder && holder._id !== userId) {
+    await ctx.db.patch(holder._id, {
+      tag: `@released_owner_${String(holder._id).slice(-6)}`,
+      ...(holder.role === "master_owner" ? { role: "user" } : {}),
+    });
+  }
+
+  await ctx.db.patch(userId, {
+    role: "master_owner",
+    quarantined: false,
+    ...(isOwnerTag(user.tag) ? {} : { tag: SECONDARY_OWNER_TAG }),
+  });
+  return { granted: true, released: null };
+}
+
 /** Promote the signed-in session to Dungeon Master when its verified email is the
  * master address. Safe to call after every sign-in: it is a no-op for every
  * other account.
@@ -83,37 +121,19 @@ export const ensureMasterOwner = mutation({
     if (!isOwnerEmail(user.email)) {
       return { granted: false, released: null };
     }
+    return grantOwner(ctx, userId, user);
+  },
+});
 
-    if (isOwnerTag(user.tag) && user.role === "master_owner") {
-      return { granted: true, released: null };
+/** Promote one user row by id (used by the A_ccount / Vecna sign-in path). */
+export const promoteOwnerById = internalMutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId }) => {
+    const user = await ctx.db.get(userId);
+    if (!user || !isOwnerEmail(user.email)) {
+      return { granted: false, released: null };
     }
-
-    // The primary inbox owns the canonical `@Zarif_Sarker` row.
-    if ((user.email ?? "").trim().toLowerCase() === OWNER_EMAIL) {
-      const released = await takeOwnerTag(ctx, userId);
-      return { granted: true, released };
-    }
-
-    // The second authorized inbox gets its own owner handle. Sharing
-    // `@Zarif_Sarker` would make the two master accounts steal the tag (and
-    // therefore each other's records) on every sign-in.
-    const holder = await ctx.db
-      .query("users")
-      .withIndex("by_tag", (q) => q.eq("tag", SECONDARY_OWNER_TAG))
-      .first();
-    if (holder && holder._id !== userId) {
-      await ctx.db.patch(holder._id, {
-        tag: `@released_owner_${String(holder._id).slice(-6)}`,
-        ...(holder.role === "master_owner" ? { role: "user" } : {}),
-      });
-    }
-
-    await ctx.db.patch(userId, {
-      role: "master_owner",
-      quarantined: false,
-      ...(isOwnerTag(user.tag) ? {} : { tag: SECONDARY_OWNER_TAG }),
-    });
-    return { granted: true, released: null };
+    return grantOwner(ctx, userId, user);
   },
 });
 
