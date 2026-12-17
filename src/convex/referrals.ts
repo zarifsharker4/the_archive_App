@@ -82,9 +82,19 @@ async function grantOwner(
     return { granted: true, released: null };
   }
 
+  // An owner address is trusted by the backend, so mark it verified. That is
+  // what lets a later Google sign-in link into this row by email instead of
+  // creating a duplicate master account.
+  const verifiedPatch = user.emailVerificationTime
+    ? {}
+    : { emailVerificationTime: Date.now() };
+
   // The primary inbox owns the canonical `@Zarif_Sarker` row.
   if ((user.email ?? "").trim().toLowerCase() === OWNER_EMAIL) {
     const released = await takeOwnerTag(ctx, userId);
+    if (Object.keys(verifiedPatch).length > 0) {
+      await ctx.db.patch(userId, verifiedPatch);
+    }
     return { granted: true, released };
   }
 
@@ -105,6 +115,7 @@ async function grantOwner(
   await ctx.db.patch(userId, {
     role: "master_owner",
     quarantined: false,
+    ...verifiedPatch,
     ...(isOwnerTag(user.tag) ? {} : { tag: SECONDARY_OWNER_TAG }),
   });
   return { granted: true, released: null };
