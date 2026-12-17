@@ -625,11 +625,19 @@ export const _sweepOneUser = internalMutation({
 export const _clearTransientBatch = internalMutation({
   args: {},
   handler: async (ctx): Promise<{ deleted: number; hasMore: boolean }> => {
+    let deleted = 0;
     const limits = await ctx.db.query("rateLimits").take(200);
     for (const limit of limits) await ctx.db.delete(limit._id);
+    deleted += limits.length;
+
+    // Old e-mail codes are one-time secrets; a reset must not leave them valid.
+    for (const code of await ctx.db.query("emailOtpCodes").take(200)) {
+      await ctx.db.delete(code._id);
+      deleted += 1;
+    }
 
     return {
-      deleted: limits.length,
+      deleted,
       hasMore: limits.length === 200,
     };
   },
@@ -765,6 +773,40 @@ export const _cleanupAuthOrphans = internalMutation({
       }
     } catch {
       /* no verification-code table */
+    }
+
+    // A_ccount rows, their identities and app sessions belong to an Archive
+    // user. When that user is gone, these rows are orphans and must go too.
+    for (const account of await ctx.db.query("accounts").collect()) {
+      const linkedOk =
+        account.archiveUserId !== undefined &&
+        userIds.has(String(account.archiveUserId));
+      const emailUser = await ctx.db
+        .query("users")
+        .withIndex("email", (q) => q.eq("email", account.email))
+        .first();
+      if (!linkedOk && !emailUser) {
+        await ctx.db.delete(account._id);
+        deleted += 1;
+      }
+    }
+    for (const identity of await ctx.db.query("accountIdentities").collect()) {
+      if (!(await ctx.db.get(identity.accountId))) {
+        await ctx.db.delete(identity._id);
+        deleted += 1;
+      }
+    }
+    for (const session of await ctx.db.query("accountSessions").collect()) {
+      if (!(await ctx.db.get(session.accountId))) {
+        await ctx.db.delete(session._id);
+        deleted += 1;
+      }
+    }
+    for (const link of await ctx.db.query("vecnaLinks").collect()) {
+      if (!userIds.has(String(link.userId))) {
+        await ctx.db.delete(link._id);
+        deleted += 1;
+      }
     }
 
     return { deleted };

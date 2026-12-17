@@ -64,6 +64,7 @@ type LinkRow = {
   role: VecnaRole;
   label: string;
   tokenHint: string;
+  createdByTag?: string;
   createdAt: number;
   lastUsedAt?: number;
   requestCount?: number;
@@ -227,7 +228,9 @@ export const createLink = mutation({
       .withIndex("by_user", (q) => q.eq("userId", target._id))
       .take(20)) as LinkRow[];
     for (const row of existing) {
-      if (!row.revokedAt) {
+      // A_ccount sign-ins own their own link row; creating a manual token must
+      // not silently unlink a phone that is already signed in with its PIN.
+      if (!row.revokedAt && row.createdByTag !== "A_ccount") {
         await ctx.db.patch(row._id, {
           revokedAt: now,
           revokedByTag: owner.user.tag ?? "@owner",
