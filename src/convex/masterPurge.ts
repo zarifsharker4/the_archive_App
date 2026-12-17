@@ -808,6 +808,16 @@ export const _cleanupAuthOrphans = internalMutation({
         deleted += 1;
       }
     }
+    try {
+      for (const row of await ctx.db.query("adUserState").collect()) {
+        if (!userIds.has(String(row.userId))) {
+          await ctx.db.delete(row._id);
+          deleted += 1;
+        }
+      }
+    } catch {
+      /* older schema without ad state */
+    }
 
     return { deleted };
   },
